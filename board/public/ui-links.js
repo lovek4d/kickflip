@@ -136,17 +136,31 @@
     const code = n[1] === 'x' ? parseInt(n.slice(2), 16) : parseInt(n.slice(1), 10);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null;
   }
-  // An HTML text run, decoded and relinked; an entity with no plain-text form is kept as written.
-  function linkRun(run, ctx) {
+  // An HTML text run, decoded, each stretch of plain text through draw (plain text in, HTML out); an entity with no
+  // plain-text form is kept as written.
+  function textRun(run, draw) {
     let html = '';
     let buf = '';
     for (const [n, part] of run.split(ENTITY).entries()) {
       const plain = n % 2 ? decode(part) : part;
       if (plain !== null) { buf += plain; continue; }
-      html += linkText(buf, ctx) + part;
+      html += draw(buf) + part;
       buf = '';
     }
-    return html + linkText(buf, ctx);
+    return html + draw(buf);
+  }
+  const linkRun = (run, ctx) => textRun(run, (plain) => linkText(plain, ctx));
+
+  // An HTML fragment with each text run between its tags through draw, as textRun does; tags and attributes as written.
+  function mapText(html, draw) {
+    const s = String(html ?? '');
+    let res = '';
+    let at = 0;
+    for (const m of s.matchAll(TAG)) {
+      res += textRun(s.slice(at, m.index), draw) + m[0];
+      at = m.index + m[0].length;
+    }
+    return res + textRun(s.slice(at), draw);
   }
 
   // An HTML fragment Claude wrote, with refs linked in its text outside links, controls and <pre>.
@@ -167,5 +181,5 @@
     return res + (keep ? tail : linkRun(tail, ctx));
   }
 
-  Object.assign(globalThis.BoardUI, { linkContext, laneRing, taskLink, cardRef, linkText, linkHtml, opensHere, anyLink });
+  Object.assign(globalThis.BoardUI, { linkContext, laneRing, taskLink, cardRef, linkText, linkHtml, mapText, opensHere, anyLink });
 })();

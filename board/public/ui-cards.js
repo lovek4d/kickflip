@@ -81,6 +81,13 @@
     }
     return out;
   }
+  // An HTML fragment with each place a word appears in its text wrapped in <mark>, as marked does plain text; a match
+  // is within one text run, so one across a tag goes unmarked.
+  const markHtml = (html, words = []) => (words.length ? globalThis.BoardUI.mapText(html, (plain) => marked(plain, words, esc)) : html);
+  // docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md: a New strip row's text as
+  // compact markdown, as its thread message draws, with the board search's marks on the rendered text. ui-markdown.js
+  // loads after this file, so markdown is looked up when a row draws.
+  const newMsg = (text, words = []) => `<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, null, { breaks: true }), words)}</div>`;
   const linearChips = (it) => (it.linear || []).map((l) => badge('quiet', esc(l.id), { href: l.url, title: `${l.id} in Linear`, attrs: EXTERNAL })).join('');
   const ticketChip = (it) => !it.ticket ? '' : !it.ticket.url ? badge('quiet', esc(it.ticket.id), { title: `${it.ticket.id} · not from this board’s ticket source` }) : badge('quiet', esc(it.ticket.id), { href: it.ticket.url, title: `${it.ticket.id}${it.ticket.source === 'github' ? ' on GitHub' : ' in Linear'}`, attrs: EXTERNAL });
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
@@ -608,14 +615,14 @@
       const q = e.question;
       const away = /^https:/.test(q.from.link) ? ' target="_blank" rel="noopener"' : '';
       const line = [`<a class="new-source" href="${esc(q.from.link)}"${away}>Asked from ${esc(q.from.words)}</a>`, q.state === 'working' ? thinking(q.since) : PICKUP_WAIT].join(' · ');
-      return `<div class="new-entry new-question" data-new="${esc(e.id)}"><div class="new-msg">${marked(e.text, words, esc)}</div><div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
+      return `<div class="new-entry new-question" data-new="${esc(e.id)}">${newMsg(e.text, words)}<div class="new-line sub">${newTime(e.sent)} · ${line}</div></div>`;
     }
     // An ask being deleted (e.deleting, app-threads.js deletingIn) has no trash, its Delete's state after its time.
     const deleting = e.deleting && globalThis.BoardUI.deletingLine(e.deleting);
     if (e.unsent) {
       const files = globalThis.BoardUI.sentFiles(e.files, e.uploads);
       const trash = e.withdraw && !deleting ? `<div class="ask-actions">${withdrawButton(e.id)}</div>` : '';
-      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}<div class="new-msg">${marked(e.text, words, esc)}</div>${files}<div class="new-line sub">${newTime(e.sent)} · ${deleting || globalThis.BoardUI.pickUp(e.unsent)}</div></div>`;
+      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words)}${files}<div class="new-line sub">${newTime(e.sent)} · ${deleting || globalThis.BoardUI.pickUp(e.unsent)}</div></div>`;
     }
     const done = e.made || e.into;
     const actions = done ? `<button type="button" class="ghost icon new-dismiss" ${readsAt(e)} aria-label="Dismiss" title="Dismiss">${globalThis.BoardUI.DISMISS}</button>`
@@ -623,7 +630,7 @@
     const line = e.made ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Ticket created: <b>${esc(e.made.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : e.into ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Added to <b>${esc(e.into.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : deleting || askLine(e.ask);
-    const body = `<div class="new-msg">${marked(e.text, words, esc)}</div>${e.note ? `<blockquote class="quote new-note">${esc(e.note)}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
+    const body = `${newMsg(e.text, words)}${e.note ? `<blockquote class="quote new-note">${esc(e.note)}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
     return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub${done ? ' new-done' : ''}">${[newTime(e.sent), e.by && esc(e.by), line].filter(Boolean).join(' · ')}</div></div>`;
   }
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
@@ -652,7 +659,7 @@
     const slack = !a ? '' : a.slack ? (r.link ? `<a class="routed-slack" href="${esc(r.link)}" target="_blank" rel="noopener">Answer also posted in its Slack thread</a>` : '<span class="routed-slack">Answer also posted in its Slack thread</span>')
       : a.slackError ? `<div class="routed-fault">Couldn't post the answer in its Slack thread: ${esc(a.slackError)}</div>` : '';
     const place = `<select class="routed-place" data-place-row="${esc(r.id)}" aria-label="Put on a board"><option value="" selected disabled>Put on a board…</option>${(r.places || []).map((p) => `<option value="${esc(p.route)}">/${esc(p.route)}</option>`).join('')}</select>`;
-    return `<div class="new-entry" data-new="${esc(r.id)}">${rowActions(r.id)}<div class="new-msg">${esc(r.text)}</div><div class="new-line sub${a ? ' new-done' : ''}">${newTime(r.at)} · ${state}</div>`
+    return `<div class="new-entry" data-new="${esc(r.id)}">${rowActions(r.id)}${newMsg(r.text)}<div class="new-line sub${a ? ' new-done' : ''}">${newTime(r.at)} · ${state}</div>`
       + `${passes(r.passed || [])}${reply}<div class="routed-actions">${place}${slack}</div><div class="new-line sub new-why">${who(r)}</div></div>`;
   }
   function routedEntry(r) {
@@ -666,7 +673,7 @@
       : `<a class="new-link" href="${esc(to.href)}" ${dismissRow(r.id)}>${words} <b>/${esc(to.route)}${to.ref ? ` ${esc(to.ref)}` : ''}</b>${to.title ? ` · ${esc(to.title)}` : ''}</a>`;
     const why = r.waiting ? '' : r.moved ? ` — was routed to /${r.to.route}: ${r.reason}` : ` — ${r.reason}`;
     const passedLines = r.trying ? (r.passed || []).map((p) => `<div class="routed-pass"><b>/${esc(p.route)}</b> passed: ${esc(p.reason)}</div>`).join('') : '';
-    return `<div class="new-entry" data-new="${esc(r.id)}">${quiet ? '' : rowActions(r.id)}<div class="new-msg">${esc(r.text)}</div><div class="new-line sub${quiet ? '' : ' new-done'}">${newTime(r.at)} · ${line}</div>`
+    return `<div class="new-entry" data-new="${esc(r.id)}">${quiet ? '' : rowActions(r.id)}${newMsg(r.text)}<div class="new-line sub${quiet ? '' : ' new-done'}">${newTime(r.at)} · ${line}</div>`
       + `${passedLines}<div class="new-line sub new-why">${who(r)}${esc(why)}</div></div>`;
   }
   // An incoming board ask (router.mjs askedRows): a link to its entry on the answering board, then queued, or Answered
@@ -676,7 +683,7 @@
     const { from, to, answered } = r.asked;
     const mark = answered ? ` ${dismissRow(r.id)}` : '';
     const state = !answered ? 'queued' : answered.href ? `<a class="new-link" href="${esc(answered.href)}"${mark}>Answered</a>` : 'Answered';
-    return `<div class="new-entry" data-new="${esc(r.id)}">${answered ? rowActions(r.id) : ''}<div class="new-msg">${esc(r.text)}</div><div class="new-line sub${answered ? ' new-done' : ''}">${newTime(r.at)} · <a class="new-link" href="${esc(to.href)}"${mark}>Asked <b>/${esc(to.route)}</b></a> · ${state}</div>`
+    return `<div class="new-entry" data-new="${esc(r.id)}">${answered ? rowActions(r.id) : ''}${newMsg(r.text)}<div class="new-line sub${answered ? ' new-done' : ''}">${newTime(r.at)} · <a class="new-link" href="${esc(to.href)}"${mark}>Asked <b>/${esc(to.route)}</b></a> · ${state}</div>`
       + `<div class="new-line sub new-why">${esc(`/${from.route}${from.ref ? ` ${from.ref}` : ''} · board ask`)}</div></div>`;
   }
   // docs/adr/2026-11-16-1500-new-groups-the-orchestrators-asks-under-a-collapsed-orchestrator-section.md
@@ -788,5 +795,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, pendingQuestions, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, tagRows, tagRow, tagPicker, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, pendingQuestions, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, tagRows, tagRow, tagPicker, relatedRow, linkHits });
 })();

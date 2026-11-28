@@ -761,17 +761,65 @@ test('a thread message shows its text as written, never as markup', () => {
 });
 
 // docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md
-test("the orchestrator's thread message draws as compact markdown, linking refs, while the owner's and others' stay as written", () => {
+test("the orchestrator's thread message draws as compact markdown, linking refs", () => {
   const items = [{ key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, linear: [], repo: null }];
+  const html = ui.threadMessages([{ ts: ago(3), who: 'claude', text: 'Landed:\n\n- **INT-54** done\n- `node --test` green' }], ui.linkContext(items, 'site/S54'));
+  assert.match(html, /<div class="body md"><p>Landed:<\/p>\s*<ul><li><strong><a href="#selectedCard=site%2FS54"[^>]*>INT-54<\/a><\/strong> done<\/li><li><code>node --test<\/code> green<\/li><\/ul><\/div>/);
+});
+
+// docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md
+test("the owner's, a handed ask's, Slack's and GitHub's thread messages draw as markdown too, a single newline kept as a line break", () => {
+  const bodies = (html) => html.split(/(?=<div class="msg )/).filter((h) => h.startsWith('<div class="msg ')).map((h) => /<div class="body md">(.*?)<\/div>/s.exec(h)?.[1]);
   const html = ui.threadMessages([
-    { ts: ago(3), who: 'claude', text: 'Landed:\n\n- **INT-54** done\n- `node --test` green' },
-    { ts: ago(2), who: 'love', text: '- **mine** stays\nas typed' },
+    { ts: ago(6), who: 'love', text: 'Fix the header\nthen the footer' },
+    { ts: ago(5), who: 'love', text: 'Make it **bold**, use `code`:\n\n- one\n- two' },
+    { ts: ago(4), who: 'love', via: 'questions', kind: 'owner-answer', text: 'Question 2 · Which colour?\n→ Red' },
+    { ts: ago(3), who: 'love', via: 'ask', kind: 'ask', text: '## Goal\n\n- **ship** it' },
+    { ts: ago(2), who: 'love', via: 'slack', by: 'Maya', text: 'Seen *this*?' },
     { ts: ago(1), who: 'Jamie', via: 'github', text: '**theirs**' },
-  ], ui.linkContext(items, 'site/S54'));
-  const [orch, love, other] = html.split(/(?=<div class="msg )/).filter((h) => h.startsWith('<div class="msg '));
-  assert.match(orch, /<div class="body md"><p>Landed:<\/p>\s*<ul><li><strong><a href="#selectedCard=site%2FS54"[^>]*>INT-54<\/a><\/strong> done<\/li><li><code>node --test<\/code> green<\/li><\/ul><\/div>/);
-  assert.match(love, /<div class="body">- \*\*mine\*\* stays\nas typed<\/div>/);
-  assert.match(other, /<div class="body">\*\*theirs\*\*<\/div>/);
+    { ts: ago(0), who: 'claude', text: 'One\ntwo' },
+  ]);
+  assert.deepEqual(bodies(html), [
+    '<p>Fix the header<br>then the footer</p>',
+    '<p>Make it <strong>bold</strong>, use <code>code</code>:</p>\n<ul><li>one</li><li>two</li></ul>',
+    '<p>Question 2 · Which colour?<br>→ Red</p>',
+    '<h2>Goal</h2>\n<ul><li><strong>ship</strong> it</li></ul>',
+    '<p>Seen <em>this</em>?</p>',
+    '<p><strong>theirs</strong></p>',
+    '<p>One<br>two</p>',
+  ]);
+});
+
+test("markdown keeps a paragraph's lines joined unless asked for breaks, so a notes page's wrapped lines stay one paragraph", () => {
+  assert.equal(ui.markdown('one\ntwo'), '<p>one two</p>');
+  assert.equal(ui.markdown('one\ntwo', null, { breaks: true }), '<p>one<br>two</p>');
+  assert.equal(ui.markdown('> one\n> two', null, { breaks: true }), '<blockquote><p>one<br>two</p></blockquote>');
+});
+
+test("a New strip row draws its text as markdown, sent, unsent, another board's question and the hub's rows alike, and the board search marks a word inside bold", () => {
+  const sent = ago(1);
+  const text = 'Make the **bold** title use `code`\n- keep the list';
+  const card = { kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text, files: [], state: 'waiting' } };
+  const drawn = '<div class="new-msg md"><p>Make the <strong>bold</strong> title use <code>code</code></p>\n<ul><li>keep the list</li></ul></div>';
+  const entries = ui.newEntries({ items: [card], merges: [] }, {});
+  assert.ok(ui.newStrip(entries).includes(drawn), 'a sent ask');
+  assert.ok(ui.newStrip([{ id: 's1', sent, text, files: [], unsent: { sendId: 's1', state: 'sending' } }]).includes(drawn), 'an unsent one');
+  assert.ok(ui.newStrip([{ id: 'q1', sent, text, question: { from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, state: 'waiting' } }]).includes(drawn), "another board's question");
+  const at = ago(2);
+  const to = { route: 'shop', ref: 'T-5', title: 'T', href: '/shop/#selectedCard=items%2FT-5' };
+  const rows = [
+    { id: 'r1', at, text, via: 'slack', by: 'Maya', reason: 'r', to },
+    { id: 'a1', at, text, asked: { from: { route: 'other' }, to, answered: null } },
+    { id: 'u1', at, text, via: 'hub', by: 'love', reason: 'r', unplaced: true, passed: [], answer: null, places: [], to },
+  ];
+  const hub = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'New' });
+  assert.equal(hub.split(drawn).length - 1, 3, "the hub's routed, asked and unplaced rows");
+  const searched = ui.newStrip(entries, { words: ['bold'] });
+  assert.match(searched, /<p>Make the <strong><mark>bold<\/mark><\/strong> title use <code>code<\/code><\/p>/);
+  // A word in an entity's text is marked as the reader sees it; a tag's own name or attribute never is.
+  assert.equal(ui.markHtml('<p class="strong">a &amp; b <strong>strong</strong></p>', ['& b', 'strong']), '<p class="strong">a <mark>&amp; b</mark> <strong><mark>strong</mark></strong></p>');
+  const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(style, /:is\(\.msg \.body, \.reader-row, \.new-msg\)\.md \{ white-space: normal; \}/);
 });
 
 test("a markdown reply draws as compact markdown in the thread and under an answered question, and an older HTML reply as written", () => {
@@ -1765,7 +1813,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: grey "waiting…", with no
   // dot, counting up from the ask, until the orchestrator picks the task up, then the blue "thinking…".
   const triaging = '<span class="pickup-wait" data-since="[^"]+" data-word="waiting…">waiting…(?: \\([^)]+\\))?</span>';
-  assert.match(strip([ask({ state: 'waiting' })]), /<div class="new-msg">Fix &lt;it&gt;\nand more<\/div>/);
+  assert.match(strip([ask({ state: 'waiting' })]), /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div>/);
   assert.match(strip([ask({ state: 'waiting' })]), new RegExp(triaging));
   assert.match(strip([ask({ state: 'working', edited: true })]), /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · Edited · <span class="new-thinking"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking…<\/span><\/div>/);
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: a handed ask's source
@@ -1773,7 +1821,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   const handed = strip([ask({ state: 'waiting', from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, note: 'Yours <now>' })]);
   assert.match(entryText(handed), /From \/orch · A1 · waiting…(?: \([^)]+\))?$/);
   assert.match(handed, /<a class="new-source" href="\/orch\/#selectedCard=w%2FA1">From \/orch · A1<\/a>/);
-  assert.match(handed, /<div class="new-msg">Fix &lt;it&gt;\nand more<\/div><blockquote class="quote new-note">Yours &lt;now&gt;<\/blockquote>/);
+  assert.match(handed, /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div><blockquote class="quote new-note">Yours &lt;now&gt;<\/blockquote>/);
   assert.doesNotMatch(strip([ask({ state: 'waiting' })]), /new-note|new-source/);
   // The thinking line is info, blue (AGENTS.md colour priority), dot and word.
   const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
@@ -1804,7 +1852,7 @@ test("the hub's Routed section is the New strip under its own head: each row lin
   ];
   const html = ui.newStrip(rows.map((routed) => ({ id: routed.id, routed })), { label: 'Routed', empty: 'Nothing routed yet.' });
   assert.match(html, /<summary><span class="lane-name">Routed<\/span><span class="count">4<\/span><\/summary>/);
-  assert.match(html, /<div class="new-msg">checkout &lt;500s&gt;<\/div>/);
+  assert.match(html, /<div class="new-msg md"><p>checkout &lt;500s&gt;<\/p><\/div>/);
   assert.deepEqual([...html.matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [
     ['/shop/#selectedCard=items%2FT-5', 'Routed to /shop T-5 · Checkout 500s'],
     ['/other/#selectedCard=items%2FT-9', 'Moved to /other T-9 · Rename'],
@@ -1871,7 +1919,7 @@ test("the hub's New strip draws an incoming ask: who asked whom, queued or answe
   ];
   const html = ui.newStrip(asks.map((routed) => ({ id: routed.id, routed })), { label: 'New', empty: '' });
   assert.match(html, /<span class="lane-name">New<\/span><span class="count">3<\/span>/);
-  assert.match(html, /<div class="new-msg">why &lt;X&gt;\?<\/div>/);
+  assert.match(html, /<div class="new-msg md"><p>why &lt;X&gt;\?<\/p><\/div>/);
   const firsts = [...html.matchAll(/<div class="new-line sub[^"]*">(<span class="new-time">.*?)<\/div>/g)].map((m) => text(m[1]));
   assert.deepEqual(firsts.map((f) => f.slice(ui.time(at).length + 3)), ['Asked /shop · queued', 'Asked /shop · Answered', 'Asked /shop · Answered']);
   assert.deepEqual([...html.matchAll(/class="new-link" href="([^"]+)"[^>]*>(.*?)<\/a>/g)].map((m) => [m[1], text(m[2])]), [
@@ -2254,7 +2302,7 @@ test("a request with text, a question's prototype request and an answer are the 
   const status = (words) => `<span class="foot-status"><span class="mark" aria-hidden="true">${ui.MARK_ICONS[words]}</span>${words}</span>`;
   const waiting = '|<span>waiting…</span>';
   assert.equal(foot(ui.threadMessages([msg()])), `|${status('Prototype requested')}${waiting}`);
-  assert.match(ui.threadMessages([msg()]), /<div class="body">Phone width first<\/div>/);
+  assert.match(ui.threadMessages([msg()]), /<div class="body md"><p>Phone width first<\/p><\/div>/);
   assert.equal(foot(ui.threadMessages([msg({ state: 'answered' })])), `|${status('Prototype requested')}`);
   assert.match(foot(ui.threadMessages([msg({ state: 'working' })])), /^\|<span class="foot-status">.*Prototype requested<\/span>\|<span class="thinking">/);
   assert.equal(foot(ui.threadMessages([msg({ kind: 'grill-more', status: 'Grill requested' })])), `|${status('Grill requested')}${waiting}`);
@@ -2263,7 +2311,7 @@ test("a request with text, a question's prototype request and an answer are the 
   const folded = ui.threadMessages([submit]);
   assert.equal(folded.match(/class="msg love"/g).length, 1);
   assert.equal(folded.match(/answers submitted/g).length, 1);
-  assert.match(folded, /a1\?\n→ A\n\na2\?\n→ B/);
+  assert.match(folded, /<p>a1\?<br>→ A<\/p>\n<p>a2\?<br>→ B<\/p>/);
   assert.equal(foot(folded), `|${status('answers submitted')}${waiting}`);
   // Answers that were submitted apart each draw their own footer.
   assert.equal(ui.threadMessages([answer('a1', ago(2)), answer('a2', ago(1))]).match(/answers submitted/g).length, 2);
@@ -2403,7 +2451,7 @@ test("only Claude's and GitHub's messages are unread: the owner's answers after 
   const answer = (n) => ({ ts: at(n), who: 'love', via: 'questions', kind: 'owner-answer', text: `Q${n}?\n→ A${n}`, eventId: `o${n}`, reply: null, state: 'waiting' });
   const grill = { ts: at(0), who: 'love', via: 'site', kind: 'grill-more', text: 'Grill', eventId: 'g1', state: 'replied', reply: { html: 'Questions up.', at: at(1) } };
   const answers = Array.from({ length: 12 }, (_, i) => answer(10 + i));
-  const bodies = (html) => [...html.matchAll(/<div class="body">([^<]*)/g)].map((m) => m[1].replace(/\n.*/, ''));
+  const bodies = (html) => [...html.matchAll(/<div class="body md"><p>([^<]*)/g)].map((m) => m[1]);
   const waits = (html) => html.split(/(?=<div class="msg )/).filter((h) => h.includes('waiting…')).map((h) => /Q\d+/.exec(h)[0]);
 
   const read = ui.threadMessages([grill, ...answers], {},{ seenAt: at(59), more: 0 });

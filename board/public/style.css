@@ -917,10 +917,11 @@ main > * { transition: opacity .25s ease; }
 .view-questions .opt .det { color: var(--muted); font-size: 13px; }
 /* A question's context and an option's detail take markdown at body size: headings drawn as bold lines, blocks tight
    (docs/adr/2026-11-09-1500-a-questions-descriptions-are-markdown-and-its-text-is-one-brief-line.md). So does any .md
-   box: the orchestrator's thread messages, markdown replies and View transcript's text rows
-   (docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md), whose blocks break the
-   lines, not the text's own newlines. */
-:is(.msg .body, .reader-row).md { white-space: normal; }
+   box: every thread message, markdown replies, New strip rows and View transcript's text rows
+   (docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md,
+   docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md), whose blocks and <br>s break
+   the lines, not the text's own newlines. */
+:is(.msg .body, .reader-row, .new-msg).md { white-space: normal; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) { overflow-wrap: anywhere; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 6px; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 600; margin: 6px 0 2px; }

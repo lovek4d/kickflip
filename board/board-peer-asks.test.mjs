@@ -138,7 +138,7 @@ test('a question from another hub is filed as a board-ask naming that hub, and r
   assert.deepEqual(built.boardAsks[0].from, { words: 'maca/orch · A1', link: 'https://maca.tail1234.ts.net/orch/#selectedCard=w%2FA1' });
 
   const context = vm.createContext({ Date, location: { hostname: 'macb.ts.net', host: 'macb.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-cards.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const html = context.BoardUI.newStrip(context.BoardUI.newEntries({ items: [], merges: [], boardAsks: built.boardAsks }, {}));
   assert.match(html, /<a class="new-source" href="https:\/\/maca.tail1234.ts.net\/orch\/#selectedCard=w%2FA1" target="_blank" rel="noopener">Asked from maca\/orch · A1<\/a>/);
 

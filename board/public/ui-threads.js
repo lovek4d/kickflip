@@ -10,12 +10,9 @@
   // read Builder, grey as every voice that is neither the owner's nor the orchestrator's.
   const fromBuilder = (m) => m.kind === 'builder-ask' || m.kind === 'builder-summary';
   // ui-markdown.js loads after this file, so markdown is looked up when a thread draws.
-  const markdown = (src, links) => globalThis.BoardUI.markdown(src, links);
-  // The orchestrator's own messages are markdown in compact styles; the owner's and GitHub's or
-  // Slack's stay as written (docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md).
-  // Another board's answer (via board, who its route) is its orchestrator's words, so markdown too
-  // (docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md).
-  const drawsMarkdown = (m) => (m.who === 'claude' || m.via === 'board') && !m.html;
+  // docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md: every message's text, whoever
+  // wrote it, draws as compact markdown, a single newline kept as a line break.
+  const markdown = (src, links) => globalThis.BoardUI.markdown(src, links, { breaks: true });
   // A link to a card on this board (#selectedCard=<key>) or on another board (/<route>/#selectedCard=<key>, an ask's move), or ''.
   function cardLink(link) {
     if (!/^(?:\/[\w-]+\/)?#(?:selectedCard|item)=[^&]+/.test(link)) return '';
@@ -153,7 +150,7 @@
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copiedSlack(m) ? 'slack' : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
         <div class="who">${copiedSlack(m) ? `${esc(m.by)} · via Slack` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
-        <div class="body${drawsMarkdown(m) ? ' md' : ''}">${m.html ? linkHtml(m.html, links) : drawsMarkdown(m) ? markdown(m.text, links) : linkText(m.text, links)}</div>${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
+        <div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.log ? `<div class="small"><a href="log.html?file=${encodeURIComponent(m.log)}">View transcript</a></div>` : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
         ${msgFooter(m, [!copiedSlack(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}

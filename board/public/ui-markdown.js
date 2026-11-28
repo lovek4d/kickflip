@@ -33,8 +33,10 @@
     return { body, next: i + 1 };
   }
 
-  // links: a ui-links.js linkContext, to link the refs in the plan's text.
-  function markdown(src, links = null) {
+  // links: a ui-links.js linkContext, to link the refs in the plan's text. breaks: a paragraph's single newline draws as
+  // a <br>, for what was typed as a message (a thread's messages and replies, the New strip); a document's wrapped lines
+  // join into one paragraph.
+  function markdown(src, links = null, { breaks = false } = {}) {
     const lines = String(src ?? '').replace(/\r\n?/g, '\n').split('\n');
     const out = [];
     let i = 0;
@@ -62,7 +64,7 @@
       } else if (QUOTE.test(line)) {
         const body = [];
         for (; i < lines.length && QUOTE.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ''));
-        out.push(`<blockquote>${markdown(body.join('\n'))}</blockquote>`);
+        out.push(`<blockquote>${markdown(body.join('\n'), null, { breaks })}</blockquote>`);
       } else if ((m = ITEM.exec(line))) {
         const ordered = /\d/.test(m[2]);
         const base = m[1].length;
@@ -79,7 +81,7 @@
       } else {
         const body = [];
         for (; i < lines.length && lines[i].trim() && !startsBlock(lines, i); i++) body.push(lines[i].trim());
-        out.push(`<p>${inline(body.join(' '))}</p>`);
+        out.push(`<p>${breaks ? body.map(inline).join('<br>') : inline(body.join(' '))}</p>`);
       }
     }
     const html = out.join('\n');

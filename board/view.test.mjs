@@ -5086,7 +5086,7 @@ test("a sent ask sits in the New strip above the lanes, never in Todo, reading w
   assert.equal(ids.indexOf('newStrip') + 1, ids.indexOf('lanes'), 'the strip sits directly above the lanes');
   assert.deepEqual([strip().querySelector('summary .lane-name').textContent, strip().querySelector('summary .count').textContent], ['New', '4']);
   assert.deepEqual(entries().map((el) => el.dataset.new), ['a3', 'a1', 'a2', 'a4']);
-  assert.deepEqual(entries().map((el) => el.querySelector('.new-msg').textContent), ['Rate limits per API key', 'Fix the header\nIt jumps on scroll', 'Dark mode', 'Also the footer\nand the nav']);
+  assert.deepEqual(entries().map((el) => el.querySelector('.new-msg').innerHTML), ['<p>Rate limits per API key</p>', '<p>Fix the header<br>It jumps on scroll</p>', '<p>Dark mode</p>', '<p>Also the footer<br>and the nav</p>']);
   assert.deepEqual(entries().map((el) => el.querySelector('.new-line').textContent.trim().replace(/^.*?\d{1,2}:\d{2}\s?[AP]M · /i, '')), ['Ticket created: T-7', 'waiting…', 'thinking…', 'Added to T-2']);
   assert.equal(entry('a1').querySelector('.new-line .pickup-wait').dataset.word, 'waiting…', 'grey, no dot, counting up in place');
   assert.equal(b.root.querySelector('#lanes [data-key="w/a1"], #lanes [data-key="w/a2"]'), null);

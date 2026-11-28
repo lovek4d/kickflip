@@ -10,3 +10,5 @@ Text an agent writes for the owner to read draws as markdown, through BoardUI.ma
 Left plain, each one brief line or text the board doesn't own: status lines, Next, manual steps, card and wave titles, a question's own text, move and hub lines, judgment calls, and the hub's permission prompts. Card notes and PR review comments already drew as markdown.
 
 A push carries a reply's or message's first line as written, markdown marks included.
+
+Superseded in part by [every thread message and New strip row draws as markdown](2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md): the owner's, Slack's and GitHub's messages draw as markdown too, and a single newline in a message or reply is a line break.

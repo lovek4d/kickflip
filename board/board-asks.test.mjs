@@ -124,12 +124,12 @@ test('the answering board draws each unanswered question as a New strip entry fr
   assert.equal(withHub(built, { listen: 'asleep' }).boardAsks[0].state, 'waiting');
 
   const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
-  for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-cards.js', 'ui-markdown.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const ui = context.BoardUI;
   const entries = ui.newEntries({ items: [], merges: [], boardAsks: withHub(built, { listen: 'asleep' }).boardAsks }, {});
   assert.deepEqual([...entries.map((x) => x.id)], ['q1']);
   const html = ui.newStrip(entries);
-  assert.match(html, /<div class="new-msg">Why does land rebase first\?<\/div>/);
+  assert.match(html, /<div class="new-msg md"><p>Why does land rebase first\?<\/p><\/div>/);
   assert.match(html, /<a class="new-source" href="\/orch\/#selectedCard=w%2FA1">Asked from \/orch · A1<\/a>/);
   assert.match(html, /waiting…/);
   // The orchestrator answers it; the owner neither edits nor deletes another board's question.
