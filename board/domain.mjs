@@ -23,6 +23,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOf } from './hub-lines.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
+import { parseDep, outsideLink } from './deps.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -415,7 +416,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md: when a ready Todo card was first readied, which Newest first orders by.
     readyAt: lane === 'todo' && it.phase === 'ready' ? it.ready_first || it.ready_at || it.created || null : null,
-    deps: it.deps || [], blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -1640,12 +1641,16 @@ export function buildBoard(snapshot) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   for (const it of items) {
     const open = it.kind === 'work' && it.lane !== 'done';
-    const depKeys = new Set(it.deps.map((d) => (String(d).includes('/') ? d : `${it.file}/${d}`)));
-    // blockers: every dep on the board, Done or not, which the open card's Blocked by row keeps
+    const parsed = it.deps.map((d) => parseDep(d, it.file)).filter(Boolean);
+    const depKeys = new Set(parsed.filter((d) => d.kind === 'card').map((d) => d.key));
+    // blockers: every dep, Done or not, which the open card's Blocked by row keeps
     // (docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md); blockedBy: the ones it still waits on.
+    // A dep outside the board, another board's task or a PR (deps.mjs), follows the board's own, and waits until its end
+    // is recorded on the card (depsEnded).
     const deps = [...depKeys].map((k) => byKey.get(k)).filter(Boolean).sort(byAge);
-    it.blockers = it.kind === 'work' ? deps.map(linkOf) : [];
-    it.blockedBy = open ? deps.filter((d) => !d.finished).map(linkOf) : [];
+    const outsideDeps = parsed.filter((d) => d.kind !== 'card').map((d) => ({ link: outsideLink(d), ended: Boolean(it.depsEnded[d.name]) }));
+    it.blockers = it.kind === 'work' ? [...deps.map(linkOf), ...outsideDeps.map((d) => d.link)] : [];
+    it.blockedBy = open ? [...deps.filter((d) => !d.finished).map(linkOf), ...outsideDeps.filter((d) => !d.ended).map((d) => d.link)] : [];
     it.blockedUntil = open ? it.blockedUntil ?? null : null;
     it.blockReason = open ? it.blockReason ?? null : null;
     it.blocked = it.blockedBy.length > 0 || Boolean(it.blockedUntil) || Boolean(it.ownerBlock);
@@ -1820,9 +1825,10 @@ function linkCards(items, byKey, stored, refs) {
     for (const r of links.related) if (r !== key) { add(related, key, r); add(related, r, key); }
   }
   for (const it of items) {
-    for (const d of it.blockers || []) add(blocks, d.key, it.key);
+    // A dep outside the board (its url) has no card here to block, and no lane.
+    for (const d of (it.blockers || []).filter((b) => !b.url)) add(blocks, d.key, it.key);
     // A dep's lane as the board ends it: a card later in the build loop may have moved from Todo to In Progress.
-    for (const d of [...(it.blockers || []), ...(it.blockedBy || [])]) d.lane = byKey.get(d.key).lane;
+    for (const d of [...(it.blockers || []), ...(it.blockedBy || [])].filter((b) => !b.url)) d.lane = byKey.get(d.key).lane;
   }
   const cards = (keys = []) => [...new Set(keys)].map((k) => byKey.get(k)).filter(Boolean).sort(byAge).map(linkOf);
   for (const it of items) {
@@ -2182,7 +2188,7 @@ export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f i
 // parent, child or related card, and one with a question not yet resolved.
 export function archivedOf(built, keep = DONE_KEPT) {
   const linked = new Set(built.items.filter((i) => i.lane !== 'done').flatMap((i) => [
-    ...(i.deps || []).map((d) => (String(d).includes('/') ? String(d) : `${i.file}/${d}`)), i.parent?.key, ...(i.children || []).map((c) => c.key), ...(i.related || []).map((r) => r.key)]));
+    ...(i.deps || []).map((d) => parseDep(d, i.file)).filter((d) => d?.kind === 'card').map((d) => d.key), i.parent?.key, ...(i.children || []).map((c) => c.key), ...(i.related || []).map((r) => r.key)]));
   return built.items.filter((i) => i.lane === 'done' && i.kind === 'work').sort((a, b) => String(b.closedAt || '').localeCompare(String(a.closedAt || '')))
     .slice(keep).filter((i) => i.storedLane === 'done' && !i.reopened && !linked.has(i.key) && (!i.questions || i.questions.state === 'resolved'));
 }

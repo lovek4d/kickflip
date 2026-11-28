@@ -85,6 +85,9 @@ export const HUB_LINES = {
   unblocked: { tone: 'orange', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
   'unblocked-done': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },
   'unblocked-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing') },
+  // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR the card waited on, owner/repo#n.
+  'unblocked-merged': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' merged') },
+  'unblocked-pr-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without merging') },
   // Blocks.
   'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
   'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },

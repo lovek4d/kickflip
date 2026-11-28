@@ -79,7 +79,8 @@
   const laneRing = (lane) => (lane ? `<span class="status link-lane ${esc(lane)}"></span>` : '');
   // Every task reference is this: a link to its card, ending with its lane ring, after any lead words
   // (docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md).
-  const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '' } = {}) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(`${base}#selectedCard=${encodeURIComponent(key)}`)}"${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
+  // A dep outside the board (deps.mjs outsideLink: another board's task or a PR) carries its own url, and opens in a new tab.
+  const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '', url = '' } = {}) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url || `${base}#selectedCard=${encodeURIComponent(key)}`)}"${url ? ' target="_blank" rel="noopener"' : ''}${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
   // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
   // A card named by key (a ref in text, a thread line naming a card): the ref the card has now (its ticket once it has
   // one, else its id), as a taskLink. A card off the board reads by ref, the one the server named it by (domain.mjs

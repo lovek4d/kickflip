@@ -232,7 +232,7 @@
   // ("blocked by #53, #54"), then its tail's words
   // (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
   function blockedWords(e) {
-    const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead })).join('<span class="sep">, </span>');
+    const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url })).join('<span class="sep">, </span>');
     return refs + (e.tail ? `<span class="card-blocked">${esc(e.tail)}</span>` : '');
   }
   const tryWords = (kind) => kind === 'app' ? {

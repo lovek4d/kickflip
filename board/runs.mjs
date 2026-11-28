@@ -2026,7 +2026,7 @@ export async function waitOnMainFix(site, key, { files, log, base }) {
   if (fix) {
     const { item } = await loadItem(site, key);
     const deps = depCards(slug, item.deps);
-    if (!deps.includes(fix)) lines.push(...(await setItem(site, key, { deps: [...deps, fix].map((d) => (parseKey(d).file === slug ? parseKey(d).id : d)).join(',') })).lines);
+    if (!deps.includes(fix)) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), parseKey(fix).file === slug ? parseKey(fix).id : fix].join(',') })).lines);
   } else {
     fix = (await askItem(site, slug, { text: `${base} fails ${files.join(', ')}, so ${ref}'s verified land waits on its fix. Make ${files.length === 1 ? 'it' : 'them'} pass on ${base} again.${log ? ` Full test output: ${log}` : ''}`, relate: key, before: key })).key;
   }

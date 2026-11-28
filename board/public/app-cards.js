@@ -237,7 +237,7 @@ BoardView.part((B) => {
     </div>`;
   }
 
-  const cardLink = (l) => BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link' });
+  const cardLink = (l) => BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url });
   // A card whose branch is pushed to a plain git remote has no PR to link, so its line copies the branch name
   // (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushedLink = (it) => `<a href="#" data-copy-branch="${esc(it.pushed.branch)}" title="Copy the branch name">${esc(pushedWords(it))}</a>`;

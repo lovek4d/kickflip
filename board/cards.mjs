@@ -27,6 +27,7 @@ import { HUB, WAIT_OVER, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './h
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs } from '../shared/card-prs.mjs';
+import { parseDep, outside } from './deps.mjs';
 import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
@@ -752,8 +753,9 @@ function addPRs(item, refs, repo) {
   item.prs = list;
 }
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
-// A dep is a card, by key or by bare id in item file slug. → the keys of the cards deps waits on
-export const depCards = (slug, deps) => [...new Set((deps || []).map((d) => depKey(slug, d)))];
+// A dep is a card, by key or by bare id in item file slug, or one outside the board (deps.mjs). → the keys of the cards
+// on this board deps waits on
+export const depCards = (slug, deps) => [...new Set((deps || []).filter((d) => !outside(d)).map((d) => depKey(slug, d)))];
 // The names of what blocks built card from starting: each dep it waits on, then its blocked-until condition.
 export const blockerNames = (card) => [...card.blockedBy.map((d) => d.ref), ...(card.blockedUntil ? [card.blockedUntil] : [])];
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a card In Progress is one started with
@@ -956,7 +958,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // The card as the board draws it before this write: the guards read its lane, blockedBy and finished.
   const shown = await shownCard(site, key);
   const file = parseKey(key).file;
-  const before = { parent: item.parent, deps: (item.deps || []).map((d) => depKey(file, d)), wasNew: inIntake(item) };
+  const before = { parent: item.parent, deps: depCards(file, item.deps), wasNew: inIntake(item) };
   // An answered card the orchestrator sorts after all is work: it goes back to Todo in that phase.
   const backToTodo = phase !== undefined && Boolean(item.answered_at) && !item.closed_at;
   if (backToTodo) {
@@ -992,10 +994,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (title !== undefined) item.title = cardTitle(title);
   setBuildChoice(item, { size, model });
   if (risk !== undefined) item.risk = risk;
-  if (deps !== undefined) {
-    const list = await depList(site, parseKey(key).file, deps);
-    if (list.length) item.deps = list; else delete item.deps;
-  }
+  if (deps !== undefined) setBlockers(item, await blockerList(site, parseKey(key).file, deps, item));
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
   // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
   const lifted = blockedUntil === '' ? item.blocked_until : undefined;
@@ -1027,7 +1026,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const writeReply = await replyFirst(site, [
     ...relatedAfter.filter((k) => !relatedBefore.includes(k)), ...relatedBefore.filter((k) => !relatedAfter.includes(k)),
     ...(item.parent && item.parent !== before.parent ? [item.parent] : []),
-    ...(item.deps || []).map((d) => depKey(file, d)).filter((k) => !before.deps.includes(k)),
+    ...depCards(file, item.deps).filter((k) => !before.deps.includes(k)),
     ...(before.wasNew && phase !== undefined ? (await linksOf(site, key)).related : []),
   ], replyOn);
   if (hold !== undefined) setHold(item, hold);
@@ -1043,7 +1042,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // back to staging.
   const openDeps = (deps !== undefined || blockedUntil !== undefined || hold !== undefined || phase === 'ready') && !done
     ? depCards(file, item.deps).filter(((open) => (k) => open.has(k))(site ? await openKeys(site) : new Set())) : null;
-  const blockedNow = openDeps && [item.held && 'by the owner', openDeps.length && `by ${(await Promise.all(openDeps.map((k) => cardName(site, k)))).join(', ')}`,
+  const waitsOn = openDeps && [...await Promise.all(openDeps.map((k) => cardName(site, k))), ...openOutside(item)];
+  const blockedNow = openDeps && [item.held && 'by the owner', waitsOn.length && `by ${waitsOn.join(', ')}`,
     item.blocked_until && `until ${item.blocked_until}`].filter(Boolean).join(' and ');
   if (phase === 'ready' && blockedNow) fail(`${key} is blocked ${blockedNow}, so it stays staged; when the block ends its staging wait brings it back to you`);
   const staged = blockedNow && phase === undefined && stageBlocked(item, new Date().toISOString());
@@ -1246,6 +1246,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     const { line } = await appendStatus(site, k, closedBy ? 'unblocked-closed' : 'unblocked-done', { card });
     await blockEnded(site, k, line.ts, { closedBy });
   }
+  if (site) await endOnOtherBoards(site, key, !closedBy);
   return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...resolved] };
 }
 
@@ -1573,11 +1574,107 @@ export async function breakOwnerCheck(site, key, check, error) {
   return true;
 }
 
-// A comma list of deps, each an item that exists; "" is none.
+// A comma list of deps, each an item on this board that exists; "" is none.
 export async function depList(site, slug, deps) {
   const list = [...new Set(String(deps).split(',').map((d) => d.trim()).filter(Boolean))];
-  for (const d of list) await loadItem(site, depKey(slug, d));
+  for (const d of list) {
+    if (outside(d)) fail(`${d} is outside this board; only item set, item add and item triage --blocked-by take another board's task or a PR`);
+    await loadItem(site, depKey(slug, d));
+  }
   return list;
+}
+
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
+// A --blocked-by comma list for a card in item file slug (item, the card before this write, when it has one): each a
+// card on this board (depList), another board's task <route>:<file>/<id> that exists, or a PR, #<n> in the board's repo
+// or owner/repo#<n>, that gh reads. A dep the card already has is kept unread. "" is none.
+// → {list: the deps as stored, ended: {<dep>: {at, how}} for each outside dep that has already ended, kept ones included}
+export async function blockerList(site, slug, deps, item = null) {
+  const words = [...new Set(String(deps).split(',').map((d) => d.trim()).filter(Boolean))];
+  const kept = new Set(item?.deps || []);
+  const repo = () => loadItemFile(site, slug).then(({ itemFile }) => boardRepoOf(site, itemFile));
+  const list = [];
+  const ended = {};
+  for (const word of words) {
+    const dep = parseDep(word, slug, word.startsWith('#') ? await repo() : null);
+    if (!dep) fail(`--blocked-by takes <id>, <file>/<id>, <route>:<file>/<id>, #<n> or owner/repo#<n>, not "${word}"`);
+    if (dep.kind === 'card') { list.push(...await depList(site, slug, word)); continue; }
+    if (!list.includes(dep.name)) list.push(dep.name);
+    if (item?.deps_ended?.[dep.name]) ended[dep.name] = item.deps_ended[dep.name];
+    if (kept.has(dep.name)) continue;
+    const end = dep.kind === 'task' ? await taskEnd(site, dep) : await prEnd(dep);
+    if (end) ended[dep.name] = end;
+  }
+  return { list, ended };
+}
+function setBlockers(item, { list, ended }) {
+  if (list.length) item.deps = list; else delete item.deps;
+  if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;
+}
+// The outside deps item still waits on: those with no end recorded.
+const openOutside = (item) => (item.deps || []).filter((d) => outside(d) && !item.deps_ended?.[d]);
+
+// Another board's task {route, key, name} → its end when it has finished ({at, how: 'done' or 'closed'}), else null.
+async function taskEnd(site, dep) {
+  const other = path.join(sitesDir(), dep.route);
+  if (!existsSync(path.join(other, 'board.json'))) fail(`--blocked-by ${dep.name}: no board at route ${dep.route}`);
+  if (site && samePath(other, site)) fail(`--blocked-by ${dep.name} names this board; pass ${dep.key}`);
+  const card = await shownCard(other, dep.key).catch((e) => { if (e instanceof BoardError) fail(`--blocked-by ${dep.name}: ${e.message}`); throw e; });
+  if (!card.finished) return null;
+  const { item } = await loadItem(other, dep.key);
+  return { at: new Date().toISOString(), how: landedAt(item) ? 'done' : 'closed' };
+}
+// Whether a closed card landed: a land's commit or a merged PR.
+const landedAt = (item) => Boolean(item.landed_sha) || storedPRs(item).some((p) => p.merged_at);
+// A PR {repo, number, name} → its end when it has merged or closed ({at, how: 'merged' or 'closed'}), else null.
+async function prEnd(dep) {
+  if (!dep.repo) fail(`--blocked-by ${dep.name}: this board has no GitHub repo, so name the PR as owner/repo#${dep.number}`);
+  const read = await gh(['pr', 'view', String(dep.number), '--repo', dep.repo, '--json', 'state,mergedAt,closedAt']);
+  if (read.status !== 0) fail(`--blocked-by ${dep.name}: GitHub has no such PR, or gh couldn't read it (${read.stderr.trim().split('\n')[0]})`);
+  const view = JSON.parse(read.stdout);
+  if (view.state === 'MERGED') return { at: view.mergedAt || new Date().toISOString(), how: 'merged' };
+  if (view.state === 'CLOSED') return { at: view.closedAt || new Date().toISOString(), how: 'closed' };
+  return null;
+}
+
+// The line an outside dep's end writes on a card it unblocks, by how it ended.
+const END_LINES = { task: { done: 'unblocked-done', closed: 'unblocked-closed' }, pr: { merged: 'unblocked-merged', closed: 'unblocked-pr-closed' } };
+
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
+// Outside dep name ended {how}: card key on the board at site records it in deps_ended, once. If nothing blocks the
+// card then, a line names how it ended and its block ends (blockEnded); one that closed without landing or merging
+// leaves the check that the task still applies. → whether this call recorded it
+export async function endOutsideDep(site, key, name, how) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  if (!(item.deps || []).includes(name) || item.deps_ended?.[name]) return false;
+  const was = await shownCard(site, key);
+  item.deps_ended = { ...item.deps_ended, [name]: { at: new Date().toISOString(), how } };
+  await writeJSON(source.file, itemFile);
+  const now = await shownCard(site, key);
+  if (was.blocked && !now.blocked && !now.finished) {
+    const kind = parseDep(name, parseKey(key).file).kind;
+    const { line } = await appendStatus(site, key, END_LINES[kind][how], { card: name });
+    await blockEnded(site, key, line.ts, { closedBy: how === 'closed' ? name : null });
+  }
+  return true;
+}
+
+// Card key on the board at site closed, landed or not: each open card on another board waiting on it as
+// <route>:<key> records its end (endOutsideDep). A waves board shares its item files, so each file is read once.
+async function endOnOtherBoards(site, key, landed) {
+  const name = `${path.basename(site)}:${key}`;
+  const seen = new Set();
+  for (const route of await fs.readdir(sitesDir()).catch(() => [])) {
+    const other = path.join(sitesDir(), route);
+    if (samePath(other, site) || !existsSync(path.join(other, 'board.json'))) continue;
+    for (const s of await itemSources(other)) {
+      if (seen.has(s.file)) continue;
+      seen.add(s.file);
+      for (const it of (await readJSON(s.file, null))?.items || []) {
+        if (it.lane !== 'done' && (it.deps || []).includes(name)) await endOutsideDep(other, `${s.slug}/${it.id}`, name, landed ? 'done' : 'closed');
+      }
+    }
+  }
 }
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
@@ -1750,7 +1847,7 @@ export async function linkedWith(site, key) {
   for (const entry of await itemSources(site)) {
     for (const it of (await readJSON(entry.file, null))?.items || []) {
       const own = `${entry.slug}/${it.id}`;
-      const out = [it.parent, ...it.related || [], ...it.deps || []].filter(Boolean).map((r) => depKey(entry.slug, r));
+      const out = [...[it.parent, ...it.related || []].filter(Boolean).map((r) => depKey(entry.slug, r)), ...depCards(entry.slug, it.deps)];
       if (own === key) out.forEach((k) => linked.add(k));
       else if (out.includes(key)) linked.add(own);
     }
@@ -2130,9 +2227,9 @@ export async function blockLines(site, added, blocked, deps, options) {
       await appendCommand(site, target, { command: 'blocked-by', card: added });
     }
   }
-  for (const other of site ? deps : []) {
-    await appendCommand(site, added, { command: 'blocked-by', card: depKey(slug, other) });
-    await appendCommand(site, depKey(slug, other), { command: 'unblocks', card: added });
+  for (const other of site ? depCards(slug, deps) : []) {
+    await appendCommand(site, added, { command: 'blocked-by', card: other });
+    await appendCommand(site, other, { command: 'unblocks', card: added });
   }
 }
 
@@ -2191,13 +2288,13 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   if (notesFrom !== undefined && !body.trim()) fail(`--notes-from ${notesFrom} is empty`);
   const seed = notesFrom !== undefined ? body : `# ${item.title}\n${body && `\n${body}\n`}`;
   setBuildChoice(item, { size, model });
-  if (deps !== undefined) item.deps = await depList(site, slug, deps);
+  if (deps !== undefined) setBlockers(item, await blockerList(site, slug, deps));
   // before: each task listed gains the new one as a dep in the same write; checked before anything is written.
   const blocked = before === undefined ? [] : await depList(site, slug, before);
   if (hold) setHold(item, hold);
   if (hold && ask && phase === undefined) item.filed_held = true;
   if (relate !== undefined) item.related = await relatedKeys(site, key, relate, '--relate');
-  const linked = [item.parent, ...item.related || [], ...[...item.deps || [], ...blocked].map((d) => depKey(slug, d))];
+  const linked = [item.parent, ...item.related || [], ...depCards(slug, [...item.deps || [], ...blocked])];
   if (filed) await refuseUnlinked(site, 'the new task', `${item.title}\n${body}`, linked);
   const writeReply = await replyFirst(site, linked.filter(Boolean), replyOn);
   if (ask) item.from_ask = ask;

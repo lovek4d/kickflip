@@ -16,7 +16,9 @@
 // opened by hand on a card's branch is linked to the card (linkHandPRs,
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md). A board that pulls in issues also lists its
 // repo's open issues there, and each that no task names is filed on it (issue-pull.mjs,
-// docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md).
+// docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md). The query also reads each PR a card is
+// blocked by, and one that merged or closed unblocks it (endDepPRs,
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -24,7 +26,7 @@ import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
-import { appendMessage, appendStatus, setItem, mergeCard, shownCard, queuePRComment } from '../board/cards.mjs';
+import { appendMessage, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../board/tickets.mjs';
@@ -112,7 +114,7 @@ export async function checkGitHub({ every, manifest }) {
   state.threaded ||= {};
   const boards = listBoards(manifest);
   const failed = [];
-  const distinct = [...new Map(boards.flatMap((b) => b.prs).map((p) => [prKey(p), { repo: p.repo, pr: p.pr }])).values()];
+  const distinct = [...new Map([...boards.flatMap((b) => b.prs), ...boards.flatMap((b) => b.depPRs)].map((p) => [prKey(p), { repo: p.repo, pr: p.pr }])).values()];
   const repos = [...new Set(boards.flatMap(repoList))];
   const issueRepos = [...new Set(boards.map(listedRepo).filter(Boolean))];
   let query = null;
@@ -162,6 +164,7 @@ export async function checkGitHub({ every, manifest }) {
     fetched[request] = next;
     if (!summaries.has(prKey(p))) summaries.set(prKey(p), next);
   }
+  if (query) await endDepPRs(boards, raw, failed);
   const events = [];
   const checked = [];
   const undelivered = new Set();
@@ -229,6 +232,20 @@ export async function checkGitHub({ every, manifest }) {
   saveJSON(githubStateFile(), state);
   const tickets = await followPRs(ticketCards(boards, fetched, fetchKey));
   return { at, watched: prs.size, failed, changes, events, checked, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };
+}
+
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR a card is blocked by (boards.mjs
+// depPRsOf) that has merged or closed ends on the card (board/cards.mjs endOutsideDep), which unblocks it with a line
+// once nothing else blocks it.
+async function endDepPRs(boards, raw, failed) {
+  for (const board of boards) {
+    for (const p of board.depPRs) {
+      const state = raw.get(prKey(p))?.view?.state;
+      if (!PR_ENDED.includes(state)) continue;
+      try { await endOutsideDep(board.dir, `${p.file}/${p.id}`, p.dep, state === 'MERGED' ? 'merged' : 'closed'); }
+      catch (err) { failed.push(`${board.route}: could not record ${p.dep} ${state === 'MERGED' ? 'merged' : 'closed'} on ${p.file}/${p.id} (${err.message})`); }
+    }
+  }
 }
 
 const repoList = (board) => (board.github ? [board.github] : [...new Set(board.files.map((w) => w.itemFile.repo).filter(Boolean))]);

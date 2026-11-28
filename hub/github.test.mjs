@@ -288,6 +288,27 @@ test('a merged PR closes its card as merged, frees the card waiting on it and st
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR #51.']);
 });
 
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
+test('the poll reads the PRs a card is blocked by: a merge or a close unblocks it with its line, once, and an open one holds it', async () => {
+  const board = fileBoard('pr-deps', { slug: 'p' }, [{ id: 'A1', lane: 'review', deps: ['o/r#60'] }, { id: 'A2', lane: 'review', deps: ['x/y#61'] }, { id: 'A3', lane: 'review', deps: ['o/r#62'] }]);
+  writePR(home, 60, prView({ state: 'MERGED' }));
+  writePR(home, 'x/y#61', prView({ state: 'CLOSED' }));
+  writePR(home, 62, prView());
+  const fetches = queried(home).length;
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(queried(home).slice(fetches).flat().sort(), ['o/r#60', 'o/r#62', 'x/y#61']);
+  assert.deepEqual(board.thread('p/A1').map((l) => l.text), ['Unblocked: o/r#60 merged']);
+  assert.deepEqual(board.thread('p/A2').map((l) => l.text), ['Unblocked: x/y#61 closed without merging']);
+  assert.deepEqual(board.thread('p/A3'), []);
+  const [a1, a2, a3] = board.wave().items;
+  assert.deepEqual([a1.deps_ended['o/r#60'].how, a2.deps_ended['x/y#61'].how, a2.unblock_check, a3.deps_ended], ['merged', 'closed', 'x/y#61', undefined]);
+  assert.deepEqual(board.events().filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key), ['p/A1', 'p/A2']);
+  const again = queried(home).length;
+  await board.poll();
+  assert.deepEqual(queried(home).slice(again).flat(), ['o/r#62'], 'an ended dep leaves the poll');
+  assert.deepEqual(board.thread('p/A1').map((l) => l.text), ['Unblocked: o/r#60 merged']);
+});
+
 test('a card whose only PR closed unmerged moves to Done with a Closed line, and wakes no merge', async () => {
   const board = fileBoard('closes', { slug: 'x' }, [{ id: 'A1', lane: 'review', pr: 52 }]);
   writePR(home, 52, prView({ state: 'CLOSED' }));

@@ -294,7 +294,10 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
          [--size small|large] [--model opus|sonnet]      what builder pick reads while the hub's Claude model is
                                                          Auto: a small task gets Claude Sonnet, any other Opus, and
                                                          --model wins over --size; "" clears either
-         [--blocked-by <id>,<file>/<id>]                 replaces its Blocked by list; --blocked-by "" clears it
+         [--blocked-by <id>,<file>/<id>]                 replaces its Blocked by list; --blocked-by "" clears it.
+                                                         Also another board's task, <route>:<file>/<id>, which
+                                                         its close unblocks, or a PR, #<n> in the board's repo or
+                                                         owner/repo#<n>, which its merge or close unblocks
          [--blocked-until "<condition>"]                 blocks it until a condition an agent can check, which
                                                          the orchestrator checks on its passes over the tasks;
                                                          --blocked-until "" clears it, which threads and emits
@@ -356,7 +359,8 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
                                                          imported ticket, which are the owner's. Its title and
                                                          notes must link each task they name (T-<n>, GH-<n>,
                                                          #<ticket>, <file>/<id>; not inside "quotes"), by any link
-         [--blocked-by <id>,<file>/<id>]                 the tasks it waits on: its Blocked by
+         [--blocked-by <id>,<file>/<id>]                 the tasks it waits on: its Blocked by, which may name
+                                                         <route>:<file>/<id>, #<n> or owner/repo#<n> as item set's
          [--blocks <id>,<file>/<id>]                     the tasks that wait on it, each gaining it as Blocked by
          [--pick-up-at <time> | --blocked]               blocks it until then, or until unblocked, as item set's
          [--size small|large] [--model opus|sonnet]      as item set's

@@ -4,6 +4,7 @@
 // not-listening push. So a board over the waves and a board over its own file get every link the same way, and a
 // new feature can't forget one kind. linksOf says whether each link reaches a board, for its Hub links sheet.
 // A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since}],
+// depPRs: the PRs its open cards are blocked by (depPRsOf),
 // githubLogin: board.json github_login or null, reviewers: [name], reviewerLogins: {login: name}, owner, watch,
 // filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
 // monitor.json opt-in; a card showing a PR is the opt-in.
@@ -26,6 +27,7 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { githubFromOrigin } from './repos.mjs';
 import { prLinks, reviewLinks, topicItems } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
+import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { appendEvent as appendBoardEvent } from '../board/files.mjs';
 
@@ -158,6 +160,15 @@ export function prsOf(files, github) {
     .flatMap((it) => cardPRs(it, github || itemFile.repo).filter((p) => !p.merged_at).map((p) => ({ file: slug, id: it.id, pr: p.number, repo: p.repo, since: it.gh_since || NO_SINCE }))));
 }
 
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
+// [{slug, itemFile}] → every PR an unfinished card is blocked by whose end the card hasn't recorded: [{file, id, pr, repo, dep}],
+// dep being the card's deps entry, owner/repo#<n>.
+export function depPRsOf(files) {
+  return files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done')
+    .flatMap((it) => (it.deps || []).map((d) => parseDep(d, slug)).filter((d) => d?.kind === 'pr' && d.repo && !it.deps_ended?.[d.name])
+      .map((d) => ({ file: slug, id: it.id, pr: d.number, repo: d.repo, dep: d.name }))));
+}
+
 // defaults: Hub settings' Board defaults, which a board.json key overrides (board/settings.mjs settingsOf).
 function boardOf(route, s, defaults = readBoardDefaults()) {
   const cfg = readJSON(path.join(s.dir, 'board.json'), {});
@@ -166,7 +177,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
   const files = filesOf(s.dir, cfg, kind);
   const github = s.github;
   return {
-    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), ...(kickflipHeld(cfg) ? { scripts: 'kickflip' } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
+    route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), ...(kickflipHeld(cfg) ? { scripts: 'kickflip' } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (hub/issue-pull.mjs)
     pullIssues: auto('pull_issues'), pullSince: typeof cfg.pull_issues_since === 'string' && Date.parse(cfg.pull_issues_since) ? cfg.pull_issues_since : null,
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,

@@ -220,6 +220,14 @@ if (args.length === 4 && args[0] === 'api' && /^repos\\/[^/]+\\/[^/]+\\/compare\
   try { console.log(fs.readFileSync(path.join(dir, 'merge-base', n), 'utf8')); } catch { fail(); }
   process.exit(0);
 }
+// gh pr view <n> --repo <repo> --json state,mergedAt,closedAt: whether a PR a card is blocked by has ended (board/cards.mjs
+// blockerList); no fixture is no such PR.
+if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--json' && args[6] === 'state,mergedAt,closedAt') {
+  let own = null;
+  try { own = JSON.parse(fs.readFileSync(fixture('pr', args[4], args[2]), 'utf8')); } catch { fail(); }
+  console.log(JSON.stringify({ state: own.state, mergedAt: own.mergedAt ?? null, closedAt: own.closedAt ?? null }));
+  process.exit(0);
+}
 // gh pr view <n> --repo <repo> --json headRefOid: the PR fixture's head.
 if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--json' && args[6] === 'headRefOid') {
   let own = null;
