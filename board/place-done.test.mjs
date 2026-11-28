@@ -11,3 +11,11 @@ test("a move to Done drops the briefs the card still owes and keeps the written 
   placeIn(owing, 'done');
   assert.equal(owing.briefs, undefined);
 });
+
+test('a move to Done keeps the reopen it clears as last_reopened_at, the bound of the next close', () => {
+  const item = { lane: 'review', reopened_at: '2026-12-01T10:10:00.000Z' };
+  placeIn(item, 'done', '2026-12-01T10:20:00.000Z');
+  assert.deepEqual([item.last_reopened_at, item.reopened_at, item.closed_at], ['2026-12-01T10:10:00.000Z', undefined, '2026-12-01T10:20:00.000Z']);
+  placeIn(item, 'done', '2026-12-01T10:30:00.000Z');
+  assert.equal(item.last_reopened_at, '2026-12-01T10:10:00.000Z', 'a repeat move to Done keeps it');
+});

@@ -657,7 +657,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;
-  if (to === 'done') { item.closed_at = now; delete item.reopened_at; dropOwed(item); }
+  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; dropOwed(item); }
   else if (from === 'done') item.reopened_at = now;
   return from;
 }

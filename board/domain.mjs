@@ -271,6 +271,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const storedLane = it.lane || null;
   // docs/adr/2026-11-02-0009-the-board-applies-the-owners-hold-resume-and-done-at-once.md
   const tappedDone = Boolean(closedAt) && String(closedAt) > String(it.lane_at || '');
+  const lastReopened = it.reopened_at ?? it.last_reopened_at;
   if (tappedDone) it = { ...it, lane: 'done', closed_at: closedAt, reopened_at: undefined };
   // When the card last closed: its move to Done (the owner's Done until the board applies it), or its PRs' merge.
   const closed = [it.closed_at, ...prs.flatMap((p) => [p.merged_at, p.gh?.mergedAt])].filter(Boolean).map(String).sort().pop() || null;
@@ -453,9 +454,17 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     turn: lane === 'todo' && it.phase === 'discussing' ? (said.some((m) => m.state === 'waiting' || m.state === 'working') ? 'claude' : 'owner') : undefined,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
-    waitFacts: waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: doneAt }),
+    waitFacts: waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened) }),
   };
 }
+
+// docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
+// Closes from this time on leave an unanswered message waiting; an earlier close keeps answering every message before it.
+export const CLOSE_KEEPS_WAITS_FROM = '2026-11-29T00:00:00.000Z';
+// The time before which a card's closing answers its messages: a close from CLOSE_KEEPS_WAITS_FROM on answers those from
+// before the card's previous close (its last reopen, its stored last_reopened_at once Done again, none if never reopened);
+// an earlier close answers every message before it.
+export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(closedAt) >= CLOSE_KEEPS_WAITS_FROM ? String(reopenedAt || '') : String(closedAt));
 
 // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md
 // Whether thread line m is the orchestrator's word on its card: any line written as claude, its status lines (moves,
@@ -1511,7 +1520,7 @@ export function buildBoard(snapshot) {
       const askKeys = new Set(askIds.map((id) => `ask:${id}`));
       const lines = [...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])];
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
-      const clearedAt = [it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop() || '';
+      const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
       const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };
       const msgs = threadOf(key, thread);
       threadViews[key] = threadOf(key, { ...thread, agents: routeRecord(records, it.id) || {} });
@@ -1736,7 +1745,7 @@ export function buildBoard(snapshot) {
     const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).sort().pop();
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && it.waitFacts.ownerWord) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: it.workingSince })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: it.workingSince })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one.

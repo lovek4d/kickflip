@@ -111,3 +111,28 @@ test('limbo goes only on a card nothing else waits on: not beside an investigate
     assert.deepEqual(waits({ items: [card()], agents: { A1: { [kind]: { kind, started: at(58) } } } }), [], `a ${kind} agent running`);
   }
 });
+
+// docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
+test("a close from the cutoff on leaves an unanswered message since the card's previous close waiting; an earlier close and an older message stay quiet", () => {
+  const late = (minute) => `2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const lateSaid = (minute) => ({ ...said(minute), ts: late(minute) });
+  const lateLine = (minute) => ({ ts: late(minute), who: 'claude', text: 'On it.' });
+  const closedNew = card({ lane: 'done', closed_at: late(6) });
+  const since = (items, events, threads = {}) => waits({ items, events, threads }).map((w) => [w[1], w[2]]);
+  // A new Done tap: a message sent before it, never answered, still waits.
+  assert.deepEqual(since([closedNew], [lateSaid(5)]), [['reply', late(5)]]);
+  assert.deepEqual(since([closedNew], [lateSaid(5)], { 'w/A1': [lateLine(8)] }), [], 'a line after the close answers it');
+  assert.deepEqual(since([closedNew], [{ ...lateSaid(5), reply: { at: late(7), md: 'Done.' } }]), [], 'a reply');
+  // A merge is the same close.
+  assert.deepEqual(since([card({ lane: 'done', prs: [{ repo: 'o/r', number: 1, merged_at: late(6) }] })], [lateSaid(5)]).map((w) => w[0]), ['reply'], 'a merge');
+  // One sent before the card's previous close (its last reopen) stays quiet; one sent after it waits.
+  const reopened = card({ lane: 'done', closed_at: late(20), last_reopened_at: late(10) });
+  assert.deepEqual(since([reopened], [lateSaid(5), lateSaid(12)]), [['reply', late(12)]]);
+  // A tapped Done not yet applied bounds to the reopen it replaces.
+  const tapped = card({ lane: 'review', reopened_at: late(10), lane_at: late(10) });
+  const tap = { id: 'c1', ts: late(20), kind: 'card-done', data: { key: 'w/A1' }, reply: null };
+  assert.deepEqual(since([tapped], [lateSaid(5), lateSaid(12), tap]), [['reply', late(12)]], 'a tapped Done');
+  // An old close keeps answering every message before it.
+  assert.deepEqual(since([card({ lane: 'done', closed_at: at(6) })], [said(5)]), []);
+  assert.deepEqual(since([card({ lane: 'done', closed_at: at(6) })], [said(7)]).map((w) => w[0]), ['reply'], 'one after it waits');
+});

@@ -56,3 +56,12 @@ test('a Slack message in the thread reads waiting, or thinking once picked up, u
   const board = { id: 'm7', ts: at(7), kind: 'item-message', data: { key: 'w/A1', text: 'Hold off' }, reply: null };
   assert.equal(stateOf({ items: [card()], events: [ask, board], threads: { 'w/A1': [line(8)] } }, 'm7'), 'answered');
 });
+
+// docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
+test('a Slack message owed its reply still waits after a close from the cutoff on, and an earlier close ends it', () => {
+  const late = (minute) => `2026-12-01T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const lateCopied = { ...copied(5), ts: late(5) };
+  assert.deepEqual(kinds({ items: [card({ lane: 'done', phase: 'closed', closed_at: late(9) })], events: [lateCopied] }), [['slack', late(5)]]);
+  assert.deepEqual(kinds({ items: [card({ lane: 'done', phase: 'closed', closed_at: late(9) })], events: [{ ...lateCopied, reply: { at: late(10), md: 'Posted.' } }] }), []);
+  assert.deepEqual(kinds({ items: [card({ lane: 'done', phase: 'closed', closed_at: at(9) })], events: [ask, copied(5)] }), []);
+});
