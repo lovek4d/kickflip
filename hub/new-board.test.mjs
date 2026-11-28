@@ -130,6 +130,20 @@ test('concurrent boards share one clone without switching its branch and need no
   assert.equal(cloneCalls.length - before, 1);
 });
 
+test("New board refuses a repo whose clone is a board's folder worked in place, as init --fork's Kickflip Hub checkout is, and clones nothing", async () => {
+  const checkout = path.join(base, 'alice', 'kickflip');
+  for (const manifest of [
+    { sites: { 'kickflip-hub': { ...board, title: 'Kickflip Hub', local: true, github: 'alice/kickflip', owner: { repo: checkout } } } },
+    { sites: {}, closed: { 'kickflip-hub': { site: { ...board, local: true, owner: { repo: checkout } } } } },
+  ]) {
+    saveJSON(manifestFile, manifest);
+    const { calls, run } = claude();
+    const before = cloneCalls.length;
+    await assert.rejects(requestBoard(input('Kickflip', 'Alice/kickflip'), { run, live, repos }), { status: 409, message: 'Already /kickflip-hub’s repo.' });
+    assert.deepEqual([cloneCalls.length - before, calls.length, readManifest().starting], [0, 0, undefined]);
+  }
+});
+
 test("New board asks no model: its orchestrator starts on Hub settings' Orchestrators and records none", async () => {
   saveJSON(manifestFile, { sites: {} });
   const { calls, run } = claude();

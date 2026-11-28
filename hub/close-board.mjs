@@ -138,7 +138,8 @@ async function boardWork(route, entry) {
 // it, and last its closed entry, so a delete that fails part way can be run again. It refuses, changing nothing, while a
 // builder worktree holds uncommitted work or a builder branch holds commits on neither base nor a remote branch, naming
 // each, and for a site folder outside the hub's sites folder. The owner's
-// own repo, and GitHub, are never touched.
+// own repo, a folder the board worked in place (`local`, as a join or init --fork's checkout makes) even under the
+// clone home, and GitHub, are never touched.
 export async function deleteClosedBoard(route) {
   checkRoute(route);
   return withSessionLock(route, () => withManifestLock(async () => {
@@ -169,7 +170,7 @@ export async function deleteClosedBoard(route) {
     const clone = entry.site.owner?.repo;
     const others = [...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([r, e]) => [r, e?.site]), ...Object.entries(manifest.starting || {}).map(([r, s]) => [r, { owner: { repo: s?.repo } }])]
       .filter(([other]) => other !== route).map(([, site]) => site?.owner?.repo && real(site.owner.repo)).filter(Boolean);
-    const cloneRemoved = Boolean(clone && isClone(clone) && !others.includes(real(clone)));
+    const cloneRemoved = Boolean(clone && entry.site.local !== true && isClone(clone) && !others.includes(real(clone)));
     if (cloneRemoved) await fs.promises.rm(clone, { recursive: true, force: true });
     delete manifest.closed[route];
     if (!Object.keys(manifest.closed).length) delete manifest.closed;

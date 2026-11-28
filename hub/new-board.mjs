@@ -45,6 +45,12 @@ export function repoInput(input) {
   return input.github !== undefined ? { github: validateGithub(input.github) } : { remote: validateRemote(input.remote).remote };
 }
 
+// A board working in its folder in place, as `kickflip join` and a New board on a folder make: a New board's clone
+// there would be reset to origin on every poll, under that board's work. The Kickflip Hub board on the checkout
+// `kickflip init --fork` makes in the clone home is one (../bin/fork.mjs).
+const worksInPlace = (manifest, route) => routeRecord(manifest.sites, route)?.local === true || routeRecord(manifest.starting, route)?.folder === true
+  || routeRecord(manifest.closed, route)?.site?.local === true;
+
 const taken = (manifest, route) => Object.hasOwn(manifest.sites || {}, route) || Object.hasOwn(manifest.starting || {}, route) || Object.hasOwn(manifest.closed || {}, route);
 const TAKEN = 'That board route already exists. Reopen it from Closed boards if it is closed.';
 
@@ -167,8 +173,8 @@ export async function requestBoard(input, { run, live, repos = repoService(), ch
   await withManifestLock(async () => {
     const manifest = readManifest();
     if (taken(manifest, route)) refuse(TAKEN);
-    const other = board.folder && boardOnFolder(repo, manifest);
-    if (other) refuse(`Already /${other}’s repo.`, 409);
+    const other = boardOnFolder(repo, manifest);
+    if (other && (board.folder || worksInPlace(manifest, other))) refuse(`Already /${other}’s repo.`, 409);
     manifest.starting = { ...manifest.starting, [route]: startingRecord({ ...board, repo, tickets }, repos) };
     await writeManifest(manifest);
   });

@@ -39,3 +39,22 @@ test('the release script bumps the version and commits "chore(release): X.Y.Z" l
   assert.deepEqual([shown('package.json').version, shown('package-lock.json').version], ['0.2.0', '0.2.0']);
   fs.rmSync(repo, { recursive: true, force: true });
 });
+
+test("the release script refuses on a fork's checkout and changes nothing", () => {
+  const repo = tempDir('release-fork-');
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+  git('remote', 'add', 'origin', 'https://github.com/someone/kickflip.git');
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '0.1.0' }, null, 2) + '\n');
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'chore(release): 0.1.0');
+  git('tag', 'v0.1.0');
+  const r = spawnSync(process.execPath, [script, '0.2.0', '--ref', '#9'], { cwd: repo, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "this checkout's origin is someone/kickflip, a fork: only lovek4d/kickflip releases kickflip\n");
+  assert.equal(git('log', '-1', '--format=%s'), 'chore(release): 0.1.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).version, '0.1.0');
+  fs.rmSync(repo, { recursive: true, force: true });
+});

@@ -136,13 +136,17 @@
 //   kickflip restart [route]
 //               restarts the site at that route; with no route, restarts the hub through its service
 //   kickflip logs <route> [--lines <n>]
-//   kickflip init [--dry-run] | uninstall
+//   kickflip init [--dry-run | --fork] | uninstall
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin
 //               and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
 //               and, while the tailnet is on (`tailnet`), maps Tailscale / to the hub. Off, it leaves Tailscale alone.
 //               Conflicting skill links and real paths are refused. A dangling status-line link can be replaced.
 //               --dry-run prints what init would move, link and start, and changes nothing.
+//               --fork (./fork.mjs) forks lovek4d/kickflip under gh's login, or keeps that login's fork (upstream's
+//               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,
+//               npm links it over the global install, runs init from it, then joins it as the background board
+//               Kickflip Hub. A rerun keeps the fork, the checkout and the board.
 //               uninstall stops the hub and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports;
 //               Claude settings and skill links are kept
@@ -224,7 +228,8 @@ import { isBoardSite, writeManifest } from '../hub/boards.mjs';
 import { joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.mjs';
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
-import { uninstallStatusLine, nodeBin, watcherCommand } from './install.mjs';
+import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
+import { initFork } from './fork.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
@@ -246,7 +251,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'silent' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'silent' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -1039,8 +1044,13 @@ const commands = {
   },
 
   async init() {
-    args.fix = true;
-    await commands.doctor();
+    if (!args.fork) {
+      args.fix = true;
+      return commands.doctor();
+    }
+    if (args['dry-run']) fail('init --fork takes no --dry-run', 2);
+    const boardOn = (dir) => Object.entries(readManifest().sites).find(([, s]) => isBoardSite(s) && s.owner?.repo && realPath(s.owner.repo) === realPath(dir))?.[0] ?? null;
+    try { initFork({ prefix: installPrefix(), node: nodeBin(), boardOn, log: out }); } catch (e) { fail(e.message); }
   },
 
   async update() {

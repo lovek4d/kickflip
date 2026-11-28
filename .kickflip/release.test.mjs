@@ -57,3 +57,20 @@ test("kickflip's .kickflip/release checks package.json's version and that v<vers
   assert.equal(usage.status, 2);
   assert.equal(usage.stderr, 'usage: .kickflip/release check|ship <version> <commit>\n');
 });
+
+test("kickflip's .kickflip/release check refuses on a fork's checkout, so the fork's board lands no release", () => {
+  const repo = tempDir('kickflip-release-fork-');
+  const git = (...args) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  git('init', '--quiet', '-b', 'main');
+  git('remote', 'add', 'origin', 'git@github.com:someone/kickflip.git');
+  fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '0.1.0' }) + '\n');
+  git('add', '-A');
+  git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'chore(release): 0.1.0');
+  const r = spawnSync(script, ['check', '0.1.0', git('rev-parse', 'HEAD')], { cwd: repo, encoding: 'utf8' });
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "this checkout's origin is someone/kickflip, a fork: only lovek4d/kickflip releases kickflip\n");
+});

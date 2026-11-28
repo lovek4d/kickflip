@@ -2,10 +2,11 @@
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
 // Kickflip's release, run by land (board/release.mjs) from a checkout of this repo:
 // - `check <version> <commit>` refuses unless package.json at commit reads version and tag v<version> is on neither
-//   this checkout nor origin;
+//   this checkout nor origin, and refuses on a fork's checkout (../bin/fork.mjs releaseRefusal);
 // - `ship <version> <commit>` tags commit v<version> and pushes the tag to origin, whose v* tag publishes kickflip to
 //   npm (.github/workflows/release.yml). A tag a failed push left on commit is reused.
 import { spawnSync } from 'node:child_process';
+import { releaseRefusal } from '../bin/fork.mjs';
 
 const [verb, version, commit] = process.argv.slice(2);
 const tag = `v${version}`;
@@ -22,6 +23,8 @@ function refuse(message, code = 1) {
 if (!['check', 'ship'].includes(verb) || !version || !commit) refuse('usage: .kickflip/release check|ship <version> <commit>', 2);
 
 if (verb === 'check') {
+  const fork = releaseRefusal();
+  if (fork) refuse(fork);
   let found = null;
   try { found = JSON.parse(git('show', `${commit}:package.json`).out).version ?? null; } catch {}
   if (found !== version) refuse(`package.json's version at ${commit} is ${found ?? 'missing'}, not ${version}; bump it with node scripts/release.mjs ${version} --ref <ref>`);

@@ -345,6 +345,17 @@ test('a delete removes the closed entry, the site folder, the builder and protot
   assert.deepEqual([exists(dir), exists(tree), exists(base), exists(clone)], [false, false, false, false]);
 });
 
+test("a delete keeps the folder of a board that worked in place in the clone home, as init --fork's Kickflip Hub checkout", async () => {
+  const checkout = gitRepo(path.join(reposDir(), 'alice', 'kickflip'));
+  const { dir } = await closedWithWork(checkout);
+  const manifest = readManifest();
+  manifest.closed.shop.site.local = true;
+  saveJSON(web('manifest.json'), manifest);
+  const out = await deleteClosedBoard('shop');
+  assert.equal(out.cloneRemoved, false);
+  assert.deepEqual([exists(dir), exists(checkout)], [false, true]);
+});
+
 test('a delete keeps the owner’s own repo and a clone another board uses, taking only this board’s worktrees and branches from it', async () => {
   for (const [shared, other] of [[path.join(home, 'own repo'), null], [path.join(reposDir(), 'o', 'shared'), 'open'], [path.join(reposDir(), 'o', 'shared2'), 'closed']]) {
     const repo = gitRepo(shared);
