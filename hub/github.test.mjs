@@ -125,10 +125,10 @@ test('the poll remembers head changes without waking either kind of board until 
   result(7, 'newer', { pending: 0 });
   await poll();
   assert.deepEqual(events(waveDir).at(-1).data.prs, [
-    { file: 'w', id: 'A1', pr: 7, changes: ['ci'] }, { file: 'w', id: 'A2', pr: 7, changes: ['ci'] },
+    { file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }, { file: 'w', id: 'A2', pr: 7, repo: 'o/r', changes: ['ci'] },
   ]);
   assert.deepEqual(events(fileDir).at(-1).data.prs, [
-    { file: 'own', id: 'S1', pr: 7, changes: ['ci'] }, { file: 'own', id: 'S2', pr: 7, changes: ['ci'] },
+    { file: 'own', id: 'S1', pr: 7, repo: 'o/r', changes: ['ci'] }, { file: 'own', id: 'S2', pr: 7, repo: 'o/r', changes: ['ci'] },
   ]);
 });
 
@@ -154,13 +154,13 @@ test('the poll retries a failed CI delivery without repeating it on another boar
   assert.deepEqual(first.events.map((e) => e.route), ['other']);
   const otherEvents = path.join(otherDir, 'data/events.jsonl');
   const delivered = fs.readFileSync(otherEvents, 'utf8');
-  assert.deepEqual(JSON.parse(delivered).data.prs, [{ file: 'w', id: 'A1', pr: 7, changes: ['ci'] }]);
+  assert.deepEqual(JSON.parse(delivered).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'abc1234567');
   fs.rmdirSync(blocked);
   const retried = await poll();
   assert.deepEqual(retried.failed, []);
   assert.deepEqual(retried.events.map((e) => e.route), ['install']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(blocked, 'utf8')).data.prs, [{ file: 'w', id: 'A1', pr: 7, changes: ['ci'] }]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(blocked, 'utf8')).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
   assert.equal(fs.readFileSync(otherEvents, 'utf8'), delivered);
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'new');
   assert.deepEqual((await poll()).events, []);
@@ -210,7 +210,7 @@ test("the poll writes each new owner and reviewer comment or review into its car
     { who: 'bea', text: 'Changes requested. Split the file.', link: 'https://github.com/o/r/pull/50', via: 'github' },
   ];
   assert.deepEqual(shown(), first);
-  assert.deepEqual(board.events().map((e) => e.data.prs), [[{ file: 'w', id: 'A1', pr: 50, changes: ['comments'] }]]);
+  assert.deepEqual(board.events().map((e) => e.data.prs), [[{ file: 'w', id: 'A1', pr: 50, repo: 'o/r', changes: ['comments'] }]]);
   await board.poll();
   assert.deepEqual(shown(), first);
   writeIssueComments(home, 50, [comment(2, 'owner', '2026-10-23T11:00:00Z', 'Please rename it.'), comment(11, 'owner', '2026-10-23T12:00:00Z', 'Thanks.')]);
@@ -278,7 +278,7 @@ test('a merged PR closes its card as merged, frees the card waiting on it and st
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR #51.']);
   assert.deepEqual(board.thread('m/A2').map((l) => l.text), ['Unblocked: A1 is done']);
   assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [
-    ['card-unblocked', { key: 'm/A2' }], ['github-change', { prs: [{ file: 'm', id: 'A1', pr: 51, changes: ['merged'] }] }],
+    ['card-unblocked', { key: 'm/A2' }], ['github-change', { prs: [{ file: 'm', id: 'A1', pr: 51, repo: 'o/r', changes: ['merged'] }] }],
   ]);
   const fetches = queried(home).length;
   const second = await board.poll();
@@ -399,7 +399,7 @@ test("the poll reads every PR on a card in its own repo, and closes the card onl
   assert.deepEqual(first.merged, []);
   assert.deepEqual(queried(home).at(-1), ['o/r#61', 'o/site#61', 'o/api#62']);
   assert.notEqual(board.wave().items[0].lane, 'done');
-  assert.deepEqual(board.events().map((e) => e.data), [{ prs: [{ file: 's', id: 'A1', pr: 61, changes: ['merged'] }] }]);
+  assert.deepEqual(board.events().map((e) => e.data), [{ prs: [{ file: 's', id: 'A1', pr: 61, repo: 'o/r', changes: ['merged'] }] }]);
   writePR(home, 'o/site#61', prView({ state: 'MERGED' }));
   writePR(home, 'o/api#62', prView({ state: 'CLOSED' }));
   const second = await board.poll();
@@ -697,7 +697,7 @@ test("the poll links an open same-repo PR whose head is a card's branch, once, a
   assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR #12 opened', 'Found PR #12 on branch me/hand/h1']);
   assert.deepEqual(board.thread('h/H5'), []);
   assert.deepEqual(board.events().map((e) => e.data.prs), [[
-    { file: 'h', id: 'H1', pr: 12, changes: ['linked'] }, { file: 'h', id: 'H2', pr: 13, changes: ['linked'] },
+    { file: 'h', id: 'H1', pr: 12, repo: 'o/r', changes: ['linked'] }, { file: 'h', id: 'H2', pr: 13, repo: 'o/r', changes: ['linked'] },
   ]]);
   assert.deepEqual(queried(home).at(-1), ['o/r#70']);
   await board.poll();

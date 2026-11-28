@@ -2552,6 +2552,14 @@ test("a bare #n opens the card it is the ticket of from any thread, else links o
   assert.deepEqual(anchors(ui.threadMessages(ticketed, ui.linkContext(hub, 'elig/A1'))).at(-1), ['https://github.com/o/r/pull/2988', '#2988', true]);
 });
 
+test("a bare #n on a card's own cross-repo PR links to that PR's repo, and one not on the card links to the card's repo", () => {
+  const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', linear: [], repo: 'o/r', prs: [{ repo: 'Ever-Cars/evercars-backend', number: 4750 }, { repo: 'o/r', number: 12 }] }];
+  const line = [{ ts: ago(1), who: 'claude', text: 'PR #4750, #12 and #99' }];
+  assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(items, 'w/A1'))), [
+    ['https://github.com/Ever-Cars/evercars-backend/pull/4750', '#4750', true], ['https://github.com/o/r/pull/12', '#12', true], ['https://github.com/o/r/pull/99', '#99', true],
+  ]);
+});
+
 test('a linked thread line still shows markup in its text as text', () => {
   const html = ui.threadMessages([{ ts: ago(1), who: 'love', text: '<b>INT-54</b> <img src=x>' }], ui.linkContext(boardItems, 'site/S54'));
   assert.doesNotMatch(html, /<b>|<img/);

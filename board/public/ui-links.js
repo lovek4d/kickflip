@@ -46,7 +46,10 @@
         if (team && prefix && !teams[team]) teams[team] = prefix;
       }
     }
-    return { refs, lanes, current, teams, repos, repo: items.find((i) => i.key === key)?.repo || null, base };
+    const item = items.find((i) => i.key === key);
+    // A bare #n that is one of the item's own PRs links to that PR's repo, which can differ from the item's.
+    const prRepos = Object.fromEntries((item?.prs || []).filter((p) => p.repo).map((p) => [`#${p.number}`, p.repo]));
+    return { refs, lanes, current, teams, repos, prRepos, repo: item?.repo || null, base };
   }
 
   const TOKEN = new RegExp([
@@ -116,7 +119,7 @@
       else if (name) {
         const repo = owner ? `${owner}/${name}` : record(ctx.repos, name);
         html += repo ? out(prUrl(repo, n), all) : escText(all);
-      } else if (bare) html += record(ctx.refs, all) ? cardLink(all, ctx) : ctx.repo && !colour(bare) ? out(prUrl(ctx.repo, bare), all) : escText(all);
+      } else if (bare) html += record(ctx.refs, all) ? cardLink(all, ctx) : record(ctx.prRepos, all) ? out(prUrl(ctx.prRepos[all], bare), all) : ctx.repo && !colour(bare) ? out(prUrl(ctx.repo, bare), all) : escText(all);
       else html += wordLink(word, ctx);
     }
     return html + escText(s.slice(at));

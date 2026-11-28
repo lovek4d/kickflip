@@ -191,7 +191,7 @@ export async function checkGitHub({ every, manifest }) {
     let accepted = true;
     if (changed.length || linked.get(board.route).length) {
       try {
-        const prs = [...changed.map(({ p, changes }) => ({ file: p.file, id: p.id, pr: p.pr, changes })), ...linked.get(board.route)];
+        const prs = [...changed.map(({ p, changes }) => ({ file: p.file, id: p.id, pr: p.pr, repo: p.repo, changes })), ...linked.get(board.route)];
         events.push({ route: board.route, id: await appendEvent(board, 'github-change', { prs }) });
       } catch (e) {
         failed.push(`${board.route}: could not add the github-change event (${e.message})`);
@@ -251,7 +251,7 @@ async function linkHandPRs(board, open, failed) {
       try {
         await setItem(board.dir, card, { pr });
         await appendStatus(board.dir, card, 'pr-found', { pr, branch });
-        out.push({ file: slug, id: item.id, pr, changes: ['linked'] });
+        out.push({ file: slug, id: item.id, pr, repo, changes: ['linked'] });
       } catch (err) { failed.push(`${board.route}: could not link PR #${pr} to ${card} (${err.message})`); }
     }
   }

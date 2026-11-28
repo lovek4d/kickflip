@@ -465,9 +465,9 @@ test("a GitHub change goes to every board showing that PR, and pushes alone neve
   writePR(home, 722, prView({ failing: ['build'] }));
   const r = await poll();
   assert.deepEqual(r.changes.map((c) => [c.pr, c.changes]).sort(), [[11, ['review']], [722, ['ci']]]);
-  assert.deepEqual(events('orch', 'github-change').map((e) => e.data.prs), [[{ file: 'w1', id: 'A1', pr: 11, changes: ['review'] }]]);
+  assert.deepEqual(events('orch', 'github-change').map((e) => e.data.prs), [[{ file: 'w1', id: 'A1', pr: 11, repo: 'o/r', changes: ['review'] }]]);
   assert.deepEqual(events('shop', 'github-change').map((e) => e.data.prs), [[
-    { file: 'shop', id: 'S1', pr: 722, changes: ['ci'] }, { file: 'shop', id: 'S2', pr: 11, changes: ['review'] },
+    { file: 'shop', id: 'S1', pr: 722, repo: 'o/r', changes: ['ci'] }, { file: 'shop', id: 'S2', pr: 11, repo: 'o/r', changes: ['review'] },
   ]]);
   assert.deepEqual(r.deaf.pushed, [], 'one push per outage');
   assert.equal(device.received.length, 1);
