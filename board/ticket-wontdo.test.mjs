@@ -36,3 +36,17 @@ test('a pulled task that landed a build keeps the usual assignee rule: an unassi
   assert.equal(calls.some((a) => a[1] === 'close'), false);
   assert.deepEqual(thread(), []);
 });
+
+test('a pulled Linear task closed Done with no build cancels its issue', async (t) => {
+  const { saveBoardSettings, world, linear, cli } = await ticketCli(t);
+  const { setItem } = await import('./cards.mjs');
+  await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
+  world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null };
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61'), 0);
+  const waveFile = site('audit', 'data', 'items.json');
+  const file = read(waveFile);
+  file.items.find((it) => it.id === 'ENG-61').ticket_pulled = true;
+  write(waveFile, file);
+  await setItem(site('audit'), 'audit/ENG-61', { done: true, force: true, text: 'Not doing this.' }, { linearFetch: linear.fetch });
+  assert.equal(world.issues['ENG-61'].state, 's-cancel');
+});

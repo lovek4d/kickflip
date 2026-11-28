@@ -129,6 +129,16 @@ if (args.length === 8 && args[0] === 'api' && args[2] === '-f' && args[4] === '-
   console.log(JSON.stringify({ html_url: 'https://github.com/' + args[1].slice('repos/'.length).replace('/pulls/', '/pull/').replace(/\\/reviews$/, '') + '#pullrequestreview-1' }));
   process.exit(0);
 }
+// gh api --paginate --slurp repos/<repo>/issues?state=open&per_page=100: writeIssues' issues as REST pages of 100.
+const openList = args[0] === 'api' && args.includes('--paginate') && args.includes('--slurp') ? /^repos\\/([^/]+)\\/([^/]+)\\/issues\\?state=open&per_page=100$/.exec(args.at(-1)) : null;
+if (openList) {
+  let nodes = [];
+  try { nodes = JSON.parse(fs.readFileSync(path.join(dir, 'issues', openList[1] + '__' + openList[2] + '.json'), 'utf8')); } catch {}
+  const pages = [];
+  for (let i = 0; i < nodes.length; i += 100) pages.push(nodes.slice(i, i + 100).map((n) => ({ number: n.number, title: n.title })));
+  console.log(JSON.stringify(pages));
+  process.exit(0);
+}
 // The hub's one GraphQL query (hub/pr-report.mjs fetchPRs), answered from the same fixtures as the REST calls: each
 // aliased PR from its pr, issue-comments, review-comments and reviews fixtures, the viewer from user.json and the rate
 // limit from rate.json. A PR without a fixture, or {fail: true}, comes back null with an error, as GitHub answers.

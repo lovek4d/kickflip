@@ -1,0 +1,8 @@
+# An issue closed on Linear closes its task, and GitHub's open issues are paged
+
+Follow-up to [the upstream close](2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md), which covered GitHub repos with 100 or fewer open issues.
+
+- **Linear.** On a board whose ticket source is Linear, the poll takes each open task whose ticket is `TEAM-n` of the source's team and compares it with the open issues of the source's project (`hub/linear.mjs openIssues`). A task the list misses is checked with Linear itself (`issueClosed`), since it may be open in another project of the team: only an issue that is completed or canceled, or that Linear no longer has, closes its task. The close is the GitHub one's: Done with the line "Issue ENG-n closed upstream, so this task closed" when no build has started it, else a thread line once. A board with no open task on a Linear issue, or a Hub without a working Linear key, asks Linear nothing.
+- **Won't-do.** A pulled task's won't-do Done already moves its Linear issue to the team's first canceled state; `board/ticket-wontdo.test.mjs` now covers it.
+- **Paged list.** The poll's GraphQL query still lists the newest 100 open issues with their total. When the total is more than that, the poll pages every open issue (`gh api --paginate`, `hub/pr-report.mjs openIssueNumbers`), pull requests left out, and compares against that, in place of closing nothing. A read that fails is reported as a poll failure and closes nothing.
+- **A Linear read that fails** is not a poll failure: the next poll retries it, and the ticket mover already reports a refused key in its own failures, apart from GitHub's.

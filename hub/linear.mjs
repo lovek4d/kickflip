@@ -107,6 +107,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
         return d.issue ? { identifier: d.issue.identifier, team: d.issue.team.key, assignee: d.issue.assignee?.id ?? null, state: d.issue.state } : null;
       } catch (e) { if (e.notFound) return null; throw e; }
     },
+    // Whether Linear has closed identifier (completed or canceled) or no longer has it.
+    async issueClosed(identifier) {
+      const issue = await this.issue(identifier);
+      return !issue || ['completed', 'canceled'].includes(issue.state.type);
+    },
     async commentIssue(identifier, body) {
       const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');

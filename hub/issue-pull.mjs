@@ -5,7 +5,7 @@
 // ISSUES_LISTED per repo. A board on Linear pulls the open issues of its Linear project the same way, read by the same
 // poll through Hub's Linear key (linear.mjs openIssues), filed as a discussing task keyed by the issue's identifier
 // (docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md).
-import { fetchPRs, ISSUES_LISTED } from './pr-report.mjs';
+import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from './pr-report.mjs';
 import { appendEvent, listBoards } from './boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream, namedTickets } from '../board/cards.mjs';
 import { ticketIn } from '../board/tickets.mjs';
@@ -21,31 +21,54 @@ export function issueRepo(board) {
 // The repo the poll lists issues of for board: issueRepo while its Pull in issues is on. → owner/name, or null
 export const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board));
 
-// The tasks of board still open whose ticket is an issue of its repo: [{key, ticket}].
-const openIssueTasks = (board) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
-  .filter((item) => item.lane !== 'done' && ticketIn({ source: 'github' }, item.ticket))
+// The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket}].
+const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
+  .filter((item) => item.lane !== 'done' && ticketIn(source, item.ticket))
   .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket })));
 // The repo the poll lists open issues of for board: pullRepo, else issueRepo while a task of the board is open on one of
 // its issues, to see it closed. → owner/name, or null
 export const listedRepo = (board) => pullRepo(board) || (issueRepo(board) && openIssueTasks(board).length ? issueRepo(board) : null);
 
 // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md
-// One poll's closing on board: each open task whose issue is not among the repo's open issues is closed Done when no
-// build has started it, else gets a thread line (cards.mjs issueClosedUpstream). The list is trusted only when it holds
-// every open issue of the repo. → the keys closed
-export async function closeGone(board, listed, failed) {
+// The tasks of board whose issue is no longer open: GitHub's by the repo's open issues, the poll's newest ISSUES_LISTED
+// when they are all of them, else every open issue paged; Linear's by asking Linear for each task the project's open
+// issues miss, since that one may be open in another project. → [{key, ticket}]
+async function goneTasks(board, listed) {
   const repo = listedRepo(board);
-  if (!repo || !listed[repo] || listed[repo].total > ISSUES_LISTED) return [];
-  const open = new Set(listed[repo].nodes.map((issue) => `#${issue.number}`));
+  if (repo) {
+    if (!listed[repo]) return [];
+    const open = listed[repo].total > ISSUES_LISTED ? await openIssueNumbers(repo) : new Set(listed[repo].nodes.map((issue) => `#${issue.number}`));
+    return openIssueTasks(board).filter((task) => !open.has(task.ticket));
+  }
+  const project = linearProject(board);
+  const tasks = project ? openIssueTasks(board, { source: 'linear', team: project.team }) : [];
+  const linear = tasks.length && linearWorks() ? savedClient() : null;
+  if (!linear) return [];
+  const open = new Set((await linear.openIssues(project)).issues.map((issue) => issue.identifier));
+  const gone = [];
+  for (const task of tasks) {
+    if (open.has(task.ticket)) continue;
+    if (await linear.issueClosed(task.ticket)) gone.push(task);
+  }
+  return gone;
+}
+
+// docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md
+// One poll's closing on board: each open task whose issue is no longer open is closed Done when no build has started it,
+// else gets a thread line (cards.mjs issueClosedUpstream)
+// (docs/adr/2026-11-28-0600-an-issue-closed-on-linear-closes-its-task-and-github-s-open-issues-are-paged.md).
+// → the keys closed
+export async function closeGone(board, listed, failed) {
+  let gone;
+  // A Linear read that fails is retried by the next poll; the ticket mover reports a refused key (hub/github.mjs tickets.failed).
+  try { gone = await goneTasks(board, listed); } catch (e) { if (issueRepo(board)) failed.push(`${board.route}: could not read the open issues (${e.message})`); return []; }
   const closed = [];
-  for (const { key, ticket } of openIssueTasks(board)) {
-    if (open.has(ticket)) continue;
+  for (const { key, ticket } of gone) {
     try { if (await issueClosedUpstream(board.dir, key, ticket) === 'closed') closed.push(key); }
     catch (e) { failed.push(`${board.route}: could not close ${key} for its closed issue (${e.message})`); }
   }
   return closed;
 }
-
 
 // The project a Linear board can pull issues from: its ticket source's, while its tasks live in one item file. → {team, project}, or null
 export function linearProject(board) {

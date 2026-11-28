@@ -388,9 +388,11 @@ async function linearPoll(t, { key = true } = {}) {
     manifest.sites[route] = { dir, port: 1, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] };
     return set;
   };
-  const issue = (id, state = 's-todo', assignee = world.viewer.id) => { world.issues[id] = { team: 'ENG', state, assignee }; };
+  const issue = (id, state = 's-todo', assignee = world.viewer.id) => { world.issues[id] = { team: 'ENG', project: 'proj-audit', state, assignee }; };
   const updates = () => linear.calls.filter((c) => c.query.includes('issueUpdate'));
-  return { world, linear, board, issue, updates, poll: () => checkGitHub({ every: 15, manifest }) };
+  // The calls the ticket mover makes: the poll's reads of the project's open issues and its team, for the upstream close, are left out.
+  const mover = { get calls() { return linear.calls.filter((c) => /issue\(id|issueUpdate|issueCreate|commentCreate|viewer/.test(c.query)); } };
+  return { world, linear: mover, board, issue, updates, poll: () => checkGitHub({ every: 15, manifest }) };
 }
 
 test('the poll advances a draft to In Progress, a ready PR to In Review and a merge to Done, idempotently', async (t) => {

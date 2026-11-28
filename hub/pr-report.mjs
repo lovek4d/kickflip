@@ -206,6 +206,11 @@ const OPEN_QUERY_FIELDS = 'pullRequests(states: OPEN, first: 100, orderBy: {fiel
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: a repo a board pulls issues from also lists
 // its newest 100 open issues, for hub/issue-pull.mjs, with how many are open in all.
 export const ISSUES_LISTED = 100;
+// Every open issue of repo, paged: the tickets "#n" of its open issues, pull requests left out. Throws with gh's reason.
+export async function openIssueNumbers(repo) {
+  const pages = await gh(['api', '--paginate', '--slurp', `repos/${repo}/issues?state=open&per_page=100`]);
+  return new Set(pages.flat().filter((issue) => !issue.pull_request).map((issue) => `#${issue.number}`));
+}
 const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number title url createdAt author { login } assignees(first: 10) { nodes { login } } } }`;
 
 // prs: [{repo, pr}], each once; repos: [owner/name], each once; issueRepos: [owner/name], each once, the repos to list open

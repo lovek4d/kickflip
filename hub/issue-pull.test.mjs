@@ -107,11 +107,16 @@ test('an issue gone from the open list closes its unstarted task Done, notes a s
   assert.equal(board.thread('gone/T-2').length, 1, 'said once');
 });
 
-test('with more open issues than the poll lists, a missing one is not taken as closed', async () => {
-  const board = fileBoard('gone-big', {}, [{ id: 'T-1', title: 'feat: old', ticket: '#5', lane: 'todo', phase: 'ready' }]);
-  writeIssues(home, 'o/r', Array.from({ length: 120 }, (_, i) => issue(300 - i)));
-  await board.poll();
-  assert.equal(board.items()[0].lane, 'todo');
+test('with more open issues than the poll lists, the open issues are paged, so a closed one still closes its task', async () => {
+  const board = fileBoard('gone-big', {}, [
+    { id: 'T-1', title: 'feat: closed', ticket: '#5', lane: 'todo', phase: 'ready' },
+    { id: 'T-2', title: 'feat: old but open', ticket: '#150', lane: 'todo', phase: 'ready' },
+  ]);
+  writeIssues(home, 'o/r', Array.from({ length: 151 }, (_, i) => issue(300 - i)));
+  const before = calls(home).length;
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(board.items().map((i) => i.lane), ['done', 'todo']);
+  assert.ok(calls(home).slice(before).some((a) => a.includes('--paginate')), 'the list is paged, not capped');
 });
 
 test('a board takes the Hub default unless it overrides it', async () => {
@@ -215,4 +220,34 @@ test("a Linear board's backlog counts what turning the pull on would bring in", 
   const self = listBoards(board.manifest)[0];
   assert.deepEqual(await issueBacklog(self, 'all'), { count: 2, more: false });
   assert.deepEqual(await issueBacklog(self, 'assigned'), { count: 1, more: false });
+});
+
+// docs/adr/2026-11-28-0600-an-issue-closed-on-linear-closes-its-task-and-github-s-open-issues-are-paged.md
+test('a Linear issue closed or canceled upstream closes its unstarted task Done, notes a started one once, and leaves the rest', async (t) => {
+  const { open, world, linear, board: make } = await linearPull(t);
+  open('ENG-61', { state: 's-cancel' });
+  open('ENG-62', { state: 's-done' });
+  open('ENG-63');
+  open('ENG-64', { state: 's-cancel' });
+  open('ENG-65', { project: 'proj-other' });
+  const board = make('lin-gone', {}, [
+    { id: 'T-1', title: 'feat: canceled', ticket: 'ENG-61', lane: 'todo', phase: 'ready' },
+    { id: 'T-2', title: 'feat: completed, started', ticket: 'ENG-62', lane: 'todo', phase: 'ready', branch: 'b' },
+    { id: 'T-3', title: 'feat: still open', ticket: 'ENG-63', lane: 'todo' },
+    { id: 'T-4', title: 'feat: done', ticket: 'ENG-64', lane: 'done' },
+    { id: 'T-5', title: 'feat: open in another project', ticket: 'ENG-65', lane: 'todo' },
+    { id: 'T-6', title: 'feat: no such issue', ticket: 'ENG-66', lane: 'todo' },
+    { id: 'T-7', title: 'feat: no ticket', lane: 'todo' },
+  ]);
+  assert.deepEqual((await board.poll()).failed, []);
+  const lane = (id) => board.items().find((i) => i.id === id).lane;
+  assert.deepEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5', 'T-6', 'T-7'].map(lane), ['done', 'todo', 'todo', 'done', 'todo', 'done', 'todo']);
+  assert.deepEqual(board.thread('lin-gone/T-1').map((l) => l.text).filter((x) => /upstream/.test(x)), ['Issue ENG-61 closed upstream, so this task closed']);
+  assert.deepEqual(board.thread('lin-gone/T-2').map((l) => l.text), ['Issue ENG-62 closed upstream; this task was already started']);
+  assert.equal(world.issues['ENG-61'].state, 's-cancel', 'closing the task leaves its issue as it is');
+  await board.poll();
+  assert.equal(board.thread('lin-gone/T-2').length, 1, 'said once');
+  const before = linear.calls.length;
+  await make('lin-gone-none', {}, [{ id: 'T-1', title: 'feat: done', ticket: 'ENG-64', lane: 'done' }]).poll();
+  assert.equal(linear.calls.length, before, 'a board with no open task on a Linear issue asks Linear nothing');
 });
