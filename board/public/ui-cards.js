@@ -337,8 +337,8 @@
   function mergeButton(it) {
     if (it?.mergeBlocked) return `<button class="primary" disabled title="${esc(it.mergeBlocked)}">Merge</button>`;
     if (it?.action?.kind !== ACTION_KIND.merge && !it?.merging) return '';
-        // A merging card has no Action needed left, so resolvedBy is null by then: merging keeps the colour resolvedBy gave it.
-    return `<button class="${it.merging || it.resolvedBy === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${it.merging ? BoardUI.SENDING : ''}>Merge</button>`;
+        // A merging card has no Action needed left, so its action's resolvedByOf is null by then: merging keeps the colour it gave.
+    return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${it.merging ? BoardUI.SENDING : ''}>Merge</button>`;
   }
   // A builder reads "starting" until its first status line, from the Implement tap or the session's dispatch on, and
   // ends with how long ago that line was set. One whose process is gone leads with stopped; one whose live process

@@ -128,7 +128,7 @@
       sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
     }
     if (!sending.size && !picks.size && !relinks.size && !bells.size && !failed.size) return items;
-    const { BUTTON } = globalThis.BoardUI;
+    const { BUTTON, resolvedByOf } = globalThis.BoardUI;
     const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge };
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
     const picked = (tags, { tag, on }) => (on ? (tags.some((t) => same(t, tag)) ? tags : [...tags, tag]) : tags.filter((t) => !same(t, tag)));
@@ -145,8 +145,8 @@
       const related = relinks.get(it.key)?.reduce(linked, it.related || []);
       const drawn = { ...(tags ? { tags } : {}), ...(related ? { related } : {}), ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
-      const clears = it.resolvedBy && acts.some((act) => resolves[act] === it.resolvedBy);
-      return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolvedBy: null } : {}) };
+      const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
+      return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null } : {}) };
     });
   };
 
@@ -157,14 +157,13 @@
   const answered = (items, sets, owner) => {
     const sent = new Set(sets.filter((m) => m.answers && !m.failed).flatMap((m) => m.answers.map((a) => a.id)));
     if (!sent.size) return items;
-    const { ACTION_KIND, BUTTON } = globalThis.BoardUI;
+    const { ACTION_KIND } = globalThis.BoardUI;
     return items.map((it) => {
       if (!it.questions?.open) return it;
       const open = owner.filter((q) => q.topic === `item:${it.key}` && q.state === 'open');
       if (!open.length || !open.every((q) => sent.has(q.id))) return it;
       const asking = it.action?.kind === ACTION_KIND.questions || it.action?.kind === ACTION_KIND.pick;
-      return { ...it, questions: { ...it.questions, open: 0, answered: it.questions.answered + it.questions.open }, action: asking ? null : it.action,
-        resolvedBy: it.resolvedBy === BUTTON.openQuestions ? null : it.resolvedBy };
+      return { ...it, questions: { ...it.questions, open: 0, answered: it.questions.answered + it.questions.open }, action: asking ? null : it.action };
     });
   };
 

@@ -1,10 +1,17 @@
-// A card's button names, which board/domain.mjs sets as its actionButton and resolvedBy, the kinds of its owner
+// A card's button names, which resolvedByOf maps an action's kind to, the kinds of its owner
 // action, the builder kinds the page reads, and the state of a card's PR, which domain.mjs sets as pr.status and its PR
 // badge shows (docs/adr/2026-11-03-1843-a-merged-card-reopens-and-its-pr-badge-shows-the-prs-state.md). Each value is its name,
 // since cards carry it in the board's JSON. Needs nothing else: board/domain.mjs runs this file in a vm context (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
 (function () {
   const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run' });
   const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script' });
+  // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
+  // PR's Review on GitHub, Merge, or a script offer's Run in its thread (public/ui-threads.js scriptCard).
+  const RESOLVED_BY = Object.freeze({
+    [ACTION_KIND.pick]: BUTTON.openQuestions, [ACTION_KIND.questions]: BUTTON.openQuestions, [ACTION_KIND.ready]: BUTTON.github,
+    [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run,
+  });
+  const resolvedByOf = (action) => RESOLVED_BY[action?.kind] ?? null;
   const BUILDER_KIND = Object.freeze({ install: 'install' });
   const PR_STATE = Object.freeze({ open: 'open', draft: 'draft', merged: 'merged', closed: 'closed' });
   // Each lane's phases, in order, which a card stores beside its lane (docs/adr/2026-11-11-1200-every-lane-has-phases.md).
@@ -23,5 +30,5 @@
   // othersAt) all count by this.
   const SYSTEM_LINE_KINDS = new Set(['status', 'agent', 'calls', 'ask-link', 'visual', 'command', 'move', 'hub']);
   const isMessage = (m) => !SYSTEM_LINE_KINDS.has(m.kind) && !m.request && !m.command && !m.line;
-  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, isMessage });
+  Object.assign(globalThis.BoardUI ||= {}, { BUTTON, ACTION_KIND, resolvedByOf, BUILDER_KIND, PR_STATE, PHASES, isMessage });
 })();

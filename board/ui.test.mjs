@@ -1130,7 +1130,7 @@ test("a thread's Done is the box's second send button, on ⌥↵, never disabled
   assert.match(text(ui.doneButton({ key: 'w/T-3', kind: 'work' })), /^Done/);
   assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, awaitsDone: true }), /^<button type="submit" data-nth="1" class="closes"/);
   assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true }), /^<button type="submit" data-nth="1" data-confirm/);
-  assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, resolvedBy: ui.BUTTON.done }), /^<button type="submit" data-nth="1" class="closes"/);
+  assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, action: { kind: 'close' } }), /^<button type="submit" data-nth="1" class="closes"/);
 });
 
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
@@ -1407,9 +1407,9 @@ test('a blocked card shows its Merge disabled, its tooltip naming what blocks it
 
 test("the Merge button keeps its colour from idle through the tap and the merge", () => {
   const cls = (it) => /class="([^"]*)"/.exec(ui.mergeButton(it))[1];
-  const idle = { key: 'w/A1', action: { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }, resolvedBy: 'merge', merging: false };
+  const idle = { key: 'w/A1', action: { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }, merging: false };
   assert.equal(cls(idle), 'resolves');
-  assert.equal(cls({ key: 'w/A1', action: null, resolvedBy: null, merging: true }), 'resolves');
+  assert.equal(cls({ key: 'w/A1', action: null, merging: true }), 'resolves');
 });
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
@@ -1420,17 +1420,17 @@ test("an open card's action row has no Implement, which lives in a Todo card's t
   const B = { $: () => ({ addEventListener() {}, removeEventListener() {} }), atUnmount() {}, on() {}, store: {}, state: { board: { items: [] } }, seen: {}, thread: () => '', links: (key) => app.BoardUI.linkContext([], key) };
   app.BoardView = { part: (fn) => fn(B) };
   vm.runInContext(fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8'), app);
-  const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, actionButton: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
+  const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
     try: { kind: 'web', script: true, changes: false }, buildable: true };
   const row = (it) => [...B.detail(it).match(/<div class="action-row workflow">(.*?)<\/div>/)[1].matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, label]) => label);
-  assert.deepEqual(row(todo), ['Block']);
+  assert.deepEqual(row(todo), ['Block', 'Questions']);
   const changed = { ...todo, try: { ...todo.try, changes: true } };
-  assert.deepEqual(row(changed), ['Block', 'Serve']);
-  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Serve']);
+  assert.deepEqual(row(changed), ['Block', 'Serve', 'Questions']);
+  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Serve', 'Questions']);
   assert.deepEqual(row({ ...changed, lane: 'progress' }), ['Block', 'Serve']);
   const blocked = { ...todo, ownerBlock: { until: null }, blocked: true };
-  assert.deepEqual(row(blocked), ['Unblock']);
-  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock']);
+  assert.deepEqual(row(blocked), ['Unblock', 'Questions']);
+  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Questions']);
   assert.doesNotMatch(B.detail({ ...blocked, ready: true }), /data-confirm="card-build"/);
 });
 

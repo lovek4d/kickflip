@@ -7,7 +7,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
-import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND } from './domain.mjs';
+import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince } from './sync.mjs';
 import { transcriptChunk } from './transcript.mjs';
 import { autoViews, buildersView, orchestratorsView, pullOrderView } from '../shared/model-views.mjs';
@@ -3629,18 +3629,18 @@ test("an open card shows its workflow buttons below a final details line of Note
   const draft = { state: 'OPEN', isDraft: true, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const ready = { ...draft, isDraft: false };
   const install = { url: 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist', label: null, older: false };
-  const asking = { actionButton: 'openQuestions', questions: { first: 'q7', open: 1, state: 'open' } };
+  const asking = { questions: { first: 'q7', open: 1, state: 'open' } };
   const cards = [
-    workCard('A1', { ...asking, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' }, resolvedBy: 'openQuestions' }),
-    workCard('A2', { actionButton: null, bumpable: true }),
-    workCard('A3', { actionButton: null, grilling: true, planning: 'preheating' }),
-    workCard('A4', { actionButton: null, lane: 'done' }),
-    workCard('A5', { ...asking, ownerBlock: { until: null }, holdable: true, action: null, resolvedBy: null }),
-    workCard('P1', { ...asking, action: { kind: 'pick', url: 'questions.html#q7', label: 'Prototypes ready: pick a take' }, resolvedBy: 'openQuestions' }),
-    workCard('D1', { lane: 'review', actionButton: null, pr: draft, hasNotes: true, install, action: { kind: 'ready', url: draft.url, label: 'Tap Ready on GitHub' }, resolvedBy: 'github' }),
-    workCard('R1', { lane: 'review', actionButton: null, pr: ready, install }),
-    workCard('S1', { lane: 'review', actionButton: null, pr: ready, manualSteps: ['Run the backfill'], action: { kind: 'steps', url: '#selectedCard=w%2FS1', label: 'Run the manual steps, then merge' }, resolvedBy: 'github' }),
-    workCard('M1', { lane: 'review', actionButton: null, pr: ready, action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' }, resolvedBy: 'merge' }),
+    workCard('A1', { ...asking, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' } }),
+    workCard('A2', { bumpable: true }),
+    workCard('A3', { grilling: true, planning: 'preheating' }),
+    workCard('A4', { lane: 'done' }),
+    workCard('A5', { ...asking, ownerBlock: { until: null }, holdable: true, action: null }),
+    workCard('P1', { ...asking, action: { kind: 'pick', url: 'questions.html#q7', label: 'Prototypes ready: pick a take' } }),
+    workCard('D1', { lane: 'review', pr: draft, hasNotes: true, install, action: { kind: 'ready', url: draft.url, label: 'Tap Ready on GitHub' } }),
+    workCard('R1', { lane: 'review', pr: ready, install }),
+    workCard('S1', { lane: 'review', pr: ready, manualSteps: ['Run the backfill'], action: { kind: 'steps', url: '#selectedCard=w%2FS1', label: 'Run the manual steps, then merge' } }),
+    workCard('M1', { lane: 'review', pr: ready, action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
@@ -3656,8 +3656,8 @@ test("an open card shows its workflow buttons below a final details line of Note
   const shown = (key) => ['.action-row.workflow a, .action-row.workflow button', '.external-links a', '.actions .resolves, .external-links .resolves, form[data-reply] .resolves'].map((selector) => labels(row(key)?.querySelectorAll(selector) || []));
   assert.deepEqual(Object.fromEntries(cards.map((c) => [c.key, shown(c.key)])), {
     'w/A1': [['Questions'], [], ['Questions']],
-    'w/A2': [[], [], []],
-    'w/A3': [[], [], []],
+    'w/A2': [['Questions'], [], []],
+    'w/A3': [['Questions'], [], []],
     'w/A4': [[], [], []],
     'w/A5': [['Unblock', 'Questions'], [], []],
     'w/P1': [['Questions'], [], ['Questions']],
@@ -3709,7 +3709,7 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
 
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
 test("a Todo card's Implement is in its thread box: enabled while the card owes it; once it is staged or ready it is a quiet Cancel that sends card-cancel at once with no confirm, following each board load; its action row has none", async () => {
-  const asking = { actionButton: 'openQuestions', buildable: false, questions: { first: 'q7', open: 1, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' } };
+  const asking = { buildable: false, questions: { first: 'q7', open: 1, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q7', label: 'Answer 1 question' } };
   const cards = [workCard('Q1', asking), workCard('S1', { staging: true }), workCard('R1', { buildable: true, ready: true })];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: { 'w/Q1': [], 'w/S1': [], 'w/R1': [] }, confirm: true });
   await b.settle();
@@ -4426,7 +4426,7 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   assert.equal(ticketDone('w/a1').getAttribute('class'), 'resolves');
   assert.equal(ticketDone('w/S1').getAttribute('class'), null);
   for (const key of ['w/T1', 'w/P1']) assert.equal(form(key).querySelector('[data-confirm="finish"]'), null);
-  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes']);
+  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes', 'Questions']);
   assert.deepEqual(actions('w/P1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/R1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/a1'), ['Done']);
@@ -4799,7 +4799,7 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
     'w/T1': ['Unbump', true], 'w/T2': ['Unbump', true], 'w/T3': ['Bump', false], 'w/P1': ['Unbump', true], 'w/H1': [null, false],
   });
   for (const key of ['w/T1', 'w/T3', 'w/H1']) assert.equal(card(key).querySelector('.detail .actions [data-card-bump]'), null, key);
-  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), [null, 'Block']);
+  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), ['Questions', 'BlockQuestions']);
 
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
   await b.settle();
@@ -5286,15 +5286,15 @@ for (const row of CARD_TAPS) {
 // once; a refused tap (409) brings both back.
 const CLOSE = { kind: 'close', url: '#selectedCard=w%2FR1', label: 'Done' };
 const SENDING_TAPS = [
-  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, resolvedBy: 'done', awaitsDone: true }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
-  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, resolvedBy: 'done', awaitsDone: true }), button: '.detail .actions [data-confirm="finish"]', clears: true },
-  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, ownerStep: 'Deploy it', action: CLOSE, resolvedBy: 'done', awaitsDone: true }), button: '.owner-done', clears: true },
-  { name: 'Implement', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Implement' }, resolvedBy: 'implement' }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
+  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, awaitsDone: true }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
+  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, awaitsDone: true }), button: '.detail .actions [data-confirm="finish"]', clears: true },
+  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, ownerStep: 'Deploy it', action: CLOSE, awaitsDone: true }), button: '.owner-done', clears: true },
+  { name: 'Implement', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Implement' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
   { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true },
   { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true },
   { name: 'Unblock', card: workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }), button: '.detail .actions [data-confirm="resume"]' },
   { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
-  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' }, resolvedBy: 'merge' }), button: '[data-confirm="merge"]', clears: true },
+  { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
   { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
   ...[['Prototype', 'proto'], ['Grill', 'grill'], ['Visual', 'visual'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
@@ -5408,10 +5408,10 @@ test("a thread's Reply and the New task box's buttons never wait: each send show
 });
 
 test("Done lands from the events POST's board in one round trip, with no reload of its own, and the change signal after it reloads the board once", async () => {
-  const b = boardOnDom({ open: ['w/D1'], board: boardOf([workCard('D1', { actionButton: 'done', finishable: true })]), threads: {}, confirm: true });
+  const b = boardOnDom({ open: ['w/D1'], board: boardOf([workCard('D1', { finishable: true })]), threads: {}, confirm: true });
   await b.settle();
   const loads = boardGets(b);
-  b.server.board = boardOf([workCard('D1', { lane: 'done', actionButton: null })]);
+  b.server.board = boardOf([workCard('D1', { lane: 'done' })]);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('button[data-confirm="finish"]') });
   await b.settle();
   assert.ok(b.root.querySelector('.lane[data-lane="done"] details.item[data-key="w/D1"]'));
@@ -5502,7 +5502,7 @@ test("a stale card's status line is no button, closed or open, and a stalled car
     assert.equal(b.root.querySelector('[data-confirm="nudge"]'), null);
     b.view.unmount();
   }
-  const stalled = workCard('S1', { lane: 'progress', stalled: 'Crashed twice', action: { kind: 'stalled', url: '#selectedCard=w%2FS1', label: 'stalled: Crashed twice' }, resolvedBy: 'reply' });
+  const stalled = workCard('S1', { lane: 'progress', stalled: 'Crashed twice', action: { kind: 'stalled', url: '#selectedCard=w%2FS1', label: 'stalled: Crashed twice' } });
   const b = boardOnDom({ open: ['w/S1'], board: boardOf([stalled]), threads: { 'w/S1': [] } });
   await b.settle();
   const send = b.root.querySelector('form[data-reply="w/S1"] button[data-intent="reply"]');
@@ -5532,8 +5532,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
   });
   assert.deepEqual(built.items.filter((i) => i.action).map((i) => i.action.kind).sort(), Object.values(ACTION_KIND).sort());
   for (const i of built.items) {
-    assert.ok(i.actionButton === null || Object.values(BUTTON).includes(i.actionButton), i.key);
-    assert.ok(Object.values(BUTTON).includes(i.resolvedBy) === Boolean(i.action), i.key);
+    assert.ok(Object.values(BUTTON).includes(resolvedByOf(i.action)) === Boolean(i.action), i.key);
   }
 
   const mounted = async (items) => {
@@ -5544,10 +5543,10 @@ test("every owner action kind the board derives makes exactly one of the open ca
     return { counts, ui: b.page.win.BoardUI };
   };
   const shown = await mounted(built.items);
-  const without = await mounted(built.items.map((i) => ({ ...i, actionButton: null })));
+  const without = await mounted(built.items.map((i) => ({ ...i, questions: undefined })));
   for (const i of built.items) {
     const [controls, orange] = shown.counts[i.key];
-    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.actionButton ? 1 : 0, i.action ? 1 : 0], `${i.key}: ${i.actionButton}, ${i.action?.kind}`);
+    assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, i.action ? 1 : 0], `${i.key}: ${i.action?.kind}`);
     assert.equal(Boolean(i.prototypes?.open), i.action?.kind === ACTION_KIND.pick, i.key);
   }
 
@@ -7975,7 +7974,7 @@ test("a thread with an older Questions added line that names no questions still 
 
 test("a card's Questions button opens that topic's questions sheet in place, with only its questions, leaving the page's URL and scroll alone", async () => {
   const base = questionsBoard([openQuestion('qa', 'item:w/A1'), openQuestion('qc', 'item:w/B1')], []);
-  const s = sheetOnDom({ board: { ...base, items: [workCard('A1', { lane: 'progress', actionButton: 'openQuestions', resolvedBy: 'openQuestions', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } }), workCard('B1')] } });
+  const s = sheetOnDom({ board: { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } }), workCard('B1')] } });
   await s.settle();
   const button = s.root.querySelector('button.button[data-questions="qa"]');
   assert.ok(button, 'the card has its Questions button');
@@ -8129,7 +8128,7 @@ test("a request sent from the sheet shows at once in its card's thread as that r
 
 test("on a wide board a Questions button opens the sheet beside the pane on the first tap, which stays open, and its ✕ closes it with the URL and history untouched", async () => {
   const base = questionsBoard([openQuestion('qa', 'item:w/A1')], []);
-  const s = sheetOnDom({ width: 1280, board: { ...base, items: [workCard('A1', { lane: 'progress', actionButton: 'openQuestions', resolvedBy: 'openQuestions', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } })] } });
+  const s = sheetOnDom({ width: 1280, board: { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } })] } });
   await s.settle();
   const hash = s.page.win.location.hash;
   s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="qa"]'), button: 0 });
@@ -8145,7 +8144,7 @@ test("a card's Questions button opens the sheet on the latest answered batch onc
   const done = (id) => openQuestion(id, 'item:w/A1', { state: 'answered', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: '', files: [] }] });
   const base = questionsBoard([done('qa'), done('qb')], []);
   base.ownerTopics[0].answered = 2;
-  const board = { ...base, items: [workCard('A1', { lane: 'progress', actionButton: 'openQuestions', resolvedBy: 'openQuestions', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 2, state: 'answered' } })] };
+  const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 2, state: 'answered' } })] };
   for (const width of [390, 1280]) {
     const s = sheetOnDom({ width, board });
     await s.settle();
@@ -8165,7 +8164,7 @@ test("a card's Questions button opens the sheet on its resolved questions, fetch
   const resolved = (id) => openQuestion(id, 'item:w/A1', { state: 'resolved', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: `note ${id}`, files: [] }] });
   const base = questionsBoard([], []);
   base.ownerTopics = [{ id: 'item:w/A1', title: 'Topic', state: 'resolved', questions: ['qa', 'qb'], open: 0, answered: 0, resolved: 2 }];
-  const board = { ...base, items: [workCard('A1', { lane: 'progress', actionButton: 'openQuestions', resolvedBy: 'openQuestions', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 0, resolved: 2, state: 'resolved' } })] };
+  const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 0, resolved: 2, state: 'resolved' } })] };
   for (const width of [390, 1280]) {
     const s = sheetOnDom({ width, board });
     await s.settle();
@@ -8613,12 +8612,12 @@ test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Quest
   const ready = { state: 'OPEN', isDraft: false, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const full = {
     lane: 'review', holdable: true, hasNotes: true, pr: ready, try: { kind: 'web', script: true, changes: true },
-    action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' }, resolvedBy: 'merge',
+    action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' },
   };
   const cards = [
-    workCard('F1', { ...full, actionButton: 'openQuestions', questions: { first: 'q7', open: 1, state: 'open' } }),
-    workCard('F2', { ...full, actionButton: null }),
-    workCard('F3', { ...full, actionButton: 'openQuestions', questions: { first: 'q7', open: 1, state: 'open' }, prototypes: { open: false, rounds: [{ n: 1, q: 'q6', url: 'prototype-x.html?q=q6', confirm: false, state: 'resolved' }] } }),
+    workCard('F1', { ...full, questions: { first: 'q7', open: 1, state: 'open' } }),
+    workCard('F2', { ...full }),
+    workCard('F3', { ...full, questions: { first: 'q7', open: 1, state: 'open' }, prototypes: { open: false, rounds: [{ n: 1, q: 'q6', url: 'prototype-x.html?q=q6', confirm: false, state: 'resolved' }] } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
@@ -8632,9 +8631,9 @@ test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Quest
 test("a card with prototypes has no Prototypes button: its Questions button opens its questions page, solid orange while a round waits on the owner's pick", async () => {
   const round = (n, q, state) => ({ n, q, url: `prototype-x${n}.html?q=${q}`, confirm: false, state });
   const cards = [
-    workCard('P1', { actionButton: 'openQuestions', questions: { first: 'q2', open: 1, state: 'open' }, action: { kind: 'pick', url: 'questions.html#q2', label: 'Prototypes ready: pick a take' }, resolvedBy: 'openQuestions',
+    workCard('P1', { questions: { first: 'q2', open: 1, state: 'open' }, action: { kind: 'pick', url: 'questions.html#q2', label: 'Prototypes ready: pick a take' },
       prototypes: { open: true, rounds: [round(1, 'q1', 'resolved'), round(2, 'q2', 'open')] } }),
-    workCard('P3', { actionButton: 'openQuestions', lane: 'done', questions: { topic: 'item:w/P3', first: 'q1', open: 0, state: 'resolved' }, prototypes: { open: false, rounds: [round(1, 'q1', 'resolved')] } }),
+    workCard('P3', { lane: 'done', questions: { topic: 'item:w/P3', first: 'q1', open: 0, state: 'resolved' }, prototypes: { open: false, rounds: [round(1, 'q1', 'resolved')] } }),
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {} });
   await b.settle();
@@ -9629,7 +9628,7 @@ test('on a phone the search bar is fixed just above the bottom bar, mirroring th
 
 // docs/adr/2026-11-17-2100-a-sent-answer-clears-its-cards-questions-marks-at-once.md
 // A card asking `n` questions, as the board draws it: Open items and an orange Questions button.
-const asking = (n) => workCard('T1', { actionButton: 'openQuestions', resolvedBy: 'openQuestions', questions: { first: 'q1', open: n, answered: 0, replied: 0, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q1', label: `Answer ${n} questions` } });
+const asking = (n) => workCard('T1', { questions: { first: 'q1', open: n, answered: 0, replied: 0, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q1', label: `Answer ${n} questions` } });
 const marks = (v) => {
   const card = v.root.querySelector('details.item[data-key="w/T1"]');
   const chip = v.root.querySelector('.pane-chip[data-pane-show="questions"] b')?.textContent;
@@ -9672,7 +9671,7 @@ test("a send that fails brings the card's Open items and orange button back", as
 
 // docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md
 test("a Todo card that has had no question shows Questions disabled, titled No questions yet", async () => {
-  const cards = [workCard('Q1', { lane: 'todo', actionButton: 'openQuestions', questions: undefined })];
+  const cards = [workCard('Q1', { lane: 'todo', questions: undefined })];
   const b = boardOnDom({ open: ['w/Q1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const button = b.root.querySelector('details.item[data-key="w/Q1"] .action-row.workflow button[title="No questions yet"]');

@@ -29,7 +29,7 @@ const MERGED_LINE = 'card-merged';
 // Page scripts with no exports, which the page loads as is, so node runs them the same way.
 const enums = vm.createContext({});
 for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), enums);
-export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES } = enums.BoardUI;
+export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf } = enums.BoardUI;
 const { laneOrder, isMessage } = enums.BoardUI;
 
 export const ITEM_EVENTS = ['item-message', 'mark-ready', 'grill-more', 'prototype-request', 'visual-request', 'review-request', 'reask-request'];
@@ -449,9 +449,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // reviews (diff or plan) and since when.
     reviewer: reviewerOf(agents),
     storedPhase: it.phase || null, phase: null, landing,
-    // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: whose turn a discussing card is, the orchestrator's
-    // while an owner message or answer on it is unanswered, otherwise the owner's.
-    turn: lane === 'todo' && it.phase === 'discussing' ? (said.some((m) => m.state === 'waiting' || m.state === 'working') ? 'claude' : 'owner') : undefined,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
@@ -620,16 +617,6 @@ function actionOf(it, questionById, autoMerge) {
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
 const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
 
-// The card's one workflow button, which board/public/app-cards.js only labels: openQuestions on any card that has had
-// questions (a Todo work card gets it without, below), Done ones too, blocked or not, which resolvedBy colours orange only while they wait on the owner, and none
-// otherwise (docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md). An ask waiting on
-// the owner's Done has it in its thread box, beside Reply
-// (docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md). A grill or prototype is asked for from the
-// thread's Grill and Prototype (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
-function actionButtonOf(it) {
-  return it.questions ? BUTTON.openQuestions : null;
-}
-
 // docs/adr/2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md
 // The open card's Build: on a work card still unstarted in Todo, blocked by the owner or not, that waits on nothing from the owner and
 // has a take picked on its prototypes (noTakePicked). On a card an unfinished dep blocks, the tap bumps it
@@ -667,13 +654,6 @@ export function noTakePicked(questions, key) {
 // docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md
 // A Todo card's Next while noTakePicked holds it: the card is prototyping, and the next round is its way out.
 export const PROTOTYPE_AGAIN = 'Prototype again';
-
-// The open card's button that resolves each action kind, which the board page colours orange: an action button, the
-// PR's Review on GitHub, Merge, or a script offer's Run in its thread (public/ui-threads.js scriptCard).
-const RESOLVED_BY = Object.freeze({
-  [ACTION_KIND.pick]: BUTTON.openQuestions, [ACTION_KIND.questions]: BUTTON.openQuestions, [ACTION_KIND.ready]: BUTTON.github,
-  [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run,
-});
 
 // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
 // A card only the owner can move on goes to In Review, apart from a Todo card waiting on its questions, which stays in
@@ -727,13 +707,11 @@ function placeOwnerWait(it, questionById, autoMerge) {
   it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? mergeBlockedWords(it) : null;
   if (it.mergeBlocked) Object.assign(it, { action: null, next: MERGE_BLOCKED_NEXT });
   if (it.action?.kind === ACTION_KIND.questions && it.questions.fromAsks) {
-    Object.assign(it, { action: null, waitsOn: 'owner', next: it.action.label, actionButton: actionButtonOf(it), resolvedBy: null });
+    Object.assign(it, { action: null, waitsOn: 'owner', next: it.action.label });
     return;
   }
   it.awaitsDone &&= !it.action;
   if (!it.awaitsDone) Object.assign(it, { ownerStep: null, ownerCheck: null });
-  it.actionButton = actionButtonOf(it);
-  it.resolvedBy = RESOLVED_BY[it.action?.kind] || null;
   if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = (it.pr?.reviewDecision === 'APPROVED' ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).ready;
   if (it.awaitsDone) Object.assign(it, { lane: 'review', next: it.ownerStep || TAP_DONE, bumpable: false, bumpedAt: null });
   // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: an ask stored In Review before that
@@ -1679,8 +1657,6 @@ export function buildBoard(snapshot) {
     }
     placeOwnerWait(it, questionById, autoMerge);
     if (it.lane === 'todo' && it.kind === 'work' && !it.ownerBlock && started(it.storedLane, it.agents)) it.lane = 'progress';
-    // Every Todo work card has the Questions button, which the page disables while the card has had no question.
-    if (it.lane === 'todo' && it.kind === 'work') it.actionButton ||= BUTTON.openQuestions;
     it.unpicked = it.kind === 'work' && it.lane === 'todo' && Boolean(noTakePicked(questions, it.key));
     if (it.kind === 'work') it.phase = phaseOf(it);
     // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the card's version, its
@@ -2197,7 +2173,7 @@ export const DONE_KEPT = 100;
 // ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
 export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'linear', 'pr', 'prs', 'commit',
-  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'actionButton', 'builder', 'working', 'waitsOn',
+  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'builder', 'working', 'waitsOn',
   'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
 

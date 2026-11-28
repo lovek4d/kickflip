@@ -19,12 +19,12 @@ BoardView.part((B) => {
   // not yet read from the board) has Reply alone. A pair wraps onto its own line under the row. Reply is orange while
   // a message clears the card's Action needed, as on a card the orchestrator stalled
   // (docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md).
-  const replyTone = (item) => (item?.resolvedBy === BUTTON.reply ? 'resolves' : undefined);
+  const replyTone = (item) => (BoardUI.resolvedByOf(item?.action) === BUTTON.reply ? 'resolves' : undefined);
   const laneSends = (item) => (item?.lane === 'todo' ? (item.ready ? 'todo-ready' : item.staging ? 'todo-staged' : 'todo')
     : item?.lane === 'review' ? ['review', doneTone(item)].filter(Boolean).join(' ')
     : item?.lane === 'progress' ? (item.ownerBlock ? 'progress-blocked' : 'progress')
     : item?.lane === 'done' ? 'done' : 'one');
-  const sendsOf = (item) => [laneSends(item), item?.resolvedBy === BUTTON.implement && 'implement-resolves', replyTone(item) && 'reply-resolves', item?.sending && `sending-${item.sending.join("-")}`].filter(Boolean).join(' ');
+  const sendsOf = (item) => [laneSends(item), BoardUI.resolvedByOf(item?.action) === BUTTON.implement && 'implement-resolves', replyTone(item) && 'reply-resolves', item?.sending && `sending-${item.sending.join("-")}`].filter(Boolean).join(' ');
   const pair = (kind, html) => `<span class="send-actions" data-sends="${kind}">${html}</span>`;
   const sends = (kind, item) => {
     const reply = sendButton('Reply', 0, ' data-intent="reply"', replyTone(item));

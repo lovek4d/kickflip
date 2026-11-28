@@ -271,7 +271,7 @@ BoardView.part((B) => {
   };
 
   const classes = (it, button, base = '') => {
-    const names = [base, it.resolvedBy === button && 'resolves'].filter(Boolean).join(' ');
+    const names = [base, BoardUI.resolvedByOf(it.action) === button && 'resolves'].filter(Boolean).join(' ');
     return names ? ` class="${names}"` : '';
   };
   const actionRow = (kind, html) => (html.trim() ? `<div class="action-row ${kind}">${html}</div>` : '');
@@ -289,18 +289,18 @@ BoardView.part((B) => {
     // also among its thread actions (app-threads.js; docs/adr/2026-11-16-2359-done-is-a-ticket-action-in-every-lane.md).
     const close = it.kind === 'work' && it.finishable ? ask('finish', 'Done', BoardUI.doneTone(it) ? 'resolves' : '') : '';
     // A Todo card's Implement is in its thread box (app-threads.js; docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md).
-    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${actionButton(it)}${mergeButton(it)}`)}</div>`;
+    return `<div class="actions" data-actions="${key}">${actionRow('workflow', `${hold}${close}${notesButton(it)}${tryButton(it)}${questionsButton(it)}${mergeButton(it)}`)}</div>`;
   }
 
-  // board/domain.mjs actionButtonOf picks the button and resolvedBy its colour (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
+  // A card with questions, or a Todo work card, has this button; resolvedByOf its action colours it (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
   // Every prototype round is a question on its card, so this button reaches the prototypes too, Done cards included
   // (docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md).
   // The board download leaves resolved questions out, so a card with only those names its topic.
   const onlyResolved = (it) => !it.questions.open && !it.questions.answered && !it.questions.replied;
-  const ACTION_BUTTONS = {
-    [BUTTON.openQuestions]: (it) => !it.questions ? '<button type="button" class="button" disabled title="No questions yet">Questions</button>' : `<button type="button"${classes(it, BUTTON.openQuestions, 'button')} data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Questions</button>`,
+  const questionsButton = (it) => {
+    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Questions</button>' : '';
+    return `<button type="button"${classes(it, BUTTON.openQuestions, 'button')} data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Questions</button>`;
   };
-  const actionButton = (it) => ACTION_BUTTONS[it.actionButton]?.(it) || '';
 
   // Its open questions asked since this browser last opened it are one more unread message: the thread's "N new
   // questions" line (app-threads.js; docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).

@@ -27,22 +27,17 @@ test("a discussing card stays in Todo, never goes to In Review, and reads the ow
   const c = card(b);
   // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: with no
   // Implement mark or question after the reply, it owes nobody anything, so it waits on the orchestrator as limbo.
-  assert.deepEqual([c.lane, c.phase, c.turn, Boolean(c.isNew), c.awaitsDone, c.orchestrator?.kind], ['todo', 'discussing', 'owner', false, false, 'limbo']);
+  assert.deepEqual([c.lane, c.phase, Boolean(c.isNew), c.awaitsDone, c.orchestrator?.kind], ['todo', 'discussing', false, false, 'limbo']);
   assert.deepEqual(b.answers, []);
 });
 
 test("an owner's message on a discussing card makes it the orchestrator's turn, and waits on the orchestrator", async () => {
   const said = { id: 'm1', ts: '2026-11-09T10:10:00Z', kind: 'item-message', data: { key: 'hub/T-1', text: 'And on mobile?' } };
   const c = card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply] }, events: [said] }));
-  assert.deepEqual([c.lane, c.turn], ['todo', 'claude']);
+  assert.deepEqual([c.lane, c.orchestrator?.kind], ['todo', 'reply']);
   const answered = { ...reply, ts: '2026-11-09T10:12:00Z', text: 'On mobile it stacks.' };
-  assert.equal(card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply, answered] }, events: [said] })).turn, 'owner');
+  assert.equal(card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply, answered] }, events: [said] })).orchestrator?.kind, 'limbo');
 });
-
-test('only a discussing card has a turn', async () => {
-  assert.equal(card(built({ item: { phase: 'grilling' } })).turn, undefined);
-});
-
 
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
 test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a visual, linking a ticket it names, then to discuss it by reply", async () => {

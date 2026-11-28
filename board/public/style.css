@@ -15,7 +15,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 a.button, button.button { display: inline-block; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--panel); color: var(--text); text-decoration: none; }
 button.link-text { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: inherit; cursor: pointer; }
 button.link-text:hover { text-decoration: underline; }
-/* resolves: the button that clears a card's Action needed (board/domain.mjs resolvedBy), in that badge's notice tone. */
+/* resolves: the button that clears a card's Action needed (ui-enums.js resolvedByOf), in that badge's notice tone. */
 :is(a, button).resolves, button.unblock, button.closes { border-color: var(--color-notice); background: var(--color-notice); color: #1c1407; }
 button.ghost { border-color: transparent; background: transparent; font-size: 18px; padding: 2px 8px; }
 textarea, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line);
