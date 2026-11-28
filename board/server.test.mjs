@@ -651,13 +651,13 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.ok(bumpedAnswer.board.items.find((i) => i.id === 'B3').bumpedAt);
     const bumped = await card('B3');
     assert.deepEqual([bumped.lane, 'queued' in bumped, bumped.storedLane, bumped.builder, bumped.next, bumped.buildable, bumped.blockedBy.map((d) => d.ref)], ['todo', false, 'todo', null, null, true, ['B4']]);
-    assert.deepEqual(thread('B3').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on B4. Bumped to the top of Todo']]);
+    assert.deepEqual(thread('B3').map((m) => [m.who, m.text]), [['claude', 'Bumped to top of lane']]);
     assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B3.json')), false);
     assert.equal(fs.existsSync(path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B3')), false);
     await ok200(post({ kind: 'card-build', key: 't/B5' }));
     const unheldBumped = await card('B5');
     assert.deepEqual([unheldBumped.ownerBlock, unheldBumped.blocked, unheldBumped.lane, Boolean(unheldBumped.bumpedAt)], [null, true, 'todo', true]);
-    assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Can’t start yet: waits on B4. Bumped to the top of Todo']);
+    assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Bumped to top of lane']);
     assert.deepEqual(log().slice(before).filter((e) => e.kind === 'card-bump').map((e) => e.data.key), ['t/B3', 't/B5']);
     assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history', 'grill-more', 'card-bump'].includes(k)), []);
 
@@ -696,7 +696,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
       await ok200(post({ kind: 'card-build', key: 't/B14' }));
       const waits = await card('B14');
       assert.deepEqual([waits.lane, waits.storedLane, Boolean(waits.bumpedAt), waits.refusal], ['todo', 'todo', true, null]);
-      assert.deepEqual(thread('B14').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on a free implementer slot. Bumped to the top of Todo']]);
+      assert.deepEqual(thread('B14').map((m) => [m.who, m.text]), [['claude', 'Bumped to top of lane']]);
       assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B14.json')), false);
     } finally {
       fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
@@ -1072,7 +1072,7 @@ test("the events POST answers with the board as the tap left it, so a bump, unbu
   // on the card, the unbump's carrying its sendId, so the page's sending line gives way to it.
   const thread = await (await fetch(`${base}/api/thread?key=t/${bottom}`)).json();
   assert.deepEqual(thread.filter((m) => m.command).slice(-2).map((m) => [m.text, m.who, m.command, m.sendId ?? null]),
-    [['Moved to the top', 'love', 'bumped', null], ['Unbumped', 'love', 'unbumped', 'unbump-1']]);
+    [['Bumped to top of lane', 'love', 'bumped', null], ['Unbumped', 'love', 'unbumped', 'unbump-1']]);
   const held = await post({ kind: 'card-hold', key: 't/C1', hold: true });
   assert.deepEqual(held.board.items.find((i) => i.id === 'C1').ownerBlock, { until: null });
   const done = await post({ kind: 'card-done', key: 't/C2' });

@@ -60,10 +60,10 @@ export async function runReleaseWatch(boards, failed, { exec = execArgv } = {}) 
               : firstFailingTest(await exec('gh', ['run', 'view', String(runs.run.databaseId), '--repo', repo, '--log-failed']));
             found = { state: 'failed', url: runs.url, failure };
           } else if (runs.state === 'publishing') found = { state: release.state === 'untagged' && !runs.url ? 'untagged' : 'publishing', url: runs.url ?? release.url };
-          else if (!release.pkg) found = { state: 'published', url: runs.url, words: 'its release run passed' };
+          else if (!release.pkg) found = { state: 'published', url: runs.url };
           else {
             const npm = await runCheck({ name: 'npm', args: [release.pkg, release.version] }, { exec });
-            found = npm.passed ? { state: 'published', url: runs.url, words: `its release run passed and ${release.pkg}@${release.version} is on npm` }
+            found = npm.passed ? { state: 'published', url: runs.url, target: 'npm' }
               : { state: 'publishing', url: runs.url };
           }
         } catch (e) {

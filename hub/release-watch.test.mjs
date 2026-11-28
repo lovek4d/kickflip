@@ -72,7 +72,7 @@ test("the watch reads a release card's tag run and npm: publishing while the run
   assert.deepEqual(board.item('R1').release, { ...release, state: 'published', url: 'https://github.com/o/r/actions/runs/5' });
   assert.equal(board.item('R1').lane, 'done');
   assert.deepEqual(board.thread('r/R1').map((l) => [l.line, l.text, l.link]),
-    [['release-published', 'Published 0.19.1: its release run passed and @o/kit@0.19.1 is on npm. Tap Done', 'https://github.com/o/r/actions/runs/5']]);
+    [['release-published', 'Published 0.19.1 to npm', 'https://github.com/o/r/actions/runs/5']]);
   const calls = board.world.calls.length;
   await board.watch();
   assert.equal(board.world.calls.length, calls, 'a published release is watched no more');
@@ -113,7 +113,7 @@ test("a release with no package publishes on its tag's runs alone, and a gh that
   board.world.runs['v2.0.0'] = [{ databaseId: 9, workflowName: 'release', status: 'completed', conclusion: 'success', url: 'u9', createdAt: '2026-11-17T19:01:00Z' }];
   await board.watch();
   assert.equal(board.item('N1').release.state, 'published');
-  assert.equal(board.thread('r/N1')[0].text, 'Published 2.0.0: its release run passed. Tap Done');
+  assert.equal(board.thread('r/N1')[0].text, 'Published 2.0.0');
 
   const broken = releaseBoard('gh-down', [{ id: 'G1', lane: 'done', release: { version: '1.0.0', tag: 'v1.0.0', since: '2026-11-17T19:00:00Z', state: 'publishing' } }]);
   broken.world.runs = null;

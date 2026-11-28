@@ -160,7 +160,7 @@
     'Marked done': shape('circle-check'),
     Reopened: shape('reopen'),
     // The record of a tap that writes no line of its own otherwise (domain.mjs COMMANDS).
-    'Moved to the top': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'),
+    'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'),
     'Serve started': shape('play'), 'Serve killed': shape('pause'),
     'Ran the script': shape('play'), 'Declined the script': shape('x'),
     Tagged: shape('tag'), Untagged: shape('tag'),

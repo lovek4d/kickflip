@@ -1233,7 +1233,7 @@ test("the owner's Block pauses the card's running builder at its next progress r
   assert.deepEqual({ done: b.record('H1').done, pause: b.record('H1').pause?.cause, lane: b.item('H1').lane }, { done: undefined, pause: 'held', lane: 'progress' }, `read the record ${JSON.stringify(b.record('H1'))}`);
   assert.deepEqual(b.thread('H1').at(-1).text, 'Blocked', 'nothing stopped, so no stop line');
   assert.match((await builderProgress(b.site, 't/H1', 'Writing the test', { phase: 'building' })).lines[0], /^Paused: blocked\. Commit what you have now/);
-  assert.equal(b.thread('H1').at(-1).text, 'Paused at building: blocked. It resumes once you unblock it');
+  assert.equal(b.thread('H1').at(-1).text, 'Paused: blocked');
   await b.gone(pid);
   await send('card-hold', { key: 't/H1', hold: false });
   assert.equal(b.runs.length, 2, 'the resume launches its session again');

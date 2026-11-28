@@ -57,7 +57,7 @@ export const HUB_LINES = {
   // Holds and waits.
   'host-busy': { tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
   'planner-held': { tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
-  paused: { tone: 'grey', mark: HELD, text: ({ phase, words, clear }) => fit(`Paused${phase ? ` at ${phase}` : ''}: `, words, `. It resumes once ${clear}`), longest: { phase: 'building', clear: 'the usage pause lifts' } },
+  paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : fit('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator' } },
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
   'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
@@ -91,7 +91,6 @@ export const HUB_LINES = {
   // Blocks.
   'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
   'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },
-  'cant-start-yet': { tone: 'grey', mark: BLOCKED, text: ({ names }) => fit('Can’t start yet: waits on ', names, '. Bumped to the top of Todo') },
   'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
   'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
@@ -162,9 +161,9 @@ export const HUB_LINES = {
   'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { many: true } },
   'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board) },
   'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`) },
-  'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found, '. Closed') },
+  'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found) },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
-  'release-published': { tone: 'green', mark: DONE, text: ({ version, words }) => fit(`Published ${version}: `, words, '. Tap Done'), longest: { version: VERSION } },
+  'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },
   'release-publishing': { tone: 'orange', mark: MOVE, text: ({ version, words }) => fit(`Release ${version} publishing: `, words), longest: { version: VERSION } },
   'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => fit('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
@@ -172,7 +171,7 @@ export const HUB_LINES = {
   'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: `${PR}, ${PR}` } },
   'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
-  'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => fit('Not merged yet: ', why, '. Its builder resumes to fix it and land it') },
+  'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => `Not merged yet: ${why}`, longest: { why: 'rebase conflicts' } },
   'builder-resumed': { tone: 'orange', mark: BUILD, text: () => 'Builder resumed' },
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it (runs.mjs restartStuckBuilds).
   'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
@@ -203,7 +202,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
   'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => fit(`${what}: `, words), longest: { what: 'No PR opened' } },
   'merge-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
-  'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why, '. Tap Merge again') },
+  'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
   'push-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ base, error }) => fit(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
   // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
   'slack-post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },

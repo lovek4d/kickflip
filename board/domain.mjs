@@ -1141,7 +1141,7 @@ export const COMMANDS = {
   created: 'Created ticket', 'created-from': 'Created from', 'blocked-by': 'Blocked by', unblocks: 'Unblocks',
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: the owner's taps that record no
   // line of their own otherwise: a Bump or Unbump, a held card's Merge, a Serve or Kill the hub took, a script's Run or Decline.
-  bumped: 'Moved to the top', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Serve started', killed: 'Serve killed',
+  bumped: 'Bumped to top of lane', unbumped: 'Unbumped', merge: 'Merge requested', served: 'Serve started', killed: 'Serve killed',
   'script-ran': 'Ran the script', 'script-declined': 'Declined the script',
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag put on or taken off, its line naming the tag.
   tagged: 'Tagged', untagged: 'Untagged',

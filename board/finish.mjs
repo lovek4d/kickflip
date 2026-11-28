@@ -147,7 +147,7 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
     if (!(e instanceof BoardError)) throw e;
     const why = e.message.split('\n')[0];
     if (/^rebasing .+ conflicts in |^tests failed in /.test(why)) {
-      await appendStatus(site, key, 'lander-handoff', { why });
+      await appendStatus(site, key, 'lander-handoff', { why: why.startsWith('tests failed') ? 'tests failed' : 'rebase conflicts' });
       try { await launch(site, { key, model: await builderModel(site, key) }, { why }); } catch (err) {
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }

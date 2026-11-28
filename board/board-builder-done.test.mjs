@@ -552,7 +552,7 @@ test('a tapped Merge whose rebase conflicts launches a headless lander, and the 
   assert.match(failed.err, /^rebasing me\/orch\/a1 onto main conflicts in shared\/notes\.md/);
   assert.equal(git(repo, 'rev-parse', 'main'), main);
   assert.deepEqual(threadOf().slice(-1).map((m) => m.text), [
-    'Not merged yet: rebasing me…/a1 onto main conflicts in s… Its builder resumes to fix it and land it',
+    'Not merged yet: rebase conflicts',
   ]);
   await until(() => fs.existsSync(seen), 'the lander runs');
   assert.match(fs.readFileSync(seen, 'utf8'), /You are the headless lander for task A1/);
@@ -627,7 +627,7 @@ test("a tapped Merge refused for a reason no lander fixes says why in the thread
   const failed = await onOrch('merge', 'w/A1');
   assert.equal(failed.code, 1);
   assert.equal(threadOf().at(-1).line, 'land-failed');
-  assert.match(threadOf().at(-1).text, /^Not merged: \S+ is.* Tap Merge again$/);
+  assert.match(threadOf().at(-1).text, /^Not merged: \S+ is[^.]*$/);
   assert.deepEqual([itemOf().lane, itemOf().merge_ready.branch], ['review', 'me/orch/a1']);
 });
 

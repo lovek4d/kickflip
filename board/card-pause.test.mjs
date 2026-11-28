@@ -60,7 +60,7 @@ test("the builder's next progress report is its stopping point: the reply tells 
   assert.match(r.out, /Paused: blocked by ENG-1\. Commit what you have now .*then stop: end your turn and run nothing else\. The board resumes this session, telling it so, once the pause clears\./);
   const { pause } = record();
   assert.deepEqual([pause.phase, typeof pause.paused], ['building', 'string']);
-  assert.equal(texts().at(-1), 'Paused at building: blocked by ENG-1. It resumes once nothing blocks it');
+  assert.equal(texts().at(-1), 'Paused: blocked by ENG-1');
   // A second report from a builder that didn't stop says the same, with no second line.
   assert.match((await onOrch('builder', 'progress', 'w/A1', '--phase', 'building', 'Still going')).out, /Paused: blocked by ENG-1/);
   assert.equal(texts().filter((l) => l.startsWith('Paused')).length, 1);
@@ -74,7 +74,7 @@ test('a call or an ask is a stopping point too, and the call or ask is still rec
   assert.match(call.out, /judgment call recorded on A1\nPaused: blocked by ENG-1/);
   assert.deepEqual(record().calls.map((c) => c.text), ['Kept the old name']);
   assert.ok(record().pause.paused);
-  assert.equal(texts().at(-1), 'Paused: blocked by ENG-1. It resumes once nothing blocks it', 'a build with no phase line yet pauses with no phase');
+  assert.equal(texts().at(-1), 'Paused: blocked by ENG-1', 'a pause line names no phase');
 
   write(recordFile(), { ...record(), pause: { cause: 'held', words: 'blocked', at: now() } });
   const ask = await onOrch('builder', 'ask', 'w/A1', 'Which name?');
@@ -123,7 +123,7 @@ test('the hard stop after 15 minutes marks the build paused at its phase', async
   write(recordFile(), { ...record(), pause: { cause: 'usage', words: 'usage limit', at: now() } });
   await store.markPaused(site('orch'), 'w/A1');
   assert.deepEqual([record().pause.phase, Boolean(record().pause.paused)], ['checking', true]);
-  assert.equal(texts().at(-1), 'Paused at checking: usage limit. It resumes once the usage pause lifts');
+  assert.equal(texts().at(-1), 'Paused at usage limit');
   assert.equal(PAUSE_HARD_STOP, 15 * 60_000);
 });
 

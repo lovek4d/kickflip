@@ -1511,12 +1511,12 @@ export async function passOwnerCheck(site, key, check, found) {
 }
 
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: the hub's release watch
-// (hub/release-watch.mjs) read version's tag run and npm. found: {state, url, failure, words}, state publishing,
-// published or failed, url the run's, failure a failed run's first failing test or null, words what published found. A
+// (hub/release-watch.mjs) read version's tag run and npm. found: {state, url, failure, target}, state publishing,
+// published or failed, url the run's, failure a failed run's first failing test or null, target where it published (npm when the watch read the package there) or none. A
 // change of state is written on the item; published, failed and a move to publishing from failed or untagged each post a line, failed red, and failed wakes the
 // orchestrator with release-failed {key, version, url, failure}. A card whose release moved on is left alone.
 // → true when it wrote.
-export async function markRelease(site, key, version, { state, url, failure, words }) {
+export async function markRelease(site, key, version, { state, url, failure, target }) {
   const { source, itemFile, item } = await loadItem(site, key);
   const was = item.release;
   if (!was || was.version !== version || item.lane !== 'done') return false;
@@ -1525,7 +1525,7 @@ export async function markRelease(site, key, version, { state, url, failure, wor
   if (!failure) delete item.release.failure;
   await writeJSON(source.file, itemFile);
   const link = url ? { link: url } : {};
-  if (state === 'published') await appendStatus(site, key, 'release-published', { version, words }, link);
+  if (state === 'published') await appendStatus(site, key, 'release-published', { version, target }, link);
   if (state === 'publishing' && was.state !== 'publishing') {
     await appendStatus(site, key, 'release-publishing', { version, words: was.state === 'failed' ? 'its run is rerunning' : 'its tag has a run' }, link);
   }

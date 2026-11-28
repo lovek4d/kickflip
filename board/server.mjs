@@ -169,7 +169,7 @@
 //                                settings' Reviewers picks from, fetched with the hub's Slack token and gh.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
 //                                a bump moves the card's queued lands first, an unbump back in ask order (worktree.mjs
-//                                moveQueuedLand), and each writes the owner's line, "Moved to the top" or "Unbumped".
+//                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
 //                                card-tag {key, tag, on} is a Tag… pick, which puts the tag on the card or takes it off
 //                                in its item file with the owner's Tagged or Untagged line and records no event; one
 //                                that changes nothing or names no valid tag → 400 {error} (cards.mjs tagItem).

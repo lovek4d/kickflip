@@ -666,7 +666,7 @@ test("the poll runs a landed card's owner-step check, closing it once it passes 
   assert.deepEqual([c1.lane, c1.owner_step, c1.owner_check], ['done', undefined, undefined]);
   assert.deepEqual([c2.lane, c2.owner_step, c2.owner_check], ['done', undefined, undefined]);
   assert.equal(c3.owner_step, 'Tag the release');
-  assert.deepEqual(board.thread('c/C1').map((l) => [l.who, l.text]), [['claude', `Check passed: ${page} shows "v0.3". Closed`]]);
+  assert.deepEqual(board.thread('c/C1').map((l) => [l.who, l.text]), [['claude', `Check passed: ${page} shows "v0.3"`]]);
   const after = hits;
   await board.poll();
   assert.equal(hits, after);

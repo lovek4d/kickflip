@@ -53,7 +53,7 @@ import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
-import { appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { asksImplement, briefOn, cardQuestions, clearNext, dropBrief, hasOpenQuestion, markWaiting, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -1202,7 +1202,7 @@ export async function implementAsIs(site, key, sendId) {
 async function bumpBlocked(site, key, blockers) {
   const names = blockers.join(', ');
   await appendEvent({ dir: site }, 'card-bump', { key });
-  await appendStatus(site, key, 'cant-start-yet', { names });
+  await appendCommand(site, key, { command: 'bumped' });
   return { key, ref: await cardName(site, key), bumped: blockers, line: `bumped: ${key} waits on ${names}, so it stays in Todo, bumped to the top` };
 }
 
@@ -1236,7 +1236,7 @@ export async function markPaused(site, key) {
   const phase = (await readLog(threadFile(site, key))).filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= String(open.record.started)).pop()?.phase;
   const paused = { ...pause, paused: at, ...(phase ? { phase } : {}) };
   await writeJSON(open.file, { ...open.record, pause: paused });
-  await appendStatus(site, key, 'paused', { phase, words: pause.words, clear: PAUSE_CLEARS[pause.cause][0] });
+  await appendStatus(site, key, 'paused', { words: pause.words });
   return paused;
 }
 

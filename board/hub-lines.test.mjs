@@ -30,7 +30,19 @@ test('no status line kind ends with a period, at its longest inputs', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
     const words = kind.text(longestInputs(kind));
     assert.ok(!words.endsWith('.'), `${name} ends with a period: ${words}`);
+    assert.ok(!words.includes('. '), `${name} joins two sentences with a period: ${words}`);
   }
+});
+
+test('the lines that once joined two sentences read as one', () => {
+  assert.equal(hubText('paused', { words: 'usage limit' }), 'Paused at usage limit');
+  assert.equal(hubText('paused', { words: 'blocked by ENG-1' }), 'Paused: blocked by ENG-1');
+  assert.equal(hubText('check-passed', { found: 'it is live' }), 'Check passed: it is live');
+  assert.equal(hubText('release-published', { version: '0.25.0', target: 'npm' }), 'Published 0.25.0 to npm');
+  assert.equal(hubText('release-published', { version: '0.25.0' }), 'Published 0.25.0');
+  assert.equal(hubText('lander-handoff', { why: 'tests failed' }), 'Not merged yet: tests failed');
+  assert.equal(hubText('land-failed', { why: 'main moved' }), 'Not merged: main moved');
+  assert.equal('cant-start-yet' in HUB_LINES, false);
 });
 
 test('each ticket line names the source its ticket is in, GitHub or Linear', () => {
@@ -82,9 +94,9 @@ test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () =
 test('the host-busy hold reads in the owner\'s words, and fit cuts only the free part with an ellipsis', () => {
   assert.equal(hubText('host-busy'), 'Host is busy, work will resume when the host recovers');
   assert.equal(fit('Unblocked: ', '#12'), 'Unblocked: #12');
-  const cut = fit('Not merged: ', 'y'.repeat(300), '. Tap Merge again');
+  const cut = fit('Not merged: ', 'y'.repeat(300), ', try again');
   assert.ok(cut.length <= BRIEF_LINE_LIMIT);
-  assert.match(cut, /^Not merged: y+… Tap Merge again$/);
+  assert.match(cut, /^Not merged: y+…, try again$/);
   assert.equal(fit('Failed: ', `${os.homedir()}/repo is gone`), 'Failed: ~/repo is gone');
   assert.equal(fit('Failed: ', `spawn /var/folders/${'q'.repeat(80)}/no-such-claude ENOENT`), 'Failed: spawn …/no-such-claude ENOENT');
   assert.throws(() => hubText('no-such-kind'), /no status line kind "no-such-kind"/);

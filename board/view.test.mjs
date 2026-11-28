@@ -415,7 +415,7 @@ test('offline, the board stays readable with no toast and nothing held: the head
   form.querySelector('textarea').value = 'While away';
   b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
   await b.settle();
-  assert.deepEqual(threadLines(b, 'w/T1'), ['Moved to the top · waiting for the host', 'While away (waiting for the host)']);
+  assert.deepEqual(threadLines(b, 'w/T1'), ['Bumped to top of lane · waiting for the host', 'While away (waiting for the host)']);
   assert.deepEqual([b.sent, b.root.querySelectorAll('[data-resend]').length], [[], 0], 'nothing sends and nothing asks for Retry');
   const refresh = b.root.querySelector('#refresh');
   assert.equal(refresh.disabled, false);
@@ -5037,7 +5037,7 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T3') });
   await b.settle();
-  assert.deepEqual([order(), icon('w/T3').classList.contains('bumped'), rows()], [['w/T1', 'w/T2', 'w/T3'], false, ['w/T3 Moved to the top · sending…']]);
+  assert.deepEqual([order(), icon('w/T3').classList.contains('bumped'), rows()], [['w/T1', 'w/T2', 'w/T3'], false, ['w/T3 Bumped to top of lane · sending…']]);
   assert.equal(b.root.querySelectorAll('#newStrip .new-entry[data-send]').length, 0, 'no New strip row');
   assert.deepEqual(waitState(bumpItem(b, 'w/T3')), [true, false, null]);
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
@@ -5247,7 +5247,7 @@ const HOLD_CHOICES = [{ value: '1h', label: '1h', ms: 3_600_000 }];
 const CARD_TAPS = [
   { name: 'Unblock', card: workCard('H1', { ownerBlock: { until: null }, holdable: true }), act: 'resume', kind: 'card-hold', line: 'Unblocked' },
   { name: 'a Block sheet chip', card: workCard('T1', { holdable: true }), act: 'hold', sheet: true, kind: 'card-hold', line: 'Blocked' },
-  { name: 'a bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 }), kind: 'card-bump', line: 'Moved to the top' },
+  { name: 'a bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 }), kind: 'card-bump', line: 'Bumped to top of lane' },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), act: 'merge', kind: 'card-merge', line: 'Merge requested' },
 ];
 
@@ -7617,7 +7617,7 @@ test("a tap whose POST board cannot land because a reload won the race reads sen
   const sending = () => threadLines(b, 'w/T2').filter((line) => line.endsWith('· sending…'));
   b.page.fire(b.root, 'click', { target: bump() });
   await b.settle();
-  assert.deepEqual([order(), sending()], [['w/T1', 'w/T2'], ['Moved to the top · sending…']], 'the board on screen lacks the bump, so its line still reads sending…');
+  assert.deepEqual([order(), sending()], [['w/T1', 'w/T2'], ['Bumped to top of lane · sending…']], 'the board on screen lacks the bump, so its line still reads sending…');
   b.release();
   hold = null;
   await b.settle();
