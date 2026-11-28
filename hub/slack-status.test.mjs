@@ -100,6 +100,17 @@ test('a message the orchestrator acted on without a Slack reply reads ✋ while 
   assert.deepEqual(on(world, asked), ['eyes']);
 });
 
+// docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+test("a message on a task with a close or Implement mark, the owner's own step, stays 👀, never ✋", async () => {
+  const { world, asked, react } = filed();
+  await store.appendMessage(site, 'items/T-1', { text: 'Answered; leaving Done to the owner.' });
+  for (const mark of ['close', 'implement']) {
+    setItem({ waits_on_owner: { on: mark }, phase: 'discussing' });
+    await react();
+    assert.deepEqual(on(world, asked), ['eyes'], mark);
+  }
+});
+
 test('each Slack message on a task carries its own status: a copied reply gets 👀 then 🤔, beside the ask', async () => {
   const { world, slack, asked, react, post } = filed();
   await writeReply(site, 'ea', 'On it.');

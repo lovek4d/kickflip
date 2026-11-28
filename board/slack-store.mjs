@@ -11,7 +11,7 @@ import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { reviewLinks, reviewTime, topicItems, reviewersOf } from './review.mjs';
 import { readiness } from '../hub/readiness.mjs';
-import { SlackError, SLACK_NEEDS_TOKEN, isSignedOff, readSlack, savedSlack, slackDay, slackUserId } from '../hub/slack.mjs';
+import { SlackError, SLACK_NEEDS_TOKEN, isSignedOff, readSlack, savedSlack, slackDay, slackMrkdwn, slackUserId } from '../hub/slack.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
 import { addItem, appendMessage, askTaskOf, refsOf } from './cards.mjs';
 import { cardWords, refsIn } from './domain.mjs';
@@ -346,17 +346,18 @@ export const markSlackFollow = (site, thread, failing) => editJSON(slackThreadsF
 // thread, {channel, thread_ts}, is the Slack thread of the message it answers; none means the task's own ask's.
 export const queueSlackReply = (site, key, name, thread) => editJSON(slackThreadsFile(site), (all) => { all.replies = { ...all.replies, [name]: { key, ...(thread ? { thread } : {}) } }; });
 // docs/adr/2026-11-22-0100-a-slack-filed-task-tells-its-thread-when-it-waits-on-the-owner.md
+// docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+// Whether a Slack-filed card waits on the owner as its requester sees it, in its thread's wait line and its messages' ✋:
+// only while it has an open question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall)
+// stay on the board.
+const waitsOnOwner = (card) => card.questions?.open > 0;
 // What a card waits on the owner for, in words, or null: its open question's text, the cards it names read by their
-// refs (domain.mjs refsIn), else its next step. A card waits
-// when it carries an owner action or waitsOn owner, the state that lights the owner's Reply (domain.mjs placeOwnerWait).
-const waitsOnOwner = (card) => card.waitsOn === 'owner' || Boolean(card.action);
+// refs (domain.mjs refsIn), else, for a question owner.json doesn't hold, its Answer step.
 async function ownerWaitWords(site, card) {
   if (!waitsOnOwner(card)) return null;
-  if (card.questions?.open > 0) {
-    const asked = ((await readJSON(path.join(site, 'data', 'owner.json'), { items: [] })).items || []).find((q) => q.id === card.questions.first);
-    const file = card.key.slice(0, card.key.indexOf('/'));
-    if (asked?.question) return refsIn(asked.question, await refsOf(site, cardWords(asked.question, file).map((w) => w.key)), file);
-  }
+  const asked = ((await readJSON(path.join(site, 'data', 'owner.json'), { items: [] })).items || []).find((q) => q.id === card.questions.first);
+  const file = card.key.slice(0, card.key.indexOf('/'));
+  if (asked?.question) return refsIn(asked.question, await refsOf(site, cardWords(asked.question, file).map((w) => w.key)), file);
   return card.action?.label || card.next;
 }
 // slack-threads.json's waits {"<channel>:<thread_ts>": {words, ts}}: the wait line posted for the wait a thread's task
@@ -416,7 +417,7 @@ export const markSlackWait = (site, thread, words, ts) => editJSON(slackThreadsF
 // holding then the 👀 intake put on an ask's own message (routed.slack.reacted, else eyes, an earlier intake's).
 // Where a Slack message on a task stands: done once its task is Done or a reply to it has posted to Slack; thinking
 // while the orchestrator works on it (listening) or its reply waits to post; waiting while it is owed its reply and the
-// task waits on the owner; else received, a message marked no-reply too
+// task has an open question (waitsOnOwner); else received, a message marked no-reply too
 // (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md).
 function messageStatus(m, { posted, owner, listening }) {
   if (m.state === 'replied') return posted ? 'done' : 'thinking';
@@ -528,7 +529,7 @@ export async function slackAnswer(site, eventId, words, slack = savedSlack()) {
   const q = await slackQuestion(site, eventId);
   if (!q.answer) fail("that message is the owner's and names no @kickflip, so it expects no reply");
   const message = orchestratorWords(words);
-  await slackCall(throughSlack(slack).post({ channel: q.channel, thread_ts: q.thread_ts, text: message }));
+  await slackCall(throughSlack(slack).post({ channel: q.channel, thread_ts: q.thread_ts, text: slackMrkdwn(message) }));
   await slackHandled(site, eventId, 'answer');
   return { lines: [`answered in ${q.reviewer}'s day thread`] };
 }
@@ -542,7 +543,7 @@ export async function slackSay(site, name, words, { now = new Date() } = {}, sla
   const reviewer = await reviewerNamed(site, name);
   const client = throughSlack(slack);
   const thread = await openDayThread(site, client, reviewer, now);
-  await slackCall(client.post({ channel: thread.channel, thread_ts: thread.ts, text: message }));
+  await slackCall(client.post({ channel: thread.channel, thread_ts: thread.ts, text: slackMrkdwn(message) }));
   return { lines: [`said in ${reviewer.name}'s day thread`] };
 }
 

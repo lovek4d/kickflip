@@ -159,6 +159,27 @@ export function isSignedOff(text, attachments = []) {
   return Boolean(emoji) && [...SIGNED_OFF_ALWAYS, readSignOff(), ...pastSignOffs(read(fileOf()))].includes(emoji);
 }
 
+// docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+// Markdown as Slack's mrkdwn shows it: **bold** and __bold__ as *bold*, *italic* as _italic_, ~~struck~~ as ~struck~,
+// [words](url) and ![words](url) as <url|words>, a heading as a bold line and a -, * or + bullet as •. Code, inline and
+// fenced, stays as written, a fence's language dropped; mrkdwn already there, such as <@U1> or <url|words>, passes
+// through. The orchestrator's and the router's words go through it before the client adds the sign-off.
+export function slackMrkdwn(markdown) {
+  const kept = [];
+  const keep = (s) => `\u0000${kept.push(s) - 1}\u0000`;
+  return String(markdown)
+    .replace(/```[^\n`]*\n([\s\S]*?)```/g, (_, code) => keep(`\`\`\`\n${code}\`\`\``))
+    .replace(/`[^`\n]+`/g, keep)
+    .replace(/!?\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, words, url) => `<${keep(url)}|${words}>`)
+    .replace(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm, (_, title) => `**${title.replace(/\*\*/g, '')}**`)
+    .replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ')
+    .replace(/\*\*(?=\S)([^\n]+?)\*\*|__(?=\S)([^\n]+?)__/g, (_, a, b) => `\u0001${a ?? b}\u0001`)
+    .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?![*\w])/gm, '$1_$2_')
+    .replace(/~~(?=\S)([^\n]+?)~~/g, '~$1~')
+    .replace(/\u0001/g, '*')
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
+}
+
 // checked(works) follows each answer: false when Slack refused the token, true when it answered ok.
 export function slackClient(token, { fetch = globalThis.fetch, checked = () => {} } = {}) {
   async function call(method, body = {}) {

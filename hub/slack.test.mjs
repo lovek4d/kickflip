@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fakeSlack, slackWorld } from '../shared/test-helpers.mjs';
-import { slackClient, slackStatus, saveSlackToken, removeSlackToken, savedSlack, isSignedOff, slackDay, setPREmoji, readPREmoji, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine } from './slack.mjs';
+import { slackClient, slackStatus, saveSlackToken, removeSlackToken, savedSlack, isSignedOff, slackDay, setPREmoji, readPREmoji, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, slackMrkdwn } from './slack.mjs';
 
 test("the digest's day opens at quiet hours' end, the Mac's time read in the Slack timezone, on weekdays only", () => {
   write(kf('settings.json'), { quiet: { start: '22:00', end: '07:30', hold: true } });
@@ -258,4 +258,21 @@ test('read methods go form-encoded, as Slack reads them, and writes go as JSON',
   assert.match(by('emoji.list')[1], /^application\/x-www-form-urlencoded/);
   assert.match(by('chat.postMessage')[1], /^application\/json/);
   assert.equal((await spied.search({ query: 'hello' })).length, 1);
+});
+
+// docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+test("markdown reads as Slack's mrkdwn: bold, italics, strikes, links, headings and bullets; code and mrkdwn stay as written", () => {
+  const cases = [
+    ['**Boot bench:** 2.1s, __was__ 3s', '*Boot bench:* 2.1s, *was* 3s'],
+    ['an *italic* word, 2 * 3 * 4, and _one_ already', 'an _italic_ word, 2 * 3 * 4, and _one_ already'],
+    ['~~gone~~ now', '~gone~ now'],
+    ['see [the log](https://ci.example/a__b*c) and ![shot](https://x.example/s.png)', 'see <https://ci.example/a__b*c|the log> and <https://x.example/s.png|shot>'],
+    ['[**bold** words](https://x.example)', '<https://x.example|*bold* words>'],
+    ['## What changed\n# C#', '*What changed*\n*C#*'],
+    ['- one\n* two\n  + nested\n1. first', '• one\n• two\n  • nested\n1. first'],
+    ['run `a **b** [c](d)` now', 'run `a **b** [c](d)` now'],
+    ['```js\n**kept**\n- kept\n```\nafter **it**', '```\n**kept**\n- kept\n```\nafter *it*'],
+    ['<@U2> see <https://x.example|this>', '<@U2> see <https://x.example|this>'],
+  ];
+  for (const [markdown, mrkdwn] of cases) assert.equal(slackMrkdwn(markdown), mrkdwn, markdown);
 });

@@ -10,7 +10,7 @@ messages is its own reply target.
 | --- | --- | --- |
 | received | 👀 `eyes` | the message is in and nothing below holds |
 | thinking | 🤔 `thinking_face` | the orchestrator works on it while its board listens, or its reply is written but not yet posted |
-| waiting | ✋ `raised_hand` | the orchestrator acted on it with no Slack reply, and the task waits on the owner (the same signal as the "Waiting on owner" line) |
+| waiting | ✋ `raised_hand` | the orchestrator acted on it with no Slack reply, and the task has an open question (the same signal as the "Waiting on owner" line; the owner's own steps, such as a close or Implement mark, are not a wait here: [only an open question reaches the Slack requester](2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md)) |
 | done | ✅ `white_check_mark` | a reply to it has posted to Slack, or the task is Done; it stays |
 
 The states come from the thread's own per-message state (`domain.mjs` `pendingState`: waiting, working, answered,

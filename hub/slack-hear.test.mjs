@@ -141,6 +141,9 @@ test('slack thread reads the thread, slack answer posts the answer signed off in
   await assert.rejects(slackSkip(site, 'enope'), /no slack-question "enope"/);
   assert.deepEqual(world.messages.at(-1), { channel: 'D1', user: 'U0', text: 'Drafts never reach it; filed a task for the owner.\n- :skateboard:', thread_ts: day, ts: world.messages.at(-1).ts });
   await assert.rejects(slackAnswer(site, quiet.id, 'ok', client), /names no @kickflip, so it expects no reply/);
+  // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+  await slackAnswer(site, question.id, '**Drafts** stay out: see [the digest](https://x.example/d).', client);
+  assert.equal(world.messages.at(-1).text, '*Drafts* stay out: see <https://x.example/d|the digest>.\n- :skateboard:');
   await slackAnswer(site, question.id, 'x'.repeat(250), client);
   await assert.rejects(slackAnswer(site, question.id, 'x'.repeat(251), client), /runs to 251 characters, past the orchestrator's 250/);
   await assert.rejects(slackAnswer(site, 'enope', 'ok', client), /no slack-question "enope"/);

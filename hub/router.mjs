@@ -26,7 +26,7 @@ import { readUsageGate } from '../shared/usage-gate.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/asks.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';
-import { savedSlack } from './slack.mjs';
+import { savedSlack, slackMrkdwn } from './slack.mjs';
 
 export { ROUTED_LOG };
 
@@ -225,7 +225,7 @@ export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageG
     if (e.slack) {
       try {
         const client = slack() || (() => { throw new Error('the hub has no Slack token'); })();
-        answer.slack = await client.post({ channel: e.slack.channel, thread_ts: e.slack.thread_ts, text });
+        answer.slack = await client.post({ channel: e.slack.channel, thread_ts: e.slack.thread_ts, text: slackMrkdwn(text) });
       } catch (err) { answer.slackError = err.message; }
     }
     await changeEntry(e.id, (x) => ({ ...x, answer }));

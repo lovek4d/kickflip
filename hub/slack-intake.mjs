@@ -14,7 +14,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
-import { savedSlack, slackStatus, missingScope, setSearching, isSignedOff, slackUserId, statusEmojis } from './slack.mjs';
+import { savedSlack, slackStatus, missingScope, setSearching, isSignedOff, slackUserId, statusEmojis, slackMrkdwn } from './slack.mjs';
 import { queueRequest } from './router.mjs';
 import { appendMessage, appendStatus } from '../board/cards.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackFollow, markSlackThreadHeard, markSlackWait, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
@@ -183,8 +183,10 @@ export async function followSlackAsks({ boards = listBoards(), fetch, slack = sa
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
 // The orchestrator's replies to a Slack-filed task's Slack messages (the @kickflip ask, or a Slack reply copied onto the
 // task) post into its Slack thread as the owner, signed off, in the order written; once the task is
-// Done, one end line follows and nothing more posts. While the task waits on the owner, one "Waiting on owner: <what>"
-// line posts per wait (slack-store.mjs ownerWaitWords), after the replies; a wait that clears and a new one post again.
+// Done, one end line follows and nothing more posts. While the task has an open question, one "Waiting on owner:
+// <question>" line posts per question (slack-store.mjs ownerWaitWords), after the replies; a wait that clears and a new
+// one post again. The owner's own steps, such as a close or Implement mark, post nothing. Replies and the question's
+// words post as Slack mrkdwn (slack.mjs slackMrkdwn).
 // A failed wait line is retried each poll with no fault line. A failed post writes one fault line on the card and is retried
 // each poll, holding back the thread's later posts; each posted one's ts is recorded, so none posts twice.
 // slack: the client, as for fileSlackAsks. → {posted: ['<route> <key>: a reply' | 'its end line'], failed: [why]}, both
@@ -197,8 +199,8 @@ export async function postSlackReplies({ boards = listBoards(), fetch, slack = s
     let outbox;
     try { outbox = await slackOutbox(board.dir); } catch (e) { failed.push(`${board.route}: reading its Slack replies: ${e.message}`); continue; }
     for (const thread of outbox) {
-      const posts = [...thread.replies.map((r) => ({ ...r, what: 'a reply' })), ...(thread.end ? [{ ...thread.end, what: 'its end line' }] : []),
-        ...(thread.wait ? [{ text: `Waiting on owner: ${thread.wait}`, what: 'a wait line', wait: thread.wait }] : [])];
+      const posts = [...thread.replies.map((r) => ({ ...r, text: slackMrkdwn(r.text), what: 'a reply' })), ...(thread.end ? [{ ...thread.end, what: 'its end line' }] : []),
+        ...(thread.wait ? [{ text: `Waiting on owner: ${slackMrkdwn(thread.wait)}`, what: 'a wait line', wait: thread.wait }] : [])];
       for (const p of posts) {
         try {
           const ts = await slack.post({ channel: thread.channel, thread_ts: thread.thread_ts, text: p.text });

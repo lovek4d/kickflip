@@ -188,6 +188,31 @@ test("a wait line names the cards its question names by their tickets, the task'
   assert.deepEqual(inThread(world, asked), ['Waiting on owner: Should #7 wait for #9, as #9 did?\n- :skateboard:']);
 });
 
+// docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
+test("a close or Implement mark, the owner's own step, posts no wait line to the requester's thread", async () => {
+  const { world, asked, post } = filed();
+  await writeReply(site, 'ea', 'Answered in the thread.');
+  setItem({ waits_on_owner: { on: 'close' } });
+  assert.deepEqual(await post(), { posted: ['orch items/T-1: a reply'], failed: [] });
+  setItem({ waits_on_owner: { on: 'implement' } });
+  assert.deepEqual(await post(), { posted: [], failed: [] });
+  assert.deepEqual(inThread(world, asked), ['Answered in the thread.\n- :skateboard:']);
+});
+
+test("a reply and a question's wait line post as Slack mrkdwn, still signed off as ours", async () => {
+  const { world, slack, asked, post } = filed();
+  await writeReply(site, 'ea', '**Boot bench:** see [the log](https://ci.example/run/1).\n- one\n- two');
+  ask('Run it on **iPhone 15** or `sim`?');
+  await post();
+  assert.deepEqual(inThread(world, asked), [
+    '*Boot bench:* see <https://ci.example/run/1|the log>.\n• one\n• two\n- :skateboard:',
+    'Waiting on owner: Run it on *iPhone 15* or `sim`?\n- :skateboard:',
+  ]);
+  assert.deepEqual(await post(), { posted: [], failed: [] }, 'the converted wait posts once');
+  slack.calls.length = 0;
+  assert.deepEqual(await followSlackAsks({ boards, fetch: slack.fetch }), { copied: [], failed: [] }, 'both read back as ours');
+});
+
 test('a board-filed task posts nothing when it waits on the owner', async () => {
   const { world, asked, post } = filed();
   const events = fs.readFileSync(eventsFile, 'utf8').replace(/"via":"slack"/, '"via":"board"');

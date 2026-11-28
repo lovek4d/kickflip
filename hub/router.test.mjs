@@ -283,6 +283,14 @@ test("Haiku answers an ask every board passed, once, from the passes and the ask
   assert.deepEqual({ ...logged.answer, at: 'x' }, { text: 'Run your build under caffeinate -i.\n\nIt costs nothing.', at: 'x', slack: '1.3' });
   assert.deepEqual(await answerUnplaced({ manifest, ask, paused: () => false, slack: () => slackClient }), { answered: [], failed: [] }, 'answered once');
   assert.match(answerPrompt('the words', []), /the words/);
+  // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md: the Slack post is mrkdwn, the
+  // logged answer the router's own markdown.
+  const marked = async () => ({ answer: 'Run it under **caffeinate -i**.' });
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ ...read(ROUTED_LOG).routed[0], id: 'r3', answer: undefined }] }));
+  posts.length = 0;
+  await answerUnplaced({ manifest, ask: marked, paused: () => false, slack: () => slackClient });
+  assert.deepEqual(posts.map((p) => p.text), ['Run it under *caffeinate -i*.']);
+  assert.equal(read(ROUTED_LOG).routed[0].answer.text, 'Run it under **caffeinate -i**.');
 });
 
 test('a failed answer is retried each tick until the last try, which keeps the error; a failed Slack post keeps the answer and says so', async () => {
