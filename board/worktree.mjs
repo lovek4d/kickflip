@@ -41,12 +41,20 @@ export function git(cwd, ...args) {
   // core.commentChar=';' keeps a message line starting with # (an older "#N: ..." subject, or a ref wrapped to a line's
   // start): git's default cleanup strips such lines when it rewrites a message.
   const r = spawnSync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8' });
-  return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || r.error?.message || '').trim().split('\n')[0] };
+  return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || r.error?.message || '').trim().split('\n')[0] || killedWords(r) };
 }
+// A git killed by a signal writes nothing: its error is the signal, as node saw it, or as a shell's exit code over 128
+// gives it.
+const killedWords = ({ signal, status }) => {
+  const name = signal ?? Object.keys(os.constants.signals).find((s) => os.constants.signals[s] === status - 128);
+  return name ? `git killed by ${name}` : '';
+};
 const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
 
 // → {path, branch, repo, remade}: a builder branch from base, checked out outside the shared clone. A worktree an earlier
 // build left at the path is remade when it holds no work (removeLeftover), and remade is the line saying so, else null.
+// The worktree is built under staging and moved to its path whole (buildAside), so the path holds nothing or all of it
+// (docs/adr/2026-11-28-0359-a-worktree-is-built-aside-and-moved-into-place-whole.md).
 export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, busy = [], branch = id } = {}) {
   const root = path.resolve(repo);
   if (!git(root, 'rev-parse', '--git-dir').ok) fail(`--repo ${root} is not a git repo`);
@@ -57,13 +65,72 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   if (remote) git(root, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`);
   if (!git(root, 'rev-parse', '--verify', '--quiet', ref).ok) fail(`--worktree: ${root} has no ${base} branch`);
   const dir = worktreePath(site, id);
+  clearCutOffBuilds();
   const remade = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy }) : null;
   if (git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`--worktree: branch ${branch} already exists in ${root}`);
   refuseNesting(root, branch);
+  const aside = buildAside({ id, repo: root, branch, ref });
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const r = git(root, 'worktree', 'add', '--quiet', '-b', branch, dir, ref);
-  if (!r.ok) fail(`--worktree: git worktree add failed: ${r.err}`);
+  const moved = git(root, 'worktree', 'move', path.join(aside, id), dir);
+  if (!moved.ok) { clearBuild(aside); fail(`--worktree: git worktree move failed: ${moved.err}`); }
+  fs.rmSync(aside, { recursive: true, force: true });
   return { path: storedPath(dir), branch, repo: storedPath(root), remade };
+}
+
+// Where a worktree is built before it moves to its path: <uuid>/<id>, so git's entry for it is named by the card as
+// before, beside <uuid>/card.json naming the card's id, repo, branch and base ref and the pid building it, written
+// first, so a build cut off at any step is known by it.
+const stagingDir = () => path.join(worktreesDir(), '.staging');
+const STAGING_NAMELESS = 3600_000;
+const readCard = (aside) => { try { return JSON.parse(fs.readFileSync(path.join(aside, 'card.json'), 'utf8')); } catch { return null; } };
+const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// Builds card's worktree under staging: a detached checkout of its ref, then its branch, made only once the checkout is
+// whole. A step that fails clears the build and refuses. → the build's staging folder
+function buildAside(card) {
+  const aside = path.join(stagingDir(), randomUUID());
+  fs.mkdirSync(aside, { recursive: true });
+  fs.writeFileSync(path.join(aside, 'card.json'), JSON.stringify({ ...card, pid: process.pid }));
+  const tree = path.join(aside, card.id);
+  for (const [step, cwd, ...args] of [
+    ['worktree add', card.repo, 'worktree', 'add', '--quiet', '--detach', tree, card.ref],
+    ['switch', tree, 'switch', '--quiet', '-c', card.branch, card.ref],
+  ]) {
+    const r = git(cwd, ...args);
+    if (r.ok) continue;
+    clearBuild(aside);
+    fail(`--worktree: git ${step} failed: ${r.err}`);
+  }
+  return aside;
+}
+
+// Clears what builds cut off by a kill left under staging: each whose pid no longer runs, and one with no card.json
+// (cut off between its folder and its file) once an hour old. A build still running elsewhere keeps its folder.
+function clearCutOffBuilds() {
+  let names = [];
+  try { names = fs.readdirSync(stagingDir()); } catch { return; }
+  for (const name of names) {
+    const aside = path.join(stagingDir(), name);
+    const card = readCard(aside);
+    // A folder another build cleared since the listing is gone, so its age reads 0.
+    const age = Date.now() - (fs.statSync(aside, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+    if (card ? lives(card.pid) : age < STAGING_NAMELESS) continue;
+    clearBuild(aside);
+  }
+}
+
+// Removes the build at aside unjudged: its worktree (-f -f takes one a kill left locked "initializing"), git's entry for
+// it, and the branch it made when the tree is on it and it holds no commits past its ref.
+function clearBuild(aside) {
+  const card = readCard(aside);
+  if (!card) { fs.rmSync(aside, { recursive: true, force: true }); return; }
+  const tree = path.join(aside, card.id);
+  const made = `refs/heads/${card.branch}`;
+  const onBranch = git(tree, 'symbolic-ref', '--quiet', 'HEAD').out === made;
+  git(card.repo, 'worktree', 'remove', '-f', '-f', tree);
+  fs.rmSync(aside, { recursive: true, force: true });
+  git(card.repo, 'worktree', 'prune');
+  if (onBranch && git(card.repo, 'rev-list', '--count', `${card.ref}..${made}`).out === '0') git(card.repo, 'branch', '--quiet', '-D', card.branch);
 }
 
 // Git can't hold both a/b and a/b/c as branches: a branch that is a prefix of name, or that name is a prefix of, refuses.

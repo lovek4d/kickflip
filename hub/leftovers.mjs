@@ -68,11 +68,13 @@ async function expireLogs(logs, now) {
 }
 
 // The folders the sweep looks at: each under the worktrees folder, and each under a board's route folder
-// (board/worktree.mjs worktreePath), which is no worktree itself.
+// (board/worktree.mjs worktreePath), which is no worktree itself. The staging folder is a build's (board/worktree.mjs
+// buildAside), which clears its own.
 async function worktreeFolders(root, manifest) {
   const routes = new Set(Object.entries(manifest.sites || {}).filter(([, site]) => isBoardSite(site)).map(([route]) => route));
   const found = [];
   for (const name of await list(root)) {
+    if (name === '.staging') continue;
     const dir = path.join(root, name);
     const holdsTrees = routes.has(name) && !await fs.stat(path.join(dir, '.git')).then(() => true, () => false);
     if (holdsTrees) found.push(...(await list(dir)).map((child) => path.join(dir, child)));

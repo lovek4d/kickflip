@@ -74,3 +74,13 @@ test('the sweep deletes agent and failed-land logs older than 14 days, and leave
   assert.deepEqual(swept.logs.sort(), names.old.sort());
   assert.deepEqual(fs.readdirSync(logs).sort(), names.kept.sort());
 });
+
+test('the sweep leaves the staging folder, whose cut-off builds the next build clears', async (t) => {
+  onHome(t);
+  const staged = at('kickflip', 'worktrees', '.staging', '00000000-0000-4000-8000-000000000000');
+  write(path.join(staged, 'card.json'), { id: 'A1', pid: process.pid });
+  age(at('kickflip', 'worktrees', '.staging'), 2);
+  const swept = await sweepLeftovers();
+  assert.deepEqual(swept.worktrees, []);
+  assert.ok(fs.existsSync(staged));
+});
