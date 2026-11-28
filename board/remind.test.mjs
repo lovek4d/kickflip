@@ -32,9 +32,9 @@ test('remind --when done or needs-you stores a one-shot reminder on the task, wi
   assert.match(cancel.out, /reminder cancelled/);
   assert.equal('remind_when' in item('R1'), false);
   assert.deepEqual(reminderLines('R1'), [
-    ['reminder-set', "Reminder set: one push when it's done."],
-    ['reminder-set', 'Reminder set: one push when it needs you.'],
-    ['reminder-cancelled', 'Reminder cancelled.'],
+    ['reminder-set', "Reminder set: one push when it's done"],
+    ['reminder-set', 'Reminder set: one push when it needs you'],
+    ['reminder-cancelled', 'Reminder cancelled'],
   ]);
   assert.ok(thread('R1').filter((m) => String(m.line || '').startsWith('reminder')).every((m) => m.who === 'claude'));
 });

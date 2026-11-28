@@ -86,6 +86,8 @@
     return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
+  // A ticket line (hub-lines.mjs ticket-*): its ticket links to its issue, the rest reads as text.
+  const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
   const linked = (link, text) => `<a href="${esc(link)}">${text}</a>`;
   // A questions-added line's words, as written, open the card's questions sheet (app-questions-sheet.js) from its first
   // question. It is a button, so the router never follows its questions link.
@@ -138,7 +140,7 @@
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
     : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { rest: `<pre class="fault-error">${esc(m.detail)}</pre>` })
-    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : linkText(m.text, links)), m.ts)
+    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket ? ticketLine(m) : linkText(m.text, links)), m.ts)
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts)
     : m.folded ? foldedRun(m, links)

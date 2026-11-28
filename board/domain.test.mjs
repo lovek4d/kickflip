@@ -1078,10 +1078,10 @@ test("a verified branch held for the owner's Merge waits In Review on it with Me
   assert.deepEqual([merging.merging, merging.action, merging.next], [true, null, 'Merging']);
   const queued = card({ item: { merge_ready: tapped }, threads: { 'w/A1': [{ ts: '2026-11-04T11:00:30Z', who: 'claude', kind: 'hub', line: 'land-waiting', text: 'Waiting for #210 to land', pid: process.pid }] } });
   assert.deepEqual([queued.merging, queued.action, queued.next], [true, null, 'Merging · waiting for #210 to land']);
-  const refused = card({ item: { merge_ready: tapped }, threads: { 'w/A1': [{ ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'hub', line: 'land-failed', text: 'Not merged: main moved. Tap Merge again.' }] } });
+  const refused = card({ item: { merge_ready: tapped }, threads: { 'w/A1': [{ ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'hub', line: 'land-failed', text: 'Not merged: main moved. Tap Merge again' }] } });
   assert.deepEqual([refused.merging, refused.action?.kind], [false, 'merge']);
   const handedOff = card({ item: { merge_ready: tapped }, threads: { 'w/A1': [
-    { ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'hub', line: 'lander-handoff', text: 'Not merged yet: rebasing A1 onto main conflicts in a.txt. Its builder resumes to fix it and land it.' },
+    { ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'hub', line: 'lander-handoff', text: 'Not merged yet: rebasing A1 onto main conflicts in a.txt. Its builder resumes to fix it and land it' },
   ] } });
   assert.deepEqual([handedOff.merging, handedOff.action], [true, null]);
   // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md: the lander stays In Review; a
@@ -2636,7 +2636,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
 test("a planner's unasked line is an orchestrator wait on a card still in its phase, held until a question, a planner of its kind, or a new phase", () => {
   const at = '2026-11-04T10:00:00Z';
-  const line = (kind) => ({ ts: at, who: 'claude', kind: 'hub', line: 'planner-unasked', text: `Its ${kind} planner ended without posting a question, so it waits on the orchestrator.`, detail: kind });
+  const line = (kind) => ({ ts: at, who: 'claude', kind: 'hub', line: 'planner-unasked', text: `Its ${kind} planner ended without posting a question, so it waits on the orchestrator`, detail: kind });
   const waits = ({ phase, kind, agents = {}, owner = {} }) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner, events: [], threads: { 'w/A1': [line(kind)] }, working: {},
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase }] } }] })).map(({ kind: k, since, next }) => [k, since, next]);
   for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping']]) {
@@ -2651,7 +2651,7 @@ test("a planner's unasked line is an orchestrator wait on a card still in its ph
 // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md
 test("a visual-unplaced line is an orchestrator wait held until a page lands or a newer visual agent starts", () => {
   const at = '2026-11-04T10:00:00Z';
-  const line = { ts: at, who: 'claude', kind: 'hub', line: 'visual-unplaced', text: 'Its visual agent ended without placing its page, so it waits on the orchestrator.' };
+  const line = { ts: at, who: 'claude', kind: 'hub', line: 'visual-unplaced', text: 'Its visual agent ended without placing its page, so it waits on the orchestrator' };
   const page = { ts: '2026-11-04T10:10:00Z', who: 'claude', kind: 'visual', text: 'Page', link: 'https://x/y' };
   const waits = ({ thread = [line], agents = {} }) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': thread }, working: {},
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready' }] } }] })).map(({ kind, since }) => [kind, since]);

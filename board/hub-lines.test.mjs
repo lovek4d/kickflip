@@ -25,6 +25,29 @@ test('every status line kind fits BRIEF_LINE_LIMIT at its longest inputs, so a l
   assert.equal(BRIEF_LINE_LIMIT, 100);
 });
 
+// CONTEXT.md: a status line is never punctuated.
+test('no status line kind ends with a period, at its longest inputs', () => {
+  for (const [name, kind] of Object.entries(HUB_LINES)) {
+    const words = kind.text(longestInputs(kind));
+    assert.ok(!words.endsWith('.'), `${name} ends with a period: ${words}`);
+  }
+});
+
+test('each ticket line names the source its ticket is in, GitHub or Linear', () => {
+  const github = { ticket: '#1243', source: 'github' }, linear = { ticket: 'ENG-12', source: 'linear' };
+  assert.equal(hubText('ticket-made', github), 'Created ticket #1243 on GitHub');
+  assert.equal(hubText('ticket-assigned', github), 'Assigned #1243 to you on GitHub');
+  assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress' }), 'Moved ENG-12 to In Progress on Linear');
+  assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress', assigned: true }), 'Assigned ENG-12 to you and moved it to In Progress on Linear');
+  assert.equal(hubText('ticket-left', github), 'Left #1243 as it is on GitHub: assigned to someone else');
+  assert.equal(hubText('ticket-commented', github), 'Commented on #1243 on GitHub');
+  assert.equal(hubText('ticket-closed', github), 'Closed #1243 on GitHub');
+  assert.equal(hubText('ticket-closed', { ...linear, state: 'Done' }), 'Closed ENG-12: moved to Done on Linear');
+  assert.equal(hubText('ticket-failed', { ...github, why: 'boom' }), "Couldn't close #1243 on GitHub: boom");
+  assert.equal(hubText('ticket-failed', { ...linear, to: 'In Progress', why: 'boom' }), "Couldn't move ENG-12 to In Progress on Linear: boom");
+  assert.equal(hubText('ticket-failed', { ...github, comment: true, why: 'boom' }), "Couldn't comment on #1243 on GitHub: boom");
+});
+
 test('lineFault is the one length rule of a status line: words fit their room, BRIEF_LINE_LIMIT unless a lead takes part of it, else it names their length and the room', () => {
   assert.equal(lineFault('x'.repeat(100)), null);
   assert.equal(lineFault('x'.repeat(101)), 'runs to 101 characters, past 100');
@@ -58,10 +81,10 @@ test('every mark a status line kind names has an icon in ui.js MARK_ICONS', () =
 
 test('the host-busy hold reads in the owner\'s words, and fit cuts only the free part with an ellipsis', () => {
   assert.equal(hubText('host-busy'), 'Host is busy, work will resume when the host recovers');
-  assert.equal(fit('Unblocked: ', '#12', '.'), 'Unblocked: #12.');
-  const cut = fit('Not merged: ', 'y'.repeat(300), '. Tap Merge again.');
+  assert.equal(fit('Unblocked: ', '#12'), 'Unblocked: #12');
+  const cut = fit('Not merged: ', 'y'.repeat(300), '. Tap Merge again');
   assert.ok(cut.length <= BRIEF_LINE_LIMIT);
-  assert.match(cut, /^Not merged: y+… Tap Merge again\.$/);
+  assert.match(cut, /^Not merged: y+… Tap Merge again$/);
   assert.equal(fit('Failed: ', `${os.homedir()}/repo is gone`), 'Failed: ~/repo is gone');
   assert.equal(fit('Failed: ', `spawn /var/folders/${'q'.repeat(80)}/no-such-claude ENOENT`), 'Failed: spawn …/no-such-claude ENOENT');
   assert.throws(() => hubText('no-such-kind'), /no status line kind "no-such-kind"/);

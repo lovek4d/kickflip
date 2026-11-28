@@ -29,8 +29,8 @@ test("the Merge tap merges the card in the board server, and a refusal answers t
 
   const refused = await tap('t/A2');
   assert.equal(refused.status, 409);
-  const why = 'Not merged: review: review required; failing: build; merge state: blocked.';
-  assert.deepEqual(await refused.json(), { error: why });
+  const why = 'Not merged: review: review required; failing: build; merge state: blocked';
+  assert.deepEqual(await refused.json(), { error: `${why}.` });
   assert.deepEqual(thread('t/A2'), [why]);
   assert.equal(items()[1].lane, 'progress');
 

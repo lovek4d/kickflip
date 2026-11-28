@@ -63,10 +63,10 @@ test('yes waits for every question: the card stays grilling while another is ope
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-gate', 'yes')]), { prototype: [] });
   assert.equal(first.card(), 'grilling', 'q-other is still open');
   assert.match(first.resolved('q-gate'), /^Prototype round: yes/);
-  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered.');
+  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered');
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-other', 'a')]), { prototype: ['t/A1'] });
   assert.equal(first.card(), 'prototyping');
-  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered.', 'moving to prototyping writes no line');
+  assert.equal(first.thread().at(-1).text, 'Prototype round asked: it moves to prototyping once every question is answered', 'moving to prototyping writes no line');
 
   const last = world();
   await addQuestions(last.site, [other, gate]);

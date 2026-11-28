@@ -944,7 +944,7 @@ test("a grill or prototype planner's builder done leaves a fault line when the c
     assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', kind)).code, 0);
     const done = await board('builder', 'done', 'w/A1', '--site', 'orch');
     assert.equal(done.code, 0, done.err);
-    assert.match(done.out, new RegExp(`Its ${kind} planner ended without posting a question, so it waits on the orchestrator\\.`));
+    assert.match(done.out, new RegExp(`Its ${kind} planner ended without posting a question, so it waits on the orchestrator`));
     const fault = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).find((l) => l.line === 'planner-unasked');
     assert.equal(fault.detail, kind);
     // A card already past the phase, or with a question staged for it, gets no fault.

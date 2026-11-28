@@ -16,7 +16,7 @@ import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { resolveTicket, ticketIn, ticketNamed, ticketTarget, moveTicket, cardIdOf } from './tickets.mjs';
+import { resolveTicket, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from './tickets.mjs';
 import { citeFault, renderCites } from './cites.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -427,13 +427,14 @@ const VIA = ['github', 'slack', 'board'];
 // Nothing else writes a plain line to a thread; board-threads.test.mjs holds the code to it.
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
+// A ticket line's inputs carry the url of the ticket's issue, which the line keeps as ticket {id, url} for the thread to link.
 // questions: the ids a questions-added line holds, which colour it (domain.mjs threadOf).
 // → {line, lines for the CLI to print}
 // wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line (domain.mjs builderOf).
 export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: inputs.ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, line.text) : [] };
 }
@@ -1173,7 +1174,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const after = blockedNow !== null ? await shownCard(site, key) : null;
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
-  if (madeAtReady) await appendStatus(site, key, 'ticket-made', { ticket: item.ticket });
+  if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
   if (moveLine) await appendLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, said);
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });

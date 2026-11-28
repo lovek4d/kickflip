@@ -525,7 +525,7 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   assert.equal(runs.length, 3, 'not relaunched twice');
   assert.equal(read('rebases.json')['t/R1'].handedBack, true);
   const lines = fs.readFileSync(threadFile(site, 't/R1'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
-  assert.deepEqual(lines.map((m) => m.text), ['Its rebase run exited twice unfinished; it waits on the orchestrator.'], 'one fault line');
+  assert.deepEqual(lines.map((m) => m.text), ['Its rebase run exited twice unfinished; it waits on the orchestrator'], 'one fault line');
   const { items: after } = await fetch(`${board.base}/api/board`).then((r) => r.json());
   assert.equal(after.find((c) => c.key === 't/R1').orchestrator?.kind, 'stale', 'its card waits on the orchestrator');
 });
@@ -739,7 +739,7 @@ test('a lander that exited without landing on a checked card is relaunched once 
   assert.equal(runs.length, 1, 'the relaunched lander exited too: no third launch');
   assert.equal(landers()['t/H4'].handedBack, true);
   const faults = fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
-  assert.deepEqual(faults.map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator.']);
+  assert.deepEqual(faults.map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
   const faulted = await card();
   assert.deepEqual([faulted.land.step, faulted.orchestrator.kind], ['fault', 'stale']);
 });
@@ -1233,7 +1233,7 @@ test("the owner's Block pauses the card's running builder at its next progress r
   assert.deepEqual({ done: b.record('H1').done, pause: b.record('H1').pause?.cause, lane: b.item('H1').lane }, { done: undefined, pause: 'held', lane: 'progress' }, `read the record ${JSON.stringify(b.record('H1'))}`);
   assert.deepEqual(b.thread('H1').at(-1).text, 'Blocked', 'nothing stopped, so no stop line');
   assert.match((await builderProgress(b.site, 't/H1', 'Writing the test', { phase: 'building' })).lines[0], /^Paused: blocked\. Commit what you have now/);
-  assert.equal(b.thread('H1').at(-1).text, 'Paused at building: blocked. It resumes once you unblock it.');
+  assert.equal(b.thread('H1').at(-1).text, 'Paused at building: blocked. It resumes once you unblock it');
   await b.gone(pid);
   await send('card-hold', { key: 't/H1', hold: false });
   assert.equal(b.runs.length, 2, 'the resume launches its session again');
@@ -1243,7 +1243,7 @@ test("the owner's Block pauses the card's running builder at its next progress r
   assert.match(again.prompt, /^The board paused your build of task H1, and the pause has cleared: unblocked\. Carry on where you stopped/);
   assert.equal(again.cwd, b.record('H1').worktree.path);
   assert.deepEqual([b.record('H1').pause, b.record('H1').done], [undefined, undefined]);
-  assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: unblocked.'));
+  assert.ok(b.thread('H1').some((m) => m.text === 'Resumed: unblocked'));
 });
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
@@ -1350,7 +1350,7 @@ test('Unblock of a blocked build whose session is cold and past the cap starts a
   assert.match(fresh.prompt, /^You are the headless builder for task H2/);
   assert.match(fresh.prompt, /Why it carries on: The board paused this build, and the pause has cleared: unblocked\./);
   assert.match(fresh.prompt, /The old session's last message:\nPaused here; committed the parser\./);
-  assert.ok(b.thread('H2').some((m) => m.text === 'Fresh builder: its session was over 150k.'), 'the thread says so, with no session id');
+  assert.ok(b.thread('H2').some((m) => m.text === 'Fresh builder: its session was over 150k'), 'the thread says so, with no session id');
 });
 
 test("a land past the cap on a cold session goes to a fresh lander on Sonnet with what the land hit and the branch's commits; a warm one resumes", async (t) => {

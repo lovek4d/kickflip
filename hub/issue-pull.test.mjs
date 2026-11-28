@@ -61,7 +61,7 @@ test('the poll files an unnamed open issue once as a discussing GH-<n> task and 
   assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', '#14', 'todo', 'discussing']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'T-2', 'GH-14']);
   assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /https:\/\/github\.com\/o\/r\/issues\/14/);
-  assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue #14.']);
+  assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue #14']);
   assert.deepEqual(board.events().map((e) => e.data), [{ key: 'pull-all/GH-14', ticket: '#14', title: 'Crash on start', url: 'https://github.com/o/r/issues/14' }]);
   await board.poll();
   assert.equal(board.items().filter((i) => i.id === 'GH-14').length, 1, 'never filed again');
@@ -100,8 +100,8 @@ test('an issue gone from the open list closes its unstarted task Done, notes a s
   assert.deepEqual(first.failed, []);
   const lane = (id) => board.items().find((i) => i.id === id).lane;
   assert.deepEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5'].map(lane), ['done', 'todo', 'todo', 'done', 'todo']);
-  assert.deepEqual(board.thread('gone/T-1').map((l) => l.text).filter((t) => /upstream/.test(t)), ['Issue #61 closed upstream, so this task closed.']);
-  assert.deepEqual(board.thread('gone/T-2').map((l) => l.text), ['Issue #62 closed upstream; this task was already started.']);
+  assert.deepEqual(board.thread('gone/T-1').map((l) => l.text).filter((t) => /upstream/.test(t)), ['Issue #61 closed upstream, so this task closed']);
+  assert.deepEqual(board.thread('gone/T-2').map((l) => l.text), ['Issue #62 closed upstream; this task was already started']);
   assert.equal(calls(home).slice(before).some((a) => a[0] === 'issue'), false, 'closing the task does not call the closed issue back');
   await board.poll();
   assert.equal(board.thread('gone/T-2').length, 1, 'said once');
@@ -177,7 +177,7 @@ test('a Linear board files an unnamed open issue of its project once, discussing
   assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', 'ENG-5', 'todo', 'discussing']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'ENG-5'], 'a named, closed, other-project or other-team issue is skipped');
   assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /Pulled in from Linear issue ENG-5, opened by Ann on 2026-11-21: https:\/\/linear\.app\/acme\/issue\/ENG-5/);
-  assert.deepEqual(board.thread('lin-all/ENG-5').map((l) => l.text), ['Pulled in from Linear issue ENG-5.']);
+  assert.deepEqual(board.thread('lin-all/ENG-5').map((l) => l.text), ['Pulled in from Linear issue ENG-5']);
   assert.deepEqual(board.events().map((e) => e.data), [{ key: 'lin-all/ENG-5', ticket: 'ENG-5', title: 'Crash on start', url: 'https://linear.app/acme/issue/ENG-5', source: 'linear' }]);
   await board.poll();
   assert.equal(board.items().filter((i) => i.id === 'ENG-5').length, 1, 'never filed again');

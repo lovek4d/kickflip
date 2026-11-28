@@ -23,7 +23,7 @@ test('blocking a handed-back card, with nothing running, leaves it In Progress w
   const r = await onOrch('item', 'set', 'w/A1', '--blocked-until', 'the API ships');
   assert.equal(r.code, 0, r.err);
   assert.deepEqual([itemOf().lane, itemOf().blocked_until], ['progress', 'the API ships']);
-  assert.deepEqual(threadOf().map((l) => l.text), ['Blocked until the API ships: it stays In Progress.']);
+  assert.deepEqual(threadOf().map((l) => l.text), ['Blocked until the API ships: it stays In Progress']);
   assert.ok(record().handed_back, 'its hand-back stays');
 });
 

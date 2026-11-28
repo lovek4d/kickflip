@@ -253,7 +253,7 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   await assert.rejects(passAsk(a[1].dir, first.id, 'again', { boards }), /moved/);
   await passAsk(b[1].dir, second.id, 'a macOS question', { boards });
   assert.equal(fs.existsSync(path.join(c[1].dir, 'data', 'events.jsonl')), false, 'a board Haiku left out of the ranking never sees it');
-  assert.deepEqual(thread(b[1].dir, second.id).map((m) => [m.line, m.text]), [['ask-moved', 'Moved to the hub.']]);
+  assert.deepEqual(thread(b[1].dir, second.id).map((m) => [m.line, m.text]), [['ask-moved', 'Moved to the hub']]);
   [logged] = read(ROUTED_LOG).routed;
   assert.deepEqual([logged.route, logged.unplaced, logged.passed], ['b', true, [{ route: 'a', reason: 'not this repo' }, { route: 'b', reason: 'a macOS question' }]]);
   assert.deepEqual(logged.slack, slack);

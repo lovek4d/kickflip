@@ -62,7 +62,7 @@ test('an answered card waits in In Review for the owner\'s Done with no Action n
 });
 
 test('a card merged into another has no row, its ask opens the other card, and the merge feeds the New strip with the whole message until that card is read', async () => {
-  const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2.', into: 'hub/T-2' }] };
+  const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2', into: 'hub/T-2' }] };
   const b = buildBoard({
     now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks: { a1: 'hub/T-2' },
     files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'grilling' }] } }],
@@ -80,7 +80,7 @@ test("a merge and an ingest carry the ask's files, each edit's after the ask's o
   const log = { name: 'run.log', url: 'uploads/2-run.log', type: 'text/plain' };
   const withFiles = { ...ask, data: { ...ask.data, files: [shot] } };
   const edited = { id: 'x1', ts: '2026-11-09T10:02:00Z', kind: 'ask-edited', data: { id: 'a1', text: 'Fix the footer', files: [log] } };
-  const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2.', into: 'hub/T-2' }] };
+  const threads = { 'ask:a1': [{ ts: '2026-11-09T10:07:00Z', who: 'claude', kind: 'hub', line: 'card-merged', text: 'Merged into T-2', into: 'hub/T-2' }] };
   const merged = buildBoard({
     now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks: { a1: 'hub/T-2' },
     files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-2', title: 'Header polish', lane: 'todo', phase: 'grilling' }] } }],
@@ -221,7 +221,7 @@ test('item relate-ask on an ask whose card is New merges it: the card goes, its 
   assert.equal(read(audit('data', 'items.json')).items.some((i) => i.id === 'T-1'), false);
   assert.equal(fs.existsSync(audit('data', 'threads', 'audit__T-1.jsonl')), false);
   const askThread = lines(audit('data', 'threads', 'ask__a1.jsonl'));
-  assert.deepEqual(askThread.map((m) => m.text), ['Also the footer', 'Merged into A1.']);
+  assert.deepEqual(askThread.map((m) => m.text), ['Also the footer', 'Merged into A1']);
   assert.deepEqual([askThread[1].line, askThread[1].into], ['card-merged', 'audit/A1']);
   assert.deepEqual(read(audit('data', 'ask-links.json')), { links: { a1: 'audit/A1' } });
   // A sorted card is filed work: relate-ask refuses rather than dropping it.

@@ -1268,9 +1268,10 @@ const naming = (m, words, key, cards) => ({ ...m, card: key, words, ref: keyRef(
 // whose refs its cards map needs.
 export const threadNames = (key, lines, events) => [key, ...lines.map((m) => m.card), ...events.map(askedCard)].filter(Boolean);
 // A link's line (cards.mjs postLinkLines) names the other card by its stored key, under the command's words. A card's
-// Created ticket line (hub-lines.mjs ticket-made) names the card itself, so it reads the ticket the card has now.
+// Created ticket line (hub-lines.mjs ticket-made) names the card itself, so it reads the ticket the card has now, unless it
+// keeps its issue's url (m.ticket), which the page links as every ticket line does.
 const namedLine = (m, key, cards) => (m.card ? naming(m, COMMANDS[m.command], m.card, cards)
-  : m.kind === HUB && m.line === 'ticket-made' ? naming(m, hubLineOf(m).mark, key, cards) : m);
+  : m.kind === HUB && m.line === 'ticket-made' && !m.ticket ? naming(m, hubLineOf(m).mark, key, cards) : m);
 // A thread line a button wrote: its words can vary (Blocked until a time), so it names its mark.
 const commandLine = (command) => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: COMMAND_TONES[command] });
 const requestOf = (e, asked) => {
@@ -1395,7 +1396,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
     ]),
     ...lines.filter((m) => !m.live).map(withLog).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.log ? { log: m.log } : {}),...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [] } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
-      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text || '', html: m.html || null, link: m.link || null, via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}) })),
+      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text || '', html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}) })),
     ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
       // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's line; every other event is the owner's.
       .map((e) => ({ ts: e.ts, who: e.data.who === 'claude' ? 'claude' : 'love', via: 'site', kind: e.kind, text: actionText(e, asked), files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies,

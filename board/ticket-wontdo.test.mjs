@@ -27,7 +27,7 @@ test('a pulled task closed Done with no build closes its unassigned issue as not
   const { setItem, calls, run, thread } = await pulledBoard(t);
   await setItem(site('audit'), 'audit/GH-61', { done: true, force: true, text: 'Not doing this.' }, { run });
   assert.deepEqual(calls.find((a) => a[1] === 'close'), ['issue', 'close', '61', '--repo', 'o/r', '--reason', 'not planned']);
-  assert.deepEqual(thread(), ['Closed #61 as not planned.']);
+  assert.deepEqual(thread(), ['Closed #61 as not planned on GitHub']);
 });
 
 test('a pulled task that landed a build keeps the usual assignee rule: an unassigned issue is left', async (t) => {

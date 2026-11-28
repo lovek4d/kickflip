@@ -157,7 +157,7 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   await tick();
   assert.equal(launched.length, 2, 'its second exit launches nothing');
   assert.equal(landers().handedBack, true);
-  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator.']);
+  assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
 });
 
 test('restartLander drops the lander entry so the next tick launches it as a first, and refuses a card with no lander', async (t) => {

@@ -361,7 +361,7 @@ test("opening a card's draft PR comments it on the card's GitHub ticket once, th
   assert.deepEqual(calls(ghDir).filter((a) => a[1] === 'create').map((a) => a[a.indexOf('--title') + 1]), ['feat(board): the work, as one PR (#7)']);
   const comment = ['issue', 'comment', '7', '--repo', 'owner/project', '--body', 'PR opened: [feat(board): the work, as one PR (#7)](https://github.com/owner/project/pull/100)'];
   assert.deepEqual(calls(ghDir).filter((a) => a[1] === 'comment'), [comment]);
-  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => [m.line, m.text]), [['ticket-commented', 'Commented on #7.']]);
+  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => [m.line, m.text]), [['ticket-commented', 'Commented on #7 on GitHub']]);
   commit(worktree(), 'more.txt', 'more\n', 'feat: more\n\nRefs: A1');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Again.', '--text', 'Checked.')).code, 0);
@@ -385,7 +385,7 @@ test("while GitHub's limit holds, builder done pushes the branch but opens no PR
   assert.equal(r.code, 1);
   assert.ok(r.err.includes(`could not open a draft PR for me/orch/a1: ${words}`), r.err);
   assert.equal(itemOf().prs, undefined);
-  assert.deepEqual([threadOf().at(-1).line, threadOf().at(-1).text], ['gh-limited', `No PR opened: ${words}.`]);
+  assert.deepEqual([threadOf().at(-1).line, threadOf().at(-1).text], ['gh-limited', `No PR opened: ${words}`]);
   fs.rmSync(path.join(ghDir, 'limit.json'));
   fs.rmSync(path.join(home, '.claude', 'kickflip', 'gh-limit.json'));
   const again = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
@@ -494,7 +494,7 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   assert.equal(git(repo, 'show', 'main:later.txt'), 'main moved');
   assert.equal(git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'));
   assert.deepEqual([itemOf().lane, itemOf().merge_ready], ['done', undefined]);
-  assert.equal(threadOf().at(-1).text, 'Landed on main on your Merge.');
+  assert.equal(threadOf().at(-1).text, 'Landed on main on your Merge');
   assert.equal(fs.existsSync(worktree()), false);
 });
 
@@ -552,7 +552,7 @@ test('a tapped Merge whose rebase conflicts launches a headless lander, and the 
   assert.match(failed.err, /^rebasing me\/orch\/a1 onto main conflicts in shared\/notes\.md/);
   assert.equal(git(repo, 'rev-parse', 'main'), main);
   assert.deepEqual(threadOf().slice(-1).map((m) => m.text), [
-    'Not merged yet: rebasing me…/a1 onto main conflicts in… Its builder resumes to fix it and land it.',
+    'Not merged yet: rebasing me…/a1 onto main conflicts in s… Its builder resumes to fix it and land it',
   ]);
   await until(() => fs.existsSync(seen), 'the lander runs');
   assert.match(fs.readFileSync(seen, 'utf8'), /You are the headless lander for task A1/);
@@ -627,7 +627,7 @@ test("a tapped Merge refused for a reason no lander fixes says why in the thread
   const failed = await onOrch('merge', 'w/A1');
   assert.equal(failed.code, 1);
   assert.equal(threadOf().at(-1).line, 'land-failed');
-  assert.match(threadOf().at(-1).text, /^Not merged: \S+ is.* Tap Merge again\.$/);
+  assert.match(threadOf().at(-1).text, /^Not merged: \S+ is.* Tap Merge again$/);
   assert.deepEqual([itemOf().lane, itemOf().merge_ready.branch], ['review', 'me/orch/a1']);
 });
 
@@ -744,7 +744,7 @@ test('PRs off on a GitHub board needs Push main granted; then a finish lands in 
   assert.ok(r.out.includes('\n#7: landed and done\n'), r.out);
   const landedSha = git(origin, 'rev-parse', 'main');
   assert.deepEqual(calls(ghDir).filter((a) => a[1] === 'comment'), [['issue', 'comment', '7', '--repo', 'owner/project', '--body', `Landed on main: [feat: work (#7)](https://github.com/owner/project/commit/${landedSha})`]]);
-  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => m.text), ['Commented on #7.']);
+  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => m.text), ['Commented on #7 on GitHub']);
   assert.ok(r.out.includes('\npushed main to origin\n'), r.out);
   assert.equal(git(origin, 'show', 'main:work.txt'), 'built');
   assert.equal(git(origin, 'show', 'main:later.txt'), 'origin moved');

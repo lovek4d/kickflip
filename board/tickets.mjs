@@ -59,6 +59,10 @@ export function ticketBadge(source, id, { repo } = {}) {
   return { id: ref, url: `https://linear.app/${source.workspace}/issue/${ref}`, source: 'linear' };
 }
 
+// What a ticket line (hub-lines.mjs ticket-*) is written from: the ticket, the source it is in and the url of its issue,
+// null where the source can't name one (a GitHub board with no repo).
+export const ticketInputs = (source, ticket, repo) => ({ ticket, source: source.source, url: ticketBadge(source, ticket, { repo })?.url ?? null });
+
 // A card's ticket as its branch names it (worktree.mjs boardBranch): the issue's number, or TEAM-n; else null.
 export function ticketSlug(source, id) {
   const n = ticketIn(source, id);
@@ -213,10 +217,10 @@ export async function moveTicket(source, item, target, ctx = {}) {
   // A pulled task's won't-do is the owner's call on an issue they chose to pull, whoever it is assigned to.
   const created = Boolean(item.ticket_created) || target === 'wontdo';
   if (!acts(provider, created, target)) return null;
-  const failed = (why) => ({ kind: 'ticket-failed', inputs: { ticket: item.ticket, ...(target === 'done' ? {} : { to: TARGET_WORDS[target] }), why: String(why?.message || why).split('\n')[0] } });
+  const failed = (why) => ({ kind: 'ticket-failed', inputs: { ...ticketInputs(source, item.ticket, ctx.repo), ...(target === 'done' ? {} : { to: TARGET_WORDS[target] }), why: String(why?.message || why).split('\n')[0] } });
   try {
     const calls = await provider.open(source, ctx);
-    return calls ? await arbitrate(provider, calls, item.ticket, created, target) : failed(provider.unreached.move);
+    return calls ? await arbitrate(provider, calls, ticketInputs(source, item.ticket, ctx.repo), created, target) : failed(provider.unreached.move);
   } catch (e) { return failed(e); }
 }
 
@@ -231,8 +235,8 @@ export async function commentTicket(source, item, { lead, title, url }, { repo, 
     const calls = await provider.open(source, { repo, run, linearFetch });
     if (!calls) throw new Error(provider.unreached.move);
     await calls.comment(ticket, `${lead}: [${title}](${url})`);
-    return { kind: 'ticket-commented', inputs: { ticket } };
-  } catch (e) { return { kind: 'ticket-failed', inputs: { ticket, why: String(e?.message || e).split('\n')[0], comment: true } }; }
+    return { kind: 'ticket-commented', inputs: ticketInputs(source, ticket, repo) };
+  } catch (e) { return { kind: 'ticket-failed', inputs: { ...ticketInputs(source, ticket, repo), why: String(e?.message || e).split('\n')[0], comment: true } }; }
 }
 
 // The one assignee policy, for a card's move and the hub's PR poll alike: a ticket moves only when it is the owner's,
@@ -242,18 +246,19 @@ export async function commentTicket(source, item, { lead, title, url }, { repo, 
 // Progress or In Review) only assigns, on start, so acts says whether it needs reading at all.
 // → moveTicket's status line, or null
 const acts = (provider, created, target) => provider.targets.includes(target) || (target === 'started' && !created);
-async function arbitrate(provider, calls, ticket, created, target) {
+async function arbitrate(provider, calls, line, created, target) {
+  const ticket = line.ticket;
   const moves = provider.targets.includes(target);
   const issue = await calls.read(ticket);
   if (!issue.open) return null;
-  if (!created && issue.assignee === 'other') return { kind: 'ticket-left', inputs: { ticket } };
+  if (!created && issue.assignee === 'other') return { kind: 'ticket-left', inputs: line };
   const assign = !created && issue.assignee === 'none';
   if (assign && target !== 'started') return null;
   if (assign) await calls.assign(ticket);
   const moved = moves ? await calls.move(ticket, issue, target) : null;
-  if (!moved) return assign ? { kind: 'ticket-assigned', inputs: { ticket } } : null;
-  if (target === 'done' || target === 'wontdo') return { kind: 'ticket-closed', inputs: { ticket, ...moved } };
-  return { kind: 'ticket-moved', inputs: { ticket, ...moved, assigned: assign } };
+  if (!moved) return assign ? { kind: 'ticket-assigned', inputs: line } : null;
+  if (target === 'done' || target === 'wontdo') return { kind: 'ticket-closed', inputs: { ...line, ...moved } };
+  return { kind: 'ticket-moved', inputs: { ...line, ...moved, assigned: assign } };
 }
 
 const POLL_REASONS = { done: 'Every task on it has merged.', review: 'Every task on it has merged or has a PR ready for review.', started: 'A task on it has a PR.' };
@@ -297,7 +302,7 @@ export async function followPRs(cards, ctx = {}) {
       if (!opened.has(provider)) opened.set(provider, await provider.open(ticket.source, ctx));
       const calls = opened.get(provider);
       if (!calls) continue;
-      const line = await arbitrate(provider, calls, id, ticket.created, target);
+      const line = await arbitrate(provider, calls, ticketInputs(ticket.source, id, ctx.repo), ticket.created, target);
       if (!line?.inputs.state) continue;
       result.moved.push({ id, state: line.inputs.state });
       audit(hubAudit(), { ...entry, result: `moved to ${line.inputs.state}` });

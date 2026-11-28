@@ -647,7 +647,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const done = await board('item', 'set', 'd/A1', '--done', '--site', 'orch', '--text', 'Done.');
   assert.equal(done.code, 0);
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A2']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing.' }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing' }]);
   assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'd__A3.jsonl')), false);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'd/A2' }]);
   assert.ok(events()[0].id);
@@ -664,7 +664,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const merged = await board('item', 'set', 'd/A2', '--done', '--site', 'orch', '--text', 'Merged.');
   assert.deepEqual(merged.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A3']);
   assert.deepEqual(events().map((e) => e.data.key), ['d/A2', 'd/A3']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map((m) => m.text), ['Unblocked: A1 closed without landing.', 'Merged.']);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map((m) => m.text), ['Unblocked: A1 closed without landing', 'Merged.']);
   const untold = await board('item', 'set', 'd/A3', '--done', '--site', 'orch');
   assert.equal(untold.code, 1);
   assert.match(untold.err, /^--done needs --text/);
@@ -870,7 +870,7 @@ test("ask move sends a New ask to another board with the owner's latest text, it
   assert.equal(read(site('audit', 'data', 'uploads', '.meta', `${file.url.slice(8)}.json`)).name, 'shot.png');
   const link = `/audit/#selectedCard=ask%3A${moved.id}`;
   assert.match(r.out, new RegExp(`moved to ${link.replace(/[/#%]/g, '\\$&')}`));
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Audit.', link }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Audit', link }]);
 
   assert.match((await board('ask', 'move', 'e2', '--to', 'audit', '--site', 'orch')).err, /ask "e2" was already moved to \/audit/);
   assert.match((await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'ready', '--site', 'orch', '--text', 'On it.')).err, /ask "e2" was moved to \/audit/);
@@ -926,7 +926,7 @@ test('ask move drops the card an ask became when it has not started, and refuses
   assert.match(r.out, /^dropped: w\/A1$/m);
   assert.deepEqual(read(at('waves', 'w', 'wave.json')).items.filter((i) => i.id !== 'ENG-1').map((i) => [i.id, i.lane]), [['A2', 'progress']]);
   assert.deepEqual(lines(site('audit', 'data', 'events.jsonl')).map((e) => e.data.text), ['Filed first']);
-  assert.equal(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl'))[0].text, 'Moved to Audit.');
+  assert.equal(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl'))[0].text, 'Moved to Audit');
 });
 
 // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
@@ -960,7 +960,7 @@ test('handoff --done closes the ticket after its Handed to line, and a handoff w
   const thread = lines(site('orch', 'data', 'threads', 'w__A1.jsonl'));
   assert.deepEqual(thread.map((m) => m.line), ['handed-to', 'handed-closed']);
   assert.match(thread[0].text, /^Handed to \/audit · T-\d+$/);
-  assert.match(thread[1].text, /^Closed: handed to \/audit · T-\d+\.$/);
+  assert.match(thread[1].text, /^Closed: handed to \/audit · T-\d+$/);
 });
 
 test('handoff of a New ask, by its event id or by its card, moves it as ask move does, with the note', async () => {
@@ -1113,7 +1113,7 @@ test('item set blocks a card until a condition with a reason, refuses its start 
   assert.equal(cleared.code, 0);
   assert.match(cleared.out, /^unblocked: d\/A2$/m);
   assert.deepEqual([item('A2').blocked_until, item('A2').block_reason], [undefined, undefined], 'the reason goes with the block');
-  assert.deepEqual(thread('A2'), ['Unblocked: the CI run on main is green.']);
+  assert.deepEqual(thread('A2'), ['Unblocked: the CI run on main is green']);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'd/A2' }]);
   assert.equal((await board('item', 'set', 'd/A2', '--site', 'orch', '--blocked-until', '')).code, 0);
   assert.equal(events().length, 1, 'clearing nothing emits nothing');
@@ -1125,7 +1125,7 @@ test('item set blocks a card until a condition with a reason, refuses its start 
   assert.equal(item('A2').block_reason, undefined);
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
   assert.equal(events().length, 2, 'clearing deps by hand ends the block too');
-  assert.equal(thread('A2').at(-1), 'Unblocked: no task blocks it now.');
+  assert.equal(thread('A2').at(-1), 'Unblocked: no task blocks it now');
 });
 
 test('item set --done --split-into moves every open card waiting on the card onto the cards it split into, with a line in each thread, and writes the Split into line', async () => {
@@ -1151,7 +1151,7 @@ test('item set --done --split-into moves every open card waiting on the card ont
   assert.deepEqual(deps().B1, ['B3', 'N1', 'N2']);
   assert.deepEqual(deps().B2, ['A1']);
   assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Split into N1, N2');
-  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__B1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'split-moved', text: 'Split: A1 became N1, N2, so it waits on those now.' }]);
+  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__B1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'split-moved', text: 'Split: A1 became N1, N2, so it waits on those now' }]);
 
   assert.match((await b('item', 'set', 'audit/A1', '--done', '--split-into', 'N1,N2')).err, /audit\/A1 is already Done, so the tasks waiting on it were unblocked then/);
 
@@ -1160,7 +1160,7 @@ test('item set --done --split-into moves every open card waiting on the card ont
   assert.equal(keys.code, 0, keys.err);
   assert.deepEqual(deps().C2, ['M1', 'N2']);
   assert.equal(lines(site('audit', 'data', 'threads', 'audit__C1.jsonl')).at(-1).text, 'Split into M1, N2');
-  assert.equal(lines(site('audit', 'data', 'threads', 'audit__C2.jsonl')).at(-1).text, 'Split: C1 became M1, N2, so it waits on those now.');
+  assert.equal(lines(site('audit', 'data', 'threads', 'audit__C2.jsonl')).at(-1).text, 'Split: C1 became M1, N2, so it waits on those now');
 });
 
 test('item set --done --split-into refuses when a card waiting on it is one of the tasks it splits into', async () => {

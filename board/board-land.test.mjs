@@ -49,7 +49,7 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   assert.deepEqual(thread().slice(-2), ['Merged PR #7.', 'After the approval: Only a rebase onto main. The owner\'s word on the manual steps: "the backfill ran on prod"']);
   writePR(dir, 8, prView({ state: 'MERGED' }));
   assert.equal((await merge('w/A2')).code, 0);
-  assert.equal(lines(site('orch', 'data', 'threads', 'w__A2.jsonl')).at(-1).text, 'PR #8 was already merged.');
+  assert.equal(lines(site('orch', 'data', 'threads', 'w__A2.jsonl')).at(-1).text, 'PR #8 was already merged');
   assert.equal(merges().length, 2);
 });
 
@@ -67,7 +67,7 @@ test("while GitHub's limit holds, merge refuses at once with the reset time and 
   const ran = calls(dir).length;
   assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: `o/r#7: ${words}\n` });
   assert.equal(calls(dir).length, ran, 'a merge under the limit runs no gh');
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => [m.line, m.text]), [['gh-limited', `Not merged: ${words}.`], ['gh-limited', `Not merged: ${words}.`]]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => [m.line, m.text]), [['gh-limited', `Not merged: ${words}`], ['gh-limited', `Not merged: ${words}`]]);
   assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'review');
 });
 
@@ -129,7 +129,7 @@ test("merge takes every PR on a card across repos in its order, refusing while a
   writePR(dir, 'o/r#11', prView({ state: 'MERGED' }));
   writePR(dir, 'o/site#3', prView({ state: 'CLOSED' }));
   assert.equal((await merge('w/A3')).code, 0);
-  assert.equal(thread('A3').at(-1), 'PR #11 was already merged.');
+  assert.equal(thread('A3').at(-1), 'PR #11 was already merged');
 });
 
 test('land refuses a new ADR named with a number instead of a timestamp, naming it and the name to use, and changes nothing; numbered ADRs already on main pass', async () => {

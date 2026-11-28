@@ -227,7 +227,7 @@ test('a merged PR closes its card as merged, frees the card waiting on it and st
   assert.equal(board.wave().items[0].lane, 'done');
   assert.deepEqual(board.wave().items[0].prs.map((p) => [p.number, typeof p.merged_at]), [[51, 'string']]);
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR #51.']);
-  assert.deepEqual(board.thread('m/A2').map((l) => l.text), ['Unblocked: A1 is done.']);
+  assert.deepEqual(board.thread('m/A2').map((l) => l.text), ['Unblocked: A1 is done']);
   assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [
     ['card-unblocked', { key: 'm/A2' }], ['github-change', { prs: [{ file: 'm', id: 'A1', pr: 51, changes: ['merged'] }] }],
   ]);
@@ -249,7 +249,7 @@ test('a card whose only PR closed unmerged moves to Done with a Closed line, and
   assert.equal(item.lane, 'done');
   assert.equal(typeof item.closed_at, 'string');
   assert.deepEqual(item.prs.map((p) => [p.number, p.merged_at]), [[52, undefined]]);
-  assert.deepEqual(board.thread('x/A1').map((l) => l.text), ['Closed: #52 closed unmerged.']);
+  assert.deepEqual(board.thread('x/A1').map((l) => l.text), ['Closed: #52 closed unmerged']);
 });
 
 // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
@@ -270,7 +270,7 @@ test("on a board that skips the draft, the poll marks a card's draft ready once 
   const first = await skips.poll();
   assert.deepEqual(first.failed, []);
   assert.deepEqual(readied().slice(before), [['pr', 'ready', '81', '--repo', 'o/r']]);
-  assert.deepEqual(skips.thread('k/A2').map((l) => [l.who, l.text]), [['claude', 'CI passed, so PR #81 is marked ready for review.']]);
+  assert.deepEqual(skips.thread('k/A2').map((l) => [l.who, l.text]), [['claude', 'CI passed, so PR #81 is marked ready for review']]);
   for (const id of ['A1', 'A3', 'A4', 'A5', 'A6']) assert.deepEqual(skips.thread(`k/${id}`), [], id);
   await keeps.poll();
   assert.deepEqual(readied().slice(before).length, 1, 'a board that keeps the draft marks none');
@@ -283,7 +283,7 @@ test("on a board that skips the draft, the poll marks a card's draft ready once 
   const second = await skips.poll();
   assert.deepEqual(readied().slice(before).map((a) => a[2]), ['81', '80', '82']);
   assert.deepEqual(second.failed, ['skips: could not mark o/r#82 ready for review (GraphQL: Resource not accessible by integration)']);
-  assert.deepEqual(skips.thread('k/A1').map((l) => l.text), ['CI passed, so PR #80 is marked ready for review.']);
+  assert.deepEqual(skips.thread('k/A1').map((l) => l.text), ['CI passed, so PR #80 is marked ready for review']);
   assert.deepEqual(skips.thread('k/A3'), []);
 });
 
@@ -594,7 +594,7 @@ test("the poll runs a landed card's owner-step check, closing it once it passes 
   assert.deepEqual([c1.lane, c1.owner_step, c1.owner_check], ['done', undefined, undefined]);
   assert.deepEqual([c2.lane, c2.owner_step, c2.owner_check], ['done', undefined, undefined]);
   assert.equal(c3.owner_step, 'Tag the release');
-  assert.deepEqual(board.thread('c/C1').map((l) => [l.who, l.text]), [['claude', `Check passed: ${page} shows "v0.3". Closed.`]]);
+  assert.deepEqual(board.thread('c/C1').map((l) => [l.who, l.text]), [['claude', `Check passed: ${page} shows "v0.3". Closed`]]);
   const after = hits;
   await board.poll();
   assert.equal(hits, after);
@@ -643,14 +643,14 @@ test("the poll links an open same-repo PR whose head is a card's branch, once, a
   // A linked PR is a handover: each card moves to In Review, and a held one keeps its hold
   // (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
   assert.deepEqual(items.slice(0, 2).map((i) => [i.lane, i.held]), [['review', undefined], ['review', true]]);
-  assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR #12 opened', 'Found PR #12 on branch me/hand/h1.']);
+  assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR #12 opened', 'Found PR #12 on branch me/hand/h1']);
   assert.deepEqual(board.thread('h/H5'), []);
   assert.deepEqual(board.events().map((e) => e.data.prs), [[
     { file: 'h', id: 'H1', pr: 12, changes: ['linked'] }, { file: 'h', id: 'H2', pr: 13, changes: ['linked'] },
   ]]);
   assert.deepEqual(queried(home).at(-1), ['o/r#70']);
   await board.poll();
-  assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR #12 opened', 'Found PR #12 on branch me/hand/h1.']);
+  assert.deepEqual(board.thread('h/H1').map((l) => l.text), ['Moved to In Review: PR #12 opened', 'Found PR #12 on branch me/hand/h1']);
   assert.equal(board.events().length, 1);
   assert.deepEqual(queried(home).at(-1), ['o/r#12', 'o/r#13', 'o/r#70']);
 });

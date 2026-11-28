@@ -2437,7 +2437,7 @@ test("an ask's link line opens the work it became, and a thread line opens a lin
   const html = ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Asked to keep it', link: '#selectedCard=ask:e1' }]);
   assert.match(html, /<a href="#selectedCard=ask:e1">Open the task →<\/a>/);
   assert.doesNotMatch(html, /target="_blank"/);
-  const moved = ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Moved to Audit.', link: '/audit/#selectedCard=ask%3Ab1' }]);
+  const moved = ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Moved to Audit', link: '/audit/#selectedCard=ask%3Ab1' }]);
   assert.match(moved, /<a href="\/audit\/#selectedCard=ask%3Ab1">Open the task →<\/a>/);
   // A handed ask's source is its thread's Handed from line (blue, as created), so its message carries only the note.
   const arrived = ui.threadMessages([
@@ -3310,6 +3310,16 @@ test('a "Marked as staged" line is a bare orange status line and a "Marked as re
   assert.deepEqual([...html.matchAll(/<div class="msg status-line ([^"]*)">/g)].map((m) => m[1]), ['request tone-orange', 'request tone-green'], 'bare status lines, each in its own tone');
   for (const words of ['Marked as staged', 'Marked as ready']) assert.ok(html.includes(ui.MARK_ICONS[words]), words);
   assert.doesNotMatch(html, /class="who"/);
+});
+
+// A ticket line links its ticket to its issue; any other mention of the same ref links to the card.
+test('a ticket line links its ticket to the upstream issue, and a plain ref in a message still links to the card', () => {
+  const links = ui.linkContext([{ key: 'hub/T-1', id: 'T-1', ref: '#1243', lane: 'todo', title: 'x' }], 'hub/T-1');
+  const closed = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', line: 'ticket-closed', mark: 'Marked done', tone: 'green', text: 'Closed #1243 on GitHub', ticket: { id: '#1243', url: 'https://github.com/o/r/issues/1243' }, fault: false }], links);
+  assert.match(closed, /Closed <a [^>]*href="https:\/\/github.com\/o\/r\/issues\/1243"[^>]*>#1243<\/a> on GitHub/);
+  assert.ok(!closed.includes('selectedCard'));
+  const plain = ui.threadMessages([{ ts: ago(1), who: 'claude', kind: 'hub', line: 'ticket-closed', mark: 'Marked done', tone: 'green', text: 'Closed #1243 on GitHub', fault: false }], links);
+  assert.ok(plain.includes('selectedCard'));
 });
 
 // Every Created line is blue (--accent); Related to and Unrelated from stay gray.

@@ -119,7 +119,7 @@ test('arch file files each answered finding as a Child of the audit card that wa
   assert.deepEqual([third.deps, third.parent, 'waves' in itemFile()], [['T-1'], 'app/T-1', false]);
   const audit = itemFile().items.find((it) => it.id === 'T-1');
   assert.equal(audit.lane, 'done');
-  assert.equal(JSON.parse(fs.readFileSync(path.join(b.site, 'data', 'threads', 'app__T-1.jsonl'), 'utf8').trim().split('\n').at(-1)).text, 'Every finding is settled: filed T-2, T-3.');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.site, 'data', 'threads', 'app__T-1.jsonl'), 'utf8').trim().split('\n').at(-1)).text, 'Every finding is settled: filed T-2, T-3');
 });
 
 test('arch file files findings whose answers Send already resolved, and a second run files nothing new', async (t) => {

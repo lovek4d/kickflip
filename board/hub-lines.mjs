@@ -42,6 +42,8 @@ const BUILD = 'Implementation requested', PROTOTYPE = 'Prototype requested', DON
 // The longest of a few inputs several kinds take: a planner kind, a PR in another repo and a time.
 const KIND = 'prototype', PR = 'owner/a-long-repo-name#10000', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc.100';
 const TICKET = 'ABCDEFGHIJ-1000000';
+// The place a ticket line says its ticket is, by the ticket source (tickets.mjs).
+const SOURCES = { github: 'GitHub', linear: 'Linear' };
 
 // A line's tone, by the colour rule (AGENTS.md): red a fault, orange build work, blue for the owner to read or a planner,
 // green done, purple merged, grey idle, held or a relation. A fault kind has no tone of its own: its fault flag is red,
@@ -52,71 +54,72 @@ export const TONES = ['red', 'orange', 'blue', 'green', 'purple', 'grey'];
 export const HUB_LINES = {
   // Holds and waits.
   'host-busy': { tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
-  'planner-held': { tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts.`, longest: { kind: KIND } },
-  paused: { tone: 'grey', mark: HELD, text: ({ phase, words, clear }) => fit(`Paused${phase ? ` at ${phase}` : ''}: `, words, `. It resumes once ${clear}.`), longest: { phase: 'building', clear: 'the usage pause lifts' } },
+  'planner-held': { tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
+  paused: { tone: 'grey', mark: HELD, text: ({ phase, words, clear }) => fit(`Paused${phase ? ` at ${phase}` : ''}: `, words, `. It resumes once ${clear}`), longest: { phase: 'building', clear: 'the usage pause lifts' } },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator' } },
   'land-moved-first': { tone: 'orange', mark: MOVE, text: ({ words }) => words, longest: { words: 'land moved first by orchestrator' } },
-  'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder.' },
+  'builder-stopped': { tone: 'grey', mark: HELD, text: () => 'Stopped its builder' },
   'land-waiting': { tone: 'orange', mark: HELD, text: ({ card }) => fit('Waiting for ', card, ' to land') },
   // retry: the card's newest test run was its land's and failed (landRetry), so this wait is the land's retry.
   'test-waiting': { tone: 'orange', mark: HELD, text: ({ card, retry }) => fit(retry ? 'Retrying: waiting to test, ' : 'Waiting to test: ', card, ' is testing first'), longest: { retry: true } },
   // Resumes and unblocks.
-  resumed: { tone: 'orange', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}.`, longest: { clear: 'the usage pause lifted' } },
+  resumed: { tone: 'orange', mark: RESUMED, text: ({ clear }) => `Resumed: ${clear}`, longest: { clear: 'the usage pause lifted' } },
   // 'prototype-round', 'discussing-start' and 'new-question' are no longer written: a phase change within
   // Todo is silent (docs/adr/2026-11-16-1800-a-phase-change-within-todo-writes-no-thread-line.md). They stay so threads
   // written before still render.
   'ready-expired': { tone: 'grey', mark: MOVE, text: () => 'Ready expired after a day unpulled: re-checking against what landed since' },
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md: a task's reminder set, cancelled, pushed or
   // ended with its task closed.
-  'reminder-set': { tone: 'blue', mark: REMINDER, text: ({ when }) => `Reminder set: one push when ${REMIND_WORDS[when]}.`, longest: { when: 'needs-you' } },
-  'reminder-cancelled': { tone: 'grey', mark: REMINDER, text: () => 'Reminder cancelled.' },
+  'reminder-set': { tone: 'blue', mark: REMINDER, text: ({ when }) => `Reminder set: one push when ${REMIND_WORDS[when]}`, longest: { when: 'needs-you' } },
+  'reminder-cancelled': { tone: 'grey', mark: REMINDER, text: () => 'Reminder cancelled' },
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell ends with its task
   // done, its last push sent.
-  'reminder-sent': { tone: 'blue', mark: REMINDER, text: ({ when }) => (when === 'every-stage' ? "Bell's last push sent: it's done." : `Reminder sent: ${REMIND_WORDS[when]}.`), longest: { when: 'every-stage' } },
-  'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you.' },
-  'hold-ended': { tone: 'orange', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended.`, longest: { at: AT } },
+  'reminder-sent': { tone: 'blue', mark: REMINDER, text: ({ when }) => (when === 'every-stage' ? "Bell's last push sent: it's done" : `Reminder sent: ${REMIND_WORDS[when]}`), longest: { when: 'every-stage' } },
+  'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you' },
+  'hold-ended': { tone: 'orange', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
   // No longer written: a blocked card is never ready, so none stays ready at its block's end. It stays so threads
   // written before still render.
   'recheck-released': { tone: 'grey', mark: RESUMED, text: ({ card }) => fit('Stays ready: ', card, " touched none of this task's files") },
-  unblocked: { tone: 'orange', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted, '.') },
-  'unblocked-done': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done.') },
-  'unblocked-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing.') },
+  unblocked: { tone: 'orange', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
+  'unblocked-done': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },
+  'unblocked-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing') },
   // Blocks.
-  'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress.') },
-  'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress.') },
-  'cant-start-yet': { tone: 'grey', mark: BLOCKED, text: ({ names }) => fit('Can’t start yet: waits on ', names, '. Bumped to the top of Todo.') },
-  'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now.') },
+  'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
+  'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },
+  'cant-start-yet': { tone: 'grey', mark: BLOCKED, text: ({ names }) => fit('Can’t start yet: waits on ', names, '. Bumped to the top of Todo') },
+  'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
-  'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`, '.') },
-  'merge-blocked': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked, '.') },
+  'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
+  'merge-blocked': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => fit('Started an architecture review of ', card, '; its report becomes the notes') },
-  'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered.' },
-  'prototype-round': { tone: 'blue', mark: PROTOTYPE, text: () => 'You asked for a prototype round, so the board moved the task to prototyping.' },
-  'discussing-start': { tone: 'blue', mark: 'Marked as discussing', text: ({ from }) => (from ? fit('Filed from ', from, ': it starts discussing.') : 'Filed with no phase: it starts discussing.') },
-  'ticket-made': { tone: 'blue', mark: 'Created ticket', text: ({ ticket }) => fit('Created ticket ', ticket, '') },
+  'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered' },
+  'prototype-round': { tone: 'blue', mark: PROTOTYPE, text: () => 'You asked for a prototype round, so the board moved the task to prototyping' },
+  'discussing-start': { tone: 'blue', mark: 'Marked as discussing', text: ({ from }) => (from ? fit('Filed from ', from, ': it starts discussing') : 'Filed with no phase: it starts discussing') },
+  'ticket-made': { tone: 'blue', mark: 'Created ticket', text: ({ ticket, source }) => fit('Created ticket ', ticket, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md: what a card's move did to its
-  // ticket (tickets.mjs moveTicket), state being the Linear state it moved to. A ticket id is #n or TEAM-n.
-  'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Assigned ${ticket} to you.`, longest: { ticket: TICKET } },
-  'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, '.'), longest: { ticket: TICKET, assigned: true } },
-  'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Left ${ticket} as it is: assigned to someone else.`, longest: { ticket: TICKET } },
-  'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Commented on ${ticket}.`, longest: { ticket: TICKET } },
+  // ticket (tickets.mjs moveTicket), state being the Linear state it moved to. A ticket id is #n or TEAM-n, source the place it is: each of these
+  // lines links the ticket to its issue (cards.mjs appendStatus), as no other mention of a ref does.
+  'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Assigned ${ticket} to you on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
+  'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', assigned: true } },
+  'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Left ${ticket} as it is on ${SOURCES[source]}: assigned to someone else`, longest: { ticket: TICKET, source: 'linear' } },
+  'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Commented on ${ticket} on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: the first line of a task the hub's
   // poll filed from an open issue (hub/issue-pull.mjs).
-  'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub' }) => `Pulled in from ${from} issue ${ticket}.`, longest: { ticket: TICKET, from: 'Linear' } },
-  'ticket-closed': { tone: 'green', mark: DONE, text: ({ ticket, state, notPlanned }) => (state ? fit(`Closed ${ticket}: moved to `, state, '.') : `Closed ${ticket}${notPlanned ? ' as not planned' : ''}.`), longest: { ticket: TICKET, notPlanned: true } },
+  'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub' }) => `Pulled in from ${from} issue ${ticket}`, longest: { ticket: TICKET, from: 'Linear' } },
+  'ticket-closed': { tone: 'green', mark: DONE, text: ({ ticket, source, state, notPlanned }) => (state ? fit(`Closed ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Closed ${ticket}${notPlanned ? ' as not planned' : ''} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', notPlanned: true } },
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: the
   // hub's poll found a task's issue closed or gone upstream (hub/issue-pull.mjs closeGone).
-  'issue-closed': { tone: 'grey', mark: DONE, text: ({ ticket }) => `Issue ${ticket} closed upstream, so this task closed.`, longest: { ticket: TICKET } },
-  'issue-closed-started': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Issue ${ticket} closed upstream; this task was already started.`, longest: { ticket: TICKET } },
+  'issue-closed': { tone: 'grey', mark: DONE, text: ({ ticket }) => `Issue ${ticket} closed upstream, so this task closed`, longest: { ticket: TICKET } },
+  'issue-closed-started': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Issue ${ticket} closed upstream; this task was already started`, longest: { ticket: TICKET } },
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: one per batch published on a
   // card, holding its question ids; orange while any of them is open (domain.mjs threadOf), grey once none is.
   'questions-added': { tone: 'grey', mark: QUESTIONS, text: ({ count }) => `${count} question${count === 1 ? '' : 's'} added`, longest: { count: 1000 } },
-  'new-question': { tone: 'blue', mark: QUESTIONS, text: () => 'A new question on it, so it is grilling until you answer.' },
-  'screen-timeout': { tone: 'blue', mark: QUESTIONS, text: () => 'Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes.' },
-  'ask-moved': { tone: 'grey', mark: MOVE, text: ({ board }) => fit('Moved to ', board, '.') },
+  'new-question': { tone: 'blue', mark: QUESTIONS, text: () => 'A new question on it, so it is grilling until you answer' },
+  'screen-timeout': { tone: 'blue', mark: QUESTIONS, text: () => 'Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes' },
+  'ask-moved': { tone: 'grey', mark: MOVE, text: ({ board }) => fit('Moved to ', board) },
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: on a handed ticket's
   // thread, grey, linking the task it became on the other board (asks.mjs handoff); and drawn from a handed ask's own
   // event (domain.mjs threadOf), never written, above the ask on the receiving board; blue, as created.
@@ -138,32 +141,32 @@ export const HUB_LINES = {
   'ask-passed-on': { tone: 'blue', mark: 'ask-link', text: ({ route, reason }) => fit(`Passed on by ${route}: `, reason), longest: { route: '/a-long-board-route-name' } },
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: on the ask's thread, the card it
   // became merged into another (asks.mjs relateAsk), which hides the ask's own row and feeds the top banner.
-  'card-merged': { tone: 'grey', mark: MOVE, text: ({ card }) => fit('Merged into ', card, '.') },
-  'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR #${pr} on branch `, branch, '.'), longest: { pr: 100000 } },
-  'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR #${pr} is marked ready for review.`, longest: { pr: 100000 } },
-  'worktree-remade': { tone: 'grey', mark: MOVE, text: () => 'Remade its leftover worktree: it held no commits or changes.' },
+  'card-merged': { tone: 'grey', mark: MOVE, text: ({ card }) => fit('Merged into ', card) },
+  'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR #${pr} on branch `, branch), longest: { pr: 100000 } },
+  'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR #${pr} is marked ready for review`, longest: { pr: 100000 } },
+  'worktree-remade': { tone: 'grey', mark: MOVE, text: () => 'Remade its leftover worktree: it held no commits or changes' },
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
   'worktree-kept': { tone: 'grey', mark: MOVE, text: ({ why }) => fit('Kept its worktree, removed in 14 days: ', why) },
   // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: builder pick on a refused card clears the refusal.
-  'refusal-cleared': { tone: 'grey', mark: MOVE, text: () => 'Cleared the refused start: the next pull may take it.' },
+  'refusal-cleared': { tone: 'grey', mark: MOVE, text: () => 'Cleared the refused start: the next pull may take it' },
   merged: { tone: 'purple', mark: DONE, text: ({ words }) => fit('', words) },
-  'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged.`), longest: { many: true } },
-  'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board, '.') },
-  'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`, '.') },
-  'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found, '. Closed.') },
+  'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { many: true } },
+  'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board) },
+  'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`) },
+  'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found, '. Closed') },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
-  'release-published': { tone: 'green', mark: DONE, text: ({ version, words }) => fit(`Published ${version}: `, words, '. Tap Done.'), longest: { version: VERSION } },
+  'release-published': { tone: 'green', mark: DONE, text: ({ version, words }) => fit(`Published ${version}: `, words, '. Tap Done'), longest: { version: VERSION } },
   'release-publishing': { tone: 'orange', mark: MOVE, text: ({ version, words }) => fit(`Release ${version} publishing: `, words), longest: { version: VERSION } },
-  'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => fit('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed', '.') },
-  'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done.') },
-  'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => fit('', `${branch} is gone from ${host}`, ', so this task is Done.') },
-  'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged.'), longest: { prs: `${PR}, ${PR}` } },
-  'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge.') },
+  'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => fit('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
+  'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
+  'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => fit('', `${branch} is gone from ${host}`, ', so this task is Done') },
+  'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: `${PR}, ${PR}` } },
+  'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
-  'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => fit('Not merged yet: ', why, '. Its builder resumes to fix it and land it.') },
+  'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => fit('Not merged yet: ', why, '. Its builder resumes to fix it and land it') },
   'builder-resumed': { tone: 'orange', mark: BUILD, text: () => 'Builder resumed' },
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it (runs.mjs restartStuckBuilds).
-  'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it.' },
+  'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
   'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => fit(`PR #${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: 100000 } },
   'fix-run-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR #${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: 100000 } },
@@ -172,34 +175,34 @@ export const HUB_LINES = {
   'builder-told': { tone: 'orange', mark: BUILD, detail: ({ text }) => text, text: ({ text }) => fit('Passed to the builder: ', text) },
   'builder-rerun': { tone: 'orange', mark: BUILD, detail: ({ text }) => text, text: ({ text }) => fit('Resumed: ', text) },
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
-  'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k.`, longest: { cap: 1000 } },
+  'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },
   // Faults.
-  'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, to, why, comment }) => fit(comment ? `Couldn't comment on ${ticket}: ` : to ? `Couldn't move ${ticket} to ${to}: ` : `Couldn't close ${ticket}: `, why), longest: { ticket: TICKET, to: 'In Progress' } },
+  'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment }) => fit(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't close ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
   // brief, when the refusal has one, is its reason in a line's room (commit-message.mjs startTitleBrief); why is whole.
   'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start implementing: ", brief ?? why) },
-  'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting a question, so it waits on the orchestrator.`, longest: { kind: 'prototype' } },
-  'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator.' },
+  'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting a question, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
+  'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'visual agent' } },
   'helper-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ name, error }) => fit(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
   // run names what exited: the builder, the lander or the rebase run (runs.mjs reviveHeadless, launchLanders, launchRebases).
-  'exited-twice': { mark: FAULT, fault: true, text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator.`, longest: { run: 'rebase run' } },
+  'exited-twice': { mark: FAULT, fault: true, text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },
   'resume-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't resume the builder headless: ", error) },
   'relaunch-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't relaunch the builder headless: ", error) },
   'lander-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't launch the lander; land it by hand: ", error) },
   'rebase-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR #${pr} conflicts, but the rebase run couldn't start: `, error), longest: { pr: 100000 } },
   'rebase-launch-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't launch the rebase run; it reads stopped: ", error) },
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
-  'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => fit(`${what}: `, words, '.'), longest: { what: 'No PR opened' } },
-  'merge-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why, '.') },
-  'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why, '. Tap Merge again.') },
+  'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => fit(`${what}: `, words), longest: { what: 'No PR opened' } },
+  'merge-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
+  'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why, '. Tap Merge again') },
   'push-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ base, error }) => fit(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
   // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
   'slack-post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
   'slack-follow-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Can't read its Slack thread, replies may be missing: ", error) },
   'answers-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Answers recorded, but ${what} failed: `, error), longest: { what: 'planning the prototype again' } },
-  'notes-missing': { mark: FAULT, fault: true, text: () => 'Its notes file was missing, so the board started a new one.' },
-  'notes-shared': { mark: FAULT, fault: true, text: ({ card }) => fit('It shared its notes file with ', card, ', so the board gave it its own copy.') },
-  'release-failed': { mark: FAULT, fault: true, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? fit(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed.`), longest: { version: VERSION } },
+  'notes-missing': { mark: FAULT, fault: true, text: () => 'Its notes file was missing, so the board started a new one' },
+  'notes-shared': { mark: FAULT, fault: true, text: ({ card }) => fit('It shared its notes file with ', card, ', so the board gave it its own copy') },
+  'release-failed': { mark: FAULT, fault: true, detail: ({ failure }) => failure, text: ({ version, failure }) => (failure ? fit(`Release ${version} failed: `, failure) : `Release ${version} failed: its run failed`), longest: { version: VERSION } },
   'check-broken': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("The owner step's check can't run, so it stopped: ", error) },
   'run-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ kind, code }) => `${kind} failed (exit ${code})`, longest: { kind: 'Serve', code: 255 } },
 };

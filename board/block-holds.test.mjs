@@ -104,7 +104,7 @@ test('editing its blockers so none is open ends the block: a line, unblocked_at 
   const r = await onOrch('item', 'set', 'w/A1', '--blocked-by', '');
   assert.equal(r.code, 0, r.err);
   const line = threadOf().find((l) => l.line === 'unblocked');
-  assert.equal(line?.text, 'Unblocked: no task blocks it now.');
+  assert.equal(line?.text, 'Unblocked: no task blocks it now');
   assert.equal(itemOf().unblocked_at, line.ts);
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
 });
@@ -133,7 +133,7 @@ test('a blocker that closed without landing unblocks its waiters with a check; o
   asHome(t);
   items({ lane: 'review', pr: 7, deps: ['B1'] });
   assert.equal((await onOrch('item', 'set', 'w/B1', '--done', '--text', 'Dropped: not needed.')).code, 0);
-  assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing.');
+  assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing');
   assert.deepEqual([Boolean(itemOf().unblocked_at), itemOf().unblock_check], [true, 'B1']);
 
   items({ lane: 'review', pr: 7, deps: ['B1'], unblock_check: 'old' });

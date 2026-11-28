@@ -651,13 +651,13 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.ok(bumpedAnswer.board.items.find((i) => i.id === 'B3').bumpedAt);
     const bumped = await card('B3');
     assert.deepEqual([bumped.lane, 'queued' in bumped, bumped.storedLane, bumped.builder, bumped.next, bumped.buildable, bumped.blockedBy.map((d) => d.ref)], ['todo', false, 'todo', null, null, true, ['B4']]);
-    assert.deepEqual(thread('B3').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on B4. Bumped to the top of Todo.']]);
+    assert.deepEqual(thread('B3').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on B4. Bumped to the top of Todo']]);
     assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B3.json')), false);
     assert.equal(fs.existsSync(path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B3')), false);
     await ok200(post({ kind: 'card-build', key: 't/B5' }));
     const unheldBumped = await card('B5');
     assert.deepEqual([unheldBumped.ownerBlock, unheldBumped.blocked, unheldBumped.lane, Boolean(unheldBumped.bumpedAt)], [null, true, 'todo', true]);
-    assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Can’t start yet: waits on B4. Bumped to the top of Todo.']);
+    assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Can’t start yet: waits on B4. Bumped to the top of Todo']);
     assert.deepEqual(log().slice(before).filter((e) => e.kind === 'card-bump').map((e) => e.data.key), ['t/B3', 't/B5']);
     assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history', 'grill-more', 'card-bump'].includes(k)), []);
 
@@ -683,7 +683,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     const remade = await card('B6');
     assert.deepEqual([remade.lane, remade.storedLane, remade.refusal], ['progress', 'progress', null]);
     assert.equal(git(leftover6, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'));
-    assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: a build started'], ['claude', 'Remade its leftover worktree: it held no commits or changes.']]);
+    assert.deepEqual(thread('B6').map((m) => [m.who, m.text]), [['claude', 'Moved to In Progress: a build started'], ['claude', 'Remade its leftover worktree: it held no commits or changes']]);
     await ok200(post({ kind: 'card-build', key: 't/B7' }));
     const kept = await card('B7');
     assert.deepEqual([kept.lane, kept.storedLane, kept.refusal], ['todo', 'todo', "Couldn't start implementing: --worktree: …/B7 holds 1 changed file; land or remove it first"]);
@@ -696,7 +696,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
       await ok200(post({ kind: 'card-build', key: 't/B14' }));
       const waits = await card('B14');
       assert.deepEqual([waits.lane, waits.storedLane, Boolean(waits.bumpedAt), waits.refusal], ['todo', 'todo', true, null]);
-      assert.deepEqual(thread('B14').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on a free implementer slot. Bumped to the top of Todo.']]);
+      assert.deepEqual(thread('B14').map((m) => [m.who, m.text]), [['claude', 'Can’t start yet: waits on a free implementer slot. Bumped to the top of Todo']]);
       assert.equal(fs.existsSync(path.join(site, 'data', 'agents', 'B14.json')), false);
     } finally {
       fs.writeFileSync(hubSettings, JSON.stringify({ tasksInProgress: 10 }));
@@ -2645,11 +2645,11 @@ test("a task's reminder pushes once through every hold when it needs the owner o
     assert.deepEqual(reminders(), [['reminder-t/RN', 'RN: Answer 1 question', 'Blue or green?', true]], 'needs you: one urgent push, as its action reads');
     assert.deepEqual(row(), [['RN: Answer 1 question', false, true]], 'the live row opens silently: the reminder sounded for it');
     assert.equal('remind_when' in stored('RN'), false, 'a fired reminder is cleared');
-    assert.deepEqual(sent('RN'), [['reminder-sent', 'Reminder sent: it needs you.']]);
+    assert.deepEqual(sent('RN'), [['reminder-sent', 'Reminder sent: it needs you']]);
     await wave({ RN: { ...cards.RN, remind_when: undefined }, RD: { ...cards.RD, ...done }, RC: { ...cards.RC, ...done } });
     assert.deepEqual(reminders().slice(1), [['reminder-t/RD', 'RD is done', 'Ship the bell', true]], 'done: one urgent push');
-    assert.deepEqual(sent('RD'), [['reminder-sent', "Reminder sent: it's done."]]);
-    assert.deepEqual(sent('RC'), [['reminder-dropped', 'Reminder dropped: it closed without needing you.']], 'a needs-you reminder on a closed task ends with no push');
+    assert.deepEqual(sent('RD'), [['reminder-sent', "Reminder sent: it's done"]]);
+    assert.deepEqual(sent('RC'), [['reminder-dropped', 'Reminder dropped: it closed without needing you']], 'a needs-you reminder on a closed task ends with no push');
     assert.equal('remind_when' in stored('RD') || 'remind_when' in stored('RC'), false);
     await putWave(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8'));
     assert.equal(reminders().length, 2, 'each fires once');

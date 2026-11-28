@@ -120,8 +120,8 @@ test('on a plain git remote board the poll moves a pushed card to Done once its 
   manifest.sites.orch.remote = 'git@gitlab.example.com:acme/project.git';
   await fetchTryBranches({ manifest, log() {} });
   assert.deepEqual(read(path.join(site, 'data', 'items.json')).items.map((it) => it.lane), ['done', 'review', 'done']);
-  assert.equal(thread().at(-1).text, 'merged-one is merged into main on gitlab.example.com, so this task is Done.');
-  assert.equal(fs.readFileSync(path.join(site, 'data', 'threads', 'w__A3.jsonl'), 'utf8').includes('dropped-one is gone from gitlab.example.com, so this task is Done.'), true);
+  assert.equal(thread().at(-1).text, 'merged-one is merged into main on gitlab.example.com, so this task is Done');
+  assert.equal(fs.readFileSync(path.join(site, 'data', 'threads', 'w__A3.jsonl'), 'utf8').includes('dropped-one is gone from gitlab.example.com, so this task is Done'), true);
   git(repo, 'merge', '--quiet', '--no-ff', '-m', 'merge', 'open-one');
   git(repo, 'push', '--quiet', 'origin', 'main');
   await fetchTryBranches({ manifest, log() {} });
