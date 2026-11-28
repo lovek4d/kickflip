@@ -308,12 +308,25 @@ test('install checks the hooks source before creating links', () => {
   assert.equal(fs.existsSync(skills), false);
 });
 
+// A PATH with stand-ins for the required prereqs, so init gets past its prereq check; launchctl and systemctl stay missing.
+function prereqBin() {
+  const bin = path.join(home, 'prereq-bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const script = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  script('git', 'echo "git version 2.50.0"');
+  script('gh', 'echo owner/repo');
+  script('claude', 'echo 2.1.0');
+  fs.rmSync(path.join(bin, 'node'), { force: true });
+  fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+  return bin;
+}
+
 test('the init command refuses conflicting links before touching launchd or hub state', () => {
   fs.mkdirSync(skills, { recursive: true });
   const link = path.join(skills, 'kickflip');
   fs.symlinkSync(root, link);
   const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init', '--force'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /^kickflip: refusing to replace link/);
@@ -327,7 +340,7 @@ test('the init command configures links and settings before the hub service and 
   fs.symlinkSync(path.join(home, 'old-dotfiles-statusline'), statusline());
   writeSettings({ keep: 'untouched', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 ~/.claude/hooks/no-paths.py' }] }] } });
   const run = () => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: path.join(home, 'no-bin'), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
   });
   const first = run();
   assert.equal(first.status, 1);
@@ -484,6 +497,10 @@ function healthyDoctor() {
     ['node --version', 'v24.0.0'],
     ['gh --version', 'gh version 2.80.0'],
     ['gh auth status', 'Logged in'],
+    ['claude --version', '2.1.0 (Claude Code)'],
+    ['claude auth status', 'Logged in'],
+    ['git config user.name', 'Ada\n'],
+    ['git config user.email', 'ada@example.com\n'],
     ['gh repo list --limit 1 --json nameWithOwner --jq .[0].nameWithOwner', 'owner/private\n'],
     [`git ${CLONE_CONFIG} ls-remote https://github.com/owner/private.git HEAD`, `${'a'.repeat(40)}\tHEAD`],
     ['tailscale version', '1.90.0'],
@@ -520,7 +537,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const { options, calls, appRepo } = healthyDoctor();
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
-    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
+    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
     'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
@@ -535,7 +552,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   assert.ok(calls.includes('gh auth status'));
   assert.equal(pick(items, 'mattpocock skills').detail, 'improve-codebase-architecture, codebase-design, grilling, prototype installed and current');
   assert.equal(pick(items, 'GitHub clone').detail, 'git reaches owner/private over https');
-  assert.ok(!calls.some((call) => /^(?:codex|claude) | login$| bootstrap | bootout /.test(call)));
+  assert.ok(!calls.some((call) => /^codex |^claude (?!--version$|auth status$)| login$| bootstrap | bootout /.test(call)));
   assert.deepEqual(await runDoctor({ ...options, write: () => {} }), { items, exitCode: 0 });
 });
 
@@ -599,6 +616,36 @@ test('doctor --fix asks only about old board clones no board uses and removes th
   await runDoctor({ ...options, fix: true, dryRun: true, install: async () => {}, ask: () => assert.fail('asked in a dry run'), write: (line) => dry.push(line) });
   assert.deepEqual(dry, [`would ask to remove the old board clone ${remote}`]);
   assert.ok(fs.existsSync(remote));
+});
+
+const MISSING_PREREQS = [
+    ['gh signed out', 'gh auth status', 'gh signed in', 'gh auth login'],
+    ['Claude Code missing', 'claude --version', 'Claude Code', 'npm i -g @anthropic-ai/claude-code'],
+    ['Claude Code signed out', 'claude auth status', 'Claude Code signed in', 'claude auth login'],
+    ['node 20', 'node --version', 'Node 22+', 'install Node 22 or newer'],
+    ['no git name', 'git config user.name', 'git identity', 'git config --global user.name "<your name>"'],
+];
+for (const [name, key, item, fix] of MISSING_PREREQS) {
+  test(`init stops before installing anything and lists the fix: ${name}`, async () => {
+    const { options, responses } = healthyDoctor();
+    responses.set(key, key === 'node --version' ? { status: 0, stdout: 'v20.1.0' } : { status: 1, stdout: '' });
+    for (const dryRun of [false, true]) {
+      let installed = false;
+      const errors = [];
+      const result = await runDoctor({ ...options, fix: true, dryRun, install: async () => { installed = true; }, write: () => {}, error: (line) => errors.push(line) });
+      assert.equal(installed, false);
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.items[0].item, item);
+      assert.ok(errors.join('\n').includes(fix));
+    }
+  });
+}
+
+test('init installs as before when every required prereq passes', async () => {
+  const { options } = healthyDoctor();
+  let installed = false;
+  await runDoctor({ ...options, fix: true, install: async () => { installed = true; }, write: () => {} });
+  assert.equal(installed, true);
 });
 
 test('doctor names a missing or out-of-date review skill as optional with the skills CLI command that fixes it', async () => {
@@ -931,7 +978,7 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   fs.mkdirSync(skills, { recursive: true });
   const before = fs.readdirSync(skills).sort();
   const output = [];
-  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: () => assert.fail('ran command'), fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
+  const result = await runDoctor({ fix: true, dryRun: true, home, cloneRoot: root, port: 19460, write: (line) => output.push(line), run: (command, argv) => { assert.ok(['git', 'node', 'gh', 'claude', 'tmux'].includes(command), `ran ${command} ${argv.join(' ')}`); return { status: 0, stdout: 'v24.0.0' }; }, fetch: () => assert.fail('fetched'), wait: () => assert.fail('waited') });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(fs.readdirSync(skills).sort(), before);
   assert.equal(fs.existsSync(settingsFile()), false);

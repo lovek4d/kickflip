@@ -23,6 +23,9 @@ const INSTALL = {
 // Checked when gh lists no repo of the owner's own.
 const PUBLIC_REPO = 'cli/cli';
 const REPO_TIMEOUT = 15_000;
+const MIN_NODE = 22;
+// The prereqs init needs before it installs anything; a yours line among them stops init.
+const REQUIRED = ['git', 'node on Claude’s PATH', 'Node 22+', 'gh', 'gh signed in', 'GitHub clone', 'Claude Code', 'Claude Code signed in', 'git identity'];
 
 const realPath = (file) => { try { return fs.realpathSync(file); } catch { return null; } };
 
@@ -73,7 +76,11 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
 
   group = 'prereqs';
   const git = installed('git', 'git', ['--version'], hints.git);
-  installed('node on Claude’s PATH', 'node', ['--version'], `add ${quote(path.dirname(process.execPath))} to PATH in your shell profile, then restart Claude Code`, `not on this session’s PATH (${env.PATH || 'empty'})`);
+  const node = execute('node', ['--version']);
+  const nodeVersion = (node.stdout || '').trim().split('\n')[0];
+  add('node on Claude’s PATH', node.status === 0 ? 'ok' : 'yours', node.status === 0 ? nodeVersion || 'installed' : `not on this session’s PATH (${env.PATH || 'empty'})`, `add ${quote(path.dirname(process.execPath))} to PATH in your shell profile, then restart Claude Code`);
+  const nodeMajor = node.status === 0 ? Number(/^v?(\d+)/.exec(nodeVersion)?.[1]) : NaN;
+  add('Node 22+', nodeMajor >= MIN_NODE ? 'ok' : 'yours', nodeMajor >= MIN_NODE ? `node ${nodeVersion}` : node.status === 0 ? `node ${nodeVersion} is older than ${MIN_NODE}` : 'needs node on the PATH', `install Node ${MIN_NODE} or newer`);
   const gh = installed('gh', 'gh', ['--version'], hints.gh);
   const ghAuth = gh && execute('gh', ['auth', 'status']).status === 0;
   add('gh signed in', ghAuth ? 'ok' : 'yours', ghAuth ? 'signed in' : gh ? 'not signed in' : 'needs gh', 'gh auth login');
@@ -85,6 +92,12 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
       reach.status === 0 ? `git reaches ${repo} over https` : `git can’t reach ${repo} over https: ${reach.error}`,
       ghAuth ? 'gh auth refresh -h github.com, then kickflip doctor' : 'check this machine reaches https://github.com, then kickflip doctor');
   } else add('GitHub clone', 'yours', 'needs git', hints.git);
+  const claude = installed('Claude Code', 'claude', ['--version'], 'npm i -g @anthropic-ai/claude-code');
+  const claudeAuth = claude && execute('claude', ['auth', 'status']).status === 0;
+  add('Claude Code signed in', claudeAuth ? 'ok' : 'yours', claudeAuth ? 'signed in' : claude ? 'not signed in' : 'needs Claude Code', 'claude auth login');
+  const unset = git ? ['user.name', 'user.email'].filter((key) => !execute('git', ['config', key]).stdout?.trim()) : [];
+  add('git identity', git && !unset.length ? 'ok' : 'yours', !git ? 'needs git' : unset.length ? `git ${unset.join(' and ')} not set; builders’ commits need ${unset.length === 1 ? 'it' : 'them'}` : 'user.name and user.email set',
+    unset.length ? unset.map((key) => `git config --global ${key} "<${key === 'user.name' ? 'your name' : 'your email'}>"`).join(' && ') : hints.git);
   const ts = tailnet ? await tailscaleState({ run: (command, argv) => execute(command, argv), platform, uid, username, port, tailscale, others }) : null;
   if (ts) for (const entry of ts.prereqs) add(entry.item, entry.state, entry.detail, entry.fix);
   else add('Tailnet', 'optional', `off; the hub serves this host only, at ${localUrl(undefined, port)}`, 'kickflip tailnet on');
@@ -229,6 +242,12 @@ export async function runDoctor({ fix = false, dryRun = false, json = false, wri
   let failed = false;
   if (fix) {
     const log = json ? error : write;
+    const missing = (await doctorReport(options)).filter((entry) => entry.state === 'yours' && REQUIRED.includes(entry.item));
+    if (missing.length) {
+      error(`kickflip: init stops before installing anything; ${missing.length === 1 ? 'a prereq is' : 'prereqs are'} missing:`);
+      error(doctorLines(missing).join('\n'));
+      return { items: missing, exitCode: 1 };
+    }
     try { await install({ ...options, dryRun, log }); }
     catch (e) { failed = true; error('kickflip: ' + e.message); }
     const old = oldBoardClones(options);

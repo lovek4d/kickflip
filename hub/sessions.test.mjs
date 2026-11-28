@@ -159,9 +159,9 @@ function doctorCLI(name, { healthy = false, installed = false } = {}) {
       // On macOS kickflip reaches brew's daemon as tailscale --socket <path> <args> (../shared/tailscale.mjs).
       const argv = command === 'tailscale' && args[0] === '--socket' ? args.slice(2) : args;
       fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify([command, ...argv]) + '\\n');
-      if (!['git', 'node', 'gh', 'tailscale', 'tmux', ...(process.platform === 'darwin' ? ['launchctl'] : ['systemctl', 'loginctl'])].includes(command)) throw new Error('unexpected command: ' + command);
+      if (!['git', 'node', 'gh', 'claude', 'tailscale', 'tmux', ...(process.platform === 'darwin' ? ['launchctl'] : ['systemctl', 'loginctl'])].includes(command)) throw new Error('unexpected command: ' + command);
       if (!${healthy}) return { status: 1, stdout: '', stderr: 'unavailable' };
-      let stdout = command + ' version';
+      let stdout = command === 'node' ? 'v24.0.0' : command + ' version';
       if (command === 'launchctl') stdout = 'state = running';
       // A booted-out login item is gone from launchd until bootstrap loads it again (install polls for that).
       if (command === 'launchctl' && argv[0] === 'bootout') bootedOut = true;
@@ -232,12 +232,16 @@ test('doctor --fix and init CLI run the same setup once and finish with a JSON r
 
 // runDoctor's dry run is install.test.mjs's; this checks the CLI passes --dry-run through init, doctor --fix's first-run name.
 test('init --dry-run CLI writes no setup and invokes no service', async () => {
-  const fixture = doctorCLI('init-dry');
+  const fixture = doctorCLI('init-dry', { healthy: true });
+  fs.rmSync(path.join(fixture.scratch, '.claude', 'kickflip', 'settings.json'));
   const result = await fixture.run('init', '--dry-run');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /would leave Tailscale alone: the tailnet is off/);
-  assert.deepEqual(fixture.calls(), []);
-  assert.deepEqual(fs.readdirSync(fixture.scratch), []);
+  // The prereq check reads (it asks launchctl print and mdfind); nothing starts a service or maps tailscale.
+  assert.deepEqual(fixture.calls().filter(([command, sub]) => (command === 'launchctl' && sub !== 'print') || command === 'systemctl' && sub !== '--user' || command === 'tailscale' && sub === 'serve'), []);
+  for (const written of ['Library', '.config', path.join('.claude', 'settings.json'), path.join('.claude', 'statusline.sh'), path.join('.claude', 'skills', 'kickflip'), path.join('.claude', 'skills', 'kickflip-hooks'), path.join('.claude', 'kickflip', 'settings.json')]) {
+    assert.equal(fs.existsSync(path.join(fixture.scratch, written)), false, written);
+  }
 });
 
 test('join records the session and its folder: --repo, else the live session\'s cwd, else the recorded one, else where join ran; a rejoin, or a --force takeover, keeps the label and folder it leaves out, and drops an old model', async () => {
