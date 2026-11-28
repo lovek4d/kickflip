@@ -5,7 +5,8 @@
 // account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each summary is compared with the last one accepted, kept by repo#pr in
 // ~/.claude/kickflip/github-state.json. Each board's `github-change` event lists its eligible changed cards,
 // waking its owning session to run its GitHub tick (SKILL.md). Before that, each card gets its PR's new owner and
-// reviewer comments and reviews as thread lines, and a card closes as merged once every PR on it has merged or closed,
+// reviewer comments and reviews as thread lines, each one needing a reply queued on the card until answered or skipped
+// (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md), and a card closes as merged once every PR on it has merged or closed,
 // at least one merged (docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md,
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A landed card waiting on an owner step runs the
 // step's code check, closing when it passes (owner-checks.mjs), and a landed release card's tag run and npm are read
@@ -23,7 +24,7 @@ import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
-import { appendMessage, appendStatus, setItem, mergeCard, shownCard } from '../board/cards.mjs';
+import { appendMessage, appendStatus, setItem, mergeCard, shownCard, queuePRComment } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../board/tickets.mjs';
@@ -264,6 +265,16 @@ function lineText(event) {
   return [verdict, body].filter(Boolean).join(' ');
 }
 
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: what a comment says, needing a reply,
+// unless it is an approval or a review with no body; its first words for the waits sheet.
+const needsReply = (e) => Boolean((e.body || '').trim()) && !(e.kind === 'review' && e.state === 'APPROVED');
+const WORDS = 120;
+function queued(e, { who, link, p }) {
+  const said = (e.body || '').replace(/\s+/g, ' ').trim();
+  const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
+  return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}) };
+}
+
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one
 // included, with its summary as next; once every one has merged or closed the card moves to Done, each merged PR marked
 // with its merge (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), its line naming the
@@ -274,17 +285,18 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
   const written = new Set(state.threaded[key]?.[recipient] || []);
   const itemFile = board.files.find((w) => w.slug === p.file)?.itemFile;
   const names = { ...board.reviewerLogins, ...reviewerLogins(itemFile?.reviewers) };
+  const asked = new Set(report.events);
   for (const e of [...report.events, ...report.threadOnly].sort((a, b) => (a.at < b.at ? -1 : 1))) {
     const id = `${e.kind}:${e.id}`;
-    if (!['user', 'reviewer'].includes(e.who) || e.at <= p.since || written.has(id)) continue;
+    if (!['user', 'reviewer', 'codex'].includes(e.who) || e.at <= p.since || written.has(id)) continue;
     const said = lineText(e);
+    const who = e.who === 'user' ? 'love' : names[String(e.login).toLowerCase()] || e.login;
+    const link = e.url || `https://github.com/${p.repo}/pull/${p.pr}`;
     try {
-      if (said) {
-        await appendMessage(board.dir, card, {
-          text: said, via: 'github', who: e.who === 'user' ? 'love' : names[String(e.login).toLowerCase()] || e.login,
-          link: e.url || `https://github.com/${p.repo}/pull/${p.pr}`,
-        });
-      }
+      // Queued before its line, so a failed write retries both next check and the queue keeps it once.
+      if (asked.has(e) && needsReply(e)) await queuePRComment(board.dir, card, queued(e, { who, link, p }));
+      // Codex's comments queue with no thread line: its findings become one Claude line per round.
+      if (said && e.who !== 'codex') await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
       written.add(id);
     } catch (err) { failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`); }
   }

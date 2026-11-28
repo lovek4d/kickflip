@@ -209,13 +209,18 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
   pr <file>/<id>                                         one JSON line per PR on the task, in its order: the PR's
                                                          repo, state, checks and new events, using the board's
                                                          github-login and the task's gh_since
-  pr comment <pr> --body <text>                          posts Claude's words on PR <pr> through gh, a number in the
+  pr comment <pr> --body <text> [--answers <id,…>]       posts Claude's words on PR <pr> through gh, a number in the
                                                          board's repo or owner/repo#<n> for a task's PR in another,
   pr reply <pr> <comment id> --body <text>               or replies in that review comment's thread, as the board's
                                                          github-login (else gh's account), ending them with the signature,
                                                          a blank line and <!-- claude-bridge -->, the marker pr
                                                          reads as Claude's own. Refuses words that already carry
-                                                         either. Prints the post's url
+                                                         either. Prints the post's url. A reply clears the waiting
+                                                         inline comment it answers and the replies in its thread;
+                                                         --answers clears the waiting comments and reviews it names,
+                                                         refusing one not waiting before anything posts
+  pr skip <file>/<id> <comment id> --why <text>          clears a waiting PR comment that needs no answer, with a
+                                                         thread line giving why
   item set <file>/<id> [--done --text <t> [--force]]    edits the item in its item file; --done closes the task
                                                          (below). A task has no status: it stores its lane, which
                                                          a build's start, a handover, a block and a close move,
@@ -239,7 +244,8 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
                                                          A build already started keeps the branch it made from
                                                          the old base; "" clears it
          [--gh-since <ISO time>]                         records the last handled GitHub event, an ISO-8601 UTC
-                                                         time such as 2026-10-23T11:00:00Z, stored as given
+                                                         time such as 2026-10-23T11:00:00Z, stored as given;
+                                                         refused past a PR comment still waiting on the task
          [--from-ask <eventId> --text <t>]               the ask it came from, for an ask from before asks
                                                          arrived as tasks: its New row gives way to this item,
                                                          whose thread opens with the ask and its thread, then --text
@@ -1229,13 +1235,17 @@ const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((fla
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 const COMMANDS = {
   pr: [['file/id'], [], async (site, [key]) => ({ lines: (await store.prReport(site, key)).map((r) => JSON.stringify(r)) })],
-  'pr comment': [['pr'], ['body'], (site, [pr], f) => {
+  'pr comment': [['pr'], ['body', 'answers'], (site, [pr], f) => {
     if (f.body === undefined) throw new UsageError('pr comment needs --body "<what Claude says>"');
-    return store.postPR(site, pr, { body: f.body });
+    return store.postPR(site, pr, { body: f.body, answers: f.answers });
   }],
   'pr reply': [['pr', 'comment-id'], ['body'], (site, [pr, replyTo], f) => {
     if (f.body === undefined) throw new UsageError('pr reply needs --body "<what Claude says>"');
     return store.postPR(site, pr, { replyTo, body: f.body });
+  }],
+  'pr skip': [['file/id', 'comment-id'], ['why'], (site, [key, id], f) => {
+    if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
+    return store.skipPRComment(site, key, id, f.why);
   }],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply'], async (site, [id], f) => {
     if (f['no-reply']) {

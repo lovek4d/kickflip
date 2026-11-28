@@ -26,7 +26,7 @@ import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
-import { allLanded, cardPRs, hasPR, parsePRRef, prNames, storedPRs } from '../shared/card-prs.mjs';
+import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs } from '../shared/card-prs.mjs';
 import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
@@ -1099,6 +1099,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof landed === 'string') item.landed_sha = landed;
   if (ghSince !== undefined) {
     if (typeof ghSince !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(ghSince) || Number.isNaN(Date.parse(ghSince))) fail('--gh-since takes an ISO-8601 UTC time such as 2026-10-23T11:00:00Z');
+    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the cursor never passes a waiting comment.
+    const passed = prComments(item).find((c) => Date.parse(c.at) <= Date.parse(ghSince));
+    if (passed) fail(`--gh-since ${ghSince} passes ${passed.who}'s PR comment ${passed.id}, still waiting: answer it (pr reply or pr comment --answers) or pr skip ${key} ${passed.id} --why "<reason>" first`);
     item.gh_since = ghSince;
   }
   if (ask) item.from_ask = ask;
@@ -1836,18 +1839,72 @@ export async function prReport(site, key) {
 
 // `pr comment` and `pr reply`: Claude's words on a PR, a number in the board's repo or owner/repo#n in another, posted
 // as the board's github-login with the signature and marker added (hub/pr-report.mjs postToPR), so the next `pr` leaves
-// them out. → {lines}
-export async function postPR(site, pr, { replyTo, body }) {
+// them out. A reply clears the inline comment it answers and the replies in its thread; a comment clears the
+// comments and reviews of that PR answers names, each of which must be waiting, refused before anything posts
+// (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). → {lines}
+export async function postPR(site, pr, { replyTo, body, answers }) {
   const command = replyTo === undefined ? 'pr comment' : 'pr reply';
   const ref = parsePRRef(pr) || fail(`${command} takes a PR number or owner/repo#<n>`);
   if (replyTo !== undefined && !/^[1-9]\d*$/.test(replyTo)) fail('pr reply takes the id of the review comment it answers');
+  const ids = answers === undefined ? [] : String(answers).split(',').map((id) => id.trim());
+  if (ids.some((id) => !/^[1-9]\d*$/.test(id))) fail('--answers takes the ids of the comments or reviews it answers, comma-separated');
   const words = text(body, '--body').trim();
   if (words.split('\n').at(-1) === githubSignOffLine() || words.includes(CLAUDE_MARK)) fail(`${command} adds the signature and the claude-bridge marker itself; pass only your words`);
   const repo = ref.repo || boardRepoOf(needSite(site), {}) || fail(`${command} needs a board on GitHub; this board has no repo there`);
-  try {
-    const url = await postToPR({ repo, pr: ref.number, replyTo, words, login: settingsOf(await boardConfig(site)).github_login });
-    return { lines: [`posted on PR ${ref.repo ? pr : `#${pr}`}: ${url}`] };
-  } catch (e) { fail(e.message); }
+  const name = ref.repo ? pr : `#${pr}`;
+  const onPR = (c) => c.repo === repo && c.pr === ref.number;
+  const answered = replyTo === undefined
+    ? (c) => onPR(c) && c.kind !== 'review_comment' && ids.includes(String(c.id))
+    : (c) => onPR(c) && c.kind === 'review_comment' && [c.id, c.in_reply_to].map(String).includes(replyTo);
+  const waiting = (await waitingComments(site)).filter(({ comment }) => answered(comment));
+  const missing = ids.filter((id) => !waiting.some(({ comment }) => String(comment.id) === id));
+  if (missing.length) fail(`no PR comment ${missing.join(', ')} waits on PR ${name}: pr comment --answers takes a waiting comment or review of that PR, and an inline one is answered with pr reply`);
+  let url;
+  try { url = await postToPR({ repo, pr: ref.number, replyTo, words, login: settingsOf(await boardConfig(site)).github_login }); }
+  catch (e) { fail(e.message); }
+  const lines = [`posted on PR ${name}: ${url}`];
+  for (const { key, comment } of waiting) {
+    await clearPRComment(site, key, comment, 'pr-comment-answered', { who: comment.who }, url);
+    lines.push(`answered ${comment.who}'s PR comment ${comment.id} on ${key}`);
+  }
+  return { lines };
+}
+
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
+// The hub's poll queues comment, a PR comment that needs a reply ({id, kind, repo, pr, at, who, words, url, in_reply_to?}),
+// on card key once: it waits there until answered or skipped.
+export async function queuePRComment(site, key, comment) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  if (prComments(item).some((c) => c.kind === comment.kind && c.id === comment.id)) return;
+  item.pr_comments = [...prComments(item), comment];
+  await writeJSON(source.file, itemFile);
+}
+// Every comment waiting on a card of the board: [{key, comment}].
+async function waitingComments(site) {
+  const out = [];
+  for (const source of await itemSources(site)) {
+    const itemFile = await readJSON(source.file, null);
+    for (const item of itemFile?.items || []) for (const comment of prComments(item)) out.push({ key: `${source.slug}/${item.id}`, comment });
+  }
+  return out;
+}
+// Takes comment off card key's queue, with the thread line kind saying how it ended, linking link.
+async function clearPRComment(site, key, comment, line, inputs, link) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  const kept = prComments(item).filter((c) => !(c.kind === comment.kind && c.id === comment.id));
+  if (kept.length) item.pr_comments = kept; else delete item.pr_comments;
+  await writeJSON(source.file, itemFile);
+  await appendStatus(site, key, line, inputs, { link });
+}
+// `pr skip <task> <comment id> --why`: a comment waiting on the task that needs no answer, taken off its queue with a
+// thread line giving why. → {lines}
+export async function skipPRComment(site, key, id, why) {
+  needSite(site);
+  const reason = text(why, '--why').trim();
+  const comment = prComments((await loadItem(site, key)).item).find((c) => String(c.id) === String(id))
+    || fail(`no PR comment ${id} waits on ${key}: pr skip takes the id of a comment its waits name`);
+  await clearPRComment(site, key, comment, 'pr-comment-skipped', { who: comment.who, why: reason }, comment.url);
+  return { lines: [`skipped ${comment.who}'s PR comment ${comment.id} on ${key}`] };
 }
 
 export const boardSource = async (site) => storedTickets((await boardConfig(site)).tickets);

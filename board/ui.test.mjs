@@ -3762,3 +3762,12 @@ test("a message footer's Retry and X overlap its line like a status line's, so a
   // 28px tap targets in a ~16px footer: the vertical margins cancel the difference.
   assert.match(css, /^\.msg-foot \.send-again \{ margin: -6px 0 -6px auto;/m);
 });
+
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
+test('a card with PR comments waiting shows an orange count beside its PR badges, and its status line keeps saying what the PR is doing', () => {
+  const card = { ...workCard, queuedComments: 2 };
+  assert.deepEqual(lines(workLines(card)), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● 2 comments Jamie ●']);
+  assert.match(workLines(card), /<\/a><span class="chip tone-notice" title="2 PR comments waiting for a reply">2 comments<\/span>/);
+  assert.match(text(workLines({ ...workCard, queuedComments: 1 })), /repo#7 ● 1 comment Jamie/);
+  assert.doesNotMatch(workLines({ ...workCard, queuedComments: 0 }), /comment/);
+});

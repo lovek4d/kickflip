@@ -33,6 +33,9 @@
     const label = look.label ? { title, attrs: { ...EXTERNAL, 'aria-label': `${name}: ${title}`, ...dim } } : { title: note || undefined, attrs: { ...EXTERNAL, ...dim } };
     return badge(look.tone, `${esc(name)}${look.mark}`, { href: pr.url, ...label });
   }
+  // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: beside the PR badges, in orange (Claude's
+  // work), how many PR comments wait on the card for a reply; the waits sheet lists each.
+  const commentsChip = (it) => (it.queuedComments ? badge('notice', plural(it.queuedComments, 'comment'), { title: `${plural(it.queuedComments, 'PR comment')} waiting for a reply` }) : '');
   // docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: a Merge-mode Done card's commit, in the PR badge's place: the short sha in mono, purple, linking the commit on GitHub.
   const commitChip = (it) => !it.commit ? '' : badge('merged', `<code>${esc(it.commit.sha)}</code>`, { href: it.commit.url, title: 'Landed commit', attrs: it.commit.url ? EXTERNAL : {} });
   // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md
@@ -714,7 +717,7 @@
   function workLines(it, { unread = 0, words = [] } = {}) {
     const ids = it.ticket ? ticketChip(it) : it.linear?.length ? linearChips(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
-    const chips = `${prChips(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
+    const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
     const status = it.planning && !it.builder ?`<div class="line3 sub agent planner">${DOT}${esc(it.planning)}</div>`

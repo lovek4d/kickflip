@@ -12,16 +12,18 @@
     prototype: 'draw the prototype', unasked: "post the planner's question", visual: "place the visual's page",
     refused: 'sort out the refused build', unowned: 'set what happens next', unblocked: 'act on the ended block', script: 'read the script result', triage: 'run the overnight triage',
     'pr-review': 'review the pull request', 'review-failed': "sort out the held review's failed answer", 'arch-review': 'run the architecture review',
-    'slack-question': 'answer the Slack message', limbo: 'ask Implement, ask questions or close it',
+    'slack-question': 'answer the Slack message', 'pr-comment': 'answer the PR comment', limbo: 'ask Implement, ask questions or close it',
   });
   // docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md
   // The sheet's rows from orchestratorWaits, in its order: one per card, for the card's oldest wait the orchestrator owes
   // now, with more, the count of its others. A checked build's land is the lander's, so it is no row; an investigate is
   // the backlog, so it is the card's row only while nothing else waits on it. A wait with no card is keyed by its event,
-  // so each is its own row. → [{...wait, more}]
+  // so each is its own row, and so is each PR comment waiting for a reply
+  // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). → [{...wait, more}]
   function waitsRows(waits) {
     const byCard = new Map();
-    for (const w of waits) if (w.kind !== 'checking') byCard.set(w.key, [...(byCard.get(w.key) || []), w]);
+    const rowOf = (w) => (w.kind === 'pr-comment' ? `${w.key} pr-comment ${w.id}` : w.key);
+    for (const w of waits) if (w.kind !== 'checking') byCard.set(rowOf(w), [...(byCard.get(rowOf(w)) || []), w]);
     return [...byCard.values()].map((own) => {
       const owed = own.length > 1 ? own.filter((w) => w.kind !== 'investigate') : own;
       const oldest = owed.reduce((a, b) => (b.since < a.since ? b : a));
@@ -42,14 +44,17 @@
   }
   // rows from waitsRows; items is the board's cards: a row on one of them opens it; a row with no card (an overnight
   // triage, another board's question) names its event and opens nothing. The step and its duration take the row's tone.
+  // A PR comment's row names who wrote it and its first words, with a link to it, so it opens nothing itself.
   function waitsList(rows, items, now = Date.now()) {
     const { esc, liveFor } = BoardUI;
     const cards = new Set(items.map((i) => i.key));
     return `<ul class="waits-list">${rows.map((w) => {
       const step = [WAIT_WORDS[w.kind], liveFor(w.since, now)].filter(Boolean).join(' ');
-      const inner = `<span class="waits-ref">${esc(w.ref)}</span><span class="waits-main"><span class="waits-title">${esc(w.title)}</span>`
+      const comment = w.kind === 'pr-comment';
+      const title = comment ? `<strong>${esc(w.who)}</strong>: “${esc(w.words)}” <a href="${esc(w.url)}" target="_blank" rel="noopener">Open comment ↗</a>` : esc(w.title);
+      const inner = `<span class="waits-ref">${esc(w.ref)}</span><span class="waits-main"><span class="waits-title">${title}</span>`
         + `<span class="waits-sub"><span class="waits-step it-${w.tone}">${esc(step)}</span>${w.more ? `<span>+${w.more} more</span>` : ''}</span></span>`;
-      return `<li class="waits-row">${cards.has(w.key) ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;
+      return `<li class="waits-row">${cards.has(w.key) && !comment ? `<button type="button" class="waits-open" data-wait-open="${esc(w.key)}">${inner}</button>` : `<div class="waits-open">${inner}</div>`}</li>`;
     }).join('')}</ul>`;
   }
   Object.assign(globalThis.BoardUI ||= {}, { WAIT_WORDS, waitsRows, waitsTone, waitsChip, waitsList, waitsTitle });

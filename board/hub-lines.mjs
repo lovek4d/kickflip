@@ -42,6 +42,8 @@ const BUILD = 'Implementation requested', PROTOTYPE = 'Prototype requested', DON
 // The longest of a few inputs several kinds take: a planner kind, a PR in another repo and a time.
 const KIND = 'prototype', PR = 'owner/a-long-repo-name#10000', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc.100';
 const TICKET = 'ABCDEFGHIJ-1000000';
+// The most of a PR comment's writer a line names.
+const WHO_ROOM = 40;
 // The place a ticket line says its ticket is, by the ticket source (tickets.mjs).
 const SOURCES = { github: 'GitHub', linear: 'Linear' };
 
@@ -143,6 +145,10 @@ export const HUB_LINES = {
   // became merged into another (asks.mjs relateAsk), which hides the ask's own row and feeds the top banner.
   'card-merged': { tone: 'grey', mark: MOVE, text: ({ card }) => fit('Merged into ', card) },
   'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR #${pr} on branch `, branch), longest: { pr: 100000 } },
+  // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a waiting PR comment's end, linking the
+  // reply, or the comment for a skip. who is a GitHub login or a reviewer's name, cut to WHO_ROOM.
+  'pr-comment-answered': { tone: 'green', mark: DONE, text: ({ who }) => `Answered the PR comment from ${String(who).slice(0, WHO_ROOM)}`, longest: { who: 'x'.repeat(WHO_ROOM) } },
+  'pr-comment-skipped': { tone: 'grey', mark: MOVE, text: ({ who, why }) => fit(`Skipped the PR comment from ${String(who).slice(0, WHO_ROOM)}: `, why), longest: { who: 'x'.repeat(WHO_ROOM) } },
   'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR #${pr} is marked ready for review`, longest: { pr: 100000 } },
   'worktree-remade': { tone: 'grey', mark: MOVE, text: () => 'Remade its leftover worktree: it held no commits or changes' },
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md

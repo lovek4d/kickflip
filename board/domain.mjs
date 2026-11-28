@@ -16,7 +16,7 @@ import { linkedTickets, ticketBadge, ticketIn } from './tickets.mjs';
 import { prLinks, reviewLinks, reviewTime, reviewersOf } from './review.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
-import { cardPRs, hasPR, leastReady, prKeyOf, prURL } from '../shared/card-prs.mjs';
+import { cardPRs, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
@@ -454,6 +454,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     turn: lane === 'todo' && it.phase === 'discussing' ? (said.some((m) => m.state === 'waiting' || m.state === 'working') ? 'claude' : 'owner') : undefined,
     updatedAt: pr?.mergedAt || pr?.updatedAt || prs[least]?.merged_at || builder?.at || lastTs || null, ask: null, action: null,
     install: lane === 'done' ? null : installOf(it.install, pr),
+    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
+    queuedComments: prComments(it).length,
     waitFacts: waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened) }),
   };
 }
@@ -476,6 +478,15 @@ const answersOwner = (m) => (m.who || 'claude') === 'claude' && !m.command && ![
 // A card's Slack messages (threadOf's, via slack) still owed a reply: waiting or working, since only a reply, a no-reply
 // mark or the card's close answers one. The orchestrator owes each a reply carrying the outcome (SLACK_NEXT).
 export const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'));
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a reply goes where its comment was
+// written, an inline one in its thread, which GitHub names by its first comment.
+const PR_COMMENT = 'pr-comment';
+const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
+function PR_COMMENT_NEXT(c, it) {
+  const ref = c.repo === it.repo ? `${c.pr}` : `${c.repo}#${c.pr}`;
+  const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${c.in_reply_to ?? c.id}` : `pr comment ${ref} --answers ${c.id}`;
+  return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
+}
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
@@ -512,6 +523,8 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     ownerWord: closed === null ? null : ownerWordOf(said, thread, events, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, picked: m.state === 'working' ? m.since : null })),
+    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
+    prComments: prComments(it),
     // When the newest script run ended or was declined: the orchestrator owes its next line on it.
     scriptAt: scriptEvents.filter((e) => e.kind !== SCRIPT_EVENTS.run).map((e) => String(e.ts)).sort().pop() || null,
     // A lapsed mark, a planner's end, a board or command line (a phase change, a question added) or an owner's answer
@@ -1746,12 +1759,14 @@ export function buildBoard(snapshot) {
     const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).sort().pop();
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: it.workingSince })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: it.workingSince })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
-    // The card shows its first wait; the waits list (orchestratorWaits) names every one.
-    it.orchestrator = waits[0] || null;
-    it.moreWaits = waits.slice(1);
+    // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
+    // card's: its status line keeps saying what the PR is doing, and its PR badge counts them (queuedComments).
+    const shown = waits.filter((w) => w.kind !== PR_COMMENT);
+    it.orchestrator = shown[0] || null;
+    it.moreWaits = [...shown.slice(1), ...waits.filter((w) => w.kind === PR_COMMENT)];
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved);
@@ -2522,6 +2537,9 @@ function orchestratorWaitsOf(it, facts, { answeredAt, workingSince }) {
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message on the card, until
     // its reply or its no-reply mark, whatever else the card waits on.
     ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s) })),
+    // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
+    // from when it was written, until it is answered or skipped.
+    ...facts.prComments.map((c) => ({ kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: PR_COMMENT_NEXT(c, it) })),
     // docs/adr/2026-11-17-0300-a-finished-script-run-waits-on-the-orchestrator.md: held until the orchestrator writes on the card.
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
@@ -2563,7 +2581,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, workingSince }) {
     const since = String(blockEnded ? facts.unblockedAt : wait.since);
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && (!blockEnded || String(t) >= since));
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, picked, next: wait.next, ...(wait.daily ? { daily: true } : {}) };
+    return { kind: wait.kind, since, picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 

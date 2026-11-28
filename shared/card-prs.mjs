@@ -14,6 +14,11 @@ export const storedPRs = (item) => (Array.isArray(item?.prs) ? item.prs : Number
 // PR has no repo to read, so it is left out.
 export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
 
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR comments waiting on a card for
+// a reply, oldest first, as the hub's poll queued them: [{id, kind: issue_comment | review | review_comment, repo, pr, at,
+// who, words, url, in_reply_to?}].
+export const prComments = (item) => (Array.isArray(item?.pr_comments) ? item.pr_comments : []);
+
 // Whether the wave entry has a PR at all, whatever its repo.
 export const hasPR = (item) => storedPRs(item).length > 0;
 

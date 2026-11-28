@@ -88,3 +88,19 @@ test('every kind a wait can carry has plain words', () => {
   assert.ok(['intake', 'triage', 'calls', 'pr-review', 'slack-question'].every((k) => kinds.has(k)));
   for (const kind of kinds) assert.equal(typeof WAIT_WORDS[kind], 'string', `${kind} has no words`);
 });
+
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
+test("each PR comment waiting is its own row, with who wrote it, its first words and a link to it, beside the card's own row", () => {
+  const comment = (id, minutes, who, words) => ({ ...wait('T-812', 'pr-comment', minutes), id, who, words, url: `https://github.com/o/app/pull/312#issuecomment-${id}` });
+  const rows = waitsRows([wait('T-812', 'reply', 3), comment(1, 12, 'quinn-r', 'This still drops the actor'), comment(2, 20, 'chatgpt-codex-connector[bot]', 'P2: <not idempotent>')]);
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => [r.kind, r.id ?? null, r.more]))), [['reply', null, 0], ['pr-comment', 1, 0], ['pr-comment', 2, 0]]);
+  const html = waitsList(rows, [{ key: 'b/T-812' }]);
+  assert.deepEqual(html.split('<li').slice(1).map((row) => text(`<li${row}`)), [
+    "T-812 Task T-812 act on the owner's reply (3m)",
+    'T-812 quinn-r : “This still drops the actor” Open comment ↗ answer the PR comment (12m)',
+    'T-812 chatgpt-codex-connector[bot] : “P2: <not idempotent>” Open comment ↗ answer the PR comment (20m)',
+  ]);
+  assert.match(html, /<a href="https:\/\/github.com\/o\/app\/pull\/312#issuecomment-2" target="_blank" rel="noopener">Open comment ↗<\/a>/);
+  assert.doesNotMatch(html, /<button[^>]*>(?:(?!<\/button>)[^])*Open comment/, 'a link is never inside the row button');
+  assert.equal(WAIT_WORDS['pr-comment'], 'answer the PR comment');
+});
