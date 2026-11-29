@@ -38,8 +38,9 @@ BoardView.part((B) => {
   // The anchor is the field being typed in, else the topmost card on screen that is still in its lane after the paint,
   // since a card that changed lane is the one leaving
   // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md), else, when no card
-  // on screen kept its lane, the topmost of them still shown, which the page follows to its new place
-  // (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md). A field in a
+  // on screen kept its lane, the card that fills the whole screen, which the page follows so the screen looks the
+  // same (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md); with none of
+  // those the page stays where it was. A field that left the page gives way to the same cards. A field in a
   // dialog doesn't move with the page, so the cards anchor then.
   // The board's scroll: from 900px the column beside the pane scrolls itself (style.css .split > main), so its bar sits on
   // the pane's edge; below, the page does.
@@ -49,7 +50,11 @@ BoardView.part((B) => {
   const topOf = (el) => el.getBoundingClientRect().top;
   const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
   // On screen: any part of the card's box is in the viewport. A card in a closed lane or fold has an empty box.
-  const onScreen = (card) => { const r = card.getBoundingClientRect(); return r.bottom > Math.max(r.top, 0) && r.top < innerHeight; };
+  // The screen is the scrolling column below the header from 900px, the window below that.
+  const screen = () => { const r = column()?.getBoundingClientRect(); return { top: r?.top ?? 0, bottom: Math.min(r?.bottom ?? innerHeight, innerHeight) }; };
+  const onScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.bottom > Math.max(r.top, s.top) && r.top < s.bottom; };
+  // Filling the screen: the card's box spans all of it, so the card moving leaves the screen looking the same.
+  const fillsScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.top <= s.top && r.bottom >= s.bottom; };
   // → a function finding card key after a repaint while it shows, in lane when lane is given.
   const findCard = (key, lane) => () => {
     const card = $(`details.item[data-key="${CSS.escape(key)}"]`);
@@ -64,10 +69,10 @@ BoardView.part((B) => {
   // → the anchors in order of preference, each its place on screen and a function finding it again after a repaint.
   function anchorsOf() {
     const field = fieldAnchor() || pinned;
-    if (field) return [field];
     const cards = [...B.$$('details.item')].filter(onScreen);
-    return [...cards.map((d) => ({ find: findCard(d.dataset.key, laneOf(d)), top: topOf(d) })),
-      ...cards.map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) }))];
+    return [...(field ? [field] : []),
+      ...cards.map((d) => ({ find: findCard(d.dataset.key, laneOf(d)), top: topOf(d) })),
+      ...cards.filter(fillsScreen).map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) }))];
   }
   // The field a repaint blurred, which stays the anchor, drawn anew or not yet, until the owner scrolls or presses
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
@@ -78,11 +83,9 @@ BoardView.part((B) => {
   function anchorNow() {
     const field = fieldAnchor();
     if (field) return field;
-    if (pinned) {
-      const el = pinned.find();
-      if (el) pinned = { find: pinned.find, top: topOf(el) };
-      return pinned;
-    }
+    const el = pinned?.find();
+    if (el) return (pinned = { find: pinned.find, top: topOf(el) });
+    pinned = null;
     const card = [...B.$$('details.item')].find(onScreen);
     return card ? { find: findCard(card.dataset.key), top: topOf(card) } : null;
   }

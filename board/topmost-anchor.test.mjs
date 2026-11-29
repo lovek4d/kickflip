@@ -1,7 +1,7 @@
 // docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md
 // The real board scripts and stylesheet in headless Chrome, at phone and desktop widths, over a stub server: the topmost
 // card on screen keeps its place within 1px through an image loading above it, a card above it collapsing and a card
-// below it changing lane, and the page follows the only card on screen when it moves lanes.
+// below it changing lane, and the page follows a card filling the screen when it moves lanes but stays put for a smaller one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -55,10 +55,11 @@ function scenario() {
   // Waits frame by frame for ok, as the board draws what the stub server answered, then settles.
   const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
   // The topmost card on screen, as the board picks it: the first in page order with any part on screen.
-  const topmost = () => [...root.querySelectorAll('details.item')].find((d) => { const r = d.getBoundingClientRect(); return r.bottom > Math.max(r.top, 0) && r.top < innerHeight; }).dataset.key.slice(2);
+  const screen = () => ({ top: innerWidth >= 900 ? root.querySelector('.split > main').getBoundingClientRect().top : 0, bottom: innerHeight });
+  const topmost = () => [...root.querySelectorAll('details.item')].find((d) => { const r = d.getBoundingClientRect(); return r.bottom > Math.max(r.top, screen().top) && r.top < screen().bottom; }).dataset.key.slice(2);
   // Scrolls card id to just past the top of the screen, as the owner would, so the card above, whose border it may
   // share, is off it, and lets the board take its anchor. → the topmost card on screen then, and its top.
-  const scrollTo = async (id) => { (innerWidth >= 900 ? root.querySelector('.split > main') : window).scrollBy(0, top(id) + 2); await settle(); return [topmost(), top(topmost())]; };
+  const scrollTo = async (id) => { (innerWidth >= 900 ? root.querySelector('.split > main') : window).scrollBy(0, top(id) - screen().top + 2); await settle(); return [topmost(), top(topmost())]; };
   // Loads a 200px image into host and waits on its load event, never on time, as the stub server answers /tall.svg only
   // once asked. → the image and its height at the load, before the board's next draw could replace the card it is in.
   const grow = async (host) => {
@@ -139,15 +140,43 @@ function scenario() {
     open.open = false;
     await settle();
 
-    // With only one card on screen, that card moves to In Review: the page follows it.
+    // A card with its reply box focused moves to Done: the box keeps focus, opening Done, and the card below it, still
+    // in its lane, holds its place.
+    const gone = el('t5');
+    gone.open = true;
+    await drawn(() => gone.querySelector('form[data-reply] textarea'));
+    await scrollTo('t5');
+    const goneBox = gone.querySelector('form[data-reply] textarea');
+    goneBox.focus({ preventScroll: true });
+    if (!document.hasFocus()) goneBox.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    await settle();
+    const below = [...root.querySelectorAll('details.item')].filter((d) => d.dataset.key !== 'w/t5').find((d) => d.getBoundingClientRect().top > screen().top && laneOf(d.dataset.key.slice(2)) === 'todo');
+    const belowTop = below.getBoundingClientRect().top;
+    lanes.t5 = 'done';
+    signal();
+    await drawn(() => laneOf('t5') === 'done');
+    out.boxLeft = { id: below.dataset.key.slice(2), before: belowTop, after: top(below.dataset.key.slice(2)) };
+
+    // A card that is not the whole screen is the only one on screen and moves to In Review: the page stays where it is.
     document.head.append(Object.assign(document.createElement('style'), { textContent: 'details.item { margin-bottom: 1200px; }' }));
     await settle();
-    [id, before] = await scrollTo('t35');
-    const shown = [...root.querySelectorAll('details.item')].filter((d) => { const r = d.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }).length;
+    [id, before] = await scrollTo('t34');
+    const scrollWas = (innerWidth >= 900 ? root.querySelector('.split > main').scrollTop : scrollY);
     lanes[id] = 'review';
     signal();
     await drawn(() => laneOf(id) === 'review');
-    report('follow', id, before, { shown, lane: laneOf(id) });
+    out.small = { was: scrollWas, now: (innerWidth >= 900 ? root.querySelector('.split > main').scrollTop : scrollY) };
+
+    // A card that fills the whole screen moves to In Review: the page follows it, so the screen looks the same.
+    document.head.append(Object.assign(document.createElement('style'), { textContent: 'details.item { min-height: 150vh; }' }));
+    await settle();
+    [id, before] = await scrollTo('t35');
+    const r0 = el(id).getBoundingClientRect();
+    const fills = r0.top <= screen().top && r0.bottom >= screen().bottom;
+    lanes[id] = 'review';
+    signal();
+    await drawn(() => laneOf(id) === 'review');
+    report('follow', id, before, { fills, lane: laneOf(id), r0: [r0.top, r0.bottom, screen().top, screen().bottom] });
   })().catch((e) => { out.error = String(e?.stack || e); }).finally(() => {
     const probe = document.createElement('pre');
     probe.id = 'probe';
@@ -194,7 +223,9 @@ for (const width of [390, 1280]) {
     held('collapse', 't25');
     assert.equal(got.lane.lane, 'review', 'the card below moved to In Review');
     held('lane', 't30');
-    assert.deepEqual([got.follow.shown, got.follow.lane], [1, 'review'], 'one card on screen, moved to In Review');
+    assert.ok(Math.abs(got.boxLeft.after - got.boxLeft.before) <= 1, `the card below moved from ${got.boxLeft.before} to ${got.boxLeft.after} as the focused box left`);
+    assert.equal(got.small.now, got.small.was, 'a card short of the screen leaves the page where it was');
+    assert.deepEqual([got.follow.fills, got.follow.lane], [true, 'review'], `a card filling the screen ${got.follow.r0}, moved to In Review`);
     held('follow', 't35');
     assert.ok(Math.abs(got.blurred.before - got.blurred.was) <= 1, `the box moved with its card from ${got.blurred.was} to ${got.blurred.before}`);
     assert.equal(got.blurred.grew, 200, 'the image loaded at its height');
