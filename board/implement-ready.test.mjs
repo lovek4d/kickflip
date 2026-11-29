@@ -29,7 +29,7 @@ test('a card marked ready to implement reads Action needed in Todo, with the thr
 test('a card marked waiting to be closed reads Action needed, Done is its orange resolving button, and a closed card shows none', async () => {
   const mark = { on: 'close', at: '2026-11-09T11:00:00Z' };
   const c = card(built({ lane: 'todo', waits_on_owner: mark }));
-  assert.deepEqual([c.lane, c.ownerWait, resolvedByOf(c.action), c.awaitsDone], ['todo', 'close', 'done', false]);
+  assert.deepEqual([c.lane, c.ownerWait, resolvedByOf(c.action)], ['todo', 'close', 'done']);
   assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' });
   assert.equal(c.next, 'Tap Done');
   assert.equal(card(built({ lane: 'done', phase: undefined, done: '2026-11-09T11:30:00Z', waits_on_owner: mark })).action, null);

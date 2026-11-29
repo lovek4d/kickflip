@@ -496,8 +496,8 @@
   }
   // A card's top right holds one bare orange glyph for the owner's next, before its "…", following the card's action (the
   // action flag): Implement while the orchestrator's offer is open (the action is Tap Implement), which confirms, then sends
-  // the card's build (app-cards.js confirmTap); else Done's check when the action is Tap Done, or when the card waits
-  // on its owner step or a published release with no other action, which confirms, then sends card-done
+  // the card's build (app-cards.js confirmTap); else Done's check when the action is close (its owner step or a published
+  // release among them, docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), which confirms, then sends card-done
   // (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md,
   // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md).
   const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
@@ -506,8 +506,10 @@
   const ownerNext = (it) => {
     const sending = (act) => (it.sending?.includes(act) ? BoardUI.SENDING : '');
     const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
-    if (it.action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
-    if (it.action?.kind === ACTION_KIND.close || (!it.action && (it.ownerStep || it.release?.state === 'published'))) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', it.ownerStep ? `Done: ${it.ownerStep}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
+    // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
+    const action = it.action ?? it.resolved;
+    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
+    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${action.step}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
     return '';
   };
 
@@ -741,8 +743,9 @@
     const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${globalThis.BoardUI.counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
-    const check = !it.ownerCheck ? '' : it.ownerCheck.broken ? `<div class="line3 sub refused">${escText(`Check can't run: ${it.ownerCheck.broken}`)}</div>`
-      : `<div class="line3 sub check">${escText(`Checks: ${it.ownerCheck.words}`)}</div>`;
+    const ownerCheck = it.action?.check;
+    const check = !ownerCheck ? '' : ownerCheck.broken ? `<div class="line3 sub refused">${escText(`Check can't run: ${ownerCheck.broken}`)}</div>`
+      : `<div class="line3 sub check">${escText(`Checks: ${ownerCheck.words}`)}</div>`;
     const tags = tagChips(it);
     return `${cardActions(it)}<div class="line1 title">${ids ? `${ids} ` : ''}${tags ? `${tags} ` : ''}${marked(it.title, words)}</div>
       ${status}${releaseLine(it.release)}${reviewer}${check}${eta}

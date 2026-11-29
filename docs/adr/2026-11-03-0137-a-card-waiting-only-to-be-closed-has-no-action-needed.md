@@ -1,5 +1,7 @@
 # A card waiting only to be closed has no Action needed
 
+Superseded by [a Done wait is a close action](2026-11-28-2345-a-done-wait-is-a-close-action.md): a card waiting on its Done carries the action `close`, with Action needed and its push.
+
 A reopened card that Claude has answered ([a message or question on a Done card reopens it until the owner's Done](2026-11-02-1952-a-message-or-question-on-a-done-card-reopens-it.md)) waits only on the owner's Done. It isn't Action needed; it is just waiting to be closed out.
 
 - **No action.** `board/domain.mjs` gives it no `action`: no Action needed badge, no Needs you line, no action push. It is flagged `awaitsDone`.

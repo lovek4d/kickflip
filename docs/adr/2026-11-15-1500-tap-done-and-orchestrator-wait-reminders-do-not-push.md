@@ -1,5 +1,7 @@
 # Tap Done and orchestrator-wait reminders do not push
 
+Superseded in part by [a Done wait is a close action](2026-11-28-2345-a-done-wait-is-a-close-action.md): Tap Done is an owner action again, pushed and counted as "N to close". The wait reminder stays as below.
+
 Card #782 (T-397), slice 2 of T-190 from the owner: drop the Tap Done pushes and the wait-reminder pushes, "instead have that bump the orchestrator". The idle push stays.
 
 ## Decision

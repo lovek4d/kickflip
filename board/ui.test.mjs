@@ -1128,7 +1128,6 @@ test("a thread's Done is the box's second send button, on ⌥↵, never disabled
   const done = (it) => { const html = ui.doneButton(it); return [text(html), /disabled/.test(html), /data-nth="1"/.test(html), /data-confirm="finish"/.test(html)]; };
   assert.deepEqual(done({ key: 'w/T-3', kind: 'work', finishable: true }).slice(1), [false, true, true]);
   assert.match(text(ui.doneButton({ key: 'w/T-3', kind: 'work' })), /^Done/);
-  assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, awaitsDone: true }), /^<button type="submit" data-nth="1" class="closes"/);
   assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true }), /^<button type="submit" data-nth="1" data-confirm/);
   assert.match(ui.doneButton({ key: 'w/A1', kind: 'work', finishable: true, action: { kind: 'close' } }), /^<button type="submit" data-nth="1" class="closes"/);
 });
@@ -1378,7 +1377,7 @@ test('a side page names the board it holds by its version, and an unchanged boar
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: its thread line carries the
 // tap's sending…, so a sending card button is only disabled (ui.js SENDING), dimmed as any disabled button, with no spinner.
 test('a sending card button, Done, the owner check, Merge and the menu’s Bump, is disabled with no spinner', () => {
-  const it = { key: 'w/A1', sending: ['finish', 'merge', 'bump'], merging: true, action: null, release: null, ownerStep: 'Deploy it' };
+  const it = { key: 'w/A1', sending: ['finish', 'merge', 'bump'], merging: true, action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Deploy it', step: 'Deploy it' }, release: null };
   assert.equal(ui.SENDING, ' disabled');
   for (const html of [ui.doneButton(it), ui.mergeButton(it), ui.cardBumpItem('w/A1', false, true)]) {
     assert.match(html, / disabled/);
@@ -3047,11 +3046,11 @@ test("This device's Turn on and Test wait in place of their label while they run
 
 test("a card waiting on its owner step reads the step as its orange Next, with Done as a check icon where the bump sits", () => {
   const step = 'Add the npm trusted publisher';
-  const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, ownerStep: step, awaitsDone: true, bumpable: false };
+  const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, action: { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: step, step }, bumpable: false };
   assert.deepEqual(lines(workLines(waiting)).slice(0, 2), ['ENG-1 Five', `Next: ${step}`]);
   assert.match(workLines(waiting), /<div class="line3 sub next">Next: /);
   assert.match(workLines(waiting), /<div class="ask-actions"><button type="button" class="ghost icon owner-done" data-confirm="finish" data-key="w\/B5" aria-label="Done" title="Done: Add the npm trusted publisher"><svg/);
-  assert.doesNotMatch(workLines({ ...waiting, ownerStep: null }), /owner-done/);
+  assert.doesNotMatch(workLines({ ...waiting, action: null }), /owner-done/);
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: every card has its "…", beside the check.
   assert.match(workLines(waiting), /<div class="ask-actions"><button type="button" class="ghost icon owner-done"[^]*?<\/button><button type="button" class="ghost icon card-more" data-card-menu="w\/B5"/);
 });
@@ -3060,7 +3059,7 @@ test("a card waiting on its owner step reads the step as its orange Next, with D
 test("a card's top right holds one bare glyph that follows the card's action: Implement or Done's check, never questions", () => {
   const slot = (it) => (workLines(it).match(/<div class="ask-actions">(<button[^]*?<\/button>)?<button type="button" class="ghost icon card-more"/) || [])[1] || '';
   const step = 'Add the npm trusted publisher';
-  const done = { ...workCard, lane: 'review', ownerStep: step, awaitsDone: true, bumpable: false };
+  const done = { ...workCard, lane: 'review', action: { kind: 'close', url: '#', label: step, step }, bumpable: false };
   const withAction = (kind) => ({ ...workCard, lane: 'todo', action: { kind, url: '#', label: kind } });
   assert.match(slot(done), /class="ghost icon owner-done" data-confirm="finish"/);
   // Each action kind maps to its glyph or to none, as the card's action flag does.
@@ -3246,11 +3245,13 @@ test("a menu drawn while the board is narrowed to the card's chain marks the mat
 
 test("a card waiting on its owner step reads its code check under the Next, or that the check can't run", () => {
   const step = 'Publish kickflip to npm';
-  const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, ownerStep: step, awaitsDone: true, bumpable: false };
-  assert.deepEqual(lines(workLines({ ...waiting, ownerCheck: { words: 'kickflip@0.3.* on npm', broken: null } })).slice(0, 3), ['ENG-1 Five', `Next: ${step}`, 'Checks: kickflip@0.3.* on npm']);
-  assert.deepEqual(lines(workLines({ ...waiting, ownerCheck: { words: 'kickflip@0.3.* on npm', broken: 'npm view failed: <E404>' } })).slice(0, 3),
+  const close = { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: step, step };
+  const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, action: close, bumpable: false };
+  const checked = (check) => ({ ...waiting, action: { ...close, check } });
+  assert.deepEqual(lines(workLines(checked({ words: 'kickflip@0.3.* on npm', broken: null }))).slice(0, 3), ['ENG-1 Five', `Next: ${step}`, 'Checks: kickflip@0.3.* on npm']);
+  assert.deepEqual(lines(workLines(checked({ words: 'kickflip@0.3.* on npm', broken: 'npm view failed: <E404>' }))).slice(0, 3),
     ['ENG-1 Five', `Next: ${step}`, "Check can't run: npm view failed: <E404>"]);
-  assert.match(workLines({ ...waiting, ownerCheck: { words: 'x', broken: '<b>' } }), /<div class="line3 sub refused">Check can&#39;t run: &lt;b&gt;<\/div>/);
+  assert.match(workLines(checked({ words: 'x', broken: '<b>' })), /<div class="line3 sub refused">Check can&#39;t run: &lt;b&gt;<\/div>/);
   assert.doesNotMatch(workLines(waiting), /Checks:|Check can/);
 });
 
@@ -3262,7 +3263,7 @@ test("a release card reads publishing in orange, published in green with Done as
   assert.deepEqual(lines(publishing).slice(0, 2), ['ENG-1 Five', 'publishing v0.19.1']);
   assert.match(publishing, /<div class="line3 sub agent release"><span[^]*?publishing v0\.19\.1<\/div>/);
   assert.match(card({ state: 'publishing' }), new RegExp(`<a href="${url}" target="_blank" rel="noopener">publishing v0\\.19\\.1 `));
-  const published = card({ state: 'published' }, { waitsOn: 'owner', next: 'Tap Done', awaitsDone: true, bumpable: false });
+  const published = card({ state: 'published' }, { waitsOn: 'owner', next: 'Tap Done', action: { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: 'Tap Done' }, bumpable: false });
   assert.deepEqual(lines(published).slice(0, 3), ['ENG-1 Five', 'Next: Tap Done', 'published 0.19.1']);
   assert.match(published, /<div class="line3 sub release-published"><a href=/);
   assert.match(published, /class="ghost icon owner-done" data-confirm="finish" data-key="w\/B5" aria-label="Done" title="Done: published 0\.19\.1"/);

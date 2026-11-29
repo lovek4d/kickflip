@@ -401,17 +401,17 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, storedLane,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
-    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt), awaitsDone,
+    lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt),
     // docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md: a Done card, or one reopened since, has
     // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards).
     finished: lane === 'done' || Boolean(reopenedAt),
     // A planner of the card waits in the server's queue for a launch hold to lift (server.mjs launchPlanner): the
     // card's footer reads paused.
     plannerQueued,
-    ownerStep: awaitsDone ? ownerStep : null,
     release,
-    // docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md
-    ownerCheck: awaitsDone && ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null,
+    // The owner's Done the card waits on, which actionOf makes its close action, buildBoard dropping it after: the owner
+    // step's words, and the step's code check (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
+    doneWait: awaitsDone ? { step: ownerStep, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md: when a ready Todo card was first readied, which Newest first orders by.
@@ -584,12 +584,11 @@ export function ownerWaitOf(it) {
 }
 
 // What the owner acts on next, or null: {kind, url, label}, url relative to the site root. kind is pick (a prototype
-// question), questions, ready (a draft's review, then Ready on GitHub), done (an ask's Done in its thread), steps (manual
+// question), questions, ready (a draft's review, then Ready on GitHub), close (the owner's Done, closeOf), steps (manual
 // steps on an approved PR, which the session never merges on its own) or merge (the open card's Merge, while the board's
 // auto-merge is off, and always on a verified branch held for it), or, ahead of all of them, stalled (a card the
 // orchestrator stalled, cleared by a message in its thread), then script (an offered script waiting on the owner's Run
-// or Decline in its thread). A card the owner blocked waits on nobody, and a reopened card
-// waiting only on its Done has no action. The owner's block only stops the automatic pull, so such a card has actions
+// or Decline in its thread). The owner's block only stops the automatic pull, so a blocked card has actions
 // like any other (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
 function actionOf(it, questionById, autoMerge) {
   const thread = `#selectedCard=${encodeURIComponent(it.key)}`;
@@ -606,13 +605,21 @@ function actionOf(it, questionById, autoMerge) {
   const merge = it.waitsOn === 'merge' && (!autoMerge || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0)) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
   if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Implement' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
-  if (it.ownerWait === 'close') return { kind: ACTION_KIND.close, url: `${thread}&reply`, label: TAP_DONE };
+  if (it.ownerWait === 'close' || it.doneWait) return closeOf(it);
   // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Implement and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge;
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
   if (it.waitsOn === 'merge' && it.manualSteps.length && !it.mergeReady) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
   return merge;
+}
+
+// docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: the owner's Done as an action, for the orchestrator's
+// close mark or the Done the card waits on from its state (doneWait): its owner step's words as the label, with step,
+// and its code check, when it has them.
+function closeOf(it) {
+  const { step, check } = it.doneWait || {};
+  return { kind: ACTION_KIND.close, url: `#selectedCard=${encodeURIComponent(it.key)}&reply`, label: step || TAP_DONE, ...(step ? { step } : {}), ...(check ? { check } : {}) };
 }
 
 const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved' && it.questions.open > 0);
@@ -659,9 +666,8 @@ export const PROTOTYPE_AGAIN = 'Prototype again';
 // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
 // A card only the owner can move on goes to In Review, apart from a Todo card waiting on its questions, which stays in
 // Todo (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md). One Claude still works on, or one already
-// waiting on the reviewers, keeps its lane; either way it carries its action. A reopened card that waits only on the
-// owner's Done goes to In Review with no action
-// (docs/adr/2026-11-03-0137-a-card-waiting-only-to-be-closed-has-no-action-needed.md).
+// waiting on the reviewers, keeps its lane; either way it carries its action. A card that waits on the owner's Done
+// from its state goes to In Review with its close action (docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md).
 // A card whose only open questions are its builder's deferred asks waits on the owner from where it is, with Open
 // questions and no Action needed (docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md).
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: a blocked card's Merge shows disabled,
@@ -707,14 +713,17 @@ function placeOwnerWait(it, questionById, autoMerge) {
   it.action = actionOf(it, questionById, autoMerge);
   it.mergeBlocked = it.action?.kind === ACTION_KIND.merge && it.blocked ? mergeBlockedWords(it) : null;
   if (it.mergeBlocked) Object.assign(it, { action: null, next: MERGE_BLOCKED_NEXT });
+  // A builder's deferred asks are no action, so the Done the card waits on stays its action.
   if (it.action?.kind === ACTION_KIND.questions && it.questions.fromAsks) {
-    Object.assign(it, { action: null, waitsOn: 'owner', next: it.action.label });
+    Object.assign(it, { action: it.doneWait ? closeOf(it) : null, waitsOn: 'owner', next: it.action.label });
     return;
   }
-  it.awaitsDone &&= !it.action;
-  if (!it.awaitsDone) Object.assign(it, { ownerStep: null, ownerCheck: null });
   if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = (it.pr?.reviewDecision === 'APPROVED' ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).ready;
-  if (it.awaitsDone) Object.assign(it, { lane: 'review', next: it.ownerStep || TAP_DONE, bumpable: false, bumpedAt: null });
+  // A card waiting on its Done from its state waits for it in In Review, with no bump.
+  if (it.doneWait && it.action?.kind === ACTION_KIND.close) {
+    Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null });
+    return;
+  }
   // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: an ask stored In Review before that
   // stays there with the close mark, waiting on the owner's Done, with no phase.
   if (it.action?.kind === ACTION_KIND.close && it.lane === 'todo' && it.storedLane === 'review' && !it.ownerBlock) {
@@ -1661,6 +1670,7 @@ export function buildBoard(snapshot) {
       delete it.landFrom;
     }
     placeOwnerWait(it, questionById, autoMerge);
+    delete it.doneWait;
     if (it.lane === 'todo' && it.kind === 'work' && !it.ownerBlock && started(it.storedLane, it.agents)) it.lane = 'progress';
     it.unpicked = it.kind === 'work' && it.lane === 'todo' && Boolean(noTakePicked(questions, it.key));
     if (it.kind === 'work') it.phase = phaseOf(it);
@@ -2355,13 +2365,13 @@ export const pushTag = (key) => (key.startsWith('ask:') ? `ask-${key.slice(4)}` 
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // What waits on the owner in a built board, one entry per push tag: each card with Action needed (pushTag), each
-// Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>; a card's Done tap is no action here. questions are the open questions behind it, oldest
+// Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>. questions are the open questions behind it, oldest
 // first. url is relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones its board's texts name included (refsIn).
   const refs = new Map([...Object.entries(built.offBoard || {}).map(([key, ref]) => [key, { ref }]), ...built.items.map((it) => [it.key, { ref: it.ref }])]);
   const open = (topic, file = null) => built.owner.filter((q) => q.topic === topic && q.state === 'open').map(({ id, question }) => ({ id, question: refsIn(question, refs, file) }));
-  const cards = built.items.filter((it) => it.action && it.action.kind !== ACTION_KIND.close).map((it) => {
+  const cards = built.items.filter((it) => it.action).map((it) => {
     const questions = ASKING.has(it.action.kind) ? open(it.questions.topic, it.file) : [];
     return { tag: pushTag(it.key), kind: it.action.kind, title: `${it.ref}: ${it.action.label}`, body: questions[0]?.question || it.title,
       url: questions.length ? it.action.url : `#selectedCard=${encodeURIComponent(it.key)}`, questions };
@@ -2421,6 +2431,7 @@ const ROW_PARTS = [
   [[ACTION_KIND.script], (n) => `${plural(n, 'script')} to run`],
   [[ACTION_KIND.questions], (n) => plural(n, 'question'), (a) => a.questions.length],
   [['review'], (n) => `${plural(n, 'review')} held`],
+  [[ACTION_KIND.close], (n) => `${n} to close`],
 ];
 export function ownerRow(actions, { route, title }) {
   const tag = `board-${route}`;

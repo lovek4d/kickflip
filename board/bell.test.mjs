@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { site, lines, read, write } from './board-fixture.mjs';
-import { tapPlan, bellStep } from './domain.mjs';
+import { tapPlan, bellStep, ownerActions } from './domain.mjs';
 import { recordOwnerTap } from './cards.mjs';
 
 const items = () => read(site('audit', 'data', 'items.json')).items;
@@ -92,4 +92,15 @@ test('bellStep reads a task closed without a commit as done, and pushes it even 
   const r = bellStep([belled({ lane: 'done' })], [], {});
   assert.deepEqual(r.pushes.map((p) => [p.key, p.title, p.last]), [['w/A1', '#7 is done', true]]);
   assert.deepEqual(r.seen, {});
+});
+
+// docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: a belled task waiting on the owner's Done, saved with no
+// action before the Done wait became one, pushes "needs you" once at the first check after, then nothing while it stands.
+test("bellStep pushes one needs you for a belled task whose Done wait became its close action, and none after", () => {
+  const card = belled({ lane: 'review', action: { kind: 'close', url: '#selectedCard=w%2FA1&reply', label: 'Tap Done' } });
+  const actions = ownerActions({ items: [card], needs: [], owner: [], reviews: { cards: [] } });
+  const saved = { 'w/A1': { lane: 'review', action: null, questions: [] } };
+  const first = bellStep([card], actions, saved);
+  assert.deepEqual(first.pushes.map(({ title, body, url }) => [title, body, url]), [['#7 needs you', 'Tap Done · Ship the bell', '#selectedCard=w%2FA1']]);
+  assert.deepEqual(bellStep([card], actions, first.seen).pushes, []);
 });

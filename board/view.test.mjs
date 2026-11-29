@@ -4403,10 +4403,10 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   const cards = [
     workCard('T1', { finishable: true, holdable: true, hasNotes: true }),
     workCard('P1', { lane: 'progress', finishable: true, holdable: true }),
-    workCard('R1', { lane: 'review', finishable: true, holdable: true, awaitsDone: true }),
+    workCard('R1', { lane: 'review', finishable: true, holdable: true, action: { kind: 'close', url: '#selectedCard=w%2FR1&reply', label: 'Tap Done' } }),
     workCard('S1', { lane: 'review', stale: true, finishable: true, holdable: true }),
     // An answered ask's card waits in In Review for the owner's Done (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
-    { ...askCard('a1', 'review'), finishable: true, awaitsDone: true },
+    { ...askCard('a1', 'review'), finishable: true, action: { kind: 'close', url: '#selectedCard=w%2Fa1&reply', label: 'Tap Done' } },
   ];
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: Object.fromEntries(cards.map((c) => [c.key, []])), confirm: true });
   await b.settle();
@@ -5286,9 +5286,9 @@ for (const row of CARD_TAPS) {
 // once; a refused tap (409) brings both back.
 const CLOSE = { kind: 'close', url: '#selectedCard=w%2FR1', label: 'Done' };
 const SENDING_TAPS = [
-  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, awaitsDone: true }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
-  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE, awaitsDone: true }), button: '.detail .actions [data-confirm="finish"]', clears: true },
-  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, ownerStep: 'Deploy it', action: CLOSE, awaitsDone: true }), button: '.owner-done', clears: true },
+  { name: "the thread box's Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: 'form[data-reply] [data-confirm="finish"]', submit: true, clears: true },
+  { name: "the ticket actions' Done", card: workCard('R1', { lane: 'review', finishable: true, action: CLOSE }), button: '.detail .actions [data-confirm="finish"]', clears: true },
+  { name: 'the owner check', card: workCard('R1', { lane: 'review', finishable: true, action: { ...CLOSE, label: 'Deploy it', step: 'Deploy it' } }), button: '.owner-done', clears: true },
   { name: 'Implement', card: workCard('T1', { action: { kind: 'implement', url: '#selectedCard=w%2FT1', label: 'Implement' } }), button: 'form[data-reply] [data-intent="build"]', submit: true, clears: true },
   { name: 'Cancel', card: workCard('S1', { staging: true }), button: 'form[data-reply] [data-confirm="cancel"]', submit: true },
   { name: 'Block', card: workCard('P1', { lane: 'progress', holdable: true }), button: 'form[data-reply] [data-confirm="hold"]', submit: true, sheet: true },

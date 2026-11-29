@@ -44,18 +44,18 @@ test('an ask the orchestrator filed reads asked on its New ask, and an owner ask
   assert.equal(card(filed).ask.asked, true);
 });
 
-test('an answered card waits in In Review for the owner\'s Done with no Action needed, a reply holds it on the orchestrator, and the answer shows in the banner', async () => {
+test('an answered card waits in In Review for the owner\'s Done, its close action, a reply holds it on the orchestrator, and the answer shows in the banner', async () => {
   const threads = { 'hub/T-1': [{ ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'It jumps because of the sticky bar.' }] };
   const answered = built({ item: { answered_at: '2026-11-09T10:05:00Z' }, threads });
   const c = card(answered);
-  assert.deepEqual([c.lane, c.waitsOn, c.awaitsDone, c.action, c.next, Boolean(c.isNew), c.answered], ['review', 'owner', true, null, 'Tap Done', false, true]);
+  assert.deepEqual([c.lane, c.waitsOn, c.action, c.next, Boolean(c.isNew), c.answered], ['review', 'owner', { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' }, 'Tap Done', false, true]);
   assert.deepEqual(answered.answers.map((a) => [a.key, a.at]), [['hub/T-1', '2026-11-09T10:05:00Z']]);
   // The settle pass moves it to In Review saying why.
   assert.deepEqual(movesOf(answered).map((m) => [m.key, m.to, m.why]), [['hub/T-1', 'review', 'answered, it waits for your Done']]);
 
   const reply = { id: 'm1', ts: '2026-11-09T10:10:00Z', kind: 'item-message', data: { key: 'hub/T-1', text: 'And on mobile?' } };
   const replied = card(built({ item: { answered_at: '2026-11-09T10:05:00Z', lane: 'review' }, threads, events: [reply] }));
-  assert.deepEqual([replied.lane, replied.awaitsDone, replied.next], ['review', false, 'Your reply waits on the orchestrator']);
+  assert.deepEqual([replied.lane, replied.action, replied.next], ['review', null, 'Your reply waits on the orchestrator']);
 
   const done = { id: 'd1', ts: '2026-11-09T10:20:00Z', kind: 'card-done', data: { key: 'hub/T-1' } };
   assert.equal(card(built({ item: { answered_at: '2026-11-09T10:05:00Z', lane: 'review', lane_at: '2026-11-09T10:06:00Z' }, threads, events: [done] })).lane, 'done');
