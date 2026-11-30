@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { chooseInstall, ghLogin, forkCheckout, initFork, releaseRefusal, UPSTREAM, KICKFLIP_HUB } from './fork.mjs';
+import { chooseInstall, ghLogin, forkCheckout, initFork, switchToBase, dropForkLink, releaseRefusal, UPSTREAM, KICKFLIP_HUB } from './fork.mjs';
 
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -167,4 +167,36 @@ test('init takes --fork or --base as given, asks only when nothing is recorded, 
 test('ghLogin is the login gh answers, or null while gh fails', () => {
   assert.equal(ghLogin(() => ({ status: 0, stdout: 'erin\n', error: '' })), 'erin');
   assert.equal(ghLogin(() => ({ status: 1, stdout: '', error: 'not logged in' })), null);
+});
+
+test('init --base on a fork unlinks it, installs the npm package globally and runs init --base from it, leaving the checkout', () => {
+  const w = world('gus', { 'gus/kickflip': { parent: UPSTREAM } });
+  const dir = forkCheckout(w).dir;
+  w.calls.length = 0;
+  const run = (command, argv, options) => {
+    if (command === 'npm' && argv[0] === 'prefix') { w.calls.push({ command, argv }); return { status: 0, stdout: '/opt/np\n', error: '' }; }
+    return w.run(command, argv, options);
+  };
+  switchToBase({ run, node: '/usr/bin/node', log: () => {} });
+  assert.deepEqual(w.calls, [
+    { command: 'npm', argv: ['uninstall', '-g', '@lovek4d/kickflip'] },
+    { command: 'npm', argv: ['i', '-g', '@lovek4d/kickflip'] },
+    { command: 'npm', argv: ['prefix', '-g'] },
+    { command: '/usr/bin/node', argv: ['/opt/np/lib/node_modules/@lovek4d/kickflip/bin/kickflip.mjs', 'init', '--base'] },
+  ]);
+  assert.ok(fs.existsSync(path.join(dir, '.git')), 'the checkout stays');
+});
+
+test('init --base stops when the npm install fails, before init runs', () => {
+  const calls = [];
+  const run = (command, argv) => { calls.push(argv[0]); return command === 'npm' && argv[0] === 'i' ? { status: 1, stdout: '', error: 'ENOTFOUND' } : { status: 0, stdout: '', error: '' }; };
+  assert.throws(() => switchToBase({ run, node: 'node', log: () => {} }), { message: 'npm i -g @lovek4d/kickflip failed: ENOTFOUND; run kickflip init --base again' });
+  assert.deepEqual(calls, ['uninstall', 'i']);
+});
+
+test("uninstall on a fork removes the npm link, and a failure says so", () => {
+  const calls = [];
+  dropForkLink({ run: (command, argv) => { calls.push([command, ...argv]); return { status: 0, stdout: '', error: '' }; }, log: () => {} });
+  assert.deepEqual(calls, [['npm', 'uninstall', '-g', '@lovek4d/kickflip']]);
+  assert.throws(() => dropForkLink({ run: () => ({ status: 1, stdout: '', error: 'EACCES' }), log: () => {} }), { message: "could not remove the npm link: EACCES" });
 });

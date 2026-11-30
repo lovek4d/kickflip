@@ -149,9 +149,10 @@
 //               Kickflip Hub. A rerun keeps the fork, the checkout and the board.
 //               With neither --fork nor --base and no choice recorded, init asks in its terminal whether to fork or use the base
 //               npm package (--base installs as before); with gh signed out it says so and installs base, recording nothing. The choice is saved as
-//               `install` in settings.json and doctor shows it.
+//               `install` in settings.json and doctor shows it. --base on a fork unlinks it, installs the npm package globally and
+//               runs init --base from it (the checkout and board stay); --fork on a base host reuses them.
 //               uninstall stops the hub and removes its service, kickflip's status-line link and, while the tailnet is on,
-//               Tailscale / and the try ports;
+//               Tailscale / and the try ports, and on a fork the npm link;
 //               Claude settings and skill links are kept
 //   kickflip update [--no-restart]
 //               installs @lovek4d/kickflip@latest globally with npm. When the version changed it prints
@@ -232,7 +233,7 @@ import { joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
-import { chooseInstall, ghLogin, initFork } from './fork.mjs';
+import { chooseInstall, ghLogin, initFork, switchToBase, dropForkLink } from './fork.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
@@ -1059,7 +1060,13 @@ const commands = {
       try { initFork({ prefix: installPrefix(), node: nodeBin(), boardOn, record: () => setInstall('fork'), log: out }); } catch (e) { fail(e.message); }
       return;
     }
-    if (choice === 'base' && !args['dry-run']) setInstall('base');
+    if (choice === 'base' && !args['dry-run']) {
+      if (readInstall() === 'fork') {
+        try { switchToBase({ node: nodeBin(), log: out }); } catch (e) { fail(e.message); }
+        return;
+      }
+      setInstall('base');
+    }
     args.fix = true;
     return commands.doctor();
   },
@@ -1082,12 +1089,14 @@ const commands = {
   },
 
   async uninstall() {
+    const { readInstall } = await import('../shared/hub-settings.mjs');
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
     const service = hubService();
     service.remove();
     // Off leaves Tailscale alone; on unmaps through the recorded daemon only (../shared/tailnet.mjs unmapHub).
     const unmapped = tailnetOn() ? await unmapHub({ tailscale: tailscaleDaemon() }) : '';
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);
+    if (readInstall() === 'fork') try { dropForkLink({ log: out }); } catch (e) { fail(e.message); }
   },
 
   async push() {

@@ -6,3 +6,9 @@
 - gh signed out: init says so and installs base without recording a choice, so after `gh auth login` a plain init asks; `--fork` still refuses with the gh sign-in fix.
 - No terminal, `--dry-run` or a recorded choice: a plain init that records nothing.
 - `--fork` records `fork` synchronously (a held settings lock is waited out) after the checkout is linked and before init runs again from it; if the fork fails earlier nothing is recorded.
+
+## Switching
+
+- `init --base` on a host recorded as `fork` removes the npm link (`npm uninstall -g @lovek4d/kickflip`), installs the npm package globally and runs `init --base` from it, which records `base`. If the install fails, `fork` stays recorded. The checkout under `repos/<login>/kickflip` and its Kickflip Hub board are kept.
+- `init --fork` on a base host is the same fork init as a first one: it keeps the fork, the checkout and the board, links the checkout and records `fork`.
+- `kickflip uninstall` on a host recorded as `fork` also removes the npm link, after the hub is stopped; the checkout stays.

@@ -111,6 +111,29 @@ export function initFork({ run = runIn, base = reposDir(), prefix, node, boardOn
   if (joined.status !== 0) throw new Error(`kickflip join in ${dir} failed; run it there with --name "${KICKFLIP_HUB}" once the above is fixed`);
 }
 
+const PACKAGE = '@lovek4d/kickflip';
+
+// init --base on a fork: the npm link comes off, the npm package goes on globally, and init --base runs from it (which
+// records base). The checkout and its Kickflip Hub board stay.
+export function switchToBase({ run = runIn, node, log = console.log } = {}) {
+  const unlinked = run('npm', ['uninstall', '-g', PACKAGE]);
+  if (unlinked.status !== 0) throw new Error(`could not remove the npm link: ${unlinked.error}; run kickflip init --base again`);
+  const installed = run('npm', ['i', '-g', PACKAGE], { stdio: 'inherit' });
+  if (installed.status !== 0) throw new Error(`npm i -g ${PACKAGE} failed: ${installed.error}; run kickflip init --base again`);
+  log(`installed ${PACKAGE} globally over the fork's link; the checkout and its board stay`);
+  const prefix = run('npm', ['prefix', '-g']).stdout.trim();
+  const cli = path.join(prefix, 'lib', 'node_modules', PACKAGE, 'bin', 'kickflip.mjs');
+  const ran = run(node, [cli, 'init', '--base'], { stdio: 'inherit' });
+  if (ran.status !== 0) throw new Error(`init --base from the installed package exited ${ran.status}; see its report above`);
+}
+
+// uninstall on a fork: the npm link that init --fork made comes off; the checkout stays.
+export function dropForkLink({ run = runIn, log = console.log } = {}) {
+  const r = run('npm', ['uninstall', '-g', PACKAGE]);
+  if (r.status !== 0) throw new Error(`could not remove the npm link: ${r.error}`);
+  log(`removed the npm link of ${PACKAGE}`);
+}
+
 // Why the checkout in cwd can't cut a kickflip release, or null: its origin is a GitHub repo other than upstream,
 // whose v* tags would clash with upstream's numbering.
 export function releaseRefusal(cwd = process.cwd()) {
