@@ -488,13 +488,16 @@ function PR_COMMENT_NEXT(c, it) {
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
-// own event whenever it was written, as {at, picked}, picked being its working mark; null when the orchestrator spoke last
+// own event (which answers only that message), as {at, picked}: picked is the latest working mark once every such
+// message has one; null when the orchestrator spoke last
 // (docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md).
-function ownerWordOf(said, thread, events, closed) {
-  const spoke = [...thread.filter(answersOwner).map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).map(String).sort().pop() || '';
-  const word = said.filter((m) => m.kind === 'item-message' && String(m.ts) > closed && !m.reply && !(m.handed && spoke > m.handed))
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
-  return word ? { at: String(word.ts), picked: word.since || null } : null;
+function ownerWordOf(said, thread, closed) {
+  const spoke = thread.filter(answersOwner).map((m) => String(m.ts)).sort().pop() || '';
+  const words = said.filter((m) => m.kind === 'item-message' && String(m.ts) > closed && !m.reply && !(m.handed && spoke > m.handed))
+    .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  // docs/adr/2026-11-30-1200-a-cards-waiting-messages-make-one-wait-read-whole.md: one wait for every waiting message,
+  // picked up only once the last of them is read, when it was.
+  return words.length ? { at: String(words[0].ts), picked: words.every((m) => m.since) ? words.map((m) => m.since).sort().pop() : null } : null;
 }
 
 // Whether any of a card's records holds a judgment call made since its verification, or with none.
@@ -518,7 +521,7 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     unplaced: thread.filter((m) => m.line === 'visual-unplaced').map((m) => m.ts).sort().pop() || null,
     pages: thread.filter((m) => m.kind === VISUAL).map((m) => m.ts),
     grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null,
-    ownerWord: closed === null ? null : ownerWordOf(said, thread, events, closed),
+    ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, picked: m.state === 'working' ? m.since : null })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
@@ -2689,11 +2692,11 @@ export function ownerWordEnds(previous, current, built, now) {
 // How long a wait nobody picked up goes between wakes, and how long a picked-up one that stays open goes, from its pickup.
 export const REWAKE_AFTER = 15 * 60000;
 export const PICKED_REWAKE_AFTER = 60 * 60000;
-// docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-2-minutes-and-stop-names-it.md
+// docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md
 // The waits that hold an owner's request (a reply on a task, a New task's intake), and how long one nobody has read
 // (inbox read stamps it picked) goes between wakes.
 export const REQUEST_KINDS = ['reply', 'slack', 'intake'];
-export const REQUEST_REWAKE_AFTER = 2 * 60000;
+export const REQUEST_REWAKE_AFTER = 1 * 60000;
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 // How long a picked-up daily wait (a stale review) goes between wakes: a change on its PR wakes the session sooner, by github-change.
 export const DAILY_REWAKE_AFTER = 24 * 60 * 60000;

@@ -2930,9 +2930,9 @@ test('a wait still open re-wakes the session every 15 minutes until picked up, t
   assert.deepEqual(waitsStep(due.waits, [], at(60)), { waits: [], added: [], opened: [], cleared: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), picked: null, cleared: iso(60) }], again: [], againAt: null });
 });
 
-// docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-2-minutes-and-stop-names-it.md
-test("an unread request (a reply, an intake) re-wakes every 2 minutes outside the shared clock, and a read one waits an hour", () => {
-  assert.equal(REQUEST_REWAKE_AFTER, 2 * 60000);
+// docs/adr/2026-11-18-1400-an-unread-request-re-wakes-the-orchestrator-in-1-minute-and-stop-names-it.md
+test("an unread request (a reply, an intake) re-wakes every minute outside the shared clock, and a read one waits an hour", () => {
+  assert.equal(REQUEST_REWAKE_AFTER, 1 * 60000);
   const base = Date.parse('2026-11-18T10:00:00Z');
   const at = (min) => new Date(base + min * 60000);
   const iso = (min) => at(min).toISOString();
@@ -2941,18 +2941,32 @@ test("an unread request (a reply, an intake) re-wakes every 2 minutes outside th
   for (const kind of REQUEST_KINDS) {
     const joined = waitsStep([], [wait({ kind })], at(0));
     assert.deepEqual(joined.added, ['w/A1'], 'joining wakes');
-    assert.deepEqual(waitsStep(joined.waits, [wait({ kind })], at(1)).again, [], `${kind} not due at 1`);
-    const due = waitsStep(joined.waits, [wait({ kind })], at(2), iso(1));
-    assert.deepEqual(keys(due.again), ['w/A1'], `${kind} due at 2, though the shared clock woke at 1`);
-    assert.equal(due.againAt, iso(1), 'an unread request leaves the shared clock alone');
-    assert.deepEqual(waitsStep(due.waits, [wait({ kind })], at(3)).again, []);
-    assert.deepEqual(keys(waitsStep(due.waits, [wait({ kind })], at(4)).again), ['w/A1'], 'and again 2 minutes later');
-    const read = wait({ kind, picked: iso(1) });
+    assert.deepEqual(waitsStep(joined.waits, [wait({ kind })], new Date(base + 59000)).again, [], `${kind} not due at 59 seconds`);
+    const due = waitsStep(joined.waits, [wait({ kind })], at(1), iso(0.5));
+    assert.deepEqual(keys(due.again), ['w/A1'], `${kind} due at 1 minute, though the shared clock woke at 30 seconds`);
+    assert.equal(due.againAt, iso(0.5), 'an unread request leaves the shared clock alone');
+    assert.deepEqual(waitsStep(due.waits, [wait({ kind })], new Date(base + 119000)).again, []);
+    assert.deepEqual(keys(waitsStep(due.waits, [wait({ kind })], at(2)).again), ['w/A1'], 'and again 1 minute later');
+    const read = wait({ kind, picked: iso(0.5) });
     assert.deepEqual(waitsStep(joined.waits, [read], at(30)).again, [], `a read ${kind} stays quiet`);
     assert.deepEqual(keys(waitsStep(joined.waits, [read], at(61)).again), ['w/A1'], 'until an hour after the read');
   }
   const other = wait({ kind: 'calls' });
   assert.deepEqual(waitsStep(waitsStep([], [other], at(0)).waits, [other], at(2)).again, [], 'another kind keeps its 15 minutes');
+});
+
+// docs/adr/2026-11-30-1200-a-cards-waiting-messages-make-one-wait-read-whole.md
+test("a card's waiting messages make one reply wait that reads picked up only once every one is read; an inline reply answers only its own message", () => {
+  const items = [{ id: 'A4', title: 'Four', lane: 'review', lane_at: '2026-10-23T10:00:00Z' }];
+  const msg = (n, ts) => ({ id: `m${n}`, ts, kind: 'item-message', data: { key: 'w/A4', text: `Thing ${n}` }, reply: null });
+  const build = (events, working = {}, over = {}) => buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [{ slug: 'w', agents: {}, itemFile: { items } }], events, working, ...over });
+  const wait = (b) => orchestratorWaits(b).filter((w) => w.key === 'w/A4' && w.kind === 'reply');
+  const two = [msg(1, '2026-10-23T11:00:00Z'), msg(2, '2026-10-23T11:05:00Z')];
+  assert.deepEqual(wait(build(two)).map((w) => [w.since, w.picked]), [['2026-10-23T11:00:00Z', null]], 'two unread messages are one wait, unpicked');
+  assert.deepEqual(wait(build(two, { m1: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:00:00Z', null]], 'the first read and the second not: still unpicked');
+  assert.deepEqual(wait(build(two, { m1: '2026-10-23T11:10:00Z', m2: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:00:00Z', '2026-10-23T11:10:00Z']], 'both read: picked');
+  const inline = [{ ...two[0], reply: { at: '2026-10-23T11:20:00Z', text: 'Done' } }, two[1]];
+  assert.deepEqual(wait(build(inline, { m2: '2026-10-23T11:10:00Z' })).map((w) => [w.since, w.picked]), [['2026-10-23T11:05:00Z', '2026-10-23T11:10:00Z']], 'an inline reply to message 1 leaves message 2 waiting');
 });
 
 test('reminders share one board-wide clock: a wait that falls due within 15 minutes of the last reminder waits for the next one, which carries every due wait', () => {
