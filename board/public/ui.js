@@ -359,10 +359,44 @@
       patchChildren(el, t.content, { keyed, keep, pins, pinned: new Set(pins.values()) });
     }
     lastHtml.set(el, html);
+    fitClamps(el);
     if (openDetails.size) for (const d of el.querySelectorAll('details:not([open])')) if (openDetails.has(detailsKey(d))) d.open = true;
     for (const w of waits) { const b = waitingButton(w); if (b && !b.classList.contains(w.mark)) markWaiting(b, w); }
     return true;
   }
+
+  // docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md: html clamped to `lines` rendered lines, with a
+  // Show more button under it that fitClamp shows only where the text overflows. A repaint patches each clamp back to
+  // this markup, so setHTML runs fitClamps, which draws each again as the reader left it (expandedClamps).
+  const clamped = (html, lines) => `<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:${lines}">${html}</div><button type="button" class="clamp-toggle" data-clamp-toggle></button></div>`;
+  // The clamps the reader expanded, by their text (an expanded clamp always overflowed).
+  const expandedClamps = new Set();
+  const clampId = (c) => c.querySelector(':scope > .clamp-text').textContent;
+  function fitClamp(c) {
+    const text = c.querySelector(':scope > .clamp-text');
+    const open = expandedClamps.has(clampId(c));
+    c.classList.toggle('open', open);
+    c.toggleAttribute('data-over', open || text.scrollHeight > text.clientHeight + 1);
+    c.querySelector(':scope > .clamp-toggle').textContent = open ? 'Show less' : 'Show more';
+  }
+  // A clamp drawn while hidden (a closed sheet) reads no height, so each is fitted again when its text changes size.
+  // A repaint replaces clamp markup, and a removed text reports a size of 0, so it is let go there.
+  const fitting = globalThis.ResizeObserver && new ResizeObserver((entries) => entries.forEach(({ target }) => (target.isConnected ? fitClamp(target.parentElement) : fitting.unobserve(target))));
+  const watched = new WeakSet();
+  function fitClamps(el) {
+    for (const c of el.querySelectorAll('.clamp')) {
+      fitClamp(c);
+      const text = c.querySelector(':scope > .clamp-text');
+      if (!watched.has(text)) { watched.add(text); fitting?.observe(text); }
+    }
+  }
+  globalThis.document?.addEventListener('click', (ev) => {
+    const b = ev.target.closest?.('[data-clamp-toggle]');
+    if (!b) return;
+    const id = clampId(b.parentElement);
+    if (expandedClamps.has(id)) expandedClamps.delete(id); else expandedClamps.add(id);
+    fitClamp(b.parentElement);
+  });
 
   // Closes <details> d at once: its toggle event comes a task later, and a setHTML before it would reopen it.
   function closeDetails(d) {
@@ -888,7 +922,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
     attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();

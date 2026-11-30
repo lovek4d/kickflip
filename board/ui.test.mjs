@@ -1847,7 +1847,7 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   const handed = strip([ask({ state: 'waiting', from: { words: '/orch · A1', link: '/orch/#selectedCard=w%2FA1' }, note: 'Yours <now>' })]);
   assert.match(entryText(handed), /From \/orch · A1 · waiting…(?: \([^)]+\))?$/);
   assert.match(handed, /<a class="new-source" href="\/orch\/#selectedCard=w%2FA1">From \/orch · A1<\/a>/);
-  assert.match(handed, /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div><blockquote class="quote new-note">Yours &lt;now&gt;<\/blockquote>/);
+  assert.match(handed, /<div class="new-msg md"><p>Fix &lt;it&gt;<br>and more<\/p><\/div><\/div><button[^>]*><\/button><\/div><blockquote class="quote new-note">Yours &lt;now&gt;<\/blockquote>/);
   assert.doesNotMatch(strip([ask({ state: 'waiting' })]), /new-note|new-source/);
   // The thinking line is info, blue (AGENTS.md colour priority), dot and word.
   const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
@@ -3861,4 +3861,15 @@ test('a card with PR comments waiting shows an orange count beside its PR badges
   assert.match(workLines(card), /<\/a><span class="chip tone-notice" title="2 PR comments waiting for a reply">2 comments<\/span>/);
   assert.match(text(workLines({ ...workCard, queuedComments: 1 })), /repo#7 ● 1 comment Jamie/);
   assert.doesNotMatch(workLines({ ...workCard, queuedComments: 0 }), /comment/);
+});
+
+test('a thread message clamps at 16 lines and a New strip row at 8, each with a Show more button that fitClamp shows only on overflow', () => {
+  const thread = ui.threadMessages([{ ts: ago(1), who: 'love', text: 'A long message', eventId: 'e1' }]);
+  assert.match(thread, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:16"><div class="body md">/);
+  const strip = ui.newStrip([{ id: 'a1', kind: 'ask', text: 'A long ask', sent: ago(1), ask: true }]);
+  assert.match(strip, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:8"><div class="new-msg md">/);
+  assert.equal((thread.match(/data-clamp-toggle/g) || []).length, 1);
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.clamp-text \{ display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden/);
+  assert.match(css, /\.clamp\[data-over\] \.clamp-toggle \{ display: block/);
 });

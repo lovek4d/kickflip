@@ -87,7 +87,8 @@
   // docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md: a New strip row's text as
   // compact markdown, as its thread message draws, with the board search's marks on the rendered text. ui-markdown.js
   // loads after this file, so markdown is looked up when a row draws.
-  const newMsg = (text, words = []) => `<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, null, { breaks: true }), words)}</div>`;
+  // docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md: clamped at 8 lines.
+  const newMsg = (text, words = []) => globalThis.BoardUI.clamped(`<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, null, { breaks: true }), words)}</div>`, 8);
   const linearChips = (it) => (it.linear || []).map((l) => badge('quiet', esc(l.id), { href: l.url, title: `${l.id} in Linear`, attrs: EXTERNAL })).join('');
   const ticketChip = (it) => !it.ticket ? '' : !it.ticket.url ? badge('quiet', esc(it.ticket.id), { title: `${it.ticket.id} · not from this board’s ticket source` }) : badge('quiet', esc(it.ticket.id), { href: it.ticket.url, title: `${it.ticket.id}${it.ticket.source === 'github' ? ' on GitHub' : ' in Linear'}`, attrs: EXTERNAL });
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
