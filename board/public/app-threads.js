@@ -292,6 +292,7 @@ BoardView.part((B) => {
         const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
         for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
         state.threadCache.set(key, msgs);
+        heldSends(key, have);
         renderThread(key, msgs);
         B.checkShown();
         B.saveCopySoon?.();
@@ -313,8 +314,27 @@ BoardView.part((B) => {
       const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
       for (const [sendId, l] of landed) if (l.m.key === key && (have.has(sendId) || l.at < n)) landed.delete(sendId);
       state.threadCache.set(key, msgs);
+      heldSends(key, have);
     }
     for (const key of stale) loadThread(key, { force: true });
+  }
+
+  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed send
+  // whose sendId key's thread turns out to hold (have) reached the board after all, its answer lost or late, or its
+  // check run before the board wrote it: it leaves the outbox, the card's not sent with it, and the sends behind it go.
+  // A questions sheet's answer set the same (app-questions-sheet.js held); a New task's, by its ask (heldAsks).
+  function heldSends(key, have) {
+    const held = new Set(queuedFor(key).filter((o) => o.failed && have.has(o.sendId)).map((o) => o.sendId));
+    if (held.size) {
+      setOutbox(outbox().filter((o) => !held.has(o.sendId)));
+      flush(key);
+    }
+    B.answersHeld(have);
+  }
+  // The same for a failed New task the board d lists by its ask's sendId.
+  function heldAsks(d) {
+    const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
+    heldSends(undefined, have);
   }
 
   // After a board lands, the threads of the cards on it the cache lacks load, or with whole, after a whole board, which
@@ -334,7 +354,8 @@ BoardView.part((B) => {
   // Sends key's outbox in order, one at a time, while the board is in reach: each leaves the outbox once the board has
   // it, and the thread loads with it in place while the next one goes. A send with no answer at all marks the board out
   // of reach (linkDown) and waits, with the ones behind it, for it to come back. One the board answers with an error,
-  // or that has no answer in 15 s (ui.js sendWithin), stays as not sent and holds the ones behind it until Retry or X,
+  // or that has no answer in 15 s and the board holds nothing under its sendId (ui.js sendWithin), stays as not sent
+  // and holds the ones behind it until Retry, X or a thread that shows it after all (heldSends),
   // so the board gets them in the order they were written; a tap refused for a card that moved leaves with a toast
   // instead. A card tap's button waits while the tap is in the outbox (ui-snapshot.js tapped), and its card changes lane
   // only with the board's answer; a card tap's change of lane or hold changes the box's send buttons. The New task box's
@@ -360,7 +381,8 @@ BoardView.part((B) => {
           repaint(key);
         }
         const was = patched.get(key);
-        const send = () => BoardUI.sendWithin((signal) => B.send(eventOf(m), bodyOf(m), null, { signal }));
+        const held = BoardUI.heldAt(B.site.url(`api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`));
+        const send = () => BoardUI.sendWithin((signal) => B.send(eventOf(m), bodyOf(m), null, { signal }), held);
         try { await (key ? B.sentHere(key, send) : send()); }
         catch (e) {
           if (!B.alive()) return;
@@ -538,7 +560,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, postTap, unsentAsks, deletingIn, sendBox, answerChanged,
+    thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

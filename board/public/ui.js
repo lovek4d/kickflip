@@ -484,15 +484,29 @@
   // An outbox send (app-threads.js flush, app-questions-sheet.js flush, view-hub.js): send(signal) runs with an abort
   // signal and gives up after SEND_LIMIT_MS, so a tap reads sending… at most that long. → send's promise, or a
   // rejection marked timedOut. A send that got no answer at all carries unreachable (claude.js send).
+  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a send timed
+  // out or cut off may still have reached the board, so before it rejects, held(signal) asks the board whether it holds
+  // the send under its sendId (heldAt), within SEND_LIMIT_MS too: one it holds resolves as sent, with null; one it
+  // doesn't, or a check that fails or has no answer in time, rejects as before.
   const SEND_LIMIT_MS = 15000;
-  function sendWithin(send) {
+  function within(run) {
     const abort = new AbortController();
     let timer;
     const late = new Promise((resolve, reject) => {
       timer = setTimeout(() => { abort.abort(); reject(Object.assign(new Error('No answer in 15 s'), { timedOut: true })); }, SEND_LIMIT_MS);
     });
-    return Promise.race([send(abort.signal), late]).finally(() => clearTimeout(timer));
+    return Promise.race([run(abort.signal), late]).finally(() => clearTimeout(timer));
   }
+  const sendWithin = (send, held = null) => within(send).catch(async (e) => {
+    if (held && (e?.timedOut || e?.unreachable) && (await within(held).catch(() => false))) return null;
+    throw e;
+  });
+  // The check a sendWithin takes: the server's sent check at url (board server.mjs /api/sent, hub.mjs /_hub/api/sent).
+  // → (signal) → whether the server holds the send.
+  const heldAt = (url) => async (signal) => {
+    const r = await fetch(url, { cache: 'no-store', signal });
+    return r.ok && (await r.json()).recorded === true;
+  };
 
   // While a board restarts, the hub answers its own 502 page, and a request can fail outright. fetchJSON waits that out:
   // on a network error, a 5xx or a body that isn't JSON it calls onWait(waitedMs, down) and retries with a growing backoff,
@@ -874,7 +888,7 @@
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
-    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin,
+    esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
     attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();

@@ -1364,6 +1364,33 @@ test('sendWithin hands the send a live abort signal and passes its answer throug
   await assert.rejects(ui.sendWithin(() => Promise.reject(Object.assign(new Error('409'), { status: 409 }))), { status: 409 });
 });
 
+// docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+test('a send whose connection dropped asks the board whether it holds the send: one it holds resolves as sent, one it does not, or a check that fails, rejects as before', async () => {
+  const dropped = () => Promise.reject(Object.assign(new TypeError('Failed to fetch'), { unreachable: true }));
+  const asked = [];
+  const held = (answer) => (signal) => { asked.push(signal.aborted); return answer; };
+  assert.equal(await ui.sendWithin(dropped, held(Promise.resolve(true))), null);
+  await assert.rejects(ui.sendWithin(dropped, held(Promise.resolve(false))), { unreachable: true });
+  await assert.rejects(ui.sendWithin(dropped, held(Promise.reject(new TypeError('Failed to fetch')))), { unreachable: true });
+  assert.deepEqual(asked, [false, false, false], 'each check gets a live signal');
+  await assert.rejects(ui.sendWithin(() => Promise.reject(Object.assign(new Error('409'), { status: 409 })), held(Promise.resolve(true))), { status: 409 }, "the board's own refusal is its word, asked nothing");
+  assert.equal(asked.length, 3);
+  await assert.rejects(ui.sendWithin(dropped), { unreachable: true }, 'with no check it rejects as before');
+});
+
+test('heldAt asks a sent check url, reading only recorded: true as held', async () => {
+  const fetches = [];
+  const fetch = (body, ok = true) => async (url, opts) => { fetches.push([url, opts.cache]); return { ok, json: async () => body }; };
+  context.fetch = fetch({ recorded: true });
+  assert.equal(await ui.heldAt('https://mac.ts.net/a/api/sent?id=x')(new AbortController().signal), true);
+  context.fetch = fetch({ recorded: false });
+  assert.equal(await ui.heldAt('u')(new AbortController().signal), false);
+  context.fetch = fetch({ recorded: true }, false);
+  assert.equal(await ui.heldAt('u')(new AbortController().signal), false);
+  delete context.fetch;
+  assert.deepEqual(fetches[0], ['https://mac.ts.net/a/api/sent?id=x', 'no-store']);
+});
+
 // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
 test('a side page names the board it holds by its version, and an unchanged board answers 304 with no body', async () => {
   const asked = [];

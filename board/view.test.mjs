@@ -3499,6 +3499,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     if (u.pathname.endsWith('/api/board')) downloads.push(server.board.version);
     if (u.pathname.endsWith('/api/notes') && u.searchParams.has('all')) return { ok: true, status: 200, json: async () => structuredClone({ notes: server.notes || {} }) };
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
+    // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
+    if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) }) };
     const body = u.pathname.endsWith('/api/board') ? server.board : server.threads[u.searchParams.get('key')] || [];
     return { ok: true, status: 200, json: async () => structuredClone(body), text: async () => JSON.stringify(body) };
   };
@@ -9963,4 +9965,90 @@ test('the open questions sheet draws the ring of a card a question names in that
   await s.change({ board: withLane(board, 'w/B1', 'review') });
   assert.equal(ringOf(s.sheet(), 'INT-2'), 'review');
   s.view.unmount();
+});
+
+// docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+test("a reply or an Implement with no answer in 15 s that the board holds ends as sent, never not sent; one it doesn't hold reads not sent, and clears once a load of its thread shows its sendId, the send behind it going", async () => {
+  let send = () => new Promise(() => {});
+  const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: (...args) => send(...args) });
+  await b.settle();
+  const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
+  const tap = async (key, text, intent) => { form(key).querySelector('textarea').value = text; b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector(`button[data-intent="${intent}"]`) }); await b.settle(); };
+  const late = async () => { b.page.runTimers(15_000); await b.settle(); };
+  const outbox = () => JSON.parse(b.storage.get(OUTBOX)).map((m) => [m.text || m.intent, Boolean(m.failed)]);
+  const notSent = (key) => Boolean(b.root.querySelector(`details.item[data-key="${key}"] [data-not-sent]`));
+
+  await tap('w/T1', 'First', 'reply');
+  const first = b.sent.at(-1)[1].sendId;
+  b.server.recorded = [first];
+  b.server.threads['w/T1'] = [{ ts: '2026-10-30T10:06:00.000Z', who: 'love', text: 'First', files: [], sendId: first }];
+  await late();
+  assert.deepEqual([outbox(), notSent('w/T1')], [[], false]);
+  assert.doesNotMatch(threadLines(b, 'w/T1').join(), /not sent/);
+
+  await tap('w/T2', '', 'build');
+  const staged = b.sent.at(-1)[1].sendId;
+  await late();
+  assert.deepEqual([threadLines(b, 'w/T2'), notSent('w/T2')], [['Marked as staged · not sent'], true], 'the board holds nothing under it yet');
+  await tap('w/T2', 'Behind', 'reply');
+  assert.deepEqual(outbox(), [['build', true], ['Behind', false]], 'the failed Implement holds the reply behind it');
+
+  send = (kind, data, server) => ({ id: 'e9', board: structuredClone(server.board) });
+  const sends = b.sent.length;
+  await b.change({ threads: { ...b.server.threads, 'w/T2': [{ ts: '2026-10-30T10:06:00.000Z', who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', sendId: staged }] } });
+  assert.deepEqual([outbox(), notSent('w/T2')], [[], false], "the thread's staged line clears it, and the reply goes");
+  assert.deepEqual(b.sent.slice(sends).map(([, d]) => d.text), ['Behind']);
+  b.view.unmount();
+});
+
+test("a New task with no answer in 15 s that the board holds ends as sent; one it doesn't hold reads not sent, and clears once the board lists its ask under its sendId", async () => {
+  const b = boardOnDom({ board: boardOf([]), threads: {}, send: () => new Promise(() => {}) });
+  await b.settle();
+  const outbox = () => JSON.parse(b.storage.get(OUTBOX)).map((m) => [m.text, Boolean(m.failed)]);
+  await askTap(b, 'Fix the header', 'quick');
+  b.server.recorded = [b.sent.at(-1)[1].sendId];
+  b.page.runTimers(15_000);
+  await b.settle();
+  assert.deepEqual(outbox(), []);
+
+  await askTap(b, 'Fix the footer', 'quick');
+  const { sendId } = b.sent.at(-1)[1];
+  b.page.runTimers(15_000);
+  await b.settle();
+  assert.deepEqual([outbox(), askOut(b)], [[['Fix the footer', true]], [['Fix the footer', 'not sent']]]);
+  await b.change({ board: boardOf([{ ...newAsk('n1', '2026-10-30T10:06:00.000Z', 'waiting', 'Fix the footer'), ask: { eventId: 'n1', sendId, state: 'waiting', askedAt: '2026-10-30T10:06:00.000Z', text: 'Fix the footer', files: [], canEdit: true } }]) });
+  assert.deepEqual(outbox(), []);
+  assert.doesNotMatch(JSON.stringify(askOut(b)), /not sent/);
+  b.view.unmount();
+});
+
+test("a questions sheet's set with no answer in 15 s that the board holds ends as sent; one it doesn't hold reads not sent, and clears once its card's thread shows the set's sendId", async () => {
+  for (const held of [true, false]) {
+    const s = sheetOnDom({ gate: { promise: new Promise(() => {}) } });
+    await s.settle();
+    const sets = () => JSON.parse(s.storage.get('site:board-a:answer-sets') || '[]').map((m) => Boolean(m.failed));
+    const answerFoot = () => s.root.querySelectorAll('[data-thread="w/A1"] .msg').find((m) => m.textContent.includes('Question qa?'))?.querySelector('.msg-foot').textContent || '';
+    s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
+    s.pick('qa', 'A');
+    s.page.fire(s.sheet(), 'submit', { target: s.sheet().querySelector('form') });
+    await s.settle();
+    const sendId = s.sent.at(-1)[1].answers[0].sendId;
+    const line = { ts: '2026-11-14T11:00:00.000Z', who: 'love', via: 'questions', kind: 'owner-answer', text: 'Question 1 · Question qa?\n→ A. Yes', files: [], eventId: 'e-qa', status: 'answers submitted', state: 'waiting', sendId };
+    if (held) {
+      s.server.recorded = [sendId];
+      s.server.threads['w/A1'].push(line);
+    }
+    s.page.runTimers(15_000);
+    await s.settle();
+    if (held) {
+      assert.deepEqual(sets(), [], 'held');
+      assert.doesNotMatch(answerFoot(), /not sent/);
+    } else {
+      assert.deepEqual([sets(), /not sent$/.test(answerFoot())], [[true], true], 'not held');
+      await s.change({ threads: { 'w/A1': [...s.server.threads['w/A1'], line] } });
+      assert.deepEqual(sets(), [], 'cleared by the thread');
+      assert.doesNotMatch(answerFoot(), /not sent/);
+    }
+    s.view.unmount();
+  }
 });

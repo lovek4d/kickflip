@@ -92,6 +92,9 @@
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
 //                                (a reply, a New task's intake) no inbox read has picked up
 //                                (hooks-plugin/hooks/watcher-stop.mjs reads both)
+//   GET  /api/sent?id=<sendId>&key=w/id
+//                                {recorded}: whether the board holds a send under that sendId, in the events log or in
+//                                key's thread (recordedSend), which a page asks before it reads a send as not sent
 //   GET  /api/thread?key=w/id    the thread the board's sync carries for a card on it (domain.mjs buildBoard threadViews):
 //                                data/threads/<w>__<id>.jsonl ({ts, who, text, link, via}; who is
 //                                claude, love or a reviewer's name; via github or slack) plus the page's own
@@ -117,8 +120,10 @@
 //                                ask may carry request: 'prototype', 'grill', 'visual' or 'reviewer', the New task box's Prototype,
 //                                Grill, Visual or Review: its filed card owes that kind's brief, with the task's text and files.
 //                                item-message may carry intent: 'reply' or 'build', a Todo card's Reply or Implement.
-//                                any kind may carry sendId, the page's id for a reply-box tap: one whose kind and sendId
-//                                are recorded answers with the recorded event's id and records nothing. So does an item-message or ask
+//                                any kind may carry sendId, the page's id for a reply-box tap: one whose sendId the
+//                                board holds, as an event of any kind or a line in the card's thread (recordedSend), or
+//                                an owner-answers set whose answers' sendId it holds, answers 200 with the recorded
+//                                event's id (null for a thread line) and records nothing. So does an item-message or ask
 //                                with no sendId whose text, author and card match one recorded in the last 30 seconds.
 //                                Implement with no text or files on a Todo or ready card writes no line of its own
 //                                and stages the card for the orchestrator's review, with no event
@@ -543,6 +548,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const sameTag = (header, etag) => String(header || '').split(',').map((t) => t.trim().replace(/^W\//, '')).includes(etag.replace(/^W\//, ''));
   const REPEAT_WINDOW_MS = 30_000;
   const threadFile = (key) => siteThreadFile(here, key);
+  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+  // Whether the board holds a send under its sendId, of any kind: an event carrying it (each answer of a questions
+  // sheet's set carries the set's), or a line in key's thread (a bare tap's staged or command line carries it).
+  // → {id}, the recorded event's id or null for a thread line, or null when it holds nothing under it.
+  async function recordedSend(sendId, key) {
+    if (!sendId) return null;
+    const event = (await readLog(events)).find((e) => e.data?.sendId === sendId);
+    if (event) return { id: event.id };
+    return key && (await readLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
+  }
   // Hidden events leave every list a page reads (snapshot.mjs shownEvents).
   const shownEvents = () => readShownEvents(here);
 
@@ -1124,6 +1139,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return json(res, 200, { working: built.workingOn.map((w) => ({ id: w.id, kind: w.kind, card: refs.get(w.key) || null, since: w.since })),
           unread: unread.map((w) => ({ key: w.key, ref: w.ref, kind: w.kind, since: w.since })) });
       }
+      if (p === '/api/sent') return json(res, 200, { recorded: Boolean(await recordedSend(String(url.searchParams.get('id') || ''), String(url.searchParams.get('key') || ''))) });
       if (p === '/api/thread') return json(res, 200, await thread(String(url.searchParams.get('key') || '')));
       if (p === '/api/notes' && url.searchParams.has('all')) {
         const { notes } = await pageBoard(req);
@@ -1154,8 +1170,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md,
         // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md: the page resends a
         // reply-box tap whose answer it never saw, so one already recorded under its sendId answers as recorded.
+        // Any kind, a bare Implement's staged line and an answer set's events included
+        // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
-        const recorded = sendId && (await readLog(events)).find((e) => e.kind === kind && e.data?.sendId === sendId);
+        const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
         if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
         // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
         // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.

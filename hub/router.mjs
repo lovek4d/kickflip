@@ -185,6 +185,10 @@ export async function queueRequest(request) {
   return req;
 }
 
+// Whether a request is queued or routed under id, a page outbox's sendId
+// (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
+export const holdsRequest = (id) => readQueue().some((q) => q.id === id) || readRouted().some((r) => r.id === id);
+
 // An incoming request, queued, then routed at once unless usage is paused. → drainRoutes' answer
 export async function routeRequest(request, opts = {}) {
   await queueRequest(request);

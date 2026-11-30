@@ -193,9 +193,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
 
   // Sends the answer outbox in order, one entry at a time, while the board is in reach. Each leaves it once the board has
   // it, its drafts and files cleared; one that got no answer at all marks the board out of reach and waits for it to come
-  // back (linkChanged); one the board answers with an error, or that has no answer in 15 s (ui.js sendWithin), stays as
-  // not sent, holding none behind it; one the board refuses leaves it, its question open again with its pick and note,
-  // and a toast says why.
+  // back (linkChanged); one the board answers with an error, or that has no answer in 15 s and the board holds nothing
+  // under its sendId (ui.js sendWithin), stays as not sent, holding none behind it, until its thread shows it (held);
+  // one the board refuses leaves it, its question open again with its pick and note, and a toast says why.
   let flushing = false;
   const next = () => queued().find((m) => !m.failed && !answersInFlight.has(m.sendId));
   async function flush() {
@@ -216,7 +216,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
             setQueued(queued().map((o) => (o.sendId === m.sendId ? m : o)));
             for (const id of boxed) BoardAttach.clear(boxOf(m, id), siteRoot);
           }
-          await BoardUI.sendWithin((signal) => (m.request ? send(m.request.kind, m.request.data, signal) : send('owner-answers', { answers: m.answers }, signal)));
+          await BoardUI.sendWithin((signal) => (m.request ? send(m.request.kind, m.request.data, signal) : send('owner-answers', { answers: m.answers }, signal)),
+            BoardUI.heldAt(`${siteRoot}/api/sent?id=${encodeURIComponent(m.sendId)}${m.key ? `&key=${encodeURIComponent(m.key)}` : ''}`));
         } catch (e) { failure = e; } finally { answersInFlight.delete(m.sendId); }
         if (!alive()) return;
         if (failure?.unreachable) {
@@ -225,12 +226,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
           settle(m);
           break;
         }
-        if (!failure) {
-          setQueued(queued().filter((o) => o.sendId !== m.sendId));
-          // A sent prototype request takes its question out of the sheet; a grill's and a visual's keep their draft.
-          if (m.request?.kind === 'prototype-request') kept.delete(m.id);
-          if (!m.request || m.request.kind === 'prototype-request') for (const id of idsOf(m)) setDraft(id, {});
-        } else if (failure.status === 400) {
+        if (!failure) sentOff(m);
+        else if (failure.status === 400) {
           setQueued(queued().filter((o) => o.sendId !== m.sendId));
           toast(refusal(failure));
         } else setQueued(queued().map((o) => (o.sendId === m.sendId ? { ...o, failed: true } : o)));
@@ -238,6 +235,22 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
         settle(m);
       }
     } finally { flushing = false; }
+  }
+  // A sent entry leaves the outbox. A sent prototype request takes its question out of the sheet; a grill's and a
+  // visual's keep their draft.
+  function sentOff(m) {
+    setQueued(queued().filter((o) => o.sendId !== m.sendId));
+    if (m.request?.kind === 'prototype-request') kept.delete(m.id);
+    if (!m.request || m.request.kind === 'prototype-request') for (const id of idsOf(m)) setDraft(id, {});
+  }
+  // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed entry
+  // whose sendId a card's thread turns out to hold (have, app-threads.js heldSends) is sent after all.
+  function held(have) {
+    for (const m of queued().filter((o) => o.failed && have.has(o.sendId))) {
+      sentOff(m);
+      changed(m, true);
+      settle(m);
+    }
   }
   // Whatever a reload left in the answer outbox goes out again, a failed one included, once the board first lands.
   function resend() {
@@ -357,7 +370,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // A topic whose questions were all answered while the board was away stays closed.
   const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic, { auto: s.auto }); };
 
-  return { save, reopen, open, followCard, leaveCard, shows, close, redraw, refresh, resend, retry, drop, holds, linkChanged, isOpen: () => sheet.open };
+  return { save, reopen, open, followCard, leaveCard, shows, close, redraw, refresh, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
 };
 // docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
 // The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
@@ -385,5 +398,5 @@ BoardView.part((B) => {
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, followCardQuestions: qs.followCard, leaveCardQuestions: qs.leaveCard, questionsSheetShows: qs.shows, closeQuestionsSheet: qs.close, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds });
+  Object.assign(B, { openQuestionsSheet: qs.open, followCardQuestions: qs.followCard, leaveCardQuestions: qs.leaveCard, questionsSheetShows: qs.shows, closeQuestionsSheet: qs.close, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
 });

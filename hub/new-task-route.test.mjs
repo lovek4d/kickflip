@@ -55,3 +55,12 @@ test("a route call under a send id is queued once, under that id, however often 
   assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'odd id', sendId: '../x' }))).status, 202);
   assert.notEqual(queue().at(-1).id, '../x', 'a send id that is no plain token is not taken as the id');
 });
+
+// docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+test("the hub says whether it holds a New task under a send id, queued or routed, which the page asks before it reads the send as not sent", async (t) => {
+  const hub = await inProcessHub(t);
+  const held = async (id) => (await (await fetch(`${hub.base}/_hub/api/sent?id=${id}`)).json()).recorded;
+  assert.equal(await held('mx3s3bl7-smnkcu'), false);
+  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'fix the basket', sendId: 'mx3s3bl7-smnkcu' }))).status, 202);
+  assert.deepEqual([await held('mx3s3bl7-smnkcu'), await held('mx3s3bl7-other')], [true, false]);
+});

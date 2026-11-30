@@ -927,6 +927,38 @@ test("a bare Implement on a staged card answers 409, already staged, and writes 
   assert.ok(!fs.existsSync(thread) || !/staged/.test(fs.readFileSync(thread, 'utf8')));
 });
 
+// docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
+test("a resend of anything the board recorded under its sendId answers 200 and writes nothing, and /api/sent says whether it holds a sendId", async () => {
+  const ownerFile = path.join(site, 'data', 'owner.json');
+  const eventsFile = path.join(site, 'data', 'events.jsonl');
+  const threadFile = path.join(site, 'data', 'threads', 't__VT4.jsonl');
+  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const sent = async (id, key) => (await (await fetch(`${base}/api/sent?id=${id}${key ? `&key=${encodeURIComponent(key)}` : ''}`)).json()).recorded;
+  const events = () => fs.readFileSync(eventsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits');
+  const staged = () => fs.readFileSync(threadFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.command === 'staged');
+  await putWave(JSON.stringify({ items: [{ id: 'VT4', title: 'Talked', phase: 'discussing' }] }));
+  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'vt4q', topic: 'item:t/VT4', question: 'which?', options: [{ id: 'A', label: 'This' }] }] }));
+  try {
+    assert.deepEqual([await sent('vt4-implement', 't/VT4'), await sent('vt4-reply'), await sent('vt4-answers')], [false, false, false]);
+
+    const before = events().length;
+    const reply = { kind: 'item-message', key: 't/VT4', text: 'Use the blue', sendId: 'vt4-reply' };
+    await ok200(post(reply));
+    await ok200(post(reply));
+    const answers = { kind: 'owner-answers', answers: [{ id: 'vt4q', question: 'which?', choice: 'A', label: 'A. This', note: '', sendId: 'vt4-answers' }] };
+    await ok200(post(answers));
+    await ok200(post(answers));
+    assert.deepEqual(events().slice(before).map((e) => [e.kind, e.data.sendId]), [['item-message', 'vt4-reply'], ['owner-answer', 'vt4-answers']]);
+    assert.deepEqual([await sent('vt4-reply'), await sent('vt4-answers'), await sent('vt4-other', 't/VT4')], [true, true, false]);
+    // A bare Implement writes no event, only its staged line, which carries the sendId.
+    const implement = { kind: 'item-message', key: 't/VT4', text: '', intent: 'build', sendId: 'vt4-implement' };
+    await ok200(post(implement));
+    await ok200(post(implement));
+    assert.deepEqual(staged().map((m) => m.sendId), ['vt4-implement']);
+    assert.deepEqual([await sent('vt4-implement', 't/VT4'), await sent('vt4-implement')], [true, false], "a thread line is looked up in the card's thread");
+  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
+});
+
 test("a Tap Implement push already sent is closed on the owner's devices once its card is staged", async (t) => {
   const { startFakeDevice } = await import('../hub/fake-device.mjs');
   const device = await startFakeDevice();

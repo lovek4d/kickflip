@@ -200,7 +200,7 @@ ${BoardNewTask.markup()}`,
         const r = await fetch('/_hub/route', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ text: m.text, files: m.files, ...m.fields, sendId: m.sendId }), signal })
           .catch((e) => { throw signal.aborted ? e : Object.assign(e, { unreachable: true }); });
         if (!r.ok) throw Object.assign(new Error('The hub didn’t take the task.'), { status: r.status, reason: (await r.json().catch(() => null))?.error || '' });
-      });
+      }, BoardUI.heldAt(`/_hub/api/sent?id=${encodeURIComponent(m.sendId)}`));
       let flushing = false;
       async function flush() {
         if (flushing) return;
@@ -578,6 +578,10 @@ ${BoardNewTask.markup()}`,
         paint(d) {
           if (!d) { if (!last) main.innerHTML = '<p class="note">Offline. Is the host awake?</p>'; return; }
           last = d;
+          // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed
+          // send the hub lists after all reached it: it leaves the outbox, and the sends behind it go.
+          const held = (m) => m.failed && d.routed?.some((r) => r.id === m.sendId);
+          if (outbox().some(held)) { setOutbox(outbox().filter((m) => !held(m))); flush(); }
           B.drafts.take(d.drafts);
           loadedVersion ??= d.version;
           paint();

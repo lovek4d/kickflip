@@ -144,6 +144,8 @@
 //                     box uploads here, to the hub's data/uploads, as a board's api/upload does
 //   /_hub/api/drafts  POST {id: ask, text, files} saves that box's draft in the hub's data/drafts.json (board/drafts.mjs
 //                     saveDraft) → {at}; /_hub/api/hub carries it as drafts. 400 {error} for any other box or a bad body
+//   /_hub/api/sent?id=<sendId> {recorded}: whether a New task is queued or routed under that send id (router.mjs
+//                     holdsRequest), which the hub page asks before it reads a send as not sent
 //   /_hub/api/dismiss-row POST {id} hides that New row from /_hub/api/hub's routed for good (router.mjs dismissRow) → {dismissed};
 //                     400 {error} for no id
 //   /_hub/api/place-row POST {id, route} puts the New row's ask no board took on the board at route (router.mjs placeRow)
@@ -270,7 +272,7 @@ import { checkGitHub, sendWakes } from './github.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
-import { answerUnplaced, dismissRow, drainRoutes, placeRow, queueRequest, routedRows } from './router.mjs';
+import { answerUnplaced, dismissRow, drainRoutes, holdsRequest, placeRow, queueRequest, routedRows } from './router.mjs';
 import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode, servedSites } from './boards.mjs';
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
@@ -1814,6 +1816,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       stream.refresh();
       return sendJSON(202, { queued: true });
     }
+    if (p === '/_hub/api/sent') return sendJSON(200, { recorded: holdsRequest(String(url.searchParams.get('id') || '')) });
     if (p === '/_hub/api/dismiss-row' && req.method === 'POST') {
       let id;
       try { ({ id } = await readJSONBody(req)); } catch (e) { return sendJSON(e.status || 400, { error: 'Send the row id as JSON.' }); }
