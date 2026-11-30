@@ -419,7 +419,7 @@ function fromLoopback(req) {
 //   restarting for new code;
 //   probe(port) → whether a site's port answers (reconcile's probes);
 //   answers(port) → whether a board server that is up answers HTTP (reconcile's hung check);
-//   readMachine() → the Mac's {load, cores, pressure} for the busy gate (shared/machine-gate.mjs);
+//   readMachine() → the host's {load, cores, pressure, swapped, stall} for the busy gate (shared/machine-gate.mjs);
 //   gate: the owner gate every request passes (board/on-host.mjs ownerGate);
 //   peers: the owner's other hubs and how to reach them (peers.mjs tailnetPeers);
 //   signedIn(req) → whether the request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn),
@@ -973,13 +973,18 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   const loadOwners = () => { const manifest = loadManifest(); return { builders: boardBuilders(manifest), sessions: claudeSessions(manifest) }; };
 
+  // One machine check at a time: while memory holds the host busy a check reads the memory holder, which takes seconds.
+  let checkingHost = null;
+  const checkHost = () => (checkingHost ||= (async () => checkMachine({ reading: readMachine() }))()
+    .catch((e) => log('machine check failed:', e.message)).finally(() => { checkingHost = null; }));
+
   // The tick, on the 15 s clock. Its poll runs only on the hub's own clocks (ticks); without them, polls run when asked.
   function tick() {
     return track(Promise.allSettled([
       tryTick({ manifest: loadManifest() }).catch((e) => log('try tick failed:', e.message)),
       runRoutes(),
       checkUsageGate().catch((e) => log('usage gate failed:', e.message)),
-      (async () => { try { checkMachine({ reading: readMachine() }); } catch (e) { log('machine check failed:', e.message); } })(),
+      checkHost(),
       machineLoad(loadOwners()).then((data) => logHostLoad(data), (e) => log('host load log failed:', e.message)),
       owner.check().then(presenceChanged, (e) => log('presence check failed:', e.message)).finally(() => {
         if (ticks && !polls.running && clock() >= nextPollAt().getTime()) runPoll().catch((e) => log('poll failed:', e.message));

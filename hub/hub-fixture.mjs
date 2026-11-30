@@ -25,7 +25,7 @@ Object.assign(process.env, {
 export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 
 // A Mac with nothing running, so the busy gate never holds work.
-export const idleMachine = () => ({ load: 0, cores: 8, pressure: 'normal' });
+export const idleMachine = () => ({ load: 0, cores: 8, pressure: 'normal', swapped: 0, stall: null });
 
 // Starts a hub on port 0 with no timers of its own (the test runs each pass) and an idle Mac, closed after the test; a
 // Restart hub or self-restart stops it and leaves the test process running.
