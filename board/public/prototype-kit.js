@@ -342,7 +342,8 @@
 
   // The viewer (prototype.html): the switcher's bar over the stage's frame, which loads at the URL's take and then is
   // sent each switch, {kickflip: 'prototype', take}, as a served round's page is. The stage sends back the ←/→ keys and
-  // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do. The page's dark-mode pick
+  // swipes made in it, {kickflip: 'prototype-step', step}, which switch as the viewer's own do, and a pull down at its top,
+  // {kickflip: 'pull'} (pull-relay.js), which the viewer passes on to the sheet framing it. The page's dark-mode pick
   // goes in the frame's URL, since the stage can't read the board's localStorage.
   function framed(data) {
     const stage = document.getElementById('stage');
@@ -355,6 +356,7 @@
     nativeAdd.call(frame, 'load', post);
     let sw = null;
     nativeAdd.call(window, 'message', (e) => {
+      if (e.source === frame.contentWindow && e.data?.kickflip === 'pull' && parent !== window) { parent.postMessage(e.data, '*'); return; }
       if (e.source !== frame.contentWindow || e.data?.kickflip !== 'prototype-step' || ![1, -1].includes(e.data.step)) return;
       sw?.go(PrototypeSwitcher.takeAt(sw.takes, sw.take, e.data.step));
     });
@@ -461,6 +463,7 @@
       if (e.key === 'ArrowLeft') step(-1);
       else if (e.key === 'ArrowRight') step(1);
     });
+    if (parent !== window) pullRelay(document, (message) => parent.postMessage(message, '*'));
     let touch = null;
     nativeAdd.call(document, 'touchstart', (e) => { touch = PrototypeSwitcher.swipeStart(e); }, { passive: true });
     nativeAdd.call(document, 'touchend', (e) => {

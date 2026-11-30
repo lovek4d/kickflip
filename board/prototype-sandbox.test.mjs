@@ -66,7 +66,7 @@ test('a take runs in an opaque origin framed by the viewer: the bar switches it 
 // A visual as the board serves it, sandboxed with preview-frame.js before </body>, framed by a page standing in for
 // the reader sheet: it sends its title once loaded, and a tap on a link, but not on one to a place on the page.
 test('a sandboxed page of the site sends the frame around it its title and its link taps, but not a tap on a link to a place on the page', { skip: !chromeInstalled }, async () => {
-  const script = fs.readFileSync(path.join(board, 'public', 'preview-frame.js'), 'utf8');
+  const script = ['pull-relay.js', 'preview-frame.js'].map((f) => fs.readFileSync(path.join(board, 'public', f), 'utf8')).join('\n');
   const visual = `<title>Flow</title><body><a id="here" href="#part">part</a><a id="away" href="/board/questions.html#q1">q1</a><p id="part">x</p>
 <script>${script}</script><script>addEventListener('load', () => { document.getElementById('here').click(); document.getElementById('away').click(); });</script></body>`;
   const reader = `<body><iframe src="/visual.html"></iframe><script>

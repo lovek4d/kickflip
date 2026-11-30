@@ -34,7 +34,7 @@ const document = Object.assign(new Target(), {
 let mounted = null;
 const scrolls = [];
 Object.assign(globalThis, {
-  EventTarget: Target, window: globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  EventTarget: Target, window: globalThis, parent: globalThis, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (fn) => fn(), document, scrollY: 250, scrollTo: (...args) => scrolls.push(args),
   setTimeout: () => { timers.add(++timerIds); return timerIds; }, clearTimeout: (id) => timers.delete(id),
   setInterval: () => { timers.add(++timerIds); return timerIds; }, clearInterval: (id) => timers.delete(id),
@@ -157,9 +157,9 @@ test("the kit draws the real sidebar, Hub page, cards and a sheet in the stage's
   assert.match(kit.sheet('<p>Body</p>', { title: 'New <task>' }), /<section class="kit-sheet" role="group" aria-label="New &lt;task&gt;"><div class="sheet-head"><h2>New &lt;task&gt;<\/h2>[\s\S]*<div class="kit-sheet-body"><p>Body<\/p><\/div>/);
 });
 
-test('the prototype viewer and its stage load every script app.html does, in its order, then the switcher and the kit', () => {
+test('the prototype viewer and its stage load every script app.html does, in its order, then the switcher and the kit, the stage with the pull relay before the kit', () => {
   const srcs = (file) => [...fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8').matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   const app = srcs('app.html').map((src) => src.replace('/_hub/app/', ''));
   assert.deepEqual(srcs('prototype.html'), [...app, 'prototype-switcher.js', 'prototype-kit.js']);
-  assert.deepEqual(srcs('prototype-stage.html'), [...app, 'prototype-switcher.js', 'prototype-kit.js']);
+  assert.deepEqual(srcs('prototype-stage.html'), [...app, 'prototype-switcher.js', 'pull-relay.js', 'prototype-kit.js']);
 });

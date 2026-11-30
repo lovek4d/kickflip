@@ -927,7 +927,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md: an HTML page of the site's own tells the
   // reader sheet framing it its title and its link taps by message, since the sheet can't reach into its opaque origin.
   async function withPreviewFrame(html) {
-    const script = `<script>${await fs.readFile(path.join(template, 'public', 'preview-frame.js'), 'utf8')}</script>`;
+    const read = (name) => fs.readFile(path.join(template, 'public', name), 'utf8');
+    const script = `<script>${await read('pull-relay.js')}</script><script>${await read('preview-frame.js')}</script>`;
     const end = html.toLowerCase().lastIndexOf('</body>');
     return end < 0 ? html + script : html.slice(0, end) + script + html.slice(end);
   }

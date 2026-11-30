@@ -847,7 +847,20 @@
     };
     const onLoad = (e) => { if (e.target.tagName === 'IFRAME') listenIn(e.target); };
     sheet.addEventListener('load', onLoad, true);
+    // A sandboxed frame can't be listened in: its page posts the pull it cancelled (pull-relay.js), and the drag
+    // takes it as the touch it was (docs/adr/2026-11-30-1200-a-sandboxed-page-relays-its-pull-to-the-sheet.md).
+    const onPull = (e) => {
+      if (e.data?.kickflip !== 'pull') return;
+      const target = [...sheet.querySelectorAll('iframe')].find((f) => f.contentWindow === e.source);
+      if (!target) return;
+      const { type, x, y } = e.data;
+      const touch = { touches: [{ screenX: x, screenY: y }], target, timeStamp: e.timeStamp, type, preventDefault() {} };
+      ({ touchstart: start, touchmove: move, touchend: end, touchcancel: end })[type]?.(touch);
+    };
+    const win = sheet.ownerDocument?.defaultView; // a test's bare sheet has no window
+    win?.addEventListener('message', onPull);
     const stop = () => {
+      win?.removeEventListener('message', onPull);
       swipers.delete(sheet);
       for (const [type, fn, opts] of on) sheet.removeEventListener(type, fn, opts);
       sheet.removeEventListener('load', onLoad, true);

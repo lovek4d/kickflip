@@ -52,17 +52,19 @@ const listeners = () => {
     fire: (t, e) => (map[t] || []).forEach((f) => f(e)),
   };
 };
+const frameWindow = {};
 const rig = (frameScroll) => {
+  const win = listeners();
   const sheet = Object.assign(listeners(), {
     offsetHeight: 1000, parentElement: null, style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false },
     open: true, closed: false, close() { this.closed = true; this.open = false; }, dispatchEvent() { return true; },
-    querySelectorAll: () => [],
+    ownerDocument: { defaultView: win }, querySelectorAll: () => [{ contentWindow: frameWindow, scrollTop: 0, parentElement: null, closest: () => null }],
   });
   const doc = Object.assign(listeners(), { scrollingElement: { scrollTop: frameScroll } });
   const page = { scrollTop: 0, parentElement: null, ownerDocument: doc, closest: () => null };
   context.BoardUI.swipeToDismiss(sheet);
   sheet.fire('load', { target: { tagName: 'IFRAME', contentDocument: doc } });
-  return { sheet, doc, page };
+  return { sheet, doc, page, win };
 };
 const drag = (doc, page, to) => {
   const touch = (y) => ({ touches: [{ screenY: y }], target: page, timeStamp: 0, preventDefault() {} });
@@ -84,7 +86,7 @@ test('a drag inside a frame whose page is scrolled down leaves the sheet', () =>
 });
 
 test('a frame of another origin is skipped without an error', () => {
-  const sheet = Object.assign(listeners(), { querySelectorAll: () => [] });
+  const sheet = Object.assign(listeners(), { ownerDocument: { defaultView: listeners() }, querySelectorAll: () => [] });
   context.BoardUI.swipeToDismiss(sheet);
   const frame = { tagName: 'IFRAME', get contentDocument() { throw new Error('cross-origin'); } };
   assert.doesNotThrow(() => sheet.fire('load', { target: frame }));
@@ -161,4 +163,71 @@ test('a first move up or sideways leaves the touch to the page', () => {
   const sideways = touch(56, 102);
   sheet.fire('touchmove', sideways);
   assert.equal(sideways.claimed, false);
+});
+
+// A sandboxed frame's pull, posted to the window as pull-relay.js posts it.
+const post = (win, type, y, source = frameWindow) => win.fire('message', { source, data: { kickflip: 'pull', type, x: 50, y }, timeStamp: type === 'touchend' ? 5000 : 0 });
+
+test('a pull posted by a frame in the sheet drags and dismisses it', () => {
+  const { sheet, win } = rig(0);
+  post(win, 'touchstart', 100);
+  post(win, 'touchmove', 500);
+  post(win, 'touchend', 500);
+  assert.equal(sheet.closed, true);
+});
+
+test('a short posted pull springs back', () => {
+  const { sheet, win } = rig(0);
+  post(win, 'touchstart', 100);
+  post(win, 'touchmove', 150);
+  post(win, 'touchend', 150);
+  assert.equal(sheet.closed, false);
+});
+
+test('a pull posted by a window that is not a frame in the sheet is ignored', () => {
+  const { sheet, win } = rig(0);
+  const other = {};
+  post(win, 'touchstart', 100, other);
+  post(win, 'touchmove', 500, other);
+  post(win, 'touchend', 500, other);
+  assert.equal(sheet.closed, false);
+});
+
+// pull-relay.js, in the frame: a pull that starts at the page's top is cancelled there and posted on.
+const relayRig = (pageScroll) => {
+  const relayContext = vm.createContext({});
+  vm.runInContext(fs.readFileSync(new URL('./public/pull-relay.js', import.meta.url), 'utf8'), relayContext);
+  const doc = Object.assign(listeners(), { scrollingElement: { scrollTop: pageScroll } });
+  const sent = [];
+  relayContext.pullRelay(doc, (m) => sent.push(m));
+  const target = { scrollTop: 0, parentElement: null, closest: () => null };
+  const touch = (x, y) => ({ touches: [{ screenX: x, screenY: y }], target, preventDefault() { this.claimed = true; } });
+  return { doc, sent, touch };
+};
+
+test('a frame at its top cancels the pull down and posts it, with its release', () => {
+  const { doc, sent, touch } = relayRig(0);
+  doc.fire('touchstart', touch(50, 100));
+  const move = touch(50, 140);
+  doc.fire('touchmove', move);
+  doc.fire('touchend', { ...touch(50, 140), touches: [] });
+  assert.equal(move.claimed, true);
+  assert.deepEqual(sent.map((m) => [m.kickflip, m.type, m.y]), [['pull', 'touchstart', 100], ['pull', 'touchmove', 140], ['pull', 'touchend', undefined]]);
+});
+
+test('a frame scrolled down keeps its touch and posts nothing', () => {
+  const { doc, sent, touch } = relayRig(300);
+  doc.fire('touchstart', touch(50, 100));
+  const move = touch(50, 140);
+  doc.fire('touchmove', move);
+  assert.equal(move.claimed, undefined);
+  assert.deepEqual(sent, []);
+});
+
+test('a frame at its top leaves a move up to its own scroll', () => {
+  const { doc, touch } = relayRig(0);
+  doc.fire('touchstart', touch(50, 100));
+  const up = touch(50, 60);
+  doc.fire('touchmove', up);
+  assert.equal(up.claimed, undefined);
 });

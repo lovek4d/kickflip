@@ -3,10 +3,11 @@
 // an opaque origin, so the reader sheet framing it (app-reader.js framedPage) can't read its title or see its link
 // taps. It sends them: {kickflip: 'page', title} once loaded, and {kickflip: 'page-link', href} for a plain tap on a
 // link that would open in this frame, but for one to a place on this page, whose opening the sheet decides. Alone,
-// the page is left as it is.
+// the page is left as it is. A pull down at the page's top goes to the sheet too (pull-relay.js, inlined ahead of this).
 (function () {
   if (parent === window) return;
   const send = (message) => parent.postMessage(message, '*');
+  pullRelay(document, send);
   addEventListener('load', () => send({ kickflip: 'page', title: document.title }));
   addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
