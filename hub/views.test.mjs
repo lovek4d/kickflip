@@ -1227,6 +1227,13 @@ test("a tap on the footer's version checks npm now and shows the answer beside i
   assert.equal(root.querySelector('[data-auto-restart]'), null);
   paintWith({ latest: null, auto: true, clone: true });
   assert.equal(root.querySelector('[data-auto-update]'), null);
+  // docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md: a fork's newer release is
+  // its Merge upstream task, which a tap on the version opens.
+  paintWith({ latest: '0.7.8', auto: false, clone: false, merge: { version: '0.7.8', key: 'kickflip/T-3', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' } });
+  assert.equal(root.querySelector('a.version').textContent, '0.7.7 > 0.7.8 (merge)');
+  assert.equal(root.querySelector('a.version').getAttribute('href'), '/kickflip-hub/#selectedCard=kickflip%2FT-3');
+  assert.equal(root.querySelector('[data-check-update]'), null, 'the tap opens the task, not a check');
+  assert.equal(root.querySelector('[data-auto-update]').hasAttribute('checked'), false, 'a fork keeps the auto update box');
   paintWith({ latest: null, auto: true, clone: false });
   tap();
   await settle();

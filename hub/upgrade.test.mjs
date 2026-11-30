@@ -244,3 +244,30 @@ test('available names nothing while the install is current, and a clone says it 
   assert.equal(same.clone, false);
   assert.equal(upgrader({ root: install({ clone: true }), fetch: registry('9.0.0').fetch, run: async () => ({ ok: true }) }).clone, true);
 });
+
+// docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md
+test("a fork's check files a Merge upstream task for a newer release instead of pulling, and the version line reads its merge", async () => {
+  const root = install({ version: '0.7.1', clone: true });
+  const merges = [];
+  let runs = 0;
+  let filing = async (version) => { merges.push(version); return { version, key: 'kickflip/T-3', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' }; };
+  const logs = [];
+  const up = upgrader({ root, fetch: registry('0.7.2').fetch, run: async () => { runs++; return { ok: true }; }, merge: (v) => filing(v), awayFor: () => 0, log: (...a) => logs.push(a.join(' ')) });
+  assert.equal(up.clone, false, 'a fork asks npm, and its page shows the auto update box');
+  assert.equal(up.merging(), null);
+  await up.tick();
+  assert.deepEqual(merges, ['0.7.2'], 'filed at once, the owner present or not');
+  assert.deepEqual(await up.check(), { state: 'merge', latest: '0.7.2', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' });
+  assert.equal(runs, 0, 'a fork never runs kickflip update');
+  assert.equal(up.available(), '0.7.2');
+  assert.deepEqual(up.merging(), { version: '0.7.2', key: 'kickflip/T-3', href: '/kickflip-hub/#selectedCard=kickflip%2FT-3' });
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.2' }));
+  assert.equal(up.merging(), null, 'once the merge lands, the line reads the version alone');
+  assert.deepEqual(await up.check(), { state: 'same', latest: '0.7.2' });
+
+  filing = async () => { throw new Error('could not fetch v0.7.3 from upstream: no such ref'); };
+  const failing = upgrader({ root: install({ version: '0.7.1', clone: true }), fetch: registry('0.7.3').fetch, run: async () => ({ ok: true }), merge: (v) => filing(v), log: (...a) => logs.push(a.join(' ')) });
+  assert.deepEqual(await failing.check(), { state: 'failed', latest: '0.7.3', error: 'could not fetch v0.7.3 from upstream: no such ref' });
+  assert.equal(failing.merging(), null);
+  assert.ok(logs.includes('kickflip upstream merge failed: could not fetch v0.7.3 from upstream: no such ref'));
+});

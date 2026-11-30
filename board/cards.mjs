@@ -184,7 +184,7 @@ export function refuseLocalPaths(texts, key) {
 export async function boardTasks(site) {
   const { tickets } = settingsOf(await boardConfig(site));
   const repo = boardRepoOf(site, {}) || null;
-  const taskOf = (key, item, itemRepo) => ({ key, id: refOf(null, item, null), ticket: ticketIn(tickets, item.ticket) ? item.ticket : null, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)) });
+  const taskOf = (key, item, itemRepo) => ({ key, id: refOf(null, item, null), ticket: ticketIn(tickets, item.ticket) ? item.ticket : null, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null });
   const tasks = [];
   for (const s of await itemSources(site)) {
     const itemFile = await readJSON(s.file, null);
@@ -202,13 +202,15 @@ export async function refuseCites(site, texts) {
   if (fault) fail(fault);
 }
 // What a land's commit names for the card key: ticket, the card's, which ends its subject, refs, the Refs trailers (its
-// ticket, then each related card's, either way round, that has one), and cites(message), why the message can't land.
+// ticket, then each related card's, either way round, that has one), cites(message), why the message can't land, and
+// upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
+// (worktree.mjs landUpstreamMerge), else null.
 export async function commitRefs(site, key) {
   const { tasks, repo } = await boardTasks(site);
   const card = tasks.find((t) => t.key === key);
   const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
   const refs = [...new Set([card?.ticket, ...related.map((t) => t.ticket)].filter(Boolean))];
-  return { ticket: card?.ticket ?? null, refs, cites: (message) => citeFault(tasks, [message], repo) };
+  return { ticket: card?.ticket ?? null, refs, cites: (message) => citeFault(tasks, [message], repo), upstream: card?.upstream ?? null };
 }
 
 // The cards owner.json's questions ids are asked on, for the question commands' ACTS entries.
@@ -2194,6 +2196,31 @@ export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
     } catch (e) { failed.push(`could not file issue ${entry.ticket} (${e.message})`); }
   }
   return { filed, failed };
+});
+
+// docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md
+// A fork's hub (hub/upstream-merge.mjs) files the task that merges upstream's release tag v<version>, already fetched
+// into the checkout, as a large task in item file slug, marked upstream_merge: v<version> so its land keeps the merge
+// commit (commitRefs). ready (the hub's auto update box): it is staged and readied at once, so the pull builds it;
+// otherwise it is discussing and marked waiting on the owner's Implement. → its key
+export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite(site, async () => {
+  const tag = `v${version}`;
+  const notes = [
+    `Upstream (lovek4d/kickflip) released ${tag} and npm serves it. The hub fetched the tag into this checkout, so \`git merge ${tag}\` on this task's branch brings it in.\n`,
+    "- Resolve each conflict so the fork's own changes keep working on top of upstream's.",
+    "- Where a conflict is a real choice between the fork's behaviour and upstream's, ask rather than pick.",
+    `- Keep the merge as a commit of its own (\`git merge ${tag}\`, conflict fixes in it or after): the land makes it one merge commit on main whose parents are main and ${tag}, and runs the tests as for any task.`,
+    `- If the land conflicts with main, run \`git merge main\` on the branch and fix it there; never rebase, which drops the merge.`,
+  ].join('\n');
+  const { key } = await createItem(site, slug, { title: `chore: merge upstream ${tag}`, notes, size: 'large', phase: 'discussing', implement: !ready });
+  const { source, itemFile, item } = await loadItem(site, key);
+  item.upstream_merge = tag;
+  if (ready) Object.assign(item, { phase: 'staging', staged_at: new Date().toISOString() });
+  await writeJSON(source.file, itemFile);
+  if (!ready) return key;
+  await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
+  await changeItem(site, key, { phase: 'ready', text: `Filed ready by the hub: upstream released ${tag} and auto update is on` });
+  return key;
 });
 
 // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md

@@ -4,7 +4,10 @@
 // once: run({signal}) → {ok, error} runs `kickflip update --no-restart`, which installs from npm and leaves the hub running. A pull
 // that finishes OK calls pulled() only when the package.json on disk is newer than the version the hub started with, and the
 // hub answers by restarting itself (self-restart.mjs); an OK pull that left the version put logs both versions instead. A
-// failed pull is logged by run and kept for pull(), and the next check tries again. A clone (root has .git) never asks. The hub page's version tap runs check() now (/_hub/check-update) and shows its answer.
+// failed pull is logged by run and kept for pull(), and the next check tries again. A clone (root has .git) never asks,
+// bar a fork's checkout, which passes merge(version) (upstream-merge.mjs): its check files a Merge upstream task for the
+// newer version through it, owner present or not, in place of a pull
+// (docs/adr/2026-11-30-1300-a-forks-hub-files-a-merge-upstream-task-for-each-new-release.md). The hub page's version tap runs check() now (/_hub/check-update) and shows its answer.
 // With autoUpdate() false (the hub's auto update box, docs/adr/2026-11-13-2345-a-checkbox-under-the-hubs-version-turns-auto-update-off.md)
 // a tick's check still finds the newer version and available() names it, but only a tap's check() pulls it.
 // A tick's check only holds the newer version: tick() pulls it once awayFor() (ms the owner has been away, 0 while present) reaches
@@ -31,10 +34,10 @@ export function newer(a, b) {
   return false;
 }
 
-// → {check(), tick()}; check() → {state: 'clone' | 'same' | 'pulling' | 'failed', latest?, error?}, where pulling means a pull runs (this check
-// began it or an earlier one had).
-export function upgrader({ root, fetch = globalThis.fetch, run, log = () => {}, pulled = () => {}, now = Date.now, awayFor = () => AWAY_MS, autoUpdate = () => true }) {
-  const clone = fs.existsSync(path.join(root, '.git'));
+// → {check(), tick()}; check() → {state: 'clone' | 'same' | 'pulling' | 'merge' | 'failed', latest?, error?, href?}, where pulling means a pull runs (this check
+// began it or an earlier one had), and merge that a fork's Merge upstream task, at href, is filed for latest.
+export function upgrader({ root, fetch = globalThis.fetch, run, merge, log = () => {}, pulled = () => {}, now = Date.now, awayFor = () => AWAY_MS, autoUpdate = () => true }) {
+  const clone = !merge && fs.existsSync(path.join(root, '.git'));
   const installed = () => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const running = installed();
   let pulling = null;
@@ -42,6 +45,7 @@ export function upgrader({ root, fetch = globalThis.fetch, run, log = () => {}, 
   let checkedAt = null;
   let held = null;
   let newest = null;
+  let merged = null;
   let logged = { line: null, at: 0 };
 
   function tick() {
@@ -62,6 +66,10 @@ export function upgrader({ root, fetch = globalThis.fetch, run, log = () => {}, 
     if (line !== logged.line || now() - logged.at >= QUIET_LOG_MS) { log(line); logged = { line, at: now() }; }
     if (!newer(latest, installed())) { held = null; newest = null; return { state: 'same', latest }; }
     newest = latest;
+    if (merge) {
+      try { merged = await merge(latest); } catch (e) { log(`kickflip upstream merge failed: ${e.message}`); return { state: 'failed', latest, error: e.message }; }
+      return { state: 'merge', latest, href: merged.href };
+    }
     if (hold && (!autoUpdate() || awayFor() < AWAY_MS)) { held = latest; return { state: 'waiting', latest }; }
     pull(latest);
     return { state: 'pulling', latest };
@@ -89,5 +97,8 @@ export function upgrader({ root, fetch = globalThis.fetch, run, log = () => {}, 
   // The newer version the last check found, or null once the install has it.
   const available = () => (newest && newer(newest, installed()) ? newest : null);
 
-  return { check, tick, available, pull: pullState, clone };
+  // A fork's Merge upstream task for the newer version, {version, key, href}, or null once the checkout has merged it.
+  const merging = () => (merged && newer(merged.version, installed()) ? merged : null);
+
+  return { check, tick, available, merging, pull: pullState, clone };
 }
