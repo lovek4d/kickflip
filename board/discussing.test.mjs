@@ -27,21 +27,21 @@ test("a discussing card stays in Todo, never goes to In Review, and reads the ow
   const c = card(b);
   // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: with no
   // Implement mark or question after the reply, it owes nobody anything, so it waits on the orchestrator as limbo.
-  assert.deepEqual([c.lane, c.phase, Boolean(c.isNew), c.action, c.orchestrator?.kind], ['todo', 'discussing', false, null, 'limbo']);
+  assert.deepEqual([c.lane, c.phase, Boolean(c.isNew), c.action, c.waits[0]?.kind], ['todo', 'discussing', false, null, 'limbo']);
   assert.deepEqual(b.answers, []);
 });
 
 test("an owner's message on a discussing card makes it the orchestrator's turn, and waits on the orchestrator", async () => {
   const said = { id: 'm1', ts: '2026-11-09T10:10:00Z', kind: 'item-message', data: { key: 'hub/T-1', text: 'And on mobile?' } };
   const c = card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply] }, events: [said] }));
-  assert.deepEqual([c.lane, c.orchestrator?.kind], ['todo', 'reply']);
+  assert.deepEqual([c.lane, c.waits[0]?.kind], ['todo', 'reply']);
   const answered = { ...reply, ts: '2026-11-09T10:12:00Z', text: 'On mobile it stacks.' };
-  assert.equal(card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply, answered] }, events: [said] })).orchestrator?.kind, 'limbo');
+  assert.equal(card(built({ item: { phase: 'discussing' }, threads: { 'hub/T-1': [reply, answered] }, events: [said] })).waits[0]?.kind, 'limbo');
 });
 
 // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
 test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a visual, linking a ticket it names, then to discuss it by reply", async () => {
-  const next = card(built()).orchestrator.next;
+  const next = card(built()).waits[0].next;
   assert.match(next, /^Triage the new task first/);
   assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|visual/);
   assert.match(next, /--ticket/);

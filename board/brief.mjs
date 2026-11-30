@@ -16,7 +16,7 @@ export function memoryFile(repo, { home = os.homedir(), real = (p) => { try { re
 
 // A card in progress as the brief says it: handed back (with calls to verify, or checked), else its builder's line.
 function progressOf(c) {
-  if (c.waitsOn === 'checking') return c.orchestrator?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
+  if (c.waitsOn === 'checking') return c.waits?.[0]?.kind === 'calls' ? 'handed back with judgment calls to verify' : `handed back, checked: ${c.next || 'land it'}`;
   if (!c.builder) return c.next || `waits on ${c.waitsOn}`;
   return `${c.builder.words || c.builder.phase || 'building'}${c.builder.stopped ? ` (stopped: ${c.builder.stopped})` : c.builder.stale ? ' (stale)' : ''}`;
 }

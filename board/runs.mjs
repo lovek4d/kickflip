@@ -1299,7 +1299,7 @@ export async function refuseNews(site, key) {
   if (lines.length) fail(`${lines.join('\n')}\nRun builder done again once your build takes it in.`);
   const open = await openBuild(site, key);
   const card = await shownCard(site, key);
-  const waiting = [card?.orchestrator, ...(card?.moreWaits || [])].some((w) => w?.kind === 'reply' && String(w.since) > String(open?.record.started));
+  const waiting = (card?.waits || []).some((w) => w?.kind === 'reply' && String(w.since) > String(open?.record.started));
   if (waiting) fail("An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run builder done again once it has.");
 }
 

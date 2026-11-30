@@ -9,7 +9,7 @@ const card = (key, extra) => ({ key, ref: key.split('/')[1], title: `Title of ${
 test('the brief names the cards in progress with their builder state, the cards on the owner, the last day of owner messages and memory', () => {
   const cards = [
     card('hub/T-1', { ref: '#11', lane: 'progress', waitsOn: 'builder', builder: { words: 'Building · the tests', alive: true } }),
-    card('hub/T-2', { ref: '#12', lane: 'progress', waitsOn: 'checking', orchestrator: { kind: 'calls' } }),
+    card('hub/T-2', { ref: '#12', lane: 'progress', waitsOn: 'checking', waits: [{ kind: 'calls' }] }),
     card('hub/T-3', { ref: '#13', lane: 'progress', waitsOn: 'builder', builder: { words: 'Reading · notes', stale: true } }),
     card('hub/T-4', { waitsOn: 'owner', action: { kind: 'questions', label: 'Answer 2 questions' } }),
     card('hub/T-5', { waitsOn: 'orchestrator' }),

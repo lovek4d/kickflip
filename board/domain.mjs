@@ -1758,14 +1758,12 @@ export function buildBoard(snapshot) {
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
     // card's: its status line keeps saying what the PR is doing, and its PR badge counts them (queuedComments).
-    const shown = waits.filter((w) => w.kind !== PR_COMMENT);
-    it.orchestrator = shown[0] || null;
-    it.moreWaits = [...shown.slice(1), ...waits.filter((w) => w.kind === PR_COMMENT)];
+    it.waits = [...waits.filter((w) => w.kind !== PR_COMMENT), ...waits.filter((w) => w.kind === PR_COMMENT)];
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved);
   screenWaits(items, snapshot.screening || {});
-  for (const it of items) if (it.kind === 'work') markWaitStarts(threadViews[it.key], [it.orchestrator, ...(it.moreWaits || [])].filter(Boolean));
+  for (const it of items) if (it.kind === 'work') markWaitStarts(threadViews[it.key], it.waits);
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
 
@@ -2122,7 +2120,7 @@ const INTAKE_NEXT = {
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${candidatesLine(cards)}`),
   'card-added': (key, cards) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${candidatesLine(cards)}`,
 };
-// The orchestrator's wait on each card with an intake event still unsorted, on its card's item as orchestrator: from
+// The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, picked up once the watcher marked that event working (working, data/working.json).
 function intakeWaits(items, events, working, moved) {
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -2148,16 +2146,17 @@ function markWaitStarts(thread, waits) {
   const calls = waits.find((x) => x.kind === 'calls');
   if (calls) for (const m of thread) if (m.kind === 'calls' && !m.verified) Object.assign(m, pendingState({ picked: calls.picked }));
 }
+// The wait a card shows: its first, but for a PR comment's, which its status line never says.
+export const shownWait = (it) => it.waits?.[0]?.kind === PR_COMMENT ? null : it.waits?.[0] || null;
 // Puts wait on the card ahead of the waits it already has, which stay on its list, but for a limbo wait: a card
 // waiting on this owes somebody.
 function waitFirst(it, wait) {
-  it.moreWaits = [it.orchestrator, ...(it.moreWaits || [])].filter((w) => w && w.kind !== 'limbo');
-  it.orchestrator = wait;
+  it.waits = [wait, ...(it.waits || []).filter((w) => w.kind !== 'limbo')];
 }
 
 // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
 // The orchestrator's wait on each card whose finished grill left questions for it to screen (questions.mjs readScreening,
-// {<key>: {since, ids}}), on its card's item as orchestrator, ahead of any other wait the card has.
+// {<key>: {since, ids}}), on its card's waits, ahead of any other wait the card has.
 function screenWaits(items, screening) {
   for (const it of items) {
     const s = routeRecord(screening, it.key);
@@ -2661,7 +2660,7 @@ const OWNER_WORDS = new Set(['reply', 'slack', 'answer']);
 const waitGroup = (w) => OWNER_WORDS.has(w.kind) ? 0 : w.kind === 'intake' ? 1 : { todo: 2, progress: 3, review: 4 }[w.lane] ?? 2;
 const bySince = (a, b) => a.since.localeCompare(b.since);
 export function orchestratorWaits(built) {
-  const all = built.items.flatMap((i) => [i.orchestrator, ...(i.moreWaits || [])].filter(Boolean)
+  const all = built.items.flatMap((i) => (i.waits || [])
     .map((w) => ({ key: i.key, ref: i.ref, title: i.title, ...w, lane: i.lane, bumpedAt: i.bumpedAt || null })));
   const waits = all.filter((w) => w.kind !== 'limbo');
   return [...waits.filter((w) => w.bumpedAt).sort((a, b) => a.bumpedAt.localeCompare(b.bumpedAt)),

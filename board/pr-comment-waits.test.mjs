@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { buildBoard, orchestratorWaits } from './domain.mjs';
+import { buildBoard, orchestratorWaits, shownWait } from './domain.mjs';
 import { fakeGh, writeAccounts, tokens } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines } from './board-fixture.mjs';
 
@@ -35,7 +35,7 @@ test('each queued PR comment is its own orchestrator wait, from when it was writ
 
 test("queued PR comments leave the card's status line to its PR, and count on its badge, in every lane they can wait in", () => {
   const [item] = built([card()]).items;
-  assert.equal(item.orchestrator, null, 'the status line keeps saying what the PR is doing');
+  assert.equal(shownWait(item), null, 'the status line keeps saying what the PR is doing');
   assert.equal(item.queuedComments, 4);
   assert.equal(built([card({ pr_comments: undefined })]).items[0].queuedComments, 0);
   // A merged card's comment still waits: none drops.
@@ -43,7 +43,7 @@ test("queued PR comments leave the card's status line to its PR, and count on it
   assert.deepEqual(orchestratorWaits(done).map((w) => w.kind), ['pr-comment', 'pr-comment', 'pr-comment', 'pr-comment']);
   // Beside another wait, the other one is the card's.
   const owed = built([card({ next: undefined, lane: 'progress', phase: 'ready', prs: [] })]).items[0];
-  assert.notEqual(owed.orchestrator?.kind, 'pr-comment');
+  assert.notEqual(shownWait(owed)?.kind, 'pr-comment');
 });
 
 // The board "cq" on o/r with card A1 holding queued, and gh faked with the board's github-login's token.

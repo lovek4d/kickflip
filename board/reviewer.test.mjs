@@ -42,9 +42,9 @@ const built = (item, agents) => buildBoard({ fromWaves: false, events: [], owner
 
 test('a card owing a reviewer brief waits on the orchestrator to write it in any open lane', () => {
   const review = built({ lane: 'review', briefs: [{ kind: REVIEWER, at: at(5) }] });
-  assert.equal(review.orchestrator?.kind, 'brief', 'In Review too');
+  assert.equal(review.waits[0]?.kind, 'brief', 'In Review too');
   const it = built({ briefs: [{ kind: REVIEWER, at: at(5), ask: { text: 'Look at the races' } }] }, { main: { kind: 'claude', model: 'opus', started: at(4) } });
-  const wait = [it.orchestrator, ...it.moreWaits].find((w) => w?.kind === 'brief');
+  const wait = it.waits.find((w) => w.kind === 'brief');
   assert.deepEqual([it.briefing, it.planning], [null, null], "the card's status line stays its work's");
   assert.ok(wait, 'the brief is owed past Todo');
   assert.match(wait.next, /item brief w\/A1 --kind reviewer --file <draft\.md>/);

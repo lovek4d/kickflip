@@ -527,7 +527,7 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   const lines = fs.readFileSync(threadFile(site, 't/R1'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
   assert.deepEqual(lines.map((m) => m.text), ['Its rebase run exited twice unfinished; it waits on the orchestrator'], 'one fault line');
   const { items: after } = await fetch(`${board.base}/api/board`).then((r) => r.json());
-  assert.equal(after.find((c) => c.key === 't/R1').orchestrator?.kind, 'stale', 'its card waits on the orchestrator');
+  assert.equal(after.find((c) => c.key === 't/R1').waits[0]?.kind, 'stale', 'its card waits on the orchestrator');
 });
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
@@ -741,7 +741,7 @@ test('a lander that exited without landing on a checked card is relaunched once 
   const faults = fs.readFileSync(threadFile(site, 't/H4'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((m) => m.line === 'exited-twice');
   assert.deepEqual(faults.map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
   const faulted = await card();
-  assert.deepEqual([faulted.land.step, faulted.orchestrator.kind], ['fault', 'stale']);
+  assert.deepEqual([faulted.land.step, faulted.waits[0].kind], ['fault', 'stale']);
 });
 
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
@@ -804,7 +804,7 @@ test('builder verified on a no-call handed-back build lets the next pass launch 
   await wrote(board, recordFile);
   assert.equal(runs.length, 0, 'its worktree is gone: no lander');
   const gone = await card();
-  assert.deepEqual([gone.land.step, gone.land.words, gone.orchestrator.kind], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
+  assert.deepEqual([gone.land.step, gone.land.words, gone.waits[0].kind], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
   fs.mkdirSync(worktree);
   await wrote(board, recordFile);
   assert.equal(runs.length, 1, 'the next pass launches its lander');

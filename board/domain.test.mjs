@@ -1257,9 +1257,9 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
   // message, answered from Done, which the thread reads as a reply waiting.
   for (const id of ['A4', 'A7']) {
     const stays = card(said, id);
-    assert.deepEqual([stays.lane, stays.reopened, stays.orchestrator?.kind, stays.closedAt], ['done', false, 'reply', doneAt], id);
+    assert.deepEqual([stays.lane, stays.reopened, stays.waits[0]?.kind, stays.closedAt], ['done', false, 'reply', doneAt], id);
   }
-  assert.equal(card({ ...said, threads: { 'w/A4': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } }, 'A4').orchestrator, null);
+  assert.deepEqual(card({ ...said, threads: { 'w/A4': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } }, 'A4').waits, []);
   // Only the Reopen, which stores In Review with reopened_at, takes it out of Done.
   const reopen = (s) => ({ ...s, files: [{ ...s.files[0], itemFile: { items: items.map((i) => (['A4', 'A7', 'A8'].includes(i.id) ? { ...i, lane: 'review', lane_at: '2026-10-23T11:12:00Z', reopened_at: '2026-10-23T11:12:00Z' } : i)) } }] });
   const state = (s, id) => (({ lane, waitsOn, closedAt, action, next }) => [lane, waitsOn, closedAt, action?.kind ?? null, next])(card(s, id));
@@ -1914,10 +1914,10 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   const b = buildBoard({ fromWaves: false, now: Date.parse(at(30)), files: [{ slug: 'w', itemFile: { internal: true, items } }] });
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
-  const { next: stagingNext, ...staging } = card('S1').orchestrator;
+  const { next: stagingNext, ...staging } = card('S1').waits[0];
   assert.deepEqual(staging, { kind: 'staging', since: at(1), picked: null });
   assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round; where its notes answer a split question Split as proposed, file the split instead$/);
-  assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').orchestrator], [false, true, null]);
+  assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
   assert.equal('starts' in pullOf(b.items), false);
   assert.equal(owesNext(items[0], []), false);
@@ -1953,21 +1953,21 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   for (const [kind, word, output] of [['grill', 'preheating', 'questions'], ['prototype', 'planning prototype', 'takes'], ['visual', 'planning visual', 'page']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.orchestrator, { kind: 'brief', since: at(5), picked: null, next: `Write the ${kind} brief: item brief w/A1 --kind ${kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), picked: null, next: `Write the ${kind} brief: item brief w/A1 --kind ${kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const finalOwed = one({ phase: 'discussing', briefs: [{ kind: 'visual', at: at(5), final: true }] });
-  assert.match(finalOwed.orchestrator.next, /^Write the visual brief: item brief w\/A1 --kind visual --final --file <draft\.md>/);
+  assert.match(finalOwed.waits[0].next, /^Write the visual brief: item brief w\/A1 --kind visual --final --file <draft\.md>/);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
-  assert.deepEqual([written.briefing, written.planning, written.orchestrator?.kind], [null, null, undefined]);
+  assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
   assert.deepEqual([drawing.planning, drawing.builder], ['generating visual', null]);
   for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
-    assert.deepEqual([it.orchestrator?.kind, it.orchestrator?.since], ['brief', at(5)], `${kind} in ${lane}`);
+    assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);
   }
   // A closed, split or folded card owes no brief, even one its record still carries.
-  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) assert.equal(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).orchestrator, null, `${kind} in done`);
+  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) assert.deepEqual(one({ lane: 'done', briefs: [{ kind, at: at(5) }] }).waits, [], `${kind} in done`);
 });
 
 test('a card-unbump after a card-bump unbumps the card, and a later bump bumps it again', () => {
@@ -2012,15 +2012,15 @@ test('a bumped ready card goes first in the pull but waits for a slot like any o
 
 // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
 test("the orchestrator's waits list bumped cards first across lanes, the earliest bump first, each carrying its bump", () => {
-  const wait = (key, lane, bumpedAt = null) => ({ key, ref: key, title: key, lane, bumpedAt, orchestrator: { kind: 'calls', since: '2026-11-06T10:00:00Z', picked: null, next: 'Verify' } });
-  const items = [wait('w/R1', 'review'), wait('w/P1', 'progress'), wait('w/P2', 'progress', '2026-11-06T09:30:00Z'), wait('w/T1', 'todo', '2026-11-06T09:00:00Z'), { key: 'w/X', orchestrator: null }];
+  const wait = (key, lane, bumpedAt = null) => ({ key, ref: key, title: key, lane, bumpedAt, waits: [{ kind: 'calls', since: '2026-11-06T10:00:00Z', picked: null, next: 'Verify' }] });
+  const items = [wait('w/R1', 'review'), wait('w/P1', 'progress'), wait('w/P2', 'progress', '2026-11-06T09:30:00Z'), wait('w/T1', 'todo', '2026-11-06T09:00:00Z'), { key: 'w/X', waits: [] }];
   const waits = orchestratorWaits({ items });
   assert.deepEqual(waits.map((w) => [w.key, w.bumpedAt]), [['w/T1', '2026-11-06T09:00:00Z'], ['w/P2', '2026-11-06T09:30:00Z'], ['w/P1', null], ['w/R1', null]]);
 });
 
 // docs/adr/2026-11-18-0200-the-orchestrators-waits-run-the-owners-words-then-new-todo-in-progress-in-review.md
 test("the orchestrator's waits run the owner's words, New, Todo, In Progress, In Review, oldest first, limbo last", () => {
-  const wait = (key, lane, kind, since) => ({ key, ref: key, title: key, lane, bumpedAt: null, orchestrator: { kind, since, picked: null, next: 'Do' } });
+  const wait = (key, lane, kind, since) => ({ key, ref: key, title: key, lane, bumpedAt: null, waits: [{ kind, since, picked: null, next: 'Do' }] });
   const items = [
     wait('w/R1', 'review', 'stale', '2026-11-06T08:00:00Z'),
     wait('w/L1', 'todo', 'limbo', '2026-11-06T07:00:00Z'),
@@ -2751,7 +2751,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const both = built({ items: [{ id: 'T1', title: 'Todo', phase: 'ready' }, { id: 'P1', title: 'Building', lane: 'progress' }], threads: { 'w/T1': refused['w/A1'] },
     agents: { P1: handed.A1 } });
   assert.deepEqual(orchestratorWaits(both).map((w) => w.key), ['w/T1', 'w/P1']);
-  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').orchestrator, { kind: 'calls', since: at, picked: null, next: orchestratorWaits(both)[1].next });
+  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, picked: null, next: orchestratorWaits(both)[1].next });
   assert.equal(both.items.find((i) => i.key === 'w/P1').waitFacts, undefined, 'the facts stay off the task');
 });
 
@@ -2765,7 +2765,7 @@ test("a card whose PR a rebase run fixes stays in In Review with the run's line,
   const card = running.items.find((i) => i.key === 'w/A1');
   assert.deepEqual([card.lane, card.waitsOn, card.builder.progress, card.next], ['review', 'builder', 'Rebasing onto main · resolving 2 files', null]);
   assert.equal(pullOf(running.items, { cap: 1 }).idle, false, 'the run keeps the board from idle');
-  assert.equal(card.orchestrator, null);
+  assert.deepEqual(card.waits, []);
   // A run gone silent past the stale limit waits on the orchestrator, the card still In Review.
   const silent = board({ pr: conflicting, now: Date.parse('2026-11-05T10:30:00Z'), item: { lane: 'progress', rebase_run: run }, agents: { A1: { main: rebasing } }, threads: { 'w/A1': [line] } });
   assert.deepEqual(orchestratorWaits(silent).filter((w) => w.key === 'w/A1').map((w) => [w.key, w.kind]), [['w/A1', 'stale']]);
@@ -2775,7 +2775,7 @@ test("a card whose PR a rebase run fixes stays in In Review with the run's line,
   const handed = { ...rebasing, done: '2026-11-05T10:20:00Z', handed_back: '2026-11-05T10:20:00Z', calls: [{ at: '2026-11-05T10:19:00Z', text: 'Rebase failed in 2 files · both sides rewrote the send bar' }] };
   const failed = board({ pr: conflicting, item: { lane: 'progress', next: "Verify the builder's judgment calls", rebase_run: run }, agents: { A1: { main: handed } } });
   const stuck = failed.items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([stuck.lane, stuck.waitsOn, stuck.rebaseFailed, stuck.orchestrator?.kind], ['review', 'checking', 'Rebase failed in 2 files · both sides rewrote the send bar', 'calls']);
+  assert.deepEqual([stuck.lane, stuck.waitsOn, stuck.rebaseFailed, stuck.waits[0]?.kind], ['review', 'checking', 'Rebase failed in 2 files · both sides rewrote the send bar', 'calls']);
   assert.deepEqual(orchestratorWaits(failed).filter((w) => w.kind !== 'limbo').map((w) => w.key), ['w/A1']);
   assert.equal(running.items.find((i) => i.key === 'w/A1').rebaseFailed, null);
 
@@ -3068,7 +3068,7 @@ test("a run gone silent reads stale and waits on the orchestrator; one the orche
   const it = card(stalled);
   assert.deepEqual([it.lane, it.stalled, it.waitsOn], ['progress', 'Crashed twice on the same test', 'builder']);
   assert.deepEqual(it.action, { kind: 'stalled', url: '#selectedCard=w%2FA1', label: 'stalled: Crashed twice on the same test' });
-  assert.equal(it.orchestrator, null);
+  assert.deepEqual(it.waits, []);
   assert.deepEqual(orchestratorWaits(stalled), []);
   assert.deepEqual(pullOf(stalled.items, { cap: 1 }).pulls, [], 'a stalled task In Progress keeps its slot');
   const [push] = ownerActions(stalled).filter((a) => a.tag === 'item-w/A1');
@@ -3079,7 +3079,7 @@ test("a run gone silent reads stale and waits on the orchestrator; one the orche
   const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
   const review = buildBoard({ now: Date.parse('2026-11-06T00:00:00Z'), topicItems: sent, prs: { 'o/r#7': { ...greenDraft, isDraft: false } }, files: [{ slug: 'w', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
     items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review', stalled: { reason: 'Ann left', at: '2026-11-05T00:00:00Z' } }] } }] });
-  assert.deepEqual([card(review).lane, card(review).stalled, card(review).action.kind, card(review).orchestrator], ['review', 'Ann left', 'stalled', null]);
+  assert.deepEqual([card(review).lane, card(review).stalled, card(review).action.kind, card(review).waits], ['review', 'Ann left', 'stalled', []]);
 });
 
 // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
@@ -3220,13 +3220,13 @@ test('a card lists every wait it has on the orchestrator, so one never hides ano
   // A brief owed past Todo waits beside a hand-back's calls, the brief first.
   const calls = built({ items: [{ id: 'A1', title: 'One', lane: 'progress', briefs: stray }], agents: handed });
   assert.deepEqual(kinds(calls), [['w/A1', 'brief', '2026-11-04T08:00:00Z'], ['w/A1', 'calls', at]]);
-  assert.equal(calls.items[0].orchestrator.kind, 'brief');
+  assert.equal(calls.items[0].waits[0].kind, 'brief');
   // An owner answer not acted on and the calls both wait, the answer first on the card.
   const q = { id: 'q1', topic: 'item:w/A1', question: 'Which?', asked_at: '2026-11-04T08:30:00Z' };
   const answer = { id: 'e1', ts: '2026-11-04T09:45:00Z', kind: 'owner-answer', data: { id: 'q1', note: 'this' }, reply: null };
   const both = built({ items: [{ id: 'A1', title: 'One', lane: 'progress' }], agents: handed, owner: { items: [q] }, events: [answer] });
   assert.deepEqual(kinds(both), [['w/A1', 'answer', '2026-11-04T09:45:00Z'], ['w/A1', 'calls', at]]);
-  assert.deepEqual([both.items[0].orchestrator.kind, both.items[0].moreWaits.map((w) => w.kind)], ['answer', ['calls']]);
+  assert.deepEqual([both.items[0].waits.map((w) => w.kind)], [['answer', 'calls']]);
   // In Todo the brief is owed, and a refusal beside it still lists.
   const refused = { 'w/A1': [{ ts: at, who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: no repo" }] };
   const todo = buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: refused, working: {},

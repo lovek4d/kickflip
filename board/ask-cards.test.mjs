@@ -25,9 +25,9 @@ test('a card an ask became reads New with its ask state until it is sorted, and 
   assert.equal(b.items.some((i) => i.kind === 'ask'), false);
   assert.equal(b.moved['ask:a1'], 'hub/T-1');
   // The intake wait is on the card, naming how to triage it, then investigate.
-  assert.equal(c.orchestrator.kind, 'intake');
-  assert.match(c.orchestrator.next, /item triage hub\/T-1 --title/);
-  assert.match(c.orchestrator.next, /reply hub\/T-1/);
+  assert.equal(c.waits[0].kind, 'intake');
+  assert.match(c.waits[0].next, /item triage hub\/T-1 --title/);
+  assert.match(c.waits[0].next, /reply hub\/T-1/);
   // Picked up, it reads working; sorted, it reads as a task.
   assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
   const sorted = card(built({ item: { phase: 'grilling' } }));

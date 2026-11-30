@@ -267,7 +267,7 @@ test('one function words every stop, and a stopped build reads it as its status,
   }).items[0];
   const stopped = card({ kind: 'claude', started, stopped: { run: 'build', at: stop } });
   assert.deepEqual([stopped.lane, stopped.builder.stopped, stopped.builder.alive, stopped.builder.stale, stopped.builder.silentSince], ['progress', 'build stopped by orchestrator', false, true, stop]);
-  assert.deepEqual([stopped.orchestrator.kind, stopped.orchestrator.since], ['stale', stop]);
+  assert.deepEqual([stopped.waits[0].kind, stopped.waits[0].since], ['stale', stop]);
   // A build started again after the stop reads as it runs.
   const restarted = card({ kind: 'claude', started: '2026-11-05T10:20:30.000Z', stopped: { run: 'build', at: stop } });
   assert.deepEqual([restarted.builder.stopped, restarted.builder.alive], [null, true]);

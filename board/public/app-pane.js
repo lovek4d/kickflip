@@ -51,7 +51,7 @@ BoardView.part((B) => {
     if (fault) return ['danger', fault];
     if (it.blocked) return ['notice', it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked'];
     if (it.builder?.pause?.paused) return ['quiet', 'Paused'];
-    if (it.waitsOn === 'checking' || (!it.builder && it.orchestrator)) return ['notice', 'Checking'];
+    if (it.waitsOn === 'checking' || (!it.builder && globalThis.BoardUI.shownWait(it))) return ['notice', 'Checking'];
     // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
     if (it.builder?.failed) return ['danger', it.builder.word];
     if (it.builder) return ['notice', it.builder.word || (it.builder.phase ? capital(it.builder.phase) : 'Starting')];

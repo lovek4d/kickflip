@@ -1733,7 +1733,7 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
   const blue = (it) => /<div class="line3 sub agent planner"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   for (const word of ['preheating', 'planning prototype', 'planning visual', 'generating visual']) {
-    assert.equal(blue({ planning: word, orchestrator: { kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' } }), word, 'before the wait on the orchestrator');
+    assert.equal(blue({ planning: word, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), word, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
@@ -1747,24 +1747,24 @@ test("a card idle on the orchestrator reads waiting for orchestrator with how lo
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
   const status = (it) => /<div class="line3 sub agent ([\w -]+)">(.*?)<\/div>/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
   const waiting = { kind: 'calls', since: minutes(14), picked: null, next: 'x' };
-  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', orchestrator: waiting }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
-  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', orchestrator: { ...waiting, picked: minutes(3) } }),
+  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [waiting] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
+  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [{ ...waiting, picked: minutes(3) }] }),
     ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>orchestrator review (3m)']);
   // The browser never reads the usage pause: the orchestrator's marks read the same under it.
   ui.usagePause = () => ({ state: 'paused' });
-  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', orchestrator: { ...waiting, picked: minutes(3) } }),
+  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [{ ...waiting, picked: minutes(3) }] }),
     ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>orchestrator review (3m)']);
   assert.doesNotMatch(ui.threadMessages([{ ts: '2020-01-01T10:00:00Z', who: 'love', kind: 'item-message', text: 'x', eventId: 'e1', state: 'working' }]), /paused/);
   ui.usagePause = null;
-  assert.deepEqual(status({ lane: 'todo', refusal: 'Couldn’t start', orchestrator: { ...waiting, kind: 'refused' } }), ['in-todo waiting-gray', 'waiting for orchestrator (14m)']);
+  assert.deepEqual(status({ lane: 'todo', refusal: 'Couldn’t start', waits: [{ ...waiting, kind: 'refused' }] }), ['in-todo waiting-gray', 'waiting for orchestrator (14m)']);
   // docs/adr/2026-11-05-0802-todo-has-no-queue.md: an Implement message's card waits like any other.
-  assert.deepEqual(status({ lane: 'progress', orchestrator: { ...waiting, kind: 'implement' } }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
+  assert.deepEqual(status({ lane: 'progress', waits: [{ ...waiting, kind: 'implement' }] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   // A running builder keeps its own line while its ask waits.
-  assert.deepEqual(status({ lane: 'progress', builder: { progress: 'Building · x', words: 'Building · x', phase: 'building', at: minutes(2) }, orchestrator: { ...waiting, kind: 'ask' } }),
+  assert.deepEqual(status({ lane: 'progress', builder: { progress: 'Building · x', words: 'Building · x', phase: 'building', at: minutes(2) }, waits: [{ ...waiting, kind: 'ask' }] }),
     ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Building · x (2m)']);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: a rebase run's hand-back, In
   // Review, reads its own failure line above the wait.
-  const failed = workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', orchestrator: waiting, rebaseFailed: 'Rebase failed in 2 files · <both sides>' });
+  const failed = workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', waits: [waiting], rebaseFailed: 'Rebase failed in 2 files · <both sides>' });
   assert.match(failed, /<div class="line3 sub">Rebase failed in 2 files · &lt;both sides&gt;<\/div><div class="line3 sub agent in-review waiting-gray">waiting for orchestrator \(14m\)<\/div>/);
 });
 
@@ -1773,12 +1773,12 @@ test('a card waiting on the orchestrator reads thinking, counting from when its 
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
   const html = (it) => workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'todo', ...it });
   const reply = { kind: 'reply', since: minutes(14), picked: minutes(3), next: 'x' };
-  assert.match(html({ orchestrator: reply, working: true, workingSince: minutes(3) }),
+  assert.match(html({ waits: [reply], working: true, workingSince: minutes(3) }),
     /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking… \(3m\)<\/span><\/div>/);
   // Not handed over yet: waiting for orchestrator, grey.
-  assert.match(html({ orchestrator: { ...reply, picked: null } }), /waiting-gray">waiting for orchestrator \(14m\)/);
+  assert.match(html({ waits: [{ ...reply, picked: null }] }), /waiting-gray">waiting for orchestrator \(14m\)/);
   // Handed over and written on, the wait still open: orchestrator review.
-  assert.match(html({ orchestrator: reply }), /orchestrator review \(3m\)/);
+  assert.match(html({ waits: [reply] }), /orchestrator review \(3m\)/);
   // A card with no wait reads thinking with its count too.
   assert.match(html({ working: true, workingSince: minutes(3) }), /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…">.*thinking… \(3m\)/);
 });
@@ -1790,7 +1790,7 @@ test("a run's line, dot and bar take its card's lane colour: grey in Todo, orang
   const rebase = { ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', builder: { progress: 'Rebasing onto main', words: 'Rebasing onto main', phase: null, at } };
   assert.equal(lineClass(rebase), 'in-review');
   assert.doesNotMatch(workLines(rebase), /phase-bars/);
-  assert.equal(lineClass({ lane: 'review', waitsOn: 'checking', orchestrator: { kind: 'calls', since: at, picked: at, next: 'x' } }), 'in-review');
+  assert.equal(lineClass({ lane: 'review', waitsOn: 'checking', waits: [{ kind: 'calls', since: at, picked: at, next: 'x' }] }), 'in-review');
 });
 
 test("a builder line shows the progress and its age, not who is building", () => {
@@ -2008,7 +2008,7 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.deepEqual(lines(workLines({ ...internal, waitsOn: 'checking', working: true, next: 'Verify it' })), ['INT-3 Five', 'Orchestrator review']);
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a verified card reads its land step, over
   // the orchestrator's wait: a hold in grey, a fault in red.
-  const landing = (step, words) => workLines({ ...internal, lane: 'progress', waitsOn: 'checking', land: { step, words }, orchestrator: { kind: 'checking', since: ago(5), picked: ago(4), next: 'x' } });
+  const landing = (step, words) => workLines({ ...internal, lane: 'progress', waitsOn: 'checking', land: { step, words }, waits: [{ kind: 'checking', since: ago(5), picked: ago(4), next: 'x' }] });
   assert.deepEqual(lines(landing('held', 'Landing held: host busy')).slice(0, 2), ['INT-3 Five', 'Landing held: host busy']);
   assert.match(landing('held', 'Landing held: host busy'), /class="line3 sub agent waiting-gray">Landing held/);
   assert.match(landing('fault', 'Lander exited twice without landing'), /class="line3 sub refused">Lander exited twice/);
