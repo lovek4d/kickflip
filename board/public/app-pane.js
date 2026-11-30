@@ -90,11 +90,13 @@ BoardView.part((B) => {
   }
 
   // When each row (block and card key) was first drawn, null before the first paint: rows there then don't wash.
+  // The paint a Show more tap causes counts as a first one: the rows it reveals appear at once.
   let firstDrawn = null;
+  let showingMore = false;
   function washed(rowKeys) {
-    const first = firstDrawn === null;
+    const first = firstDrawn === null || showingMore;
     const now = Date.now();
-    const next = new Map(rowKeys.map((k) => [k, first ? 0 : firstDrawn.get(k) ?? now]));
+    const next = new Map(rowKeys.map((k) => [k, firstDrawn?.get(k) ?? (first ? 0 : now)]));
     firstDrawn = next;
     return (k) => now - next.get(k) < WASH_MS;
   }
@@ -129,7 +131,7 @@ BoardView.part((B) => {
     const chip = ev.target.closest?.('[data-pane-show]');
     if (chip) { if (B.showsOnly(chip.dataset.paneShow)) B.clearFilter(); else B.showOnly([chip.dataset.paneShow]); return; }
     const landedMore = ev.target.closest?.('[data-glance-landed]');
-    if (landedMore) { landedShown = landedMore.dataset.glanceLanded === 'glance-show-more' ? landedShown + LANDED_SHOWN : LANDED_SHOWN; B.render(); return; }
+    if (landedMore) { landedShown = landedMore.dataset.glanceLanded === 'glance-show-more' ? landedShown + LANDED_SHOWN : LANDED_SHOWN; showingMore = true; B.render(); showingMore = false; return; }
     const lane = ev.target.closest?.('[data-glance-lane]');
     if (lane) { B.openLane(lane.dataset.glanceLane); return; }
     const open = ev.target.closest?.('[data-glance-open]');

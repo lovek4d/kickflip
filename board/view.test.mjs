@@ -7847,15 +7847,31 @@ test("Landed shows five, then a Show more row opening five more in place and Sho
   await wide.settle();
   assert.equal(landedRows().length, 12, 'ten cards, Show more, Show less');
   assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['Show more (2 more today)', 'Show less']);
+  assert.equal(wide.root.querySelectorAll('#boardPane .glance .fresh').length, 0, 'the rows Show more opens pop in with no wash');
   wide.view.B.render();
   await wide.settle();
   assert.equal(landedRows().length, 12, 'a repaint keeps the opened count');
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-more') });
   await wide.settle();
   assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['L7Work L7', 'Show less'], 'every landed card shows and Show more is gone');
+  assert.equal(wide.root.querySelectorAll('#boardPane .glance .fresh').length, 0);
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-less') });
   await wide.settle();
   assert.equal(landedRows().length, 6);
+  wide.view.unmount();
+});
+
+test("a card that lands after a Show more tap still washes in Landed", async () => {
+  const board = glanceBoard();
+  for (let i = 0; i < 8; i++) board.items.push(workCard(`L${i}`, { lane: 'done', sortAt: minsAgo(100 + i), phase: 'closed', commit: { sha: 'abc1234', url: null } }));
+  const wide = boardOnDom({ board, threads: {}, width: 1280 });
+  await wide.settle();
+  wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-more') });
+  await wide.settle();
+  const landed = board.items.map((it) => (it.key === 'w/P2' ? { ...it, lane: 'done', builder: null, sortAt: minsAgo(0), phase: 'closed', commit: { sha: 'def5678', url: null } } : it));
+  await wide.change({ board: { ...board, items: landed, version: 'v2' } });
+  const row = wide.root.querySelector('#boardPane .glance-landed [data-glance-open="w/P2"]');
+  assert.deepEqual([row.classList.contains('fresh'), wide.root.querySelectorAll('#boardPane .glance-landed .fresh').length], [true, 1]);
   wide.view.unmount();
 });
 
