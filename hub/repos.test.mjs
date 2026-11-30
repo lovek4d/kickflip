@@ -136,8 +136,8 @@ test('an unlisted public repo lists branches and prepares a verified clone with 
     assert.fail(`unexpected command ${command} ${argv.join(' ')}`);
   } });
   assert.deepEqual(await repos.branches('outside/public'), { defaultBranch: 'trunk', branches: ['trunk', 'release/next'] });
-  saveJSON(manifestFile, manifest);
-  const result = await changeBoardRepo('board', { github: 'outside/public', branch: 'release/next' }, { repos, event: async () => 'event' });
+  saveJSON(manifestFile, { sites: { board: { ...board, github: 'outside/public', owner: { repo: path.join(base, 'outside/public') } } } });
+  const result = await changeBoardRepo('board', { branch: 'release/next' }, { repos, event: async () => 'event' });
   assert.equal(result.repo, path.join(base, 'outside/public'));
   const request = await requestBoard({ name: 'Unlisted public', github: 'outside/public', branch: 'trunk', purpose: 'Public work' }, { repos, run: async () => ({ status: 1, stderr: 'test session' }) });
   assert.equal((await request.started).error, 'claude --bg failed (1): test session');
@@ -183,8 +183,9 @@ test('a repo on another git host is looked up, listed, cloned under .repos/<host
   assert.deepEqual((await get('https://gitlab.com/acme/private.git')), { status: 404, body: { error: 'fatal: Could not read from remote repository. Check git can reach gitlab.com: git ls-remote https://gitlab.com/acme/private.git.' } });
   assert.equal((await get('file:///srv/r.git')).status, 400);
   calls.length = 0;
-  saveJSON(manifestFile, manifest);
-  const changed = await changeBoardRepo('board', { remote: link, branch: 'dev' }, { repos, event: async () => 'event' });
+  const { github: _, ...onRemote } = board;
+  saveJSON(manifestFile, { sites: { board: { ...onRemote, remote: link, owner: { repo: clone } } } });
+  const changed = await changeBoardRepo('board', { branch: 'dev' }, { repos, event: async () => 'event' });
   assert.deepEqual(changed, { github: '', remote: link, branch: 'dev', repo: clone, id: 'event' });
   assert.deepEqual(calls[0], ['clone', '--progress', link, calls[0].at(-1)]);
   assert.ok(calls.some((argv) => argv.includes('+refs/heads/dev:refs/remotes/origin/dev')));
@@ -251,10 +252,11 @@ for (const kind of ['wrong-origin', 'empty-metadata', 'symlink-metadata', 'gitdi
       calls.push([command, argv]);
       return runRepo(command, argv);
     } });
-    saveJSON(manifestFile, manifest);
-    const settings = changeBoardRepo('board', { github: 'owner/project', branch: 'main' }, { repos });
+    const onProject = { sites: { board: { ...board, github: 'owner/project' } } };
+    saveJSON(manifestFile, onProject);
+    const settings = changeBoardRepo('board', { branch: 'main' }, { repos });
     await assert.rejects(settings, /clone path.*(?:repo|origin|metadata|work tree)/i);
-    assert.deepEqual(readManifest(), manifest);
+    assert.deepEqual(readManifest(), onProject);
     const request = await requestBoard({ name: `Bad ${kind}`, github: 'owner/project', branch: 'main', purpose: 'Project work' }, {
       repos, run: async () => { assert.fail('session must not start'); },
     });
@@ -286,8 +288,8 @@ for (const url of [origin, 'git@github.com:Owner/Project.git', 'ssh://git@github
       }
       return runRepo(command, argv);
     } });
-    saveJSON(manifestFile, manifest);
-    const changed = await changeBoardRepo('board', { github: 'Owner/Project', branch: 'release/next' }, { repos, event: async () => 'event' });
+    saveJSON(manifestFile, { sites: { board: { ...board, github: 'Owner/Project', owner: { repo: dest } } } });
+    const changed = await changeBoardRepo('board', { branch: 'release/next' }, { repos, event: async () => 'event' });
     assert.equal(changed.repo, dest);
     assert.equal(git(dest, 'rev-parse', 'refs/remotes/origin/release/next'), selected);
     assert.equal(git(dest, 'branch', '--show-current'), 'main');
@@ -295,7 +297,7 @@ for (const url of [origin, 'git@github.com:Owner/Project.git', 'ssh://git@github
     assert.equal(fetches.length, 1);
     assert.equal(git(dest, 'status', '--porcelain'), '');
     const saved = readManifest();
-    await assert.rejects(changeBoardRepo('board', { github: 'owner/project', branch: 'missing' }, { repos }), /missing/);
+    await assert.rejects(changeBoardRepo('board', { branch: 'missing' }, { repos }), /missing/);
     assert.deepEqual(readManifest(), saved);
     const request = await requestBoard({ name: 'Missing branch', github: 'owner/project', branch: 'missing', purpose: 'Project work' }, {
       repos, run: async () => { assert.fail('session must not start'); },

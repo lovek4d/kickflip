@@ -2688,54 +2688,44 @@ test('the repo sheet names gh auth login when signed out, retries authentication
   sheet.close();
 });
 
-test('pasted unlisted repos use the normal branch and save steps in New board and Change repo', async () => {
-  for (const current of [undefined, { github: 'owner/project', branch: 'main' }]) {
-    const page = repoPage();
-    const { win, doc } = page;
-    const urls = [], saved = [];
-    const repo = { ...repoList[0], github: 'outside/project', listed: false, private: false };
-    let finish;
-    win.fetch = async (url) => {
-      urls.push(url);
-      if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
-      if (url.startsWith('/_hub/repo?')) return new Promise((resolve) => { finish = () => resolve(repoResponse(repo)); });
-      assert.equal(url, '/_hub/branches?github=outside%2Fproject');
-      return repoResponse({ defaultBranch: 'canary', branches: ['canary', 'release'] });
-    };
-    win.BoardDialogs.repoSheet({ current, save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
-    await tick();
-    const sheet = doc.getElementById('newBoardSheet');
-    const form = sheet.querySelector('form');
-    assert.equal(sheet.querySelector('.nb-source > span').textContent, current ? 'Repo' : 'Source');
-    const input = sheet.querySelector('[name="source"]');
-    if (current) {
-      input.value = '~/dev/shop';
-      page.fire(form, 'input', { target: input });
-      assert.equal(sheet.querySelector('[data-source-line]').textContent, 'Paste the repo’s remote link. Local folders don’t work here.', 'Change repo takes no folder');
-      assert.equal(sheet.querySelector('[data-source-list]').textContent, '');
-    }
-    input.value = 'https://github.com/outside/project/tree/canary';
-    page.fire(form, 'input', { target: input });
-    assert.equal(sheet.querySelector('[data-source-line]').textContent, 'Checking the hub can reach outside/project…');
-    assert.equal(sheet.querySelector('[data-nb-reason]').textContent, 'Checking the source…');
-    finish();
-    await tick();
-    assert.equal(sheet.querySelector('[data-source-line]').textContent, `outside/projectGitHub repo · Public · not in your list · not cloned yet${current ? 'New implementers and GitHub links will use outside/project.' : 'Board clones outside/project into the shared clone home.'}`);
-    page.fire(form, 'click', { target: sheet.querySelector('[data-nb-next]') });
-    await tick();
-    assert.equal(sheet.querySelector('[name="branch"]').value, 'canary');
-    if (!current) {
-      assert.equal(sheet.querySelector('[type="submit"]').disabled, true, 'Start waits for a Description');
-      sheet.querySelector('[name="purpose"]').value = 'Outside work';
-      page.fire(form, 'input', { target: sheet.querySelector('[name="purpose"]') });
-    }
-    assert.equal(sheet.querySelector('[type="submit"]').disabled, false);
-    page.fire(form, 'submit');
-    await tick();
-    assert.deepEqual(saved, [current ? { github: 'outside/project', branch: 'canary' } : { github: 'outside/project', branch: 'canary', name: 'project', purpose: 'Outside work', tickets: { source: 'none' } }]);
-    assert.deepEqual(urls, ['/_hub/repos', '/_hub/repo?github=outside%2Fproject', '/_hub/branches?github=outside%2Fproject']);
-    assert.equal(doc.getElementById('newBoardSheet'), null);
-  }
+test('pasted unlisted repos use the normal branch and save steps in New board', async () => {
+  const page = repoPage();
+  const { win, doc } = page;
+  const urls = [], saved = [];
+  const repo = { ...repoList[0], github: 'outside/project', listed: false, private: false };
+  let finish;
+  win.fetch = async (url) => {
+    urls.push(url);
+    if (url === '/_hub/repos') return repoResponse({ signedIn: true, repos: repoList });
+    if (url.startsWith('/_hub/repo?')) return new Promise((resolve) => { finish = () => resolve(repoResponse(repo)); });
+    assert.equal(url, '/_hub/branches?github=outside%2Fproject');
+    return repoResponse({ defaultBranch: 'canary', branches: ['canary', 'release'] });
+  };
+  win.BoardDialogs.repoSheet({ save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
+  await tick();
+  const sheet = doc.getElementById('newBoardSheet');
+  const form = sheet.querySelector('form');
+  assert.equal(sheet.querySelector('.nb-source > span').textContent, 'Source');
+  const input = sheet.querySelector('[name="source"]');
+  input.value = 'https://github.com/outside/project/tree/canary';
+  page.fire(form, 'input', { target: input });
+  assert.equal(sheet.querySelector('[data-source-line]').textContent, 'Checking the hub can reach outside/project…');
+  assert.equal(sheet.querySelector('[data-nb-reason]').textContent, 'Checking the source…');
+  finish();
+  await tick();
+  assert.equal(sheet.querySelector('[data-source-line]').textContent, `outside/projectGitHub repo · Public · not in your list · not cloned yetBoard clones outside/project into the shared clone home.`);
+  page.fire(form, 'click', { target: sheet.querySelector('[data-nb-next]') });
+  await tick();
+  assert.equal(sheet.querySelector('[name="branch"]').value, 'canary');
+  assert.equal(sheet.querySelector('[type="submit"]').disabled, true, 'Start waits for a Description');
+  sheet.querySelector('[name="purpose"]').value = 'Outside work';
+  page.fire(form, 'input', { target: sheet.querySelector('[name="purpose"]') });
+  assert.equal(sheet.querySelector('[type="submit"]').disabled, false);
+  page.fire(form, 'submit');
+  await tick();
+  assert.deepEqual(saved, [{ github: 'outside/project', branch: 'canary', name: 'project', purpose: 'Outside work', tickets: { source: 'none' } }]);
+  assert.deepEqual(urls, ['/_hub/repos', '/_hub/repo?github=outside%2Fproject', '/_hub/branches?github=outside%2Fproject']);
+  assert.equal(doc.getElementById('newBoardSheet'), null);
 });
 
 test('repo links pick listed repos with no lookup, check other hosts on the hub, and a failed lookup turns the field red with why', async () => {
@@ -3208,15 +3198,15 @@ test("Board Settings' Tickets control loads Linear once it is the source and cre
   control.destroy();
 });
 
-test('Board Settings shows repo and branch, changes them as JSON and closes the repo sheet when unmounted', async () => {
+test('Board Settings shows the repo as text, changes only its branch as JSON and closes the branch sheet when unmounted', async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   const posts = [];
   let selected, closed = 0;
-  page.win.BoardDialogs.repoSheet = (options) => { selected = options; return () => { closed++; }; };
+  page.win.BoardDialogs.branchSheet = (options) => { selected = options; return () => { closed++; }; };
   page.win.fetch = async (url, options = {}) => {
     if (url === '/_hub/board-repo/orch') {
-      if (options.method === 'POST') { posts.push([url, { ...options.headers }, JSON.parse(options.body)]); return repoResponse({ ...JSON.parse(options.body), repo: '/new' }); }
+      if (options.method === 'POST') { posts.push([url, { ...options.headers }, JSON.parse(options.body)]); return repoResponse({ github: 'owner/project', ...JSON.parse(options.body), repo: '/clone' }); }
       return repoResponse({ github: 'owner/project', branch: 'main' });
     }
     return repoResponse({});
@@ -3226,13 +3216,34 @@ test('Board Settings shows repo and branch, changes them as JSON and closes the 
   await tick();
   assert.equal(root.querySelector('#boardRepoValue').textContent, 'owner/project · main');
   page.fire(root.querySelector('#boardRepo'), 'click');
-  assert.equal(selected.current.github, 'owner/project');
-  await selected.save({ github: 'org/tools', branch: 'develop' });
-  assert.deepEqual(posts, [['/_hub/board-repo/orch', { 'content-type': 'application/json' }, { github: 'org/tools', branch: 'develop' }]]);
-  assert.equal(root.querySelector('#boardRepoValue').textContent, 'org/tools · develop');
+  assert.equal(selected.repo.github, 'owner/project');
+  await selected.save({ branch: 'develop' });
+  assert.deepEqual(posts, [['/_hub/board-repo/orch', { 'content-type': 'application/json' }, { branch: 'develop' }]]);
+  assert.equal(root.querySelector('#boardRepoValue').textContent, 'owner/project · develop');
   assert.match(root.querySelector('#boardRepoStatus').textContent, /session has been told/);
   view.unmount();
   assert.equal(closed, 1);
+});
+
+test('the branch sheet lists the fixed repo’s branches, keeps Use branch off until another is picked, and posts only the branch', async () => {
+  const page = repoPage();
+  const { win, doc } = page;
+  const saved = [], urls = [];
+  win.fetch = async (url) => { urls.push(url); return repoResponse({ defaultBranch: 'main', branches: ['main', 'develop'] }); };
+  win.BoardDialogs.branchSheet({ repo: { github: 'owner/project', branch: 'develop' }, save: async (input) => saved.push(JSON.parse(JSON.stringify(input))) });
+  await tick();
+  const sheet = doc.getElementById('branchSheet');
+  const select = sheet.querySelector('[name="branch"]');
+  assert.deepEqual(urls, ['/_hub/branches?github=owner%2Fproject']);
+  assert.equal(select.value, 'develop');
+  assert.equal(sheet.querySelector('[type="submit"]').disabled, true);
+  select.value = 'main';
+  page.fire(sheet.querySelector('form'), 'change', { target: select });
+  assert.equal(sheet.querySelector('[type="submit"]').disabled, false);
+  page.fire(sheet.querySelector('form'), 'submit');
+  await tick();
+  assert.deepEqual(saved, [{ branch: 'main' }]);
+  assert.equal(doc.getElementById('branchSheet'), null);
 });
 
 test("Board Settings' repo row reads Local only, lands don't push, for a board with no remote", async () => {

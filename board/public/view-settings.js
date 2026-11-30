@@ -40,7 +40,7 @@
   <p class="muted small" id="boardDescriptionSource"></p>
   <p class="muted small" id="boardDescriptionStatus" role="status"></p>
   <h2>Repo</h2>
-  <button type="button" class="who repo-row" id="boardRepo" aria-haspopup="dialog" disabled><span id="boardRepoValue">Loading…</span><span class="muted small" id="boardRepoChange">Change ›</span></button>
+  <button type="button" class="who repo-row" id="boardRepo" aria-haspopup="dialog" disabled><span id="boardRepoValue">Loading…</span><span class="muted small" id="boardRepoChange">Change branch ›</span></button>
   <p class="muted small" id="boardRepoStatus"></p>
   <label class="who" for="buildTarget"><span><span>Build target</span>
     <span class="muted small sub" id="buildTargetSub">The hub runs <code>.kickflip/build</code> from each task’s branch and from main. Claude wrote it when it set up this board; if builds break, file a task.</span></span>
@@ -267,17 +267,16 @@
       tickets?.render();
       if (tickets) syncTickets();
       showRepo();
-      $('#boardRepo').disabled = false;
+      $('#boardRepo').disabled = Boolean(repo.local);
+      $('#boardRepoChange').hidden = Boolean(repo.local);
     }).catch(() => { $('#boardRepoValue').textContent = 'Could not load repo.'; });
     B.on($('#boardRepo'), 'click', () => {
-      closeRepo = BoardDialogs.repoSheet({ current: repo, async save(input) {
+      closeRepo = BoardDialogs.branchSheet({ repo, async save(input) {
         const r = await fetch(repoURL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
         const out = await r.json();
-        if (!r.ok) throw new Error(out.error || 'Could not save repo.');
+        if (!r.ok) throw new Error(out.error || 'Could not save branch.');
         repo = out;
         if (!B.alive()) return;
-        tickets?.render();
-        if (tickets) syncTickets();
         showRepo();
         loadBuildTargets();
         $('#boardRepoStatus').textContent = 'Saved. The board’s session has been told.';

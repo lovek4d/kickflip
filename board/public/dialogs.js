@@ -197,8 +197,8 @@
   function sourceField(root, { use, value = '', list, reload, request, signal, change = () => {} }) {
     const { esc } = BoardUI;
     let typed = value, status = 'empty', repo = null, place = null, gitInit = false, version = 0, timer;
-    const label = use === 'course' ? 'Learn from… <span class="nb-optional">Optional</span>' : use === 'change' ? 'Repo' : 'Source';
-    root.innerHTML = `<label class="nb-field nb-source"><span>${label}</span><input name="source" type="search" value="${esc(typed)}" placeholder="${use === 'change' ? 'Paste a link or owner/name' : 'Paste a link, owner/name or a path'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div data-source-line></div><div data-source-list></div>`;
+    const label = use === 'course' ? 'Learn from… <span class="nb-optional">Optional</span>' : 'Source';
+    root.innerHTML = `<label class="nb-field nb-source"><span>${label}</span><input name="source" type="search" value="${esc(typed)}" placeholder="Paste a link, owner/name or a path" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div data-source-line></div><div data-source-list></div>`;
     const input = root.querySelector('[name="source"]');
     const show = (line, rows = '') => {
       root.querySelector('[data-source-line]').innerHTML = line;
@@ -225,21 +225,20 @@
       const used = (by) => `Used by ${by.join(', ')}`;
       const remotes = (answer?.recent?.remotes || []).filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
       // Board can't anchor on another board's folder, so it suggests only the folders courses read.
-      const folders = use === 'change' ? [] : (answer?.recent?.folders || []).filter((f) => !(use === 'board' && f.board) && f.folder.toLowerCase().includes(q.toLowerCase()));
+      const folders = (answer?.recent?.folders || []).filter((f) => !(use === 'board' && f.board) && f.folder.toLowerCase().includes(q.toLowerCase()));
       return group('Your repos', own)
         + (remotes.length ? group('Other remotes', `<div class="nb-repo-list">${remotes.map((r) => pickRow(r.remote, r.name, used(r.by))).join('')}</div>`) : '')
-        + (use === 'change' ? '' : group('Folders on this Mac', `${folders.length ? `<div class="nb-repo-list">${folders.map((f) => pickRow(f.folder, f.folder, used(f.by))).join('')}</div>` : ''}<p class="nb-help">Or type a folder’s path, such as ~/dev/…</p>`));
+        + group('Folders on this Mac', `${folders.length ? `<div class="nb-repo-list">${folders.map((f) => pickRow(f.folder, f.folder, used(f.by))).join('')}</div>` : ''}<p class="nb-help">Or type a folder’s path, such as ~/dev/…</p>`);
     }
     const emptyLine = () => (use === 'course' ? '<p class="nb-help">A repo or folder for /teach to read. Lessons stay in the course’s pages folder; leave it empty to learn a topic.</p>'
-      : line('grey', use === 'change' ? 'No repo yet: pick one of yours, or paste a link.' : 'No source yet: pick a repo, a remote or a folder.'));
+      : line('grey', 'No source yet: pick a repo, a remote or a folder.'));
     function chosen(r) {
       repo = r;
       const name = nameOf(r);
       const where = r.cloned ? `cloned${r.shared.length ? ` · shared with ${r.shared.map((b) => b.title).join(', ')}` : ''}` : 'not cloned yet';
       const note = `${access(r)}${r.listed === false ? ' · not in your list' : ''} · ${where}`;
       const meaning = use === 'course' ? `/teach reads ${name} (cloned into the shared clone home to be read); lessons stay in the course’s pages folder.`
-        : use === 'change' ? `New implementers and GitHub links will use ${name}.`
-          : r.cloned ? `Board works on ${name}: already cloned in the shared clone home.` : `Board clones ${name} into the shared clone home.`;
+        : r.cloned ? `Board works on ${name}: already cloned in the shared clone home.` : `Board clones ${name} into the shared clone home.`;
       set('ok');
       show(okLine(name, r.remote ? 'Git remote' : 'GitHub repo', note, meaning));
     }
@@ -295,7 +294,6 @@
       const q = text.trim();
       if (!q) { set('empty'); show(emptyLine(), suggestions('')); return; }
       if (/^(?:file:|[/~]|\.\.?\/)/i.test(q)) {
-        if (use === 'change') { set('bad'); show(bad('Paste the repo’s remote link. Local folders don’t work here.')); return; }
         lookFolder(q, mine, now ? 0 : 250);
         return;
       }
@@ -340,12 +338,12 @@
       destroy() { ++version; clearTimeout(timer); },
     };
   }
-  // New (no current) opens on a Board | Course switch when course is given: Board's step 1 is the one source field and
+  // New opens on a Board | Course switch when course is given: Board's step 1 is the one source field and
   // its step 2 the board's details, posted through save; Course takes a name, what to learn and an optional source, posted
-  // through course (docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md). With current it is Change repo.
+  // through course (docs/adr/2026-11-18-0600-new-starts-a-board-or-a-teach-course.md).
   // A folder is a board worked in place (docs/adr/2026-11-18-0724-a-new-board-can-anchor-on-a-folder-on-this-mac.md).
   // A disabled Next or Start says why above the buttons.
-  function repoSheet({ current, save, course, onClose = () => {} }) {
+  function repoSheet({ save, course, onClose = () => {} }) {
     if (document.getElementById('newBoardSheet')) return () => {};
     const previous = document.activeElement;
     const el = document.createElement('dialog');
@@ -359,7 +357,7 @@
     let tickets, field = null, list = null;
     let selected, edited = false, sending = false, closed = false, generation = 0, linear;
     const controller = new AbortController();
-    el.innerHTML = `<form class="nb-form"><div class="sheet-head"><h2 id="newBoardTitle" tabindex="-1" autofocus>${current ? 'Change repo' : 'New'}</h2><button type="button" data-cancel-new aria-label="Close sheet">✕</button></div>${course && !current ? '<div class="segments nb-kind" role="group" aria-label="What to make"><button type="button" data-nb-kind="board" aria-pressed="true">Board</button><button type="button" data-nb-kind="course" aria-pressed="false">Course</button></div>' : ''}<div class="nb-body" data-repo-content></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><p class="nb-reason" data-nb-reason hidden></p><div class="nb-actions"><button type="button" data-cancel-new>Cancel</button><button type="button" class="primary" data-nb-next hidden disabled>Next</button><button type="submit" class="primary" hidden disabled>${current ? 'Use repo' : 'Start'}</button></div></div></form>`;
+    el.innerHTML = `<form class="nb-form"><div class="sheet-head"><h2 id="newBoardTitle" tabindex="-1" autofocus>New</h2><button type="button" data-cancel-new aria-label="Close sheet">✕</button></div>${course ? '<div class="segments nb-kind" role="group" aria-label="What to make"><button type="button" data-nb-kind="board" aria-pressed="true">Board</button><button type="button" data-nb-kind="course" aria-pressed="false">Course</button></div>' : ''}<div class="nb-body" data-repo-content></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><p class="nb-reason" data-nb-reason hidden></p><div class="nb-actions"><button type="button" data-cancel-new>Cancel</button><button type="button" class="primary" data-nb-next hidden disabled>Next</button><button type="submit" class="primary" hidden disabled>Start</button></div></div></form>`;
     const content = el.querySelector('[data-repo-content]');
     const form = el.querySelector('form');
     const start = el.querySelector('[type="submit"]');
@@ -391,10 +389,10 @@
       if (field) {
         const s = field.state();
         next.disabled = s.status !== 'ok';
-        say(!next.disabled ? '' : SOURCE_WHY[s.status] || (current ? 'Choose a repo to continue.' : 'Choose a repo, a remote or a folder to continue.'));
+        say(!next.disabled ? '' : SOURCE_WHY[s.status] || 'Choose a repo, a remote or a folder to continue.');
         return;
       }
-      start.disabled = sending || !(draft.github || draft.remote || draft.folder) || !draft.branch || (!current && (!draft.name.trim() || !draft.purpose.trim() || !tickets?.valid()));
+      start.disabled = sending || !(draft.github || draft.remote || draft.folder) || !draft.branch || !draft.name.trim() || !draft.purpose.trim() || !tickets?.valid();
       say(sending || !start.disabled ? '' : !draft.branch ? 'Waiting for the branch list.' : !draft.name.trim() ? 'Name the board to start.'
         : !draft.purpose.trim() ? 'Add a description to start.' : 'Finish Tickets to start.');
     }
@@ -435,14 +433,14 @@
     // Step 1: the source field, then Next.
     function picker() {
       leave();
-      content.innerHTML = `<p class="nb-next nb-step">${current ? 'Choose a repo' : 'Step 1 of 2 · Choose a source'}</p><div data-source></div>`;
+      content.innerHTML = `<p class="nb-next nb-step">Step 1 of 2 · Choose a source</p><div data-source></div>`;
       start.hidden = true;
       next.hidden = false;
-      field = mountField(content.querySelector('[data-source]'), current ? 'change' : 'board', boardTyped);
+      field = mountField(content.querySelector('[data-source]'), 'board', boardTyped);
       sync();
     }
     const back = () => `<button type="button" class="nb-back" data-back-repos>‹ Back</button>`;
-    const stepTwo = (title) => `<p class="nb-next nb-step">${current ? title : `Step 2 of 2 · ${title}`}</p>`;
+    const stepTwo = (title) => `<p class="nb-next nb-step">Step 2 of 2 · ${title}</p>`;
     const dotLine = (colour, text) => BoardUI.iconText('dot', colour, text);
     const foundLine = (found) => (found.github ? dotLine('green', `Git repo · github.com/${found.github} · ${found.branch}`)
       : found.remote ? dotLine('green', `Git repo · ${found.remote} · ${found.branch}`)
@@ -481,14 +479,14 @@
       if (!edited) draft.name = nameOf(repo).split('/').at(-1);
       next.hidden = true;
       const shared = repo.shared.map((b) => b.title).join(', ');
-      content.innerHTML = `${back()}${stepTwo(current ? 'Repo details' : 'Board details')}<div class="nb-selected"><strong>${esc(nameOf(repo))}</strong><span class="nb-help">${esc(access(repo))}</span><p>${repo.cloned ? shared ? `Shared with ${esc(shared)}` : 'Already cloned' : 'Clones to'}<code class="nb-clone">${esc(repo.clone)}</code></p></div><label class="nb-field"><span>Default branch for this board</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help" data-branch-help></span></label><p class="nb-next">Each board’s implementers work in separate worktrees off this clone. Sharing the clone doesn’t share their working files.</p>${current ? '<p class="nb-next">New implementers and GitHub links will use the selected repo.</p>' : `${detailFields()}<p class="nb-next">The hub ${repo.cloned ? 'reuses the clone' : 'clones the repo'} and starts your board. You can keep using your other boards.</p>`}`;
-      if (!current) mountTickets();
+      content.innerHTML = `${back()}${stepTwo('Board details')}<div class="nb-selected"><strong>${esc(nameOf(repo))}</strong><span class="nb-help">${esc(access(repo))}</span><p>${repo.cloned ? shared ? `Shared with ${esc(shared)}` : 'Already cloned' : 'Clones to'}<code class="nb-clone">${esc(repo.clone)}</code></p></div><label class="nb-field"><span>Default branch for this board</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help" data-branch-help></span></label><p class="nb-next">Each board’s implementers work in separate worktrees off this clone. Sharing the clone doesn’t share their working files.</p>${detailFields()}<p class="nb-next">The hub ${repo.cloned ? 'reuses the clone' : 'clones the repo'} and starts your board. You can keep using your other boards.</p>`;
+      mountTickets();
       start.hidden = false;
       sync();
       try {
         const d = await request(`/_hub/branches?${draft.remote ? 'remote' : 'github'}=${encodeURIComponent(id)}`);
         if (closed || generation !== version) return;
-        draft.branch = (current?.github || current?.remote) === id && d.branches.includes(current.branch) ? current.branch : d.defaultBranch;
+        draft.branch = d.defaultBranch;
         if (!d.branches.includes(draft.branch)) draft.branch = d.branches[0] || '';
         named('branch').innerHTML = d.branches.map((b) => `<option value="${esc(b)}"${b === draft.branch ? ' selected' : ''}>${esc(b)}${b === d.defaultBranch ? ' (repo default)' : ''}</option>`).join('');
         named('branch').value = draft.branch;
@@ -544,8 +542,8 @@
           return;
         }
         const repo = draft.folder ? { folder: draft.folder, ...(place.git ? {} : { git_init: true }) } : draft.remote ? { remote: draft.remote } : { github: draft.github };
-        // Start, or Use repo, waits (ui.js waitOn) until the hub answers; a new board's own start then shows in the sidebar.
-        await BoardUI.waitOn(start, save(current ? { ...repo, branch: draft.branch } : { name: draft.name.trim(), purpose: draft.purpose.trim(), ...repo, branch: draft.branch, tickets: tickets.read() }, selected));
+        // Start waits (ui.js waitOn) until the hub answers; a new board's own start then shows in the sidebar.
+        await BoardUI.waitOn(start, save({ name: draft.name.trim(), purpose: draft.purpose.trim(), ...repo, branch: draft.branch, tickets: tickets.read() }, selected));
         sending = false;
         el.close();
       } catch (e) { sending = false; fail(e); sync(); }
@@ -569,6 +567,65 @@
     el.querySelector('h2').focus({ preventScroll: true });
     picker();
     loadRepos();
+    return () => { sending = false; el.close(); };
+  }
+  // A board's branch: a sheet with the branch picker for the board's fixed repo (repo is its settings' repoURL answer),
+  // stacked over settings, saved through save({branch})
+  // (docs/adr/2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md).
+  function branchSheet({ repo, save, onClose = () => {} }) {
+    const previous = document.activeElement;
+    const { esc } = BoardUI;
+    const el = document.createElement('dialog');
+    el.setAttribute('id', 'branchSheet');
+    el.setAttribute('class', 'sheet');
+    el.setAttribute('aria-labelledby', 'branchSheetTitle');
+    el.innerHTML = `<form class="nb-form"><div class="sheet-head"><h2 id="branchSheetTitle" tabindex="-1" autofocus>Change branch</h2><button type="button" data-cancel-branch aria-label="Close sheet">✕</button></div><div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New implementers branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`;
+    const select = el.querySelector('select');
+    const use = el.querySelector('[type="submit"]');
+    const error = el.querySelector('[role="alert"]');
+    const controller = new AbortController();
+    let sending = false, closed = false;
+    const done = () => { if (!sending) el.close(); };
+    el.addEventListener('click', (e) => { if (e.target.closest('[data-cancel-branch]') || BoardUI.onBackdrop(e, el)) done(); });
+    const form = el.querySelector('form');
+    form.addEventListener('change', (e) => { if (e.target === select) use.disabled = select.value === repo.branch; });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (sending || use.disabled) return;
+      sending = true;
+      use.disabled = true;
+      error.hidden = true;
+      try {
+        await BoardUI.waitOn(use, save({ branch: select.value }));
+        sending = false;
+        el.close();
+      } catch (e) { sending = false; use.disabled = false; error.textContent = e.message; error.hidden = false; }
+    });
+    el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
+    el.addEventListener('close', () => {
+      if (closed) return;
+      closed = true;
+      controller.abort();
+      stopFitting();
+      el.remove();
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      onClose();
+    });
+    document.body.appendChild(el);
+    const stopFitting = fitSheet(el);
+    BoardUI.swipeToDismiss(el);
+    el.showModal();
+    el.querySelector('h2').focus({ preventScroll: true });
+    fetch(`/_hub/branches?${repo.remote ? 'remote' : 'github'}=${encodeURIComponent(repo.github || repo.remote)}`, { signal: controller.signal })
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load branches. Try again.'); return d; })
+      .then((d) => {
+        if (closed) return;
+        const branches = d.branches.includes(repo.branch) ? d.branches : [repo.branch, ...d.branches];
+        select.innerHTML = branches.map((b) => `<option value="${esc(b)}"${b === repo.branch ? ' selected' : ''}>${esc(b)}${b === d.defaultBranch ? ' (repo default)' : ''}</option>`).join('');
+        select.value = repo.branch;
+        select.disabled = false;
+      })
+      .catch((e) => { if (!closed) { error.textContent = e.message; error.hidden = false; } });
     return () => { sending = false; el.close(); };
   }
   const confirm = (message, { signal } = {}) => Promise.resolve(!signal?.aborted && window.confirm(message));
@@ -601,5 +658,5 @@
       el.querySelector('[data-choose]')?.focus({ preventScroll: true });
     });
   }
-  globalThis.BoardDialogs = { confirm, notice, choose, fitSheet, focusField, repoSheet, ticketsControl };
+  globalThis.BoardDialogs = { confirm, notice, choose, fitSheet, focusField, repoSheet, branchSheet, ticketsControl };
 })();

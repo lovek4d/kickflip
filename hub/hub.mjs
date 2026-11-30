@@ -40,8 +40,8 @@
 //   /_hub/folder     GET ?path=<folder> what New board finds there: {folder, path, git, github?, remote?, branch,
 //                     branches}, or {error} when it can't be a board's repo (folders.mjs folderInfo); with &read=1
 //                     what New course finds: {folder, path, git}, or {error} (folders.mjs readableFolder)
-//   /_hub/board-repo/<route> GET repo and branch; POST {github | remote, branch} prepares the clone and sends
-//                     repo-changed (board-repo.mjs); the hub board's GET names kickflip's clone and its POST is refused
+//   /_hub/board-repo/<route> GET repo and branch; POST {branch} fetches it in the board's clone and sends
+//                     repo-changed (board-repo.mjs); a repo field, and a board on a folder, are refused
 //   /_hub/new-board  POST {name, github | remote, branch, purpose, tickets} → {route}: a starting reservation, then the board's session starts
 //                     without holding the response; DELETE /_hub/new-board/<route> dismisses a start that failed
 //                     or timed out, and POST /_hub/new-board/<route>/retry (application/json) starts it again → {route}

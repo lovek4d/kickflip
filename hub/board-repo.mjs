@@ -1,8 +1,6 @@
 import { readManifest, withManifestLock, writeManifest, isBoardSite, listBoards, appendEvent, buildsLocally } from './boards.mjs';
 import { routeRecord } from './routes.mjs';
 import { repoService, validateBranch, runRepo, githubFromOrigin, defaultBranch } from './repos.mjs';
-import { repoInput } from './new-board.mjs';
-import { boardConfig } from '../board/files.mjs';
 import { storedPath } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 
@@ -22,28 +20,24 @@ export function boardRepo(route, manifest = readManifest()) {
 // branch. source is boardRepo's answer.
 export const mainRefOf = (source) => (source.local ? `refs/heads/${source.branch || 'main'}` : `refs/remotes/origin/${source.branch || 'main'}`);
 
+// A board's repo is fixed when it is made (docs/adr/2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md):
+// input is {branch}, which the board's clone fetches. A board on a folder builds from the folder's own branch.
 export async function changeBoardRepo(route, input, { repos = repoService(), event = appendEvent } = {}) {
-  boardRepo(route);
-  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((k) => !['github', 'remote', 'branch'].includes(k))) refuse('Send only github or remote, and branch.');
-  const { github = '', remote } = repoInput(input);
+  const was = boardRepo(route);
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some((k) => k !== 'branch')) refuse('A board’s repo is fixed. Send only branch, or make a new board for another repo.');
+  if (was.local) refuse('This board builds from a folder on this Mac, so its branch is the folder’s own.', 409);
   const branch = validateBranch(input.branch);
-  const dir = routeRecord(readManifest().sites, route).dir;
-  if (remote && (await boardConfig(dir)).tickets?.source === 'github') refuse('This board files its tasks as GitHub issues. Switch Tickets to None or Linear first.', 409);
-  const repo = storedPath(await repos.ensure(github || remote, branch));
+  await repos.ensure(was.github || was.remote, branch);
   return withManifestLock(async () => {
     const manifest = readManifest();
     const previous = boardRepo(route, manifest);
     const site = routeRecord(manifest.sites, route);
-    Object.assign(site, { github, remote, branch, updated: new Date().toISOString() });
-    delete site.local;
-    if (!github) delete site.github;
-    if (!remote) delete site.remote;
-    site.owner = { ...site.owner, repo };
+    Object.assign(site, { branch, updated: new Date().toISOString() });
     await writeManifest(manifest);
     const board = listBoards(manifest).find((b) => b.route === route);
-    const now = { github, ...(remote ? { remote } : {}), branch, repo };
+    const now = { branch, repo: previous.repo };
     const id = await event(board, 'repo-changed', { ...now, previous });
-    return { ...now, id };
+    return { ...previous, branch, id };
   });
 }
 

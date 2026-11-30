@@ -868,7 +868,7 @@ test("New board validates through HTTP, reports a failed clone and preserves rep
       assert.match(refused.headers.get('content-type'), /^text\/plain/);
     }
     for (const headers of [{ ...sameOrigin, origin: 'https://evil.example' }, { ...sameOrigin, 'content-type': 'text/plain' }]) {
-      const refused = await fetch(`${base}/_hub/board-repo/orch`, { method: 'POST', headers, body: JSON.stringify({ github: request.github, branch: 'main' }) });
+      const refused = await fetch(`${base}/_hub/board-repo/orch`, { method: 'POST', headers, body: JSON.stringify({ branch: 'main' }) });
       assert.equal(refused.status, 403);
     }
     assert.equal(read(manifestFile).starting['backend-audit'], undefined);

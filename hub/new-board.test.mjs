@@ -510,7 +510,7 @@ test("origin migration runs once, the hub board's included, preserves configured
   assert.equal(githubFromOrigin('https://evilgithub.com/o/r.git'), null);
 });
 
-test('Settings clone changes update repo, branch and session folder and notify the board through an event', async () => {
+test('a branch change fetches the branch in the board’s clone and tells the board; a repo change, a missing board and a board on a folder are refused', async () => {
   saveJSON(manifestFile, { sites: { settings: { ...board, github: 'old/repo', branch: 'main', owner: { session: 's1', repo: '/old' } },
     hub: { ...board, hub: true, owner: { session: 's2', repo: '/session' } } } });
   const events = [];
@@ -518,16 +518,24 @@ test('Settings clone changes update repo, branch and session folder and notify t
   // The hub board works on its session's folder like any local board (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md).
   assert.deepEqual(boardRepo('hub'), { github: '', branch: '', repo: '/session', local: true, hub: true });
   assert.equal(listBoards().find((b) => b.route === 'hub').github, undefined);
-  const out = await changeBoardRepo('settings', { github: 'owner/settings', branch: 'develop' }, { repos, event });
-  assert.deepEqual(out, { github: 'owner/settings', branch: 'develop', repo: path.join(base, 'owner/settings'), id: 'e1' });
+  const ensured = [];
+  const fetching = { ensure: async (repo, branch) => { ensured.push([repo, branch]); return '/old'; } };
+  const out = await changeBoardRepo('settings', { branch: 'develop' }, { repos: fetching, event });
+  assert.deepEqual(out, { github: 'old/repo', branch: 'develop', repo: '/old', id: 'e1' });
+  assert.deepEqual(ensured, [['old/repo', 'develop']]);
   assert.equal(readManifest().sites.settings.owner.session, 's1');
-  assert.deepEqual(boardRepo('settings'), { github: out.github, branch: out.branch, repo: out.repo });
-  assert.deepEqual(events, [['settings', 'repo-changed', { github: out.github, branch: out.branch, repo: out.repo, previous: { github: 'old/repo', branch: 'main', repo: '/old' } }]]);
-  const before = cloneCalls.length;
-  await changeBoardRepo('settings', { github: 'owner/settings', branch: 'main' }, { repos, event });
-  assert.equal(cloneCalls.length, before);
-  await assert.rejects(changeBoardRepo('settings', { github: '../escape', branch: 'main' }, { repos, event }), { status: 400 });
-  await assert.rejects(changeBoardRepo('missing', { github: 'owner/project', branch: 'main' }, { repos, event }), { status: 404 });
+  assert.deepEqual(boardRepo('settings'), { github: 'old/repo', branch: 'develop', repo: '/old' });
+  assert.deepEqual(events, [['settings', 'repo-changed', { branch: 'develop', repo: '/old', previous: { github: 'old/repo', branch: 'main', repo: '/old' } }]]);
+  const manifest = readManifest();
+  for (const input of [{ github: 'owner/other', branch: 'main' }, { remote: 'https://gitlab.com/o/r', branch: 'main' }, { branch: 'main', extra: 1 }, null, []]) {
+    await assert.rejects(changeBoardRepo('settings', input, { repos: fetching, event }), { status: 400 });
+  }
+  await assert.rejects(changeBoardRepo('settings', { branch: '../escape' }, { repos: fetching, event }), { status: 400 });
+  await assert.rejects(changeBoardRepo('hub', { branch: 'main' }, { repos: fetching, event }), { status: 409 });
+  await assert.rejects(changeBoardRepo('missing', { branch: 'main' }, { repos: fetching, event }), { status: 404 });
+  assert.deepEqual(readManifest(), manifest);
+  assert.equal(ensured.length, 1);
+  assert.equal(events.length, 1);
 });
 
 // docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
@@ -614,13 +622,13 @@ test('a New board on another git host reserves remote and no github, refuses Git
   assert.deepEqual(links.map((l) => l.link), ['events', 'wakes', 'slack']);
 });
 
-test('a failed Settings clone keeps the prior manifest entry and emits no event', async () => {
+test('a failed branch fetch keeps the prior manifest entry and emits no event', async () => {
   const manifest = { sites: { settings: { ...board, github: 'old/repo', branch: 'main', owner: { repo: '/old' } } } };
   saveJSON(manifestFile, manifest);
   let events = 0;
-  const repos = repoService({ base, run: async () => ({ status: 1, stderr: 'No access to https://x-access-token:secret@github.com/owner/denied.git' }) });
-  await assert.rejects(changeBoardRepo('settings', { github: 'owner/denied', branch: 'main' }, { repos, event: async () => { events++; } }),
-    (e) => e.message === 'No access to https://github.com/owner/denied.git');
+  const repos = repoService({ base, run: async () => ({ status: 1, stderr: 'No access to https://x-access-token:secret@github.com/old/repo.git' }) });
+  await assert.rejects(changeBoardRepo('settings', { branch: 'main' }, { repos, event: async () => { events++; } }),
+    (e) => e.message === 'No access to https://github.com/old/repo.git');
   assert.deepEqual(readManifest(), manifest);
   assert.equal(events, 0);
 });

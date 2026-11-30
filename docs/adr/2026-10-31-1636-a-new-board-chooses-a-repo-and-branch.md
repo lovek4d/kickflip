@@ -1,8 +1,10 @@
 ---
-status: superseded in part by 2026-11-01-1307-a-pasted-github-link-picks-any-reachable-repo, 2026-11-01-1348-a-board-has-one-ticket-source and 2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board
+status: superseded in part by 2026-11-01-1307-a-pasted-github-link-picks-any-reachable-repo, 2026-11-01-1348-a-board-has-one-ticket-source and 2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board and 2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes
 ---
 
 # A new board chooses a repo and branch
+
+Superseded in part by [a board's repo is fixed; only its branch changes](2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md): Board Settings changes only the branch, and no sheet changes a board's repo.
 
 Superseded in part by [kickflip join adds the current repository as a board](2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): a board without `github` or a plain git remote, and a board `kickflip join` made, build from their own folder's local `main`, never the kickflip clone's.
 
