@@ -60,7 +60,7 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
       const base = source.branch || 'main';
       const run = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => ({ sha: git(dir, 'rev-parse', '--short', 'HEAD').out, tests: await runTests(dir, board) }));
       if (run.tests.ok) { runs.push({ route: board.route, ok: true }); continue; }
-      const eventId = await appendEvent(board, 'ask', { text: failureText(base, run.sha, run.tests) });
+      const eventId = await appendEvent(board, 'ask', { text: failureText(base, run.sha, run.tests), asked: { by: 'nightly' } });
       runs.push({ route: board.route, ok: false, href: cardHref(board.route, eventId) });
     } catch (e) {
       runs.push({ route: board.route, ok: false, error: e.message });

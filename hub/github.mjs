@@ -289,7 +289,7 @@ const WORDS = 120;
 function queued(e, { who, link, p }) {
   const said = (e.body || '').replace(/\s+/g, ' ').trim();
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
-  return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}) };
+  return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}) };
 }
 
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one

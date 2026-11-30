@@ -1224,9 +1224,9 @@ function handedLine(e) {
 // its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
 // A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}.
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
-const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : `${asked.ref}'s ${asked.by}`);
+const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : `${asked.ref}'s ${asked.by}`);
 // Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
-export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : askerOf(asked));
+export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : askerOf(asked));
 export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
 // The task an orchestrator-filed ask came from: the one --from named, else its first related unless it has a parent,
 // whose Created ticket and Created from lines already tell it. The card's own line reads Filed from it and the other's
@@ -1252,7 +1252,7 @@ function askedLine(e, cards) {
   }
   // A schedule's fire links its last fire's task.
   const from = asked.by === 'schedule' ? e.data.links?.related?.[0] : null;
-  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : 'Filed by the orchestrator' }) };
+  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : 'Filed by the orchestrator' }) };
   return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
 }
 // An ask the orchestrator filed names who asked.

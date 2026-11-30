@@ -98,6 +98,10 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
   assert.deepEqual([named.text, named.words, named.card], ['Filed from #1193', 'Filed from', 'w/T-2']);
   const builder = threadOf('w/T-9', { events: [at('a6', { by: 'builder', key: 'w/T-4', ref: 'T-4' })], fromAsk: 'a6', cards: new Map([['w/T-4', { ref: '#77' }]]) })[0];
   assert.deepEqual([builder.text, builder.words, builder.after], ["From #77's builder", 'From', "'s builder"]);
+  assert.deepEqual(view(at('a7', { by: 'nightly' })), [
+    ['claude', 'asked-from', 'Filed by the nightly suite', null, undefined, 'blue'],
+    ['claude', undefined, 'Cache the config', undefined, 'Nightly suite', undefined],
+  ], "the nightly suite's failure is not the owner's");
   assert.deepEqual(view(at('a3', undefined)), [['love', undefined, 'Cache the config', undefined, undefined, undefined]], "the owner's own ask stays theirs");
 });
 

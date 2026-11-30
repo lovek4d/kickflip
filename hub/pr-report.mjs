@@ -17,6 +17,9 @@ async function gh(args, { env, account } = {}) {
 
 // Every GitHub post Claude writes ends with the signature, then the marker reportOf reads as Claude's own.
 export const CLAUDE_MARK = '<!-- claude-bridge -->';
+// Words posted to GitHub as Claude end with the signature and the hidden marker, so the PR poll never reads them as the
+// owner's: they go out through the owner's gh login.
+export const signed = (words) => `${words}\n${githubSignOffLine()}\n\n${CLAUDE_MARK}`;
 
 // gh as login when given (its token from gh's own store, read each time since it can be rotated), else as gh's active
 // account. → {env, account} for gh
@@ -47,7 +50,7 @@ export async function prSize({ repo, pr, login }) {
 export async function postToPR({ repo, pr, replyTo, words, login }) {
   const as = await asLogin(login);
   const endpoint = replyTo === undefined ? `repos/${repo}/issues/${pr}/comments` : `repos/${repo}/pulls/${pr}/comments/${replyTo}/replies`;
-  try { return (await gh(['api', endpoint, '-f', `body=${words}\n${githubSignOffLine()}\n\n${CLAUDE_MARK}`], as)).html_url; }
+  try { return (await gh(['api', endpoint, '-f', `body=${signed(words)}`], as)).html_url; }
   catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
 }
 

@@ -80,6 +80,7 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   const [filed] = asks(sites.beta.dir);
   assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: 2 of 12 tests failed\./);
   assert.match(filed.data.text, /a > breaks/);
+  assert.deepEqual(filed.data.asked, { by: 'nightly' }, "the suite's ask is not the owner's words");
   assert.match(filed.data.text, /Full output: \/logs\/land-1\.tap/);
   assert.equal(asks(sites.nofolder.dir).length, 0, "a board that couldn't run files nothing");
   assert.deepEqual(fs.readdirSync(path.join(home, 'repos', 'beta')).sort(), ['.git', 'which.txt']);

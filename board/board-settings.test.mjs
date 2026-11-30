@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
 import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackToken, digestCommand } from './board-fixture.mjs';
 
@@ -46,16 +47,16 @@ test('tickets link or are made in the board source through the CLI and an inject
     ['gh', ['issue', 'view', '41', '--repo', 'o/r', '--json', 'number,url']],
     // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md: the notes' T-1,
     // which never left the board, reads as an earlier task in the ticket's body.
-    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: seven', '--body', 'Why this matters, after an earlier task', '--assignee', '@me']],
-    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: eight', '--body', '# Full notes', '--assignee', '@me']],
-    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'From ask', '--body', 'Asked why', '--assignee', '@me']],
-    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: another follow', '--body', 'Notes.', '--assignee', '@me']],
+    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: seven', '--body', signed('Why this matters, after an earlier task'), '--assignee', '@me']],
+    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: eight', '--body', signed('# Full notes'), '--assignee', '@me']],
+    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'From ask', '--body', signed('Asked why'), '--assignee', '@me']],
+    ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: another follow', '--body', signed('Notes.'), '--assignee', '@me']],
   ]);
   assert.equal(read(waveFile).items.at(-1).ticket, '#42');
   assert.equal(await cli('item', 'set', 'audit/F6', '--next', 'Then this'), 0);
   assert.equal(out.at(-1), '#41: next line set');
   assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: ten', '--notes', 'From the source', '--new-ticket'), 0);
-  assert.deepEqual(calls.at(-1), ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: ten', '--body', 'From the source', '--assignee', '@me']]);
+  assert.deepEqual(calls.at(-1), ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: ten', '--body', signed('From the source'), '--assignee', '@me']]);
   assert.equal(out.at(-1), '#42 added as audit/GH-42');
   assert.deepEqual(['id', 'ticket', 'ticket_created'].map((k) => read(waveFile).items.at(-1)[k]), ['GH-42', '#42', true]);
   const items = read(waveFile).items.length;
@@ -159,7 +160,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
   gh.length = 0;
   assert.equal(await cli('item', 'add', 'audit/F6', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: six', '--new-ticket'), 0);
-  assert.deepEqual(gh, [['issue', 'create', '--repo', 'o/r', '--title', 'feat: six', '--body', 'Notes.', '--assignee', '@me']]);
+  assert.deepEqual(gh, [['issue', 'create', '--repo', 'o/r', '--title', 'feat: six', '--body', signed('Notes.'), '--assignee', '@me']]);
   assert.equal(await cli('item', 'add', 'audit/G7', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: seven', '--ticket', '#41'), 0);
   assert.equal(await cli('item', 'add', 'audit/H8', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eight', '--ticket', '#43', '--blocked-by', 'audit/F6'), 0);
   gh.length = 0;
@@ -926,7 +927,7 @@ test("a GitHub ticket's comment goes through the ticket layer's gh calls, and a 
   assert.deepEqual(await commentTicket(source, { ticket: '#7' }, pr, { repo: 'o/r', run }), { kind: 'ticket-commented', inputs: { ticket: '#7', source: 'github', url: 'https://github.com/o/r/issues/7' } });
   const unnamed = await commentTicket(source, { ticket: '#7' }, pr, { run });
   assert.equal(unnamed.inputs.url, null, 'a board with no repo has no issue url to link');
-  assert.deepEqual(calls, [['gh', 'issue', 'comment', '7', '--repo', 'o/r', '--body', 'PR opened: [feat(board): one](https://github.com/o/r/pull/3)']]);
+  assert.deepEqual(calls, [['gh', 'issue', 'comment', '7', '--repo', 'o/r', '--body', signed('PR opened: [feat(board): one](https://github.com/o/r/pull/3)')]]);
   const none = await commentTicket(source, { ticket: '#7' }, pr, { run });
   assert.deepEqual([none.kind, none.inputs.why, none.inputs.comment], ['ticket-failed', 'the board has no GitHub repo', true]);
   const bad = await commentTicket(source, { ticket: '#7' }, pr, { repo: 'o/r', run: async () => ({ status: 1, stdout: '', stderr: 'boom\nmore' }) });

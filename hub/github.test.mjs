@@ -245,7 +245,7 @@ test("the poll queues on its card each new PR comment that needs a reply, once: 
   assert.deepEqual((await board.poll()).failed, []);
   const queued = () => board.wave().items[0].pr_comments;
   const first = [
-    { id: 3, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:01:00Z', who: 'love', words: 'kickflip, please rename it.', url: url('issuecomment-3') },
+    { id: 3, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:01:00Z', who: 'You', words: 'kickflip, please rename it.', url: url('issuecomment-3') },
     { id: 4, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:02:00Z', who: 'chatgpt-codex-connector[bot]', words: `P1: ${'a finding '.repeat(20)}`.slice(0, 119).trimEnd() + '…', url: url('issuecomment-4') },
     { id: 5, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:03:00Z', who: 'Ann', words: 'Why this name?', url: url('issuecomment-5') },
     { id: 23, kind: 'review', repo: 'o/r', pr: 53, at: '2026-10-23T11:07:00Z', who: 'bea', words: 'Split the file.', url: url('pullrequestreview-23') },

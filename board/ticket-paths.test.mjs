@@ -105,7 +105,7 @@ test('item add --ticket links a ticket up front and names the card from it; --ne
   assert.equal(await cli('linked', 'item', 'add', 'linked', '--phase', 'grilling', '--relate', 'INT-1', '--title', 'feat: made', '--notes', 'Lands code.', '--new-ticket'), 0);
   const made = b.items().at(-1);
   assert.deepEqual([made.id, made.ticket, made.ticket_created], [made.ticket.replace('#', 'GH-'), made.ticket, true]);
-  assert.deepEqual(created.slice(before), [{ title: 'feat: made', body: 'Lands code.' }]);
+  assert.deepEqual(created.slice(before).map((c) => [c.title, c.body.split('\n')[0], c.body.endsWith('<!-- claude-bridge -->')]), [['feat: made', 'Lands code.', true]]);
   assert.equal(await cli('linked', 'item', 'add', 'linked', '--phase', 'grilling', '--relate', 'INT-1', '--title', 'feat: both', '--ticket', '#5', '--new-ticket'), 1);
 });
 

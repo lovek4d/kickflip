@@ -2,6 +2,7 @@
 // The ticket layer: a board's ticket source, its ids, and every ticket action (link or create, move, the hub's PR
 // poll) through one provider per source behind one assignee policy. Nothing else reaches GitHub or Linear for a ticket.
 import { runRepo, validateGithub } from '../hub/repos.mjs';
+import { signed } from '../hub/pr-report.mjs';
 import { savedClient } from '../hub/linear.mjs';
 import { audit, hubAudit } from '../shared/audit.mjs';
 
@@ -124,7 +125,7 @@ const PROVIDERS = {
           if (issue.number !== n) refuse('GitHub returned a different issue.');
           return inRepo(issue.url, n);
         },
-        create: async ({ title, body }) => inRepo((await call(['issue', 'create', '--repo', repo, '--title', title, '--body', body, '--assignee', '@me'])).trim()),
+        create: async ({ title, body }) => inRepo((await call(['issue', 'create', '--repo', repo, '--title', title, '--body', signed(body), '--assignee', '@me'])).trim()),
         async read(id) {
           const issue = JSON.parse(await call(['issue', 'view', id.slice(1), '--repo', repo, '--json', 'state,assignees']));
           const open = issue.state === 'OPEN';
@@ -134,7 +135,7 @@ const PROVIDERS = {
           return { open, assignee: assignees.some((a) => a.login?.toLowerCase() === login) ? 'mine' : 'other' };
         },
         assign: (id) => call(['issue', 'edit', id.slice(1), '--repo', repo, '--add-assignee', '@me']),
-        comment: (id, body) => call(['issue', 'comment', id.slice(1), '--repo', repo, '--body', body]),
+        comment: (id, body) => call(['issue', 'comment', id.slice(1), '--repo', repo, '--body', signed(body)]),
         async move(id, issue, target) {
           if (target === 'wontdo') {
             await call(['issue', 'close', id.slice(1), '--repo', repo, '--reason', 'not planned']);
