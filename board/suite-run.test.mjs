@@ -137,10 +137,28 @@ test("a test file that mocks Date is still ended near the run's cutoff, its elap
   fs.writeFileSync(file, 'Date.now = () => 1e15;\nsetInterval(() => {}, 1000);\n');
   const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
     encoding: 'utf8',
-    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 1500), KICKFLIP_TEST_RUN_LIMIT: '900000' },
+    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 10000), KICKFLIP_TEST_RUN_LIMIT: '900000' },
   });
   assert.equal(r.status, CUT_OFF_EXIT);
-  assert.match(r.stderr, /^Error: test file still running near the run's 15-minute cutoff after [12] seconds, held open by /);
+  // A real clock reads about 10 seconds from the file's start; a mocked Date reads a huge or negative number. Load
+  // stretches the figure only a little, so the bound is wide, not a pin.
+  const seconds = Number(/^Error: test file still running near the run's 15-minute cutoff after (-?\d+) seconds, held open by /.exec(r.stderr)?.[1]);
+  assert.ok(seconds >= 1 && seconds <= 30, r.stderr);
+});
+
+test("a slow ps can't hold a cut-off file past the cutoff: it is cut short and the file still exits as cut off", (t) => {
+  const dir = home(t);
+  const ps = path.join(dir, 'slow-ps.mjs');
+  fs.writeFileSync(ps, `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
+  const file = path.join(dir, 'waits.test.mjs');
+  fs.writeFileSync(file, 'setInterval(() => {}, 1000);\n');
+  const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
+    encoding: 'utf8',
+    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 10000), KICKFLIP_TEST_RUN_LIMIT: '8000', KICKFLIP_PS: ps },
+  });
+  assert.equal(r.status, CUT_OFF_EXIT);
+  assert.match(r.stderr, /^Error: test file still running near the run's 8-second cutoff after \d+ seconds, held open by [^,\n]*\n$/);
+  // The fake ps never answers: without the ps cutoff, a second (an eighth of the 8 s limit), this run never returns.
 });
 
 test('a suite that passes resolves with its counts and saves no log', async (t) => {

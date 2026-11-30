@@ -34,19 +34,23 @@ if (process.env.NODE_TEST_CONTEXT && process.argv[1]?.endsWith('.test.mjs')) {
   const atCutoff = ends - began < limit;
   setTimeout(() => {
     const holding = [...new Set(process.getActiveResourcesInfo())].join(', ');
+    const elapsed = performance.now() - startedAt; // read before ps, which can take seconds
     const waiting = childCommands();
     const when = atCutoff
-      ? `near ${cutoffWords} after ${roughly(performance.now() - startedAt)}`
+      ? `near ${cutoffWords} after ${roughly(elapsed)}`
       : `after ${limit % 60000 ? `${limit / 1000} seconds` : `${limit / 60000} minutes`}`;
     process.stderr.write(`Error: test file still running ${when}, held open by ${holding}${waiting.length ? `, waiting on ${waiting.join('; ')}` : ''}\n`);
     process.exit(atCutoff ? CUT_OFF_EXIT : 1);
   }, atCutoff ? ends - began : limit).unref();
 }
 
-// The commands this process's descendants run, each cut to COMMAND_CAP characters, or none when ps can't answer.
+// The commands this process's descendants run, each cut to COMMAND_CAP characters, or none when ps can't answer. ps is
+// cut off at an eighth of the run's limit, under the quarter the cutoff leaves this process before the run's own.
 const COMMAND_CAP = 160;
+const PS = process.env.KICKFLIP_PS ?? '/bin/ps';
+const PS_TIMEOUT = Math.min(5000, runLimit / 8);
 function childCommands() {
-  const r = spawnSync('/bin/ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 5000 });
+  const r = spawnSync(PS, ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: PS_TIMEOUT });
   if (r.status !== 0) return [];
   const rows = r.stdout.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean).map(([, pid, ppid, args]) => ({ pid: Number(pid), ppid: Number(ppid), args }));
   const mine = new Set([process.pid]);
