@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { forkCheckout, initFork, releaseRefusal, UPSTREAM, KICKFLIP_HUB } from './fork.mjs';
+import { chooseInstall, ghLogin, forkCheckout, initFork, releaseRefusal, UPSTREAM, KICKFLIP_HUB } from './fork.mjs';
 
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
@@ -109,7 +109,9 @@ test("a <login>/kickflip that isn't a fork of kickflip, a checkout cloned from e
 test('init --fork npm links the checkout over the global install, runs init from it, then joins it as Kickflip Hub', () => {
   const w = world('erin', { 'erin/kickflip': { parent: UPSTREAM } });
   const prefix = path.join(w.home, 'prefix');
-  initFork({ ...w, prefix, node: '/usr/bin/node', boardOn: () => null });
+  initFork({ ...w, prefix, node: '/usr/bin/node', boardOn: () => null, record: () => w.calls.push({ command: 'record' }) });
+  assert.ok(w.calls.findIndex((c) => c.command === 'record') > w.calls.findIndex((c) => c.command === 'npm') && w.calls.findIndex((c) => c.command === 'record') < w.calls.findIndex((c) => c.command === '/usr/bin/node'), 'recorded after the link, before init runs again');
+  w.calls.splice(w.calls.findIndex((c) => c.command === 'record'), 1);
   const dir = path.join(w.base, 'erin', 'kickflip');
   const cli = path.join(dir, 'bin', 'kickflip.mjs');
   assert.deepEqual(w.calls.filter((c) => c.command !== 'gh' && c.command !== 'git'), [
@@ -121,7 +123,7 @@ test('init --fork npm links the checkout over the global install, runs init from
 
   w.calls.length = 0;
   const lines = [];
-  initFork({ ...w, prefix: null, node: '/usr/bin/node', boardOn: () => 'kickflip-hub', log: (l) => lines.push(l) });
+  initFork({ ...w, prefix: null, node: '/usr/bin/node', boardOn: () => 'kickflip-hub', record: () => {}, log: (l) => lines.push(l) });
   assert.deepEqual(w.calls.filter((c) => c.command !== 'gh' && c.command !== 'git').map((c) => c.argv), [['link'], [cli, 'init']], 'a clone has no prefix, and a joined checkout is not joined again');
   assert.equal(lines.at(-1), `${dir} is already the board /kickflip-hub`);
 });
@@ -129,7 +131,7 @@ test('init --fork npm links the checkout over the global install, runs init from
 test('init --fork stops when npm link fails, before init or join run', () => {
   const w = world('fay', { 'fay/kickflip': { parent: UPSTREAM } });
   const run = (command, argv, options) => (command === 'npm' ? { status: 1, stdout: '', error: 'EACCES' } : w.run(command, argv, options));
-  assert.throws(() => initFork({ ...w, run, prefix: null, node: 'node', boardOn: () => null }), { message: `npm link in ${path.join(w.base, 'fay', 'kickflip')} failed: EACCES` });
+  assert.throws(() => initFork({ ...w, run, prefix: null, node: 'node', boardOn: () => null, record: () => {} }), { message: `npm link in ${path.join(w.base, 'fay', 'kickflip')} failed: EACCES` });
   assert.equal(w.calls.some((c) => c.command === 'node'), false);
 });
 
@@ -141,4 +143,28 @@ test("a release is refused from a checkout whose origin is a fork of kickflip on
   assert.equal(releaseRefusal(dir), null);
   git(dir, 'remote', 'set-url', 'origin', 'https://github.com/someone/kickflip.git');
   assert.equal(releaseRefusal(dir), `this checkout's origin is someone/kickflip, a fork: only ${UPSTREAM} releases kickflip`);
+});
+
+test('init takes --fork or --base as given, asks only when nothing is recorded, and takes base while gh is signed out', async () => {
+  const quiet = { log: () => {} };
+  const asked = [];
+  const answers = (...typed) => async (q) => { asked.push(q); return typed.shift(); };
+  assert.equal(await chooseInstall({ fork: true, recorded: 'base', ...quiet }), 'fork');
+  assert.equal(await chooseInstall({ base: true, login: null, ...quiet }), 'base');
+  assert.equal(await chooseInstall({ recorded: 'fork', login: 'erin', ask: answers('base'), ...quiet }), null, 'a recorded choice is not asked again');
+  assert.equal(await chooseInstall({ dryRun: true, login: 'erin', ask: answers('base'), ...quiet }), null);
+  assert.equal(await chooseInstall({ login: 'erin', ...quiet }), null, 'no terminal and no flag: a plain init');
+  assert.deepEqual(asked, []);
+  assert.equal(await chooseInstall({ login: 'erin', ask: answers('maybe', 'Fork'), ...quiet }), 'fork', 'asks again until fork or base');
+  assert.equal(asked.length, 2);
+  assert.match(asked[0], /erin/);
+  const lines = [];
+  assert.equal(await chooseInstall({ login: null, ask: answers('fork'), log: (l) => lines.push(l) }), null, 'signed-out gh installs base without recording a choice');
+  assert.equal(asked.length, 2, 'signed-out gh asks nothing');
+  assert.match(lines[0], /gh is not signed in, so init installs the base npm package and records no choice/);
+});
+
+test('ghLogin is the login gh answers, or null while gh fails', () => {
+  assert.equal(ghLogin(() => ({ status: 0, stdout: 'erin\n', error: '' })), 'erin');
+  assert.equal(ghLogin(() => ({ status: 1, stdout: '', error: 'not logged in' })), null);
 });

@@ -136,7 +136,7 @@
 //   kickflip restart [route]
 //               restarts the site at that route; with no route, restarts the hub through its service
 //   kickflip logs <route> [--lines <n>]
-//   kickflip init [--dry-run | --fork] | uninstall
+//   kickflip init [--dry-run | --fork | --base] | uninstall
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin
 //               and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
@@ -147,6 +147,9 @@
 //               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,
 //               npm links it over the global install, runs init from it, then joins it as the background board
 //               Kickflip Hub. A rerun keeps the fork, the checkout and the board.
+//               With neither --fork nor --base and no choice recorded, init asks in its terminal whether to fork or use the base
+//               npm package (--base installs as before); with gh signed out it says so and installs base, recording nothing. The choice is saved as
+//               `install` in settings.json and doctor shows it.
 //               uninstall stops the hub and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports;
 //               Claude settings and skill links are kept
@@ -229,7 +232,7 @@ import { joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
-import { initFork } from './fork.mjs';
+import { chooseInstall, ghLogin, initFork } from './fork.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
@@ -251,7 +254,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'silent' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'silent' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -1044,13 +1047,21 @@ const commands = {
   },
 
   async init() {
-    if (!args.fork) {
-      args.fix = true;
-      return commands.doctor();
+    if (args.fork && args.base) fail('init takes --fork or --base, not both', 2);
+    if (args.fork && args['dry-run']) fail('init --fork takes no --dry-run', 2);
+    const { readInstall, setInstall } = await import('../shared/hub-settings.mjs');
+    const choice = await chooseInstall({
+      fork: args.fork, base: args.base, recorded: readInstall(), dryRun: args['dry-run'], login: args.fork || args.base || readInstall() || args['dry-run'] ? null : ghLogin(),
+      ask: canAsk() ? (question) => ask(question) : undefined, log: out,
+    });
+    if (choice === 'fork') {
+      const boardOn = (dir) => Object.entries(readManifest().sites).find(([, s]) => isBoardSite(s) && s.owner?.repo && realPath(s.owner.repo) === realPath(dir))?.[0] ?? null;
+      try { initFork({ prefix: installPrefix(), node: nodeBin(), boardOn, record: () => setInstall('fork'), log: out }); } catch (e) { fail(e.message); }
+      return;
     }
-    if (args['dry-run']) fail('init --fork takes no --dry-run', 2);
-    const boardOn = (dir) => Object.entries(readManifest().sites).find(([, s]) => isBoardSite(s) && s.owner?.repo && realPath(s.owner.repo) === realPath(dir))?.[0] ?? null;
-    try { initFork({ prefix: installPrefix(), node: nodeBin(), boardOn, log: out }); } catch (e) { fail(e.message); }
+    if (choice === 'base' && !args['dry-run']) setInstall('base');
+    args.fix = true;
+    return commands.doctor();
   },
 
   async update() {

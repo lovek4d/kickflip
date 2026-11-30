@@ -7,6 +7,7 @@ import { buildsLocally, isBoardSite } from '../hub/boards.mjs';
 import { cloneRoot as runningClone, reposDir } from '../shared/repos.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
+import { readInstall } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailscaleDaemon, otherDaemons } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl } from '../shared/tailnet.mjs';
@@ -163,6 +164,9 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
     if ((found.stdout || '').split('\n').includes(manifest)) add('Spotlight', 'yours', `indexes ~/.claude/kickflip, so every builder worktree drives its CPU up; ${FIX} can’t change that`, 'System Settings › Spotlight › Search Privacy (or Spotlight › Privacy): add ~/.claude/kickflip');
     else add('Spotlight', 'ok', 'skips ~/.claude/kickflip');
   }
+
+  const install = readInstall(home);
+  add('install', 'ok', install === 'fork' ? 'your fork of kickflip' : install === 'base' ? 'the base npm package' : 'not chosen; kickflip init asks');
 
   group = 'hub';
   const hub = await hubStatus({ port, fetch });

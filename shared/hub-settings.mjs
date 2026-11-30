@@ -53,6 +53,21 @@ export async function setAutoUpdate(on, home = os.homedir()) {
   await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home);
 }
 
+// Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
+// recorded; null before any choice.
+export const INSTALL_CHOICES = ['fork', 'base'];
+export const readInstall = (home = os.homedir()) => {
+  const { install } = read(home);
+  return INSTALL_CHOICES.includes(install) ? install : null;
+};
+
+// Synchronous (updateSync), so the choice is on disk before the init that --fork runs next reads it; waits out a held lock
+// and throws once the lock times out.
+export function setInstall(value, home = os.homedir()) {
+  if (!INSTALL_CHOICES.includes(value)) throw Object.assign(new Error('install takes fork or base'), { status: 400 });
+  updateSync((file) => ({ ...file, install: value }), home);
+}
+
 // docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md
 // Land test runs at once on the host: the hub's one number, 1 to 99, MAX_LAND_TESTS unless settings.json says otherwise.
 export const MAX_LAND_TESTS = 1;

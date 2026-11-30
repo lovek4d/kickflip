@@ -538,7 +538,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
     'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
-    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight',
+    'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
   assert.ok(items.every((item) => item.state === 'ok' && item.fix === null));
@@ -554,6 +554,16 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   assert.equal(pick(items, 'GitHub clone').detail, 'git reaches owner/private over https');
   assert.ok(!calls.some((call) => /^codex |^claude (?!--version$|auth status$)| login$| bootstrap | bootout /.test(call)));
   assert.deepEqual(await runDoctor({ ...options, write: () => {} }), { items, exitCode: 0 });
+});
+
+test('doctor shows the install choice init recorded, and that none was made yet', async () => {
+  const { options } = healthyDoctor();
+  assert.equal(pick(await doctorReport(options), 'install').detail, 'not chosen; kickflip init asks');
+  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ install: 'fork' }));
+  assert.deepEqual(pick(await doctorReport(options), 'install'), { group: 'setup', item: 'install', state: 'ok', detail: 'your fork of kickflip', fix: null });
+  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ install: 'base' }));
+  assert.equal(pick(await doctorReport(options), 'install').detail, 'the base npm package');
 });
 
 test("doctor on macOS reads Spotlight as yours while it indexes kickflip's manifest, with the Privacy step; Linux has no item", async () => {

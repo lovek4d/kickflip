@@ -68,13 +68,39 @@ export function forkCheckout({ run = runIn, base = reposDir(), log = console.log
   return { login, repo, dir, forked };
 }
 
+// gh's login, or null while gh is missing or signed out.
+export const ghLogin = (run = runIn) => {
+  const who = run('gh', ['api', 'user', '--jq', '.login']);
+  return who.status === 0 ? who.stdout.trim() : null;
+};
+
+// Which install `kickflip init` goes on with: 'fork' or 'base' for --fork or --base or a choice made now, or null for a plain
+// init that records nothing (a choice already recorded, a dry run, no terminal to ask in, or a signed-out gh, which says so and installs base).
+// ask(question) → the typed answer; undefined with no terminal.
+export async function chooseInstall({ fork, base, recorded, dryRun, login, ask, log = console.log }) {
+  if (fork) return 'fork';
+  if (base) return 'base';
+  if (recorded || dryRun) return null;
+  if (!login) {
+    log('gh is not signed in, so init installs the base npm package and records no choice; run gh auth login, then kickflip init to be asked');
+    return null;
+  }
+  if (!ask) return null;
+  for (;;) {
+    const answer = (await ask(`Fork kickflip to ${login}'s GitHub, or use the base npm package? (fork/base) `)).toLowerCase();
+    if (answer === 'fork' || answer === 'base') return answer;
+  }
+}
+
 // prefix: the npm prefix of the running install (./install.mjs installPrefix), null when kickflip runs from a clone.
 // boardOn(dir): the route of the board already working in dir, or null.
-export function initFork({ run = runIn, base = reposDir(), prefix, node, boardOn, log = console.log } = {}) {
+// record(): saves the fork choice once the checkout is linked, before init runs again from it, so that init doesn't ask.
+export function initFork({ run = runIn, base = reposDir(), prefix, node, boardOn, record, log = console.log } = {}) {
   const { dir } = forkCheckout({ run, base, log });
   const linked = run('npm', ['link', ...(prefix ? ['--prefix', prefix] : [])], { cwd: dir });
   if (linked.status !== 0) throw new Error(`npm link in ${dir} failed: ${linked.error}`);
   log(`npm linked ${dir} over the global install`);
+  record();
   const cli = path.join(dir, 'bin', 'kickflip.mjs');
   // init's own report says what it fixed and what is left; its exit 1 for a line still yours doesn't stop the join,
   // which refuses on its own while the hub isn't running.
