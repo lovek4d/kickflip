@@ -25,5 +25,5 @@ archiving one (T-815) are their own tasks.
   writes it to the item file with the owner's line, records no event and wakes no session. The card draws the change at
   once (`ui-snapshot.js tapped`), and a pick that changes nothing is refused with why.
 - **Chips sit right of the ticket badge**, two at most, then `+N` whose title names the rest: neutral outlined pills, a
-  long name cut with an ellipsis, whole in the chip's title. They don't filter yet.
+  each chip shows its whole name (nothing is cut; line 1 wraps when they don't fit), and its title repeats it. They don't filter yet.
 - **Tags stay on the board**: no ticket source (GitHub, Linear) hears of them.

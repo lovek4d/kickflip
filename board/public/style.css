@@ -435,10 +435,10 @@ button.attach:disabled { opacity: .35; }
 .item > summary.work .status { margin-top: 2px; }
 .line1 .chip { vertical-align: 1px; margin-right: 2px; }
 /* docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a card's tag chips right of its ticket badge (ui-cards.js
-   tagChips), neutral outlined pills, a long name cut with an ellipsis. */
-.line1 .tag-chip { display: inline-block; max-width: 11ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: -3px; margin-right: 3px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--text); }
+   tagChips), neutral outlined pills, each whole; line 1 wraps when they don't fit. */
+.line1 .tag-chip { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: -3px; margin-right: 3px; padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 1.5; color: var(--text); }
 .line1 .tag-chip.archived, .grid .tag-chip.archived { color: var(--muted); opacity: .6; }
-.line1 .tag-chip.more { max-width: none; color: var(--muted); }
+.line1 .tag-chip.more { color: var(--muted); }
 .line1 .tag-chip[data-tag-filter] { cursor: pointer; }
 /* The open card's Tags and Related to rows (app-cards.js detail): each tag or link whole with its ×, then a dashed add
    chip, or, while Related to's search is open, its field; all are 28px, so a row is 32px with chips or without

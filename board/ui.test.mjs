@@ -3201,6 +3201,13 @@ test("an archived tag leaves the picker's picks for a greyed Archived group with
   assert.match(ui.tagRows({ key: 'w/B5', tags: [] }, ui.boardTags([], ['old']), ''), /No tags on this board yet/, 'with only archived tags the picker offers none');
 });
 
+test("a tag chip on line 1 shows its whole name, and line 1 wraps rather than cutting it", () => {
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.line1 \.tag-chip \{([^}]*)\}/)[1];
+  assert.doesNotMatch(rule, /max-width: 11ch|text-overflow|overflow: hidden|nowrap/);
+  assert.match(rule, /max-width:\s*100%/);
+});
+
 test("a card's chip for an archived tag is greyed", () => {
   const chips = ui.tagChips({ tags: ['phone', 'perf'], archivedTags: ['perf'] });
   assert.match(chips, /<span class="tag-chip"[^>]* title="phone">/);
