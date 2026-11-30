@@ -52,7 +52,7 @@ import { pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
-import { parentOf, sessionGone as sessionGoneFor } from '../hub/live.mjs';
+import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, pausedLine } from '../shared/usage-gate.mjs';
 import { ownerWords, plainLine, recordOnly, signalLine, wasRead } from './event-lines.mjs';
@@ -133,6 +133,19 @@ function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 
+// check() → why the session is gone, or null. The reason comes back only on the second gone reading in a row; a reading
+// that says not gone resets it, so one bad read can't end a watcher whose session is alive. watch keeps the reason in
+// watcher.json as gone_by, not on stdout, which would wake the session with text to act on.
+export function confirmed(check) {
+  let before = false;
+  return () => {
+    const why = check();
+    const again = before && why;
+    before = Boolean(why);
+    return again || null;
+  };
+}
+
 // Watches one site for the session until an event wakes it, printing through log, and returns the exit code.
 // sleep(ms) paces the 2 s polls and the 2 s batching window, sessionGone() says whether the session that launched
 // the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines. A test
@@ -146,10 +159,11 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
   const watcherFile = path.resolve(s0.dir, 'data', 'watcher.json');
   stopPreviousWatcher(s0.dir, route, session);
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
+  let goneBy;
   const markExited = () => {
     try {
       const w = JSON.parse(fs.readFileSync(watcherFile, 'utf8'));
-      if (w.pid === pid) writeAtomic(watcherFile, JSON.stringify({ ...w, exited_at: new Date().toISOString() }));
+      if (w.pid === pid) writeAtomic(watcherFile, JSON.stringify({ ...w, exited_at: new Date().toISOString(), ...(goneBy && { gone_by: goneBy }) }));
     } catch {}
   };
   // A stop by signal (a newer watcher, Ctrl-C) leaves its exit time too, then ends by the same signal.
@@ -179,7 +193,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (s === undefined) continue;
       if (s === null) { log('site-removed'); return 0; }
       if (s.owner?.session && s.owner.session !== session) { log('handed-over ' + JSON.stringify(s.owner)); return 0; }
-      if (sessionGone()) return 0;
+      if ((goneBy = sessionGone())) return 0;
       const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, lines]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...lines.slice(routeRecord(base, f) || 0)]]));
       const eligible = (line, gate) => gate.state !== 'paused' || !heldUsageEvent(line);
       const wakes = (waiting, gate) => Object.values(waiting).some((lines) => lines.some((line) => eligible(line, gate) && !recordOnly(line)));
@@ -201,7 +215,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
         continue;
       }
       await sleep(2000);
-      if (sessionGone()) return 0;
+      if ((goneBy = sessionGone())) return 0;
       const seen = matching(s);
       const gate = readUsageGate({ dir: s.dir });
       const waiting = pending(seen);
@@ -266,9 +280,9 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [route, session] = process.argv.slice(2);
   if (!route || !session) { console.error('usage: wait-events.mjs <route> <session-id>'); process.exit(2); }
   const parents = [process.ppid, parentOf(process.ppid)];
-  const sessionGone = () => {
+  const sessionGone = confirmed(() => {
     parents[1] ??= parentOf(parents[0]);
-    return sessionGoneFor(session, parents);
-  };
+    return sessionGoneWhy(session, parents);
+  });
   process.exit(await watch({ route, session, sessionGone }));
 }

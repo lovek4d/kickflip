@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { until, ownSession, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
-import { watch as watchInProcess } from './wait-events.mjs';
+import { watch as watchInProcess, confirmed } from './wait-events.mjs';
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -359,4 +359,20 @@ test('a wait prints in full once, then a repeat collapses into one still-waiting
     'waits answer T-9 w/T-9 since 2026-11-04T10:00:00.000Z: Act',
     'waits still waiting: calls T-368 · staging T-245',
   ]);
+});
+
+test('a session reads gone only on a second gone reading in a row, and a reading in between resets it', () => {
+  const readings = ['torn read', null, 'torn read', 'torn read', null];
+  const gone = confirmed(() => readings.shift());
+  assert.deepEqual([gone(), gone(), gone(), gone(), gone()], [null, null, null, 'torn read', null]);
+});
+
+test('a watcher whose session reads gone once, then alive, keeps running; two readings in a row end it and are recorded', async (t) => {
+  const { home, watcherRecord } = shop(t);
+  const readings = ['one bad read', null, 'one bad read', 'one bad read'];
+  const w = inProcess(t, home, { pid: 900001, gone: confirmed(() => (readings.length ? readings.shift() : 'stays gone')) });
+  assert.equal(await w.run(), 0);
+  assert.equal(readings.length, 0, 'the first bad read did not end it');
+  assert.equal(watcherRecord().gone_by, 'one bad read');
+  assert.equal(w.out(), '');
 });
