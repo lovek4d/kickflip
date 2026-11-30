@@ -407,6 +407,12 @@ const REPORT_EVERY = 2 * 60 * 1000;
 const duration = (ms) => ms % 60000 ? `${ms / 1000} seconds` : `${ms / 60000} minutes`;
 const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 
+// SIGKILL to the process group pgid. macOS answers EPERM, not ESRCH, for a group whose processes have all died but
+// aren't yet reaped, so both mean the group is already gone.
+export function killGroup(pgid) {
+  try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
+}
+
 // argv run at background priority (background.mjs) in dir, in a process group of its own, killed with its group as it
 // exits, and at limit with whatever of the group still runs. → {pid, stdout, stderr, both, left, closed}: the output so
 // far, stdout and stderr each and both as they came; left, null unless the run hit limit, the group's processes then;
@@ -414,15 +420,14 @@ const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 function inGroup(argv, { cwd, env, limit }) {
   const [wrapper, ...wrapped] = backgroundArgv(argv);
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
-  // macOS answers EPERM, not ESRCH, for a group whose processes have all died but aren't yet reaped.
-  child.once('exit', () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; } });
+  child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
   child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
   child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
   const cutoff = setTimeout(() => {
     run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
       .filter((line) => Number(line.trim().split(/\s+/)[0]) === child.pid).map((line) => line.trim());
-    if (run.left.length) process.kill(-child.pid, 'SIGKILL');
+    if (run.left.length) killGroup(child.pid);
     // A process outside the group can still hold the output pipes open.
     const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
     if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
