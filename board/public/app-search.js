@@ -40,11 +40,15 @@ BoardView.part((B) => {
   });
   // The × ends the search on pointerdown, held from blurring the field: on a phone the touch would otherwise drop the
   // keyboard first, and the viewport resizing under the finger would swallow the click. A click still ends it from the
-  // keyboard.
+  // keyboard. The bar is gone by touchend, so the touch's own click would land on what is then under the finger (a card,
+  // the +); touchend's preventDefault cancels it.
   B.on(B.root, 'pointerdown', (ev) => {
     if (!ev.target.closest?.('[data-search-clear]')) return;
     ev.preventDefault();
     endSearch();
+  });
+  B.on(B.root, 'touchend', (ev) => {
+    if (ev.target.closest?.('[data-search-clear]')) ev.preventDefault();
   });
   B.on(B.root, 'click', (ev) => {
     if (ev.target.closest?.('#searchOpen')) { ev.preventDefault(); openSearch(); }

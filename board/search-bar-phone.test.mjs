@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
+import { openTab } from '../shared/chrome.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
@@ -52,3 +53,44 @@ for (const kb of [0, 300]) {
     assert.ok(g.last.bottom <= g.bar.top || kb, `the last card (${g.last.bottom}) clears the bar (${g.bar.top})`);
   });
 }
+
+// A finger on the × ends the search on pointerdown and the bar goes, so the touch's own click would land on what is then
+// under the finger: the card behind, or the + that drops onto the × 's spot. The × cancels that click.
+test('a touch tap on the × ends the search and no click reaches the + or a card behind it', { skip: !chromeInstalled }, async () => {
+  const file = path.join(tempDir('search-bar-tap-'), 'page.html');
+  fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
+<body class="view-board"><header class="top"><nav class="nav"><button style="min-height:44px;padding:0">a</button></nav></header>
+<main>${Array.from({ length: 12 }, (_, i) => `<div class="card" style="height:80px">card ${i}</div>`).join('')}</main>
+<button id="searchOpen" hidden>s</button>
+<div class="search-bar" id="searchBar"><input type="search" id="searchField"><button class="search-clear" data-search-clear>×</button></div>
+<button class="fab">+</button>
+<script>
+  window.clicks = [];
+  document.addEventListener('click', (ev) => { if (!ev.target.closest('[data-search-clear]')) clicks.push(ev.target.className || ev.target.tagName); }, true);
+  window.BoardUI = { searchWords: (v) => v.split(' ').filter(Boolean) };
+  window.BoardView = { part(fn) { fn({ $: (s) => document.querySelector(s), state: {}, root: document, on: (t, e, f, o) => t.addEventListener(e, f, o), findArchived() {}, render() {} }); } };
+</script><script src="${pub}app-search.js"></script></body></html>`);
+  const tab = await openTab(chrome.port);
+  try {
+    await tab.cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+    await tab.cdp('Page.enable');
+    const loaded = new Promise((resolve) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); resolve(); } }); });
+    await tab.cdp('Page.navigate', { url: `file://${file}` });
+    await loaded;
+    const run = async (expression) => (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+    await run(`document.querySelector('#searchBar').hidden = false`);
+    const { x, y } = await run(`(() => { const r = document.querySelector('.search-clear').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    // Once the bar is gone the + sits under the × 's left edge and a card under its centre: tap both spots.
+    for (const dx of [0, -15]) {
+      await run(`document.querySelector('#searchBar').hidden = false; clicks.length = 0`);
+      await tab.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + dx, y }] });
+      await tab.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // The synthesized click, if any, fires within a frame or two of touchend.
+      await run('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))');
+      assert.equal(await run(`document.querySelector('#searchBar').hidden`), true, 'the tap ended the search');
+      assert.deepEqual(await run('clicks'), [], `no click reached what is behind the × (dx ${dx})`);
+    }
+  } finally { await tab.close(); }
+});
