@@ -7764,13 +7764,13 @@ test("under the pane landing's chips the glance lists each lane with its count a
   const wide = boardOnDom({ board: glanceBoard(), threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
-  assert.deepEqual(g.heads, ['Lanes', 'Building', 'Landed']);
+  assert.deepEqual(g.heads, ['Lanes', 'Building', 'Done']);
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'danger', 'In Progress1 building · 1 landing · 2 blocked', '4'],
     ['todo', 'notice', 'Todo2 ready · 1 discussing · 1 blocked', '4'],
-    ['done', 'success', 'Done4 landed today', '6'],
-  ], "a lane's mark is the highest colour among its cards; Done counts the landed, not a card closed unlanded");
+    ['done', 'success', 'Done4 landed · 1 closed today', '6'],
+  ], "a lane's mark is the highest colour among its cards; Done's tally names the landed and the closed");
   assert.deepEqual(g.building, [
     ['w/P3', 'danger', 'P3Work P3', 'Stalled'],
     ['w/P2', 'notice', 'P2Work P2', 'Landing'],
@@ -7778,11 +7778,12 @@ test("under the pane landing's chips the glance lists each lane with its count a
     ['w/P4', 'notice', 'P4Work P4', 'Blocked by T1'],
   ]);
   assert.deepEqual(g.landed, [
+    ['w/D6', 'quiet', 'D6Work D6', 'closed 5m ago'],
     ['w/D1', 'success', 'D1Work D1', 'landed 14m ago'],
     ['w/D2', 'merged', 'D2Work D2', 'merged 45m ago'],
     ['w/D3', 'success', 'D3Work D3', 'landed 1h ago'],
     ['w/D4', 'success', 'D4Work D4', 'landed 2h ago'],
-  ], "yesterday's and one closed without landing aren't listed");
+  ], "yesterday's isn't listed; a card closed without landing reads a grey mark and closed");
   wide.view.unmount();
 });
 
@@ -7829,33 +7830,34 @@ test("the glance repaints with the board's stream: a card that starts building j
   const landed = started.map((it) => (it.key === 'w/P2' ? { ...it, lane: 'done', builder: null, sortAt: minsAgo(0), phase: 'closed', commit: { sha: 'def5678', url: null } } : it));
   await wide.change({ board: { ...board, items: landed, version: 'v3' } });
   const g = glanceOf(wide.root);
-  assert.deepEqual(g.landed.map((r) => r[0]), ['w/P2', 'w/D1', 'w/D2', 'w/D3', 'w/D4']);
+  assert.deepEqual(g.landed.map((r) => r[0]), ['w/P2', 'w/D6', 'w/D1', 'w/D2', 'w/D3', '']);
   const row = pane.querySelector('.glance-landed [data-glance-open="w/P2"]');
   assert.deepEqual([row.classList.contains('fresh'), row.classList.contains('landed')], [true, true], 'the landed wash is green');
   assert.equal(pane.querySelector('.glance-building [data-glance-open="w/P2"]'), null);
-  assert.equal(g.lanes.find((l) => l[0] === 'done')[2], 'Done5 landed today');
+  assert.equal(g.lanes.find((l) => l[0] === 'done')[2], 'Done5 landed · 1 closed today');
   wide.view.unmount();
 });
 
-test("Landed shows five, then a Show more row opening five more in place and Show less folding back; the count survives a repaint, and Show more is gone once every landed card shows", async () => {
+test("Done shows five, then a Show more row opening five more in place and Show less folding back; the count survives a repaint, and Show more is gone once every landed card shows", async () => {
   const board = glanceBoard();
   for (let i = 0; i < 8; i++) board.items.push(workCard(`L${i}`, { lane: 'done', sortAt: minsAgo(100 + i), phase: 'closed', commit: { sha: 'abc1234', url: null } }));
   const wide = boardOnDom({ board, threads: {}, width: 1280 });
   await wide.settle();
   const landedRows = () => glanceOf(wide.root).landed;
   assert.equal(landedRows().length, 6);
-  assert.equal(landedRows()[5][2], 'Show more (7 more today)');
+  assert.equal(landedRows()[5][2], 'Show more (8 more today)');
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-more .glance-text') });
   await wide.settle();
   assert.equal(landedRows().length, 12, 'ten cards, Show more, Show less');
-  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['Show more (2 more today)', 'Show less']);
+  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['Show more (3 more today)', 'Show less']);
   assert.equal(wide.root.querySelectorAll('#boardPane .glance .fresh').length, 0, 'the rows Show more opens pop in with no wash');
   wide.view.B.render();
   await wide.settle();
   assert.equal(landedRows().length, 12, 'a repaint keeps the opened count');
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-more') });
   await wide.settle();
-  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['L7Work L7', 'Show less'], 'every landed card shows and Show more is gone');
+  assert.equal(landedRows().length, 14, 'thirteen cards and Show less');
+  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['L7Work L7', 'Show less'], 'every done card shows and Show more is gone');
   assert.equal(wide.root.querySelectorAll('#boardPane .glance .fresh').length, 0);
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-less') });
   await wide.settle();
@@ -7888,7 +7890,7 @@ test("each glance block keeps its heading and one grey line when it has nothing:
     ['done', 'quiet', 'Done', '1'],
   ]);
   assert.ok(wide.root.querySelector('[data-glance-lane="todo"]').classList.contains('empty'));
-  assert.deepEqual([g.building.map((r) => r[2]), g.landed.map((r) => r[2])], [['Nothing is building'], ['Nothing landed today']]);
+  assert.deepEqual([g.building.map((r) => r[2]), g.landed.map((r) => r[2])], [['Nothing is building'], ['Nothing done today']]);
   wide.view.unmount();
 });
 
@@ -10051,4 +10053,32 @@ test("a questions sheet's set with no answer in 15 s that the board holds ends a
     }
     s.view.unmount();
   }
+});
+
+test("the Done lane's tally drops a part with a zero count: only landings read 3 landed today, only closings 2 closed today, a grey mark", async () => {
+  const done = (id, m, extra = {}) => workCard(id, { lane: 'done', sortAt: minsAgo(m), phase: 'closed', ...extra });
+  const tallyOf = async (items) => {
+    const wide = boardOnDom({ board: { ...boardOf(items), version: 'v1' }, threads: {}, width: 1280 });
+    await wide.settle();
+    const row = glanceOf(wide.root).lanes.find((l) => l[0] === 'done');
+    wide.view.unmount();
+    return row;
+  };
+  const sha = { commit: { sha: 'abc1234', url: null } };
+  assert.deepEqual(await tallyOf([done('A', 5, sha), done('B', 6, sha), done('C', 7, sha)]), ['done', 'success', 'Done3 landed today', '3']);
+  assert.deepEqual(await tallyOf([done('A', 5), done('B', 6)]), ['done', 'quiet', 'Done2 closed today', '2']);
+});
+
+test("a Done row's time counts up on the page's tick with no repaint: the row stays the same element", async () => {
+  const wide = boardOnDom({ board: glanceBoard(), threads: {}, width: 1280 });
+  await wide.settle();
+  const pane = wide.root.querySelector('#boardPane');
+  const d1 = pane.querySelector('.glance-landed [data-glance-open="w/D1"]');
+  const time = () => d1.querySelector('.glance-end').textContent;
+  assert.equal(time(), 'landed 14m ago');
+  wide.page.advance(10 * 60_000);
+  wide.page.runIntervals(15000);
+  assert.equal(time(), 'landed 24m ago');
+  assert.equal(pane.querySelector('.glance-landed [data-glance-open="w/D1"]'), d1, 'no redraw');
+  wide.view.unmount();
 });

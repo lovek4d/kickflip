@@ -2,7 +2,7 @@
 // card's questions; ui.js openSheet), each staying until closed; board settings and Repo review are centred modals over it. Under them, with none open, the landing: the board's
 // name, one line, and chips counting what needs the owner, the questions and the ready cards, each setting the board
 // filter to show only those (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md), then the board at a
-// glance: its lanes, what's building and what landed today (glanceHtml). Below 900px there is
+// glance: its lanes, what's building and what's done today (glanceHtml). Below 900px there is
 // no pane, and a sheet opens over the board. A questions URL lands here at every width (shell.js go, focusQuestion).
 // Needs app-core.js and app-lanes.js.
 BoardView.part((B) => {
@@ -24,13 +24,13 @@ BoardView.part((B) => {
   // own (app-lanes.js laneCards), a short breakdown and a mark in the highest colour among its cards; a tap opens the
   // lane and scrolls the board to it. Building: the In Progress cards, red first, then orange, then grey, each colour
   // by when its build started, so a row holds its place while it builds; each reads its phase, its block or its fault.
-  // Every one is listed, and the whole pane scrolls. Landed: the last LANDED_SHOWN cards landed (green) or
-  // merged (purple) today on this device's clock, newest first, a Show more row opening that many more in place and
+  // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: landed (green),
+  // merged (purple) or closed without landing (grey), a Show more row opening that many more in place and
   // Show less folding back once open (landedShown, the pane's own, not saved), a Done card's sortAt being when it closed (domain.mjs
-  // SORT_AT) and its commit what it landed. A building or landed row selects its card. Building
-  // and Landed show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
+  // SORT_AT) and its commit what it landed. A building or done row selects its card. Building
+  // and Done show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
   // show keeps its heading and one grey line. Rows are keyed by card (ui.js setHTML), so one that stays is untouched;
-  // one new since the last paint washes orange in Building and green in Landed for WASH_MS.
+  // one new since the last paint washes orange in Building and green in Done for WASH_MS.
   const LANDED_SHOWN = 5;
   let landedShown = LANDED_SHOWN;
   const WASH_MS = 1600;
@@ -60,7 +60,9 @@ BoardView.part((B) => {
   }
   const today = (iso) => Boolean(iso) && new Date(iso).toDateString() === new Date().toDateString();
   const merged = (it) => it.phase === 'merged';
-  const landedToday = (it) => it.lane === 'done' && today(it.sortAt) && (Boolean(it.commit) || merged(it));
+  const doneToday = (it) => it.lane === 'done' && today(it.sortAt);
+  const landedToday = (it) => doneToday(it) && (Boolean(it.commit) || merged(it));
+  const closedToday = (it) => doneToday(it) && !landedToday(it);
   const box = (id) => BoardUI.FILTER_BOXES.find((b) => b.id === id).matches;
   // The Todo tally's discussing count: not a filter box.
   const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping'].includes(it.phase);
@@ -86,7 +88,8 @@ BoardView.part((B) => {
       return tally(['building', 'landing', 'blocked', 'paused'].map((kind) => [kinds.filter((k) => k === kind).length, kind]));
     }
     if (laneId === 'review') return tally([[cards.length, 'to review']]);
-    return tally([[n(landedToday), 'landed today']]);
+    const done = tally([[n(landedToday), 'landed'], [n(closedToday), 'closed']]);
+    return done && `${done} today`;
   }
 
   // When each row (block and card key) was first drawn, null before the first paint: rows there then don't wash.
@@ -112,20 +115,26 @@ BoardView.part((B) => {
     const started = (it) => String(it.builder?.at || it.sortAt || '');
     const building = items.filter((it) => it.lane === 'progress').map((it) => ({ it, state: buildState(it) }))
       .sort((a, b) => RANK.indexOf(a.state[0]) - RANK.indexOf(b.state[0]) || started(a.it).localeCompare(started(b.it)));
-    const landedAll = items.filter(landedToday).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));
+    const landedAll = items.filter(doneToday).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));
     const landed = landedAll.slice(0, landedShown);
     const fresh = washed([...building.map(({ it }) => `b:${it.key}`), ...landed.map((it) => `l:${it.key}`)]);
-    const row = (block, it, tone, word, cls = '') => `<button type="button" class="glance-row${cls}${fresh(`${block}:${it.key}`) ? ' fresh' : ''}" id="glance-${block}-${esc(it.key)}" data-glance-open="${esc(it.key)}">${mark(tone)}<span class="glance-text"><b>${esc(it.ref || '')}</b>${esc(it.title || '')}</span><span class="glance-end ${tone}">${esc(word)}</span></button>`;
+    const row = (block, it, tone, word, cls = '', at = '') => `<button type="button" class="glance-row${cls}${fresh(`${block}:${it.key}`) ? ' fresh' : ''}" id="glance-${block}-${esc(it.key)}" data-glance-open="${esc(it.key)}">${mark(tone)}<span class="glance-text"><b>${esc(it.ref || '')}</b>${esc(it.title || '')}</span><span class="glance-end ${tone}">${esc(word)}${at ? ` <span data-ago="${esc(at)}">${esc(BoardUI.ago(at))}</span>` : ''}</span></button>`;
     const buildingRows = building.map(({ it, state: [tone, word] }) => row('b', it, tone, word)).join('');
     const moreRow = (id, words) => `<button type="button" class="glance-row glance-more" id="${id}" data-glance-landed="${id}"><span class="glance-text">${words}</span></button>`;
-    const landedRows = landed.map((it) => row('l', it, merged(it) ? 'merged' : 'success', `${merged(it) ? 'merged' : 'landed'} ${BoardUI.ago(it.sortAt)}`, ' landed')).join('')
+    const doneRows = landed.map((it) => {
+      const [tone, word] = closedToday(it) ? ['quiet', 'closed'] : merged(it) ? ['merged', 'merged'] : ['success', 'landed'];
+      return row('l', it, tone, word, ' landed', it.sortAt);
+    }).join('')
       + (landedAll.length > landed.length ? moreRow('glance-show-more', `Show more (${landedAll.length - landed.length} more today)`) : '')
       + (landedShown > LANDED_SHOWN && landedAll.length > LANDED_SHOWN ? moreRow('glance-show-less', 'Show less') : '');
     const none = (words) => `<div class="glance-none">${words}</div>`;
     return `<div class="glance"><h3>Lanes</h3><div class="glance-lanes">${lanes}</div>`
       + `<h3>Building</h3><div class="glance-building">${buildingRows || none('Nothing is building')}</div>`
-      + `<h3>Landed</h3><div class="glance-landed">${landedRows || none('Nothing landed today')}</div></div>`;
+      + `<h3>Done</h3><div class="glance-landed">${doneRows || none('Nothing done today')}</div></div>`;
   }
+
+  // A Done row's time counts up on the page's tick with no repaint, as the hub page's status rows do (view-hub.js).
+  B.tick(() => { for (const el of $('#boardPane')?.querySelectorAll('[data-ago]') || []) el.textContent = BoardUI.ago(el.dataset.ago); });
 
   B.on(B.root, 'click', (ev) => {
     const chip = ev.target.closest?.('[data-pane-show]');
