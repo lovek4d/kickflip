@@ -1262,8 +1262,8 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .col-handle:focus-visible { outline: none; }
   html.col-dragging, html.col-dragging * { cursor: col-resize !important; user-select: none; }
   .split > .col-handle { right: calc(var(--pane-w, 50%) - 4px); }
-  /* The one width every sheet over the board takes (reader, card page, questions): the pane's, else half the room right of the sidebar. */
-  :root { --sheet-w: var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)); }
+  /* The one width every sheet over the board takes (reader, card page, questions): the pane's, else half the room right of the sidebar. It sits on body, where --sidebar-w resolves. */
+  body { --sheet-w: var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)); }
   /* A toast centres on the room it has: right of the sidebar on a page, and on the lanes (the room left of the pane) on the board. */
   body.has-sidebar { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2); }
   body.has-sidebar .view-board { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2 - var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)) / 2); }

@@ -69,5 +69,5 @@
     set(col, (stored(col) ?? current(col, el)) + dx);
   });
 
-  window.ColResize = { clamp, set, reset };
+  window.ColResize = { clamp, set, reset, fit: paintAll };
 })();

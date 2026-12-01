@@ -11,7 +11,7 @@ const panel = wide.match(/\.sheet\.reader-sheet \{[^}]*\}/)?.[0] ?? '';
 test('the reader takes the right pane: below the header, to the right edge, at the pane width', () => {
   assert.match(panel, /inset: 56px 0 0 auto/);
   assert.match(panel, /width: var\(--sheet-w\)/);
-  assert.match(wide, /--sheet-w: var\(--pane-w, calc\(\(100vw - var\(--sidebar-w, 0px\)\) \/ 2\)\)/);
+  assert.match(wide, /\n  body \{ --sheet-w: var\(--pane-w, calc\(\(100vw - var\(--sidebar-w, 0px\)\) \/ 2\)\)/);
   assert.match(panel, /max-width: none/);
   assert.match(panel, /border-radius: 0/);
 });
@@ -74,4 +74,14 @@ test('from 900px the reader is stacked by --layer, and settings and the architec
   assert.match(centred, /width: min\(680px, calc\(100% - 48px\)\)/);
   assert.match(centred, /border-radius: 18px/);
   assert.match(wide, /\.settings-modal\[open\], \.sheet\.arch-sheet\[open\][^{]*\{ animation: none/);
+});
+
+test('--sheet-w is declared on body, where --sidebar-w resolves, not on :root', () => {
+  assert.doesNotMatch(wide, /(:root|html)\s*\{[^}]*--sheet-w:/);
+  assert.match(wide, /body\.has-sidebar \{ --sidebar-w: /);
+});
+
+test('opening or closing the rail re-fits the pane', () => {
+  const sidebar = fs.readFileSync(new URL('./public/sidebar.js', import.meta.url), 'utf8');
+  assert.match(sidebar.slice(sidebar.indexOf('function collapse')), /ColResize\?\.fit\(\)/);
 });

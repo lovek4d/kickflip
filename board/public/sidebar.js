@@ -175,6 +175,7 @@
       write(COLLAPSED_KEY, on ? '1' : '0');
       html.classList.add('sb-anim');
       html.classList.toggle('sb-collapsed', on);
+      window.ColResize?.fit();
       clearTimeout(settle);
       settle = setTimeout(() => html.classList.remove('sb-anim'), 400);
     }
