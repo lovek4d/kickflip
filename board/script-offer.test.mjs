@@ -121,9 +121,11 @@ test('Decline marks the script declined, never runs it, and a new offer replaces
   assert.deepEqual(w.lines().filter((m) => m.command).map((m) => [m.text, m.who]), [['Declined the script', 'love']]);
 });
 
+// docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
+// The time limit is a trigger the test pulls once the script has said start, so sh never races a timer.
 test('the run itself times out, and the orchestrator hears the Run, its result and a decline', async () => {
   const log = path.join(home, 'timeout.log');
-  const r = await runScript({ body: 'echo start\nsleep 5\necho never\n', cwd: home, log, timeoutMs: 300 });
+  const r = await runScript({ body: 'echo start\nsleep 5\necho never\n', cwd: home, log, cutoff: ({ heard }) => heard(/^start\n/) });
   assert.equal(r.timedOut, true);
   assert.notEqual(r.exit, 0);
   assert.equal(r.output, 'start\n');

@@ -72,7 +72,7 @@ Fix these first: under load they fail, or pass without testing, rather than only
 | gate.test 126 | "a failed read is not retried at once" holds only inside ownerGate's real 5 s retry |
 | try.test 1172 | a 0.6 s fake-git window raced by a 20 ms poll; a miss waits out the 150 s ceiling |
 | try.test 1218 | the hub's 15 s tick reads the real load and answers 409 |
-| suite-run 19 | the quick file is still running at the 8 s cutoff and is named as hung |
+| suite-run 19 | the quick file is still running at the 8 s cutoff and is named as hung. Fixed by #1274: the cutoff is a trigger pulled once the quick file's result is in |
 | agents.test 94 | the fake agent's fixed 2 s life against launcher start-up |
 | land-queue 133, 157, 170, 185 | assert a wake within 1000 ms |
 | board-builder 460, 491 | transcript times 5 s from a CLI-spawn window |
@@ -80,6 +80,28 @@ Fix these first: under load they fail, or pass without testing, rather than only
 | view.test 4089 | a minute rollover between two `new Date()` reads |
 | restart-board 110 | reads `signalCode` before SIGCHLD has been handled |
 | arch-review 15, ui.test 1699 | a run across midnight changes the expected date or "today" (not load, but clock) |
+
+### Land failures on 11/29 and 11/30
+
+Counted for #1274 from the 99 land TAP logs of those two days (`~/.claude/kickflip/logs/land-*.tap`, `rg '^not ok'`), with the lines that name a whole test file's path dropped, so each count is one test failing in one land. Load average ran 30 to 260 on 10 cores. Every test that failed three times or more:
+
+| fails | test | file | what changed |
+|---|---|---|---|
+| 28 | a test file that mocks Date is still ended near the run's cutoff… | suite-run | #1273 read the elapsed time before ps and gave the child a 10 s head start; #1274 moved the words and branches into a pure `decide` (test-cut-off.test) and keeps one real process, which asserts no seconds |
+| 11 | a take runs in an opaque origin framed by the viewer… | prototype-sandbox | Chrome; not changed |
+| 10 | a test file still running near the run's cutoff ends before it… | suite-run | #1273 cut ps off at an eighth of the run's limit |
+| 8 | at phone width a take that pairs panels… stacks them… | prototype-phone | Chrome; not changed |
+| 6 | lands from separate processes go first in, first out | land-queue | not changed |
+| 5 | editJSON holds the file lock from read to rename… | files | not changed |
+| 5 | builder done refuses while a process the build left detached… still runs | board-builder-done | not changed |
+| 5 | at phone width the viewer footer sits on the bottom edge… | prototype-phone | Chrome; not changed |
+| 4 | the run itself times out, and the orchestrator hears the Run… | script-offer | #1274: the time limit is a trigger the test pulls once the script said start |
+| 4 | the branch sheet lists the fixed repo's branches… | view | not changed |
+| 4, 3, 3 | at 390px / 390px with the keyboard open / 1280px Send sits in the sheet's footer… | (renamed since) | Chrome |
+| 3 | stop with kill stops the board-launched builder… | runs | not changed |
+| 3 | repoHas reads executable test, build, release, CONTEXT.md and docs/adr from a ref | onboarding | not changed |
+| 3 | no main-suite test file holds more timer waits than its count… | timer-free | the guard reads source, not time; its causes not looked into |
+| 3 | a suite still running at the run cutoff is killed with its whole process group… | suite-run | #1274: the cutoff is a trigger (F8) |
 
 ## Timing checks and where each goes
 
@@ -156,7 +178,7 @@ Every board and hub renderer that reads the clock takes `now` (`ago`, `since`, `
 
 Each is local to its test file:
 
-- Delete the timing checks marked delete above, and rewrite land-queue's wake checks and suite-run 19 and 53 (S1, a cutoff trigger).
+- Delete the timing checks marked delete above, and rewrite land-queue's wake checks and suite-run 19 and 53 (S1, a cutoff trigger). The cutoff trigger is built in #1274 (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md): nodeTests and runScript take `cutoff`, and suite-run 19 and script-offer's Run timeout use it. Suite-run 53 and land-queue's wake checks are still to do.
 - Drop `timeout:` from spawns whose limit only fails a slow run: server.test 1819 and 1859, repo.test 12, try.test's fixture `git()` (62). Drop `dumpProbe`'s 60 s exec timeout and retry (the Chrome layout files) and prototype-phone's.
 - Use port 1 for a "down" hub, as boards.test:86 does: board-builder 337, join 202, boards 76, prompts 379. Use `listen(0)` in process: watcher-stop 45.
 - Replace readiness sleeps with the event: card-pause 37 and 122 (`'spawn'`), statusline 128, close-board 249's 30 s reject, gate.test's 5 s stream rejects and its sleep 300 at 245 (assert right after both streams open), shell.test 189 (a marker change on the other board, then FIFO order).
@@ -753,6 +775,8 @@ Each test runs nodeTests: a real `node --test` child over generated test files, 
 Excluded: 109 reads `os.availableParallelism()` (cores, not load) and compares it with the same formula, so the result is fixed.
 
 **Shared seam:** a cutoff trigger on nodeTests (a promise option, or S1 mock timers) fixes 19. 53 becomes pure. Size: **S**.
+
+**Since (#1274):** 19 cuts the run off on `cutoff`, a trigger it pulls once the hung file's child pid has come through a FIFO and the quick file's `ok` line is in; no `limit`. A test file's cutoff choice and words are test-cut-off.mjs `decide`, tested from numbers in test-cut-off.test.mjs; one real process (the mocked-Date file with a ps that never answers) shows exit-with-run.mjs wires it, asserting the exit and the words, not the seconds. The per-file limit and near-cutoff tests still run on real limits.
 
 ### board/ticket-paths.test.mjs
 

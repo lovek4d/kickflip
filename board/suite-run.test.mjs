@@ -20,28 +20,33 @@ function home(t) {
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-// The file blocks its own event loop, so its near-cutoff timer can't end it and only the run's cutoff does.
+// docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
+// The file blocks its own event loop, so its near-cutoff timer can't end it and only the run's cutoff does. The cutoff
+// is a trigger, pulled once the hung file has started its child and the quick file's result is in, not a time limit.
 test('a suite still running at the run cutoff is killed with its whole process group, and the land refuses naming the file that hung, saving the partial output and the processes left', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(path.join(tree, 'board'), { recursive: true });
-  const pidFile = path.join(dir, 'grandchild.pid');
+  const pidFifo = path.join(dir, 'grandchild.pid');
+  execFileSync('mkfifo', [pidFifo]);
   fs.writeFileSync(path.join(tree, 'board', 'hang.test.mjs'), `import test from 'node:test';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 test('hangs', () => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
-  fs.writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+  fs.writeFileSync(${JSON.stringify(pidFifo)}, String(child.pid));
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
 `);
   fs.writeFileSync(path.join(tree, 'a-quick.test.mjs'), "import test from 'node:test';\ntest('quick', () => {});\n");
+  // Reading the FIFO waits for the hung file to open and close its write end.
+  const grandchild = fs.promises.readFile(pidFifo, 'utf8').then(Number);
   const said = [];
   await assert.rejects(
-    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { limit: 8000 }), outcome: 'nothing landed' }),
+    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { cutoff: ({ heard }) => Promise.all([grandchild, heard(/^ok \d+ - quick$/m)]) }), outcome: 'nothing landed' }),
     (e) => {
       const [first, logLine] = e.message.split('\n');
-      assert.equal(first, 'tests hung past 8 seconds in board/hang.test.mjs; nothing landed');
+      assert.equal(first, 'tests hung past 15 minutes in board/hang.test.mjs; nothing landed');
       const log = logLine.match(/^Full test output: (.+)$/)?.[1];
       assert.equal(path.dirname(log), path.join(dir, '.claude', 'kickflip', 'logs'));
       const saved = fs.readFileSync(log, 'utf8');
@@ -51,8 +56,8 @@ test('hangs', () => {
       return true;
     });
   assert.deepEqual(said, []);
-  const grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
-  await until(() => !alive(grandchild), "the hung file's own child never died with its group");
+  const pid = await grandchild;
+  await until(() => !alive(pid), "the hung file's own child never died with its group");
 });
 
 test('a test that runs past the per-test limit fails as timed out, and the rest of the suite still runs', async (t) => {
@@ -130,35 +135,22 @@ test("a test file the runner starts after the run's end exits at once as cut off
   assert.equal(fs.existsSync(ran), false);
 });
 
-// What T-859's land hit: its test mocked Date, so the cutoff message read "after -1880313 seconds".
-test("a test file that mocks Date is still ended near the run's cutoff, its elapsed time read from a clock the mock can't move", (t) => {
-  const dir = home(t);
-  const file = path.join(dir, 'mocks-date.test.mjs');
-  fs.writeFileSync(file, 'Date.now = () => 1e15;\nsetInterval(() => {}, 1000);\n');
-  const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
-    encoding: 'utf8',
-    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 10000), KICKFLIP_TEST_RUN_LIMIT: '900000' },
-  });
-  assert.equal(r.status, CUT_OFF_EXIT);
-  // A real clock reads about 10 seconds from the file's start; a mocked Date reads a huge or negative number. Load
-  // stretches the figure only a little, so the bound is wide, not a pin.
-  const seconds = Number(/^Error: test file still running near the run's 15-minute cutoff after (-?\d+) seconds, held open by /.exec(r.stderr)?.[1]);
-  assert.ok(seconds >= 1 && seconds <= 30, r.stderr);
-});
-
-test("a slow ps can't hold a cut-off file past the cutoff: it is cut short and the file still exits as cut off", (t) => {
+// The cutoff's words and branches are test-cut-off.test.mjs's, from numbers. This one real process shows exit-with-run.mjs
+// wires them: the elapsed time comes from a clock the file's mocked Date can't move (a mocked one reads minutes, huge
+// or negative), and a ps that never answers is cut short, so the file still exits as cut off.
+test("a test file that mocks Date and waits on a ps that never answers is still cut off near the run's cutoff, saying the seconds it ran", (t) => {
   const dir = home(t);
   const ps = path.join(dir, 'slow-ps.mjs');
   fs.writeFileSync(ps, `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
-  const file = path.join(dir, 'waits.test.mjs');
-  fs.writeFileSync(file, 'setInterval(() => {}, 1000);\n');
+  const file = path.join(dir, 'mocks-date.test.mjs');
+  fs.writeFileSync(file, 'Date.now = () => 1e15;\nsetInterval(() => {}, 1000);\n');
+  // The head start lets the file start before the run's end on a busy host; nothing asserts how long it took.
   const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
     encoding: 'utf8',
     env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 10000), KICKFLIP_TEST_RUN_LIMIT: '8000', KICKFLIP_PS: ps },
   });
   assert.equal(r.status, CUT_OFF_EXIT);
   assert.match(r.stderr, /^Error: test file still running near the run's 8-second cutoff after \d+ seconds, held open by [^,\n]*\n$/);
-  // The fake ps never answers: without the ps cutoff, a second (an eighth of the 8 s limit), this run never returns.
 });
 
 test('a suite that passes resolves with its counts and saves no log', async (t) => {
@@ -415,7 +407,7 @@ test('killed', () => {
   process.kill(process.pid, 'SIGKILL');
 });
 `);
-  const result = await nodeTests(tree, { limit: 60_000 });
+  const result = await nodeTests(tree);
   assert.equal(result.ok, false);
   const run = path.dirname(fs.readFileSync(made, 'utf8'));
   assert.equal(fs.realpathSync(path.dirname(run)), fs.realpathSync(os.tmpdir()), "the run's folder is in the system temp dir");

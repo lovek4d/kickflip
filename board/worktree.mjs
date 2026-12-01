@@ -28,6 +28,7 @@ import { backgroundArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptsOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { CUT_OFF_EXIT } from './test-cut-off.mjs';
+import { heard } from './heard.mjs';
 
 export const skillRepo = cloneRoot;
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');
@@ -339,13 +340,13 @@ export const testArgs = (testLimit, files) => ['--test', '--test-reporter=tap', 
 // open, a child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
 // (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md,
 // docs/adr/2026-11-22-1400-a-test-file-still-running-near-the-runs-cutoff-ends-by-name.md); and the whole run is cut off
-// at limit: its process group is killed, so a hung file's child dies with it, and
-// → {hung: {after, files}} naming the files still running, with the partial output and those processes saved to the log
-// (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). Whatever the run's tests left
-// running in its process group is killed as the run exits, headless Chromes its files left behind are swept at the
-// run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md), and the temp folder its
-// TMPDIR names is removed.
-export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, report, every = REPORT_EVERY } = {}) {
+// at limit, or once cutoff, when given, resolves (inGroup): its process group is killed, so a hung file's child dies
+// with it, and → {hung: {after, files}} naming the files still running, with the partial output and those processes
+// saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). Whatever the run's
+// tests left running in its process group is killed as the run exits, headless Chromes its files left behind are swept
+// at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md), and the temp
+// folder its TMPDIR names is removed.
+export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, report, every = REPORT_EVERY } = {}) {
   sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
@@ -368,7 +369,7 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), KICKFLIP_TEST_RUN_ENDS: String(ends), KICKFLIP_TEST_RUN_LIMIT: String(limit), NODE_OPTIONS: options };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, limit });
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, limit, cutoff });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});
     const { stdout, stderr, left } = run;
@@ -414,25 +415,32 @@ export function killGroup(pgid) {
 }
 
 // argv run at background priority (background.mjs) in dir, in a process group of its own, killed with its group as it
-// exits, and at limit with whatever of the group still runs. → {pid, stdout, stderr, both, left, closed}: the output so
-// far, stdout and stderr each and both as they came; left, null unless the run hit limit, the group's processes then;
-// closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit }) {
+// exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, or, when cutoff is given, once
+// the promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
+// (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
+// → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
+// null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
+function inGroup(argv, { cwd, env, limit, cutoff }) {
   const [wrapper, ...wrapped] = backgroundArgv(argv);
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
   child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
   child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
-  const cutoff = setTimeout(() => {
+  let ended = false;
+  let timer;
+  const cutOff = () => {
+    if (ended) return;
     run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
       .filter((line) => Number(line.trim().split(/\s+/)[0]) === child.pid).map((line) => line.trim());
     if (run.left.length) killGroup(child.pid);
     // A process outside the group can still hold the output pipes open.
     const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
     if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
-  }, limit);
-  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { clearTimeout(cutoff); resolve({ status, signal }); }));
+  };
+  if (cutoff) cutoff({ heard: (pattern) => heard(child.stdout, pattern) }).then(cutOff);
+  else timer = setTimeout(cutOff, limit);
+  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; clearTimeout(timer); resolve({ status, signal }); }));
   return run;
 }
 

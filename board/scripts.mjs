@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { heard } from './heard.mjs';
 
 // The longest script an offer takes; the owner reads every line of it before Run.
 export const SCRIPT_LIMIT = 64 * 1024;
@@ -22,9 +23,11 @@ export const logsDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'log
 export const runsAs = () => ({ host: os.hostname().replace(/\.local$/, ''), user: os.userInfo().username });
 
 // Runs body with sh in cwd, its stdout and stderr together into the file log as they come and their last cap bytes kept,
-// killed with its process group past timeoutMs. → {exit, timedOut, output, ms}; exit is the shell's code, or 128 plus
-// the signal's number for a killed run.
-export function runScript({ body, cwd, log, timeoutMs = SCRIPT_TIMEOUT, cap = OUTPUT_CAP }) {
+// killed with its process group past timeoutMs, or, when cutoff is given, once the promise cutoff({heard}) returns
+// resolves; heard(pattern) resolves once the run's stdout matches pattern
+// (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md). → {exit, timedOut, output, ms};
+// exit is the shell's code, or 128 plus the signal's number for a killed run.
+export function runScript({ body, cwd, log, timeoutMs = SCRIPT_TIMEOUT, cutoff, cap = OUTPUT_CAP }) {
   return new Promise((resolve) => {
     const started = Date.now();
     fs.mkdirSync(path.dirname(log), { recursive: true });
@@ -40,12 +43,18 @@ export function runScript({ body, cwd, log, timeoutMs = SCRIPT_TIMEOUT, cap = OU
     const child = spawn('/bin/sh', ['-c', body], { cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
-    const timer = setTimeout(() => {
+    let ended = false;
+    const stop = () => {
+      if (ended) return;
       timedOut = true;
       try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
-    }, timeoutMs);
-    child.on('error', (e) => { clearTimeout(timer); keep(Buffer.from(`${e.message}\n`)); finish(127); });
+    };
+    let timer;
+    if (cutoff) cutoff({ heard: (pattern) => heard(child.stdout, pattern) }).then(stop);
+    else timer = setTimeout(stop, timeoutMs);
+    child.on('error', (e) => { ended = true; clearTimeout(timer); keep(Buffer.from(`${e.message}\n`)); finish(127); });
     child.on('close', (code, signal) => {
+      ended = true;
       clearTimeout(timer);
       if (timedOut) out.write(`\nStopped after ${Math.round(timeoutMs / 1000)} s.\n`);
       finish(code ?? 128 + (os.constants.signals[signal] || 0));
