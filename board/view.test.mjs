@@ -10082,3 +10082,61 @@ test("a Done row's time counts up on the page's tick with no repaint: the row st
   assert.equal(pane.querySelector('.glance-landed [data-glance-open="w/D1"]'), d1, 'no redraw');
   wide.view.unmount();
 });
+
+// docs/adr/2026-12-01-2200-only-a-send-the-owner-tapped-toasts-when-it-fails.md
+test("a send left in the outbox by an earlier page that fails on resend toasts nothing: its row reads not sent", async () => {
+  const send = () => { throw Object.assign(new Error('send failed: 400'), { status: 400, reason: '' }); };
+  const left = { sendId: 'old-1', key: 'w/T1', kind: 'item-message', text: 'From before', files: [], ts: '2026-10-30T10:00:00.000Z' };
+  const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send, stored: [[OUTBOX, JSON.stringify([left])]] });
+  await b.settle();
+  const toasts = () => b.root.querySelectorAll('.toast').map((t) => t.textContent);
+  assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)).map((m) => [m.text, Boolean(m.failed)]), [['From before', true]], 'the resend failed and stayed');
+  assert.deepEqual(toasts(), [], 'a resend the owner did not tap says nothing');
+  b.view.unmount();
+});
+
+test("a tap made while the board was out of reach is still the owner's: it toasts when its send fails after the link comes back", async () => {
+  const send = () => { throw Object.assign(new Error('send failed: 400'), { status: 400, reason: '' }); };
+  const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send });
+  await b.settle();
+  const toasts = () => b.root.querySelectorAll('.toast').length;
+  b.view.B.linkDown();
+  const form = b.root.querySelector('form[data-reply="w/T1"]');
+  form.querySelector('textarea').value = 'While away';
+  b.page.fire(b.root, 'submit', { target: form, submitter: form.querySelector('button[data-intent="reply"]') });
+  await b.settle();
+  b.view.B.linkUp();
+  await b.settle();
+  assert.deepEqual([JSON.parse(b.storage.get(OUTBOX)).map((m) => Boolean(m.failed)), toasts()], [[true], 1], 'the first send was the owner\'s tap: it toasts');
+  b.view.unmount();
+});
+
+test("a 5xx that isn't JSON, the hub's page while a board restarts, is a send out of reach, and one that is JSON is the board's refusal", async () => {
+  const code = fs.readFileSync(new URL('../starter/public/claude.js', import.meta.url), 'utf8');
+  const sendWith = async (response) => {
+    const win = { location: { href: 'http://x/' }, fetch: async () => response };
+    vm.runInNewContext(code, { window: win, ...win, document: { currentScript: null }, URL, console });
+    return win.ClaudeSite.send('item-message', {}).then(() => null, (e) => e);
+  };
+  const page = (status) => ({ ok: false, status, json: async () => { throw new SyntaxError('html'); } });
+  assert.equal((await sendWith(page(502))).unreachable, true);
+  assert.equal((await sendWith(page(400))).unreachable, undefined, 'a 4xx is a refusal');
+  const refused = await sendWith({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
+  assert.deepEqual([refused.unreachable, refused.reason], [undefined, 'boom']);
+});
+
+test("Show more's fetch of older tasks failing reads Couldn’t load. Tap to retry in place, with no toast, and a tap tries again", async () => {
+  const day = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
+  const card = (n) => workCard(`D${n}`, { lane: 'done', sortAt: day(n) });
+  const b = boardOnDom({ board: { ...boardOf(Array.from({ length: 100 }, (_, n) => card(n))), doneArchived: 30 } });
+  b.server.done = () => { throw new Error('down'); };
+  await b.settle();
+  const lane = () => b.root.querySelector('#lanes details.lane[data-lane="done"]');
+  const more = () => lane().querySelector('[data-lane-more]');
+  for (let i = 0; i < 10; i++) { b.page.fire(b.root, 'click', { target: more() }); await b.settle(); }
+  assert.equal(more().hasAttribute('data-fetch'), true);
+  b.page.fire(b.root, 'click', { target: more() });
+  await b.settle();
+  assert.deepEqual([more().textContent, b.root.querySelectorAll('.toast').length], ['Couldn’t load. Tap to retry', 0]);
+  b.view.unmount();
+});

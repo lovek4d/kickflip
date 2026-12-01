@@ -356,10 +356,13 @@ BoardView.part((B) => {
   // of reach (linkDown) and waits, with the ones behind it, for it to come back. One the board answers with an error,
   // or that has no answer in 15 s and the board holds nothing under its sendId (ui.js sendWithin), stays as not sent
   // and holds the ones behind it until Retry, X or a thread that shows it after all (heldSends),
-  // so the board gets them in the order they were written; a tap refused for a card that moved leaves with a toast
-  // instead. A card tap's button waits while the tap is in the outbox (ui-snapshot.js tapped), and its card changes lane
+  // so the board gets them in the order they were written, and toasts only if the owner tapped it on this page; a tap
+  // refused for a card that moved leaves with a toast instead. A card tap's button waits while the tap is in the outbox (ui-snapshot.js tapped), and its card changes lane
   // only with the board's answer; a card tap's change of lane or hold changes the box's send buttons. The New task box's
   // asks (no key) go the same way; the board their answer lands holds each one's own New strip row.
+  // ownerTapped: the sendIds of sends the owner tapped or retried on this page, the only ones whose failure toasts; a
+  // resend after a page load or when the link comes back fails quietly, its row reading Not sent.
+  const ownerTapped = new Set();
   const flushing = new Set();
   async function flush(key) {
     if (flushing.has(key)) return;
@@ -397,7 +400,7 @@ BoardView.part((B) => {
           }
           setOutbox(outbox().map((o) => (o.sendId === m.sendId ? { ...o, failed: true } : o)));
           repaint(key);
-          B.failed(e);
+          if (ownerTapped.has(m.sendId)) B.failed(e);
           continue;
         }
         if (m.kind === 'ask-withdrawn') withdrawn.add(m.fields.id);
@@ -424,6 +427,7 @@ BoardView.part((B) => {
       m.uploads = BoardAttach.saved(sendBox(m), B.site.root);
     }
     setOutbox([...outbox(), m]);
+    ownerTapped.add(m.sendId);
     repaint(key);
     flush(key);
   }
@@ -488,6 +492,7 @@ BoardView.part((B) => {
         if (m.uploads) BoardAttach.move(sendBox(m), 'item:' + m.key, B.site.root);
       }
     }
+    if (retry) ownerTapped.add(sendId);
     repaint(m.key);
     flush(m.key);
   });

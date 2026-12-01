@@ -21,7 +21,11 @@ window.ClaudeSite = (function () {
     async function send(kind, data, { signal } = {}) {
       const r = await fetch(url('_claude/events'), { method: 'POST', mode: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(data || {}), kind }), signal })
         .catch((e) => { throw signal?.aborted ? e : Object.assign(e, { unreachable: true }); });
-      if (!r.ok) throw Object.assign(new Error('send failed: ' + r.status), { status: r.status, reason: (await r.json().catch(() => null))?.error || '' });
+      if (!r.ok) {
+        // A 5xx that isn't JSON is the hub's own page while a board restarts, so the board is out of reach, not refusing.
+        const out = await r.json().catch(() => null);
+        throw Object.assign(new Error('send failed: ' + r.status), { status: r.status, reason: out?.error || '', ...(!out && r.status >= 500 ? { unreachable: true } : {}) });
+      }
       return r.json();
     }
 

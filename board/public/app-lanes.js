@@ -271,7 +271,7 @@ BoardView.part((B) => {
     const more = ev.target.closest('[data-lane-more]');
     if (more) {
       if (more.hasAttribute('data-fetch')) {
-        try { await waitOn(more, fetchOlder()); } catch { B.toast('Could not load older tasks. Is the host awake?'); return; }
+        try { await waitOn(more, fetchOlder()); } catch { more.textContent = 'Couldn’t load. Tap to retry'; return; }
         if (!B.alive()) return;
       }
       moreTaps.set(more.dataset.laneMore, (moreTaps.get(more.dataset.laneMore) || 0) + 1);
