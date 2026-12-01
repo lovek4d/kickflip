@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { buildBoard, archivedOf, slimDone, DONE_KEPT } from './domain.mjs';
 import { archiveCards, readArchive, archiveReader, appendMessage, setItem, splitSharedNotes } from './store.mjs';
 import { stripDeadFields, migrateStatuses, migratePhases } from './migrations.mjs';

@@ -101,6 +101,8 @@ test("a finish on a local board pushes its branch to origin once it lands when t
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: one' }, { id: 'A2', title: 'feat: two' }, { id: 'A3', title: 'feat: three' }] });
   const origin = path.join(home, 'origin.git');
   git(home, 'init', '--quiet', '--bare', origin);
+  // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md: a push otherwise starts one in origin.
+  git(origin, 'config', 'maintenance.auto', 'false');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '--quiet', 'origin', 'main');
   const manifest = read(at('kickflip', 'manifest.json'));
@@ -206,6 +208,8 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   heldBoard();
   const origin = path.join(home, 'origin.git');
   git(home, 'init', '--quiet', '--bare', origin);
+  // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md: a push otherwise starts one in origin.
+  git(origin, 'config', 'maintenance.auto', 'false');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '--quiet', 'origin', 'main');
   write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)'] } });

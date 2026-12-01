@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md

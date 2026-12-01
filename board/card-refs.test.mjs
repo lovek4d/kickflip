@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { board, home, site, write } from './board-fixture.mjs';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { ownerActions } from './domain.mjs';
 
 const thread = (key, ...lines) => write(site('audit', 'data', 'threads', `${key.replace('/', '__')}.jsonl`), lines.map((l) => JSON.stringify({ ts: '2026-11-25T10:00:00Z', who: 'claude', ...l }) + '\n').join(''));

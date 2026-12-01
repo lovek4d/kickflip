@@ -22,7 +22,7 @@ import { checkClose } from './questions.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { recordedWorktree, checkCallsVerified, landingLine, landFirst, testReport, recordCall, waitOnMainFix, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, git, joiningLand, landInTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
+import { builderRepo, git, joiningLand, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
 import { scriptsOf } from './build-script.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
@@ -222,7 +222,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   const body = github ? await keptPRBody(site, key) : null;
   if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
   const report = await testReport(site, key, { phase: 'landing' });
-  await passTests(dir, { runTests: repoRun({ home: scriptsOf(site), base: `refs/remotes/origin/${base}` }), outcome: 'nothing was pushed', report });
+  await passTests(dir, { runTests: repoRun({ home: scriptsOf(site), base: `refs/remotes/origin/${base}` }), outcome: 'nothing was pushed', report, turn: (fn) => landTurn(fn, { report }) });
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found
   // open on GitHub has its branch fetched first.

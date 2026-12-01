@@ -24,6 +24,7 @@ import { checkRelease, landRelease } from './release.mjs';
 import { affectedTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 import { backgroundArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptsOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
@@ -916,8 +917,27 @@ export async function untilHostEases({ say = console.log, report, wait = sleep }
   do await wait(HOST_RECHECK_MS); while (readMachineState().state === 'busy');
 }
 
-// Runs the worktree's tests (runTests, else the full suite) once the host eases (untilHostEases), at once for a bumped
-// card's land (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), refusing on a failure with each failing
+// docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md
+// One land's test run at a time on the host: fn runs holding the host's land-tests lock (hub/locks.mjs), so a second
+// land's run waits for the first's to end rather than both taking half the cores (testConcurrency). The wait has no
+// time limit, and a holder that died hands the lock on at once. The first wait says TEST_TURN, to say and to report's
+// live line. A land inside a test run (inTest: the run's KICKFLIP_TEST_RUN, or a node --test file's NODE_TEST_CONTEXT)
+// takes no turn, since the run around it may hold it. wait(ms) is the pause between tries.
+export const TEST_TURN = 'waiting: another land is running its tests';
+export function landTurn(fn, { say = console.log, report, home = os.homedir(), wait = sleep, inTest = Boolean(process.env.KICKFLIP_TEST_RUN || process.env.NODE_TEST_CONTEXT) } = {}) {
+  if (inTest) return fn();
+  let told;
+  const waitTurn = async (ms) => {
+    told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]);
+    await told;
+    await wait(ms);
+  };
+  return withFileLock(path.join(home, '.claude', 'kickflip', 'land-tests'), fn, { timeout: Infinity, heartbeat: true, wait: waitTurn });
+}
+
+// Runs the worktree's tests (runTests, else the full suite) in its turn (turn: a land's landTurn, else at once), and
+// there once the host eases (untilHostEases), at once for a bumped card's land
+// (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), refusing on a failure with each failing
 // test, or on a run cut off at its time limit with the files still running, and outcome, what the refusal left undone.
 // report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).
 // onBaseRun, when given, runs the failing test files on base (failingOnBase's answer) once the run fails
@@ -927,20 +947,17 @@ export async function untilHostEases({ say = console.log, report, wait = sleep }
 // failure left to a Found: call, not the card.
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
 // files, so the land waits on main's fix rather than the card's.
-export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false }) {
-  if (!bumped) await untilHostEases({ say, report, wait });
-  const tests = await runTests(dir, { report });
-  let failsOnBase;
-  let excused;
-  if (!tests.ok && !tests.hung && onBaseRun && tests.failedFiles?.length) {
+export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
+  const { tests, failsOnBase, excused } = await turn(async () => {
+    if (!bumped) await untilHostEases({ say, report, wait });
+    const tests = await runTests(dir, { report });
+    if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
     const onBase = await onBaseRun(tests.failedFiles);
-    if (tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) {
-      const same = (f) => tests.touched?.includes(f) === false
-        || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
-      if (tests.failedFiles.every(same)) excused = tests.failedFiles;
-      else failsOnBase = tests.failedFiles;
-    }
-  }
+    if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
+    const same = (f) => tests.touched?.includes(f) === false
+      || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
+    return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
+  });
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };
@@ -990,7 +1007,7 @@ export async function prepareLand({ path: dir, branch, repo, base, commit, title
     say(`${branch} was tested on ${base} as it is now; not testing it again`);
     return head;
   }
-  const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files) => failingOnBase(repo, base, files) });
+  const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files) => failingOnBase(repo, base, files), turn: (fn) => landTurn(fn, { say, report }) });
   if (passed?.failingOnBase) await found(`Found: ${passed.failingOnBase.join(', ')} fails on ${base} too (flaky or already broken); the land went on`);
   git(repo, 'update-ref', testedRef(branch), head);
   return head;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { listBoards } from '../hub/boards.mjs';
 
 // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md: the board reads each PR from the hub's

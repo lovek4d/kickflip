@@ -47,6 +47,9 @@
     ],
     "board/suite-run.test.mjs": [
       "board/exit-with-run.mjs"
+    ],
+    "board/questions-sheet-footer.test.mjs": [
+      "shared/colors.css"
     ]
   }
 }

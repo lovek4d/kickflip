@@ -101,6 +101,18 @@ test('a markdown file no test names runs only the core', (t) => {
   assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs'], full: null, touched: [] });
 });
 
+test('a renamed or deleted markdown file no test names runs only the core, and one a test names runs that test', (t) => {
+  const dir = repo(t);
+  put(dir, 'docs.test.mjs', "const doc = new URL('./docs/guide.md', import.meta.url);\n");
+  put(dir, 'docs/guide.md', '# guide\n');
+  commit(dir);
+  git(dir, 'branch', '--quiet', '-f', 'main');
+  git(dir, 'mv', 'notes.md', 'docs/notes.md');
+  git(dir, 'rm', '--quiet', 'docs/guide.md');
+  commit(dir);
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'docs.test.mjs'], full: null, touched: ['docs.test.mjs'] });
+});
+
 test('the full suite runs for package files, CI, the selector, the shared fixture, a deleted or renamed file, or a file no test reaches', async (t) => {
   const all = ['a.test.mjs', 'core.test.mjs', 'fixture.test.mjs', 'lone.test.mjs', 'page.test.mjs', 'spawn.test.mjs'];
   const cases = [
@@ -200,6 +212,12 @@ const OTHER = new Set([
   'board/progress-review.test.mjs claude.js', 'board/ui.test.mjs sw.js', 'board/ui.test.mjs boards.mjs',
   'shared/service.test.mjs hub.mjs', 'hub/files.test.mjs index.html', 'hooks-plugin/hooks/waits-filter-gate.test.mjs wait-events.mjs',
 ]);
+test("the shared test helpers reach no board server or page, so a page change reruns only the tests that start a server", () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const reached = [...testDependencies(root).get('shared/test-helpers.test.mjs')];
+  assert.deepEqual(reached.filter((f) => f === 'board/server.mjs' || f.startsWith('board/public/')), []);
+});
+
 test('every repo file a test names in a quote is in its computed set', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const deps = testDependencies(root);

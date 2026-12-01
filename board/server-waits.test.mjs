@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
 test('/api/board carries what waits on the orchestrator, in the waits file\'s order, as the header chip draws it', async (t) => {

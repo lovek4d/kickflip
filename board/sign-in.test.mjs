@@ -4,7 +4,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { SIGN_IN_COOKIE, makePin, redeemPin, signedIn } from '../shared/owner-sign-in.mjs';
 
 let base, cookie;

@@ -117,7 +117,9 @@ test("a ticketed card lands with its ticket ending the subject and Refs for it a
   assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'feat(board): work (#7)\n\nFollows #6.\n\nRefs: #7\nRefs: #9\nCo-Authored-By: X');
 });
 
-test('a branch already one commit with the squash message lands as that commit, unrewritten', async () => {
+// docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md: the card records the commit its
+// land fast-forwarded main to.
+test('a branch already one commit with the squash message lands as that commit, unrewritten, and the card records it as landed', async () => {
   const repo = scratchRepo();
   assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nThe detail.\n\nCo-Authored-By: X');
@@ -125,6 +127,7 @@ test('a branch already one commit with the squash message lands as that commit, 
   const r = await boardWith(['land', 'w/A1', '--site', 'orch', '--text', 'Checked.']);
   assert.equal(r.code, 0, r.err);
   assert.equal(git(repo, 'rev-parse', 'main'), head);
+  assert.equal(itemOf('A1').landed_sha, head);
 });
 
 test('land refuses a worktree with uncommitted changes, with no commit beyond main, or whose suite fails, leaving main and the worktree as they were', async () => {
@@ -476,16 +479,6 @@ test('land refuses a rebase that conflicts, naming the files, and leaves the bra
   assert.deepEqual([r.code, r.err], [1, `rebasing A1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again\n`]);
   assert.deepEqual([git(repo, 'rev-parse', 'main'), git(worktree(), 'rev-parse', 'HEAD'), git(worktree(), 'status', '--porcelain')], [main, head, '']);
   assert.equal(fs.readFileSync(path.join(worktree(), 'shared', 'notes.md'), 'utf8'), 'branch\n');
-});
-
-// docs/adr/2026-11-15-0715-a-merge-mode-done-card-shows-its-commit-as-a-badge.md
-test('a land records the commit it fast-forwarded main to on the card', async () => {
-  const repo = scratchRepo();
-  assert.equal((await board('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
-  commit(worktree(), 'card.txt', 'card', 'feat: task\n\nRefs: A1');
-  const landed = await boardWith(['land', 'w/A1', '--site', 'orch', '--text', 'Checked.']);
-  assert.equal(landed.code, 0, landed.err);
-  assert.equal(itemOf('A1').landed_sha, git(repo, 'rev-parse', 'main'));
 });
 
 // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md

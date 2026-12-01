@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));

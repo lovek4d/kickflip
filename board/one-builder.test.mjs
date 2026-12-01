@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { startBoard, untilTestEnds } from '../shared/test-helpers.mjs';
+import { untilTestEnds } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { hasBuilder } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 

@@ -9,7 +9,8 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePorts, until, boardListening, fakeSlack, slackWorld, startBoard, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
+import { freePorts, until, boardListening, fakeSlack, slackWorld, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
 import { writeBrief } from './store.mjs';
 

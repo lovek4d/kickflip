@@ -93,24 +93,32 @@ export function testDependencies(dir, files = repoFiles(dir), map = testMap(dir)
   return deps;
 }
 
+// docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md
 // The test files to run for the change in the worktree at dir since its merge base with base: its commits, its
 // uncommitted edits and its untracked files. → {files, full}, the files repo-relative and sorted; full is null, or why
-// every test file runs: a change to a FULL file or one of the map's full files, a deleted or renamed file, or a changed
-// file no test reaches. A markdown file no test reaches needs none. The map's core tests are always among the files.
+// every test file runs: a change to a FULL file or one of the map's full files, a deleted or renamed file other than
+// markdown, or a changed file no test reaches. A markdown file no test reaches, changed, renamed or deleted, needs none. The map's
+// core tests are always among the files.
 export function affectedTests(dir, base) {
   const [since] = git(dir, 'merge-base', base, 'HEAD');
   const files = repoFiles(dir);
   const map = testMap(dir);
-  const deps = testDependencies(dir, files, map);
-  const all = [...deps.keys()];
   const changed = [];
+  const gone = [];
+  let lost = null;
   let broad = null;
   for (const line of git(dir, 'diff', '--name-status', '-M', since)) {
-    const [status, file] = line.split('\t');
-    if (status === 'D') return { files: all, full: `${file} was deleted`, touched: all };
-    if (status.startsWith('R')) return { files: all, full: `${file} was renamed`, touched: all };
-    changed.push(file);
+    const [status, file, to] = line.split('\t');
+    if (status !== 'D' && !status.startsWith('R')) changed.push(file);
+    else if (file.endsWith('.md')) { gone.push(file); if (to) changed.push(to); }
+    else lost ??= `${file} was ${status === 'D' ? 'deleted' : 'renamed'}`;
   }
+  // A markdown file is read, never imported, so a test still naming one that went reaches it by its old path.
+  for (const file of gone) files.add(file);
+  const deps = testDependencies(dir, files, map);
+  const all = [...deps.keys()];
+  if (lost) return { files: all, full: lost, touched: all };
+  changed.push(...gone);
   changed.push(...git(dir, 'ls-files', '--others', '--exclude-standard'));
   const run = new Set(map.core);
   const touched = new Set();

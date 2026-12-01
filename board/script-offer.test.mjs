@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 import { startScriptRunner } from './server.mjs';
 import { appendMessage } from './store.mjs';
 import { ownerActions, ACTION_KIND } from './domain.mjs';

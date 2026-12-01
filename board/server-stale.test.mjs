@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { until, startBoard, untilTestEnds } from '../shared/test-helpers.mjs';
+import { until, untilTestEnds } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // Each test runs the board server in this process (startBoard) on a clock it sets: Date is frozen at clock.at, since

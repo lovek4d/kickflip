@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, prView, writePR, writeReviews, calls } from '../shared/fake-gh.mjs';
-import { startBoard } from '../shared/test-helpers.mjs';
+import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
 // docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a refusal is the board's answer to the tap (409), which the outbox drops
