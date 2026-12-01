@@ -85,6 +85,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   };
   const card = (q, links) => questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending: sendingOf(q) });
 
+  // The cards the sheet's rings name and their lanes then, so refresh knows when one has moved.
+  let drawn = { keys: [], lanes: '' };
   function draw() {
     const d = board();
     const key = keyOf(topic);
@@ -95,6 +97,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     body.innerHTML = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">
       ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${esc(g.line.text)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => card(q, links)).join('')}`).join('')}
     </div>`;
+    const keys = BoardUI.ringKeys(body.innerHTML);
+    drawn = { keys, lanes: BoardUI.ringLanes(keys, links) };
     BoardAttach.paintAll();
     updateBar();
   }
@@ -115,6 +119,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     status(left ? `${answered} of ${left} answered` : '');
   }
   // After a recorded tap: the sheet draws the board it landed, or closes once the topic has no open question.
+  // After a board lands: the open sheet again when a lane its rings draw has changed.
+  const refresh = () => { if (sheet.open && openOf().length && BoardUI.ringLanes(drawn.keys, linkContext(board().items, keyOf(topic), { base: './' })) !== drawn.lanes) draw(); };
   const redraw = () => { if (!sheet.open) return; if (openOf().length) draw(); else close(); };
   // After entry m changed in the outbox: each of its questions' cards draws again, or the sheet closes once the board has
   // every question of the topic answered.
@@ -351,7 +357,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // A topic whose questions were all answered while the board was away stays closed.
   const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic, { auto: s.auto }); };
 
-  return { save, reopen, open, followCard, leaveCard, shows, close, redraw, resend, retry, drop, holds, linkChanged, isOpen: () => sheet.open };
+  return { save, reopen, open, followCard, leaveCard, shows, close, redraw, refresh, resend, retry, drop, holds, linkChanged, isOpen: () => sheet.open };
 };
 // docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
 // The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
@@ -379,5 +385,5 @@ BoardView.part((B) => {
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, followCardQuestions: qs.followCard, leaveCardQuestions: qs.leaveCard, questionsSheetShows: qs.shows, closeQuestionsSheet: qs.close, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds });
+  Object.assign(B, { openQuestionsSheet: qs.open, followCardQuestions: qs.followCard, leaveCardQuestions: qs.leaveCard, questionsSheetShows: qs.shows, closeQuestionsSheet: qs.close, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds });
 });

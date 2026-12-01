@@ -246,6 +246,8 @@ window.BoardView = (function () {
         B.keepCardMenu();
         B.keepTagPicker();
         B.renderNew(d);
+        B.refreshNotes();
+        B.refreshQuestions();
       });
       lift();
       B.flashChanged();

@@ -177,9 +177,15 @@ BoardView.part((B) => {
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
+  // drawn: the cards the open notes' rings name and their lanes then, so refreshNotes knows when one has moved.
+  let drawn = { keys: [], lanes: '' };
   function paintNotes(key, md, ref) {
     sheet.querySelector('.reader-ref').textContent = `${ref} notes`;
-    body.innerHTML = `<article class="plan reader-md">${markdown(md, linkContext(state.board?.items || [], key))}</article>`;
+    const links = linkContext(state.board?.items || [], key);
+    const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
+    const keys = BoardUI.ringKeys(html);
+    drawn = { keys, lanes: BoardUI.ringLanes(keys, links) };
+    body.innerHTML = html;
   }
   const refOf = (key) => state.board?.items.find((i) => i.key === key)?.ref ?? key;
   // search: ?item=<key>. auto: the notes follow the opened card, and followCardNotes may swap them in place; otherwise the
@@ -226,6 +232,11 @@ BoardView.part((B) => {
   // The open sheet's notes again, when the cache holds them changed.
   function repaintNotes(keys) {
     if (sheet.open && notesKey !== null && keys.includes(notesKey) && state.notesCache.has(notesKey)) paintNotes(notesKey, state.notesCache.get(notesKey), refOf(notesKey));
+  }
+
+  // After a board lands: the open notes again when a lane their rings draw has changed.
+  function refreshNotes() {
+    if (sheet.open && notesKey !== null && state.notesCache.has(notesKey) && BoardUI.ringLanes(drawn.keys, linkContext(state.board?.items || [], notesKey)) !== drawn.lanes) repaintNotes([notesKey]);
   }
 
   // A card page: the board's route, whose card pages open here (router.js isCardPage); the card a page belongs to, a
@@ -390,7 +401,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { closeReader: closeAll, takeNotes, fillNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { closeReader: closeAll, takeNotes, refreshNotes, fillNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {

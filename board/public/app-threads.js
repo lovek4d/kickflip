@@ -233,9 +233,10 @@ BoardView.part((B) => {
     // The landed taps and then the outbox's follow everything the board has, in the order they were sent.
     const have = new Set(msgs.map((m) => m.sendId).filter(Boolean));
     const lines = [...msgs, ...landedFor(key, have), ...[...answersFor(key).map((m) => answerLine(m)), ...queuedFor(key).map((m) => unsent(m)), ...postingFor(key)].filter((m) => !have.has(m.sendId)).sort((a, b) => a.ts.localeCompare(b.ts))];
-    const sig = JSON.stringify([lines, view]);
+    // The lanes of the cards its rings name are in it, so one of them moving repaints the thread and no other card does.
+    const ctx = links(key);
+    const sig = JSON.stringify([lines, view, BoardUI.ringLanes(JSON.parse(el.dataset.rings || '[]'), ctx)]);
     if (el.dataset.sig === sig) return;
-    el.dataset.sig = sig;
     // The reply form is built once per card, so a refresh never drops what is being typed.
     if (!el.querySelector('.msgs')) {
       // Its draft lives on the board server (drafts.js), under the box's composer id.
@@ -248,7 +249,11 @@ BoardView.part((B) => {
       BoardAttach.paint('item:' + key, B.site.root);
     }
     syncSends(el, key);
-    B.steady(() => setHTML(el.querySelector('.msgs'), threadMessages(lines, links(key), view)));
+    const html = threadMessages(lines, ctx, view);
+    const rings = BoardUI.ringKeys(html);
+    el.dataset.rings = JSON.stringify(rings);
+    el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx)]);
+    B.steady(() => setHTML(el.querySelector('.msgs'), html));
     B.flashChanged?.(el);
   }
 

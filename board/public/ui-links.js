@@ -81,6 +81,10 @@
   // (docs/adr/2026-11-13-1120-every-task-reference-links-and-shows-its-lane-ring.md).
   // A dep outside the board (deps.mjs outsideLink: another board's task or a PR) carries its own url, and opens in a new tab.
   const taskLink = (key, ref, lane, { base = '', cls = '', lead = '', title = '', attrs = '', url = '' } = {}) => `<a${cls ? ` class="${cls}"` : ''} href="${esc(url || `${base}#selectedCard=${encodeURIComponent(key)}`)}"${url ? ' target="_blank" rel="noopener"' : ''}${title ? ` title="${esc(title)}"` : ''}${attrs}>${esc(lead)}${esc(ref)}${laneRing(lane)}</a>`;
+  // The keys of the cards whose links html draws (taskLink's #selectedCard=<key>), and the lanes a context has for them in
+  // that order: what a surface compares to know a ring it drew has gone stale.
+  const ringKeys = (html) => [...new Set([...html.matchAll(/#selectedCard=([^"&]+)/g)].map((m) => decodeURIComponent(m[1])))];
+  const ringLanes = (keys, ctx) => JSON.stringify(keys.map((k) => record(ctx.lanes || {}, k)));
   // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
   // A card named by key (a ref in text, a thread line naming a card): the ref the card has now (its ticket once it has
   // one, else its id), as a taskLink. A card off the board reads by ref, the one the server named it by (domain.mjs
@@ -182,5 +186,5 @@
     return res + (keep ? tail : linkRun(tail, ctx));
   }
 
-  Object.assign(globalThis.BoardUI, { linkContext, laneRing, taskLink, cardRef, linkText, linkHtml, mapText, opensHere, anyLink });
+  Object.assign(globalThis.BoardUI, { linkContext, ringKeys, ringLanes, laneRing, taskLink, cardRef, linkText, linkHtml, mapText, opensHere, anyLink });
 })();

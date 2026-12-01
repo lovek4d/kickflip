@@ -9907,3 +9907,60 @@ for (const width of [390, 1280]) {
     b.view.unmount();
   });
 }
+
+// docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
+const ringOf = (el, ref) => new RegExp(`${ref}<span class="status link-lane (\\w+)"`).exec(el.innerHTML)?.[1];
+const withLane = (board, key, lane) => ({ ...board, items: board.items.map((it) => (it.key === key ? { ...it, lane } : it)) });
+
+test('an open thread draws the ring of a card it names in that card\'s new lane when the card moves, with no new line and no reload', async () => {
+  const board = boardOf([workCard('A1', { lane: 'progress' }), workCard('B1', { lane: 'todo', ref: 'INT-2' })]);
+  const b = boardOnDom({ open: ['w/A1'], board, threads: { 'w/A1': [{ ts: '2026-11-13T09:00:00.000Z', who: 'claude', text: 'Waiting on INT-2.' }] } });
+  await b.settle();
+  const msgs = () => b.root.querySelector('[data-thread="w/A1"] .msgs');
+  assert.equal(ringOf(msgs(), 'INT-2'), 'todo');
+  await b.change({ board: withLane(board, 'w/B1', 'review') });
+  assert.equal(ringOf(msgs(), 'INT-2'), 'review');
+  b.view.unmount();
+});
+
+test('a card an open thread does not name moving lanes leaves the thread as it is', async () => {
+  const board = boardOf([workCard('A1', { lane: 'progress' }), workCard('B1', { lane: 'todo', ref: 'INT-2' }), workCard('C1', { lane: 'todo', ref: 'INT-3' })]);
+  const b = boardOnDom({ open: ['w/A1'], board, threads: { 'w/A1': [{ ts: '2026-11-13T09:00:00.000Z', who: 'claude', text: 'Waiting on INT-2.' }] } });
+  await b.settle();
+  // The thread's signature changes with every repaint it makes.
+  const sig = () => b.root.querySelector('[data-thread="w/A1"]').dataset.sig;
+  const drawn = sig();
+  assert.ok(drawn);
+  await b.change({ board: withLane(board, 'w/C1', 'review') });
+  assert.equal(sig(), drawn, 'the thread was not drawn again');
+  await b.change({ board: withLane(board, 'w/B1', 'review') });
+  assert.equal(ringOf(b.root.querySelector('[data-thread="w/A1"] .msgs'), 'INT-2'), 'review', 'a card it names moving draws it again');
+  b.view.unmount();
+});
+
+test('the open notes draw the ring of a card they name in that card\'s new lane when the card moves', async () => {
+  const r = readerOnDom('log', { notes: { 'w/A1': '# Plan\n\nAfter INT-2.' } });
+  await drain(() => r.view.B.state.notesCache.size === 1, "the card's notes load");
+  await r.change({ board: { ...r.server.board, items: r.server.board.items.concat(workCard('B1', { lane: 'todo', ref: 'INT-2' })) } });
+  r.tap(r.root.querySelector('a[href="notes.html?item=w%2FA1"]'));
+  await r.settle();
+  r.view.B.state.notesCache.set('w/A1', '# Plan\n\nAfter INT-2.');
+  r.view.B.refreshNotes();
+  assert.equal(ringOf(r.inSheet('.reader-md'), 'INT-2'), 'todo');
+  await r.change({ board: withLane(r.server.board, 'w/B1', 'review') });
+  assert.equal(ringOf(r.inSheet('.reader-md'), 'INT-2'), 'review');
+  r.view.unmount();
+});
+
+test('the open questions sheet draws the ring of a card a question names in that card\'s new lane when the card moves', async () => {
+  const base = questionsBoard([openQuestion('qa', 'item:w/A1', { context: 'Blocked on INT-2' })], []);
+  const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } }), workCard('B1', { lane: 'todo', ref: 'INT-2' })] };
+  const s = sheetOnDom({ board });
+  await s.settle();
+  s.view.B.openQuestionsSheet('item:w/A1');
+  await s.settle();
+  assert.equal(ringOf(s.sheet(), 'INT-2'), 'todo');
+  await s.change({ board: withLane(board, 'w/B1', 'review') });
+  assert.equal(ringOf(s.sheet(), 'INT-2'), 'review');
+  s.view.unmount();
+});
