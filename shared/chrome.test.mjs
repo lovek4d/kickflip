@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { chromePath, startChrome, sweepOrphanChromes } from './chrome.mjs';
 import { tempDir } from './temp-dir.mjs';
@@ -68,4 +69,24 @@ test('the sweep leaves a Chrome whose test file still runs', { skip }, async () 
     await sweepOrphanChromes();
     assert.ok(withProfile(dir).length > 0);
   } finally { await chrome.stop(); }
+});
+
+// docs/adr/2026-12-01-2200-stop-quits-chrome-before-it-kills-the-group.md
+// macOS copies Chrome.app to a code_sign_clone dir for each launch and removes it only on a clean quit.
+const cloneDir = process.platform === 'darwin'
+  && path.join(execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim(), '..', 'X', 'com.google.Chrome.code_sign_clone');
+const clones = () => { try { return fs.readdirSync(cloneDir); } catch { return []; } };
+
+// Chrome removes its own clone about a second after launch, so one is left only by a Chrome stopped before then, and a
+// Chrome another process launches meanwhile has a clone that goes by itself: a clone of ours is one still there after 5 s.
+test('a Chrome stopped right after its launch leaves no code-sign clone of Chrome.app behind', { skip: skip || (!cloneDir && 'not macOS') }, async () => {
+  const before = new Set(clones());
+  const chrome = await startChrome(fs.realpathSync(tempDir('chrome-clone-')));
+  await chrome.stop();
+  let left = clones().filter((c) => !before.has(c));
+  for (let i = 0; i < 50 && left.length; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    left = clones().filter((c) => !before.has(c));
+  }
+  assert.deepEqual(left, []);
 });

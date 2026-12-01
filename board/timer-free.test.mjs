@@ -55,6 +55,7 @@ const TIMED = {
   'hub/sign-in.test.mjs': 1,
   'hub/try.test.mjs': 1,
   'hub/views.test.mjs': 1,
+  'shared/chrome.test.mjs': 1,
   'shared/owner-sign-in.test.mjs': 2,
   'shared/test-helpers.test.mjs': 5,
 };

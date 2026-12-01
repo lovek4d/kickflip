@@ -28,6 +28,23 @@ process.on('exit', () => { for (const pid of running) { try { process.kill(-pid,
 
 const groupAlive = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
 
+// How long a Chrome asked to quit has before stop() kills its group.
+const QUIT_WAIT_MS = 5000;
+
+// Asks the Chrome whose DevToolsActivePort file is portFile to close over the browser's DevTools socket, and waits up to
+// QUIT_WAIT_MS for its leader to exit. A Chrome that cannot be asked or does not exit is left to the caller's kill.
+async function quit(portFile, exited) {
+  let ws;
+  try {
+    const [port, wsPath] = fs.readFileSync(portFile, 'utf8').split('\n');
+    ws = new WebSocket(`ws://127.0.0.1:${port}${wsPath}`);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
+  } catch { return; }
+  await Promise.race([exited, sleep(QUIT_WAIT_MS)]);
+  try { ws.close(); } catch { /* closed with Chrome */ }
+}
+
 async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
@@ -39,6 +56,8 @@ async function launchOnce(dir, flags) {
   const exited = new Promise((resolve) => chrome.once('exit', resolve));
   const stop = async () => {
     running.delete(chrome.pid);
+    // A clean quit removes the code-sign clone of Chrome.app that macOS made for the launch; a SIGKILL leaves it.
+    await quit(path.join(dir, 'DevToolsActivePort'), exited);
     try { process.kill(-chrome.pid, 'SIGKILL'); } catch { /* the group is already gone */ }
     await exited;
     // SIGKILL reaches every member at once, but the kernel reaps them a moment after the leader.
