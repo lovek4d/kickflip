@@ -167,7 +167,7 @@
     const { taskLink } = globalThis.BoardUI;
     const chips = (it.related || []).map((l) => `<span class="tag-chip whole link-chip">${taskLink(l.key, l.ref, l.lane, { cls: 'card-link' })}<button type="button" data-link-remove="${esc(l.key)}" data-key="${esc(it.key)}" aria-label="Remove the link to ${esc(l.ref)}">×</button></span>`).join(' ');
     const end = !search ? `<button type="button" class="tag-add" data-link-add="${esc(it.key)}">+ Add link</button>`
-      : `<span class="link-field"><input type="text" data-link-field="${esc(it.key)}" data-own-escape value="${esc(search.typed)}" placeholder="Key or title" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link ${esc(it.ref)} to a card"><button type="button" data-link-cancel aria-label="Close the search">×</button></span><div class="link-hits" role="listbox">${linkHits(it, search.items, search.typed)}</div>`;
+      : `<span class="link-field"><input type="text" data-link-field="${esc(it.key)}" data-own-escape value="${esc(search.typed)}" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link ${esc(it.ref)} to a card"><button type="button" data-link-cancel aria-label="Close the search">×</button></span><div class="link-hits" role="listbox">${linkHits(it, search.items, search.typed)}</div>`;
     return chips + (chips ? ' ' : '') + end;
   }
   const LINK_HITS = 8;
