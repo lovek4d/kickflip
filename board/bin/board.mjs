@@ -1186,7 +1186,7 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
   if (handed) return handed;
   if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
     if (text === undefined) throw new store.BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
-    return finishCard(site, key, { text, ownerStep, title });
+    return await store.handBackPage(site, key) ?? finishCard(site, key, { text, ownerStep, title });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }

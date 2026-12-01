@@ -125,6 +125,18 @@ export function affectedTests(dir, base) {
   return { files: broad ? all : [...run].sort(), full: broad, touched: [...touched].sort() };
 }
 
+// docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
+// The page's files: the board's and hub's pages under board/public, and the colours they share.
+const PAGE = ['board/public/', 'shared/colors.css'];
+
+// The page files the change in the worktree at dir touches since its merge base with base: its commits, its uncommitted
+// edits and its untracked files. → repo-relative and sorted.
+export function pageFiles(dir, base) {
+  const [since] = git(dir, 'merge-base', base, 'HEAD');
+  const changed = [...git(dir, 'diff', '--name-only', since), ...git(dir, 'ls-files', '--others', '--exclude-standard')];
+  return [...new Set(changed)].filter((f) => PAGE.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p))).sort();
+}
+
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md
 // A builder's own tests: the test files the change in the worktree at dir adds or edits since its merge base with base,
 // committed, uncommitted or untracked, and still there. → repo-relative and sorted.

@@ -41,6 +41,7 @@ import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns } from './headless.mjs';
 import { beside, besideAgent, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { pageFiles } from './affected.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
 import { builderPick, heldFor, holdsWork, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
@@ -2136,6 +2137,23 @@ export async function handBackCalls(site, key, { dir, agent = 'main', next }) {
   const asks = calls.some((c) => c.text.startsWith('Question:')) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
   const set = await setItem(site, key, { handBack: true, next: asks });
   return { lines: [`handed back: Next "${asks}"`, ...set.lines] };
+}
+
+// docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
+// `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): its records
+// close as handed back with the Next the final visual asks for, and `builder verified` lands it. A lander's, rebase
+// run's or CI fix's done, and a build verified once already, land what the verification let through.
+// → {lines}, or null when the build touches no page file or is past its visual.
+export async function handBackPage(site, key) {
+  const record = await readJSON(await builderFile(site, key), null);
+  if (record.verified || [LANDER, REBASE_LABEL, FIX_LABEL].includes(record.label)) return null;
+  const tree = await recordedWorktree(site, key);
+  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
+  if (!files.length) return null;
+  const next = `Brief the final visual, then run builder verified ${key}`;
+  const set = await setItem(site, key, { handBack: true, next });
+  return { lines: [`handed back for its final visual: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
 }
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md

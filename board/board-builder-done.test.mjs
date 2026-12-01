@@ -146,6 +146,36 @@ test('builder verified on a handed-back build finishes the card in the same step
   assert.equal(threadOf().at(-1).text, 'The old name holds.');
 });
 
+// docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
+test("builder done with no calls on a build that changes the page hands back for its final visual, and builder verified lands it; a change off the page lands as before", async () => {
+  const repo = scratchRepo();
+  write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: one' }, { id: 'A2', title: 'fix: two' }, { id: 'A3', title: 'fix: three' }] });
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(worktree(), 'board/public/style.css', 'a { color: red; }\n', 'fix: red links\n\nRefs: A1');
+  const main = git(repo, 'rev-parse', 'main');
+  const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Made links red.', '--text', 'Checked it.');
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^handed back for its final visual: board\/public\/style\.css; Next "Brief the final visual, then run builder verified w\/A1"$/m);
+  assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), itemOf().next], [undefined, 'string', main, 'Brief the final visual, then run builder verified w/A1']);
+  const verified = await onOrch('builder', 'verified', 'w/A1', '--note', 'The visual matches.');
+  assert.equal(verified.code, 0, verified.err);
+  assert.ok(verified.out.includes('\nA1: judgment calls verified; landed and done\n'), verified.out);
+  assert.equal(itemOf().lane, 'done');
+
+  assert.equal((await onOrch('builder', 'start', 'w/A2', '--worktree', '--repo', repo)).code, 0);
+  commit(at('kickflip', 'worktrees', 'orch', 'A2'), 'board/server.mjs', 'export {};\n', 'fix: server\n\nRefs: A2');
+  const off = await onOrch('builder', 'done', 'w/A2', '--summary', 'Fixed the server.', '--text', 'Checked it.');
+  assert.equal(off.code, 0, off.err);
+  assert.ok(off.out.includes('\nA2: landed and done\n'), off.out);
+
+  // A lander's done lands the page change its verification already let through.
+  assert.equal((await onOrch('builder', 'start', 'w/A3', '--worktree', '--repo', repo, '--label', 'Lander')).code, 0);
+  commit(at('kickflip', 'worktrees', 'orch', 'A3'), 'board/public/app.js', 'export {};\n', 'fix: app\n\nRefs: A3');
+  const landed = await onOrch('builder', 'done', 'w/A3', '--text', 'Landed it.');
+  assert.equal(landed.code, 0, landed.err);
+  assert.ok(landed.out.includes('\nA3: landed and done\n'), landed.out);
+});
+
 test("builder verified leaves a card handed back while one of its questions is open, and a finish that fails keeps the stamp and says why", async () => {
   const repo = scratchRepo();
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
