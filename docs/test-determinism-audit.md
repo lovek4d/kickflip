@@ -778,6 +778,8 @@ Excluded: 109 reads `os.availableParallelism()` (cores, not load) and compares i
 
 **Since (#1274):** 19 cuts the run off on `cutoff`, a trigger it pulls once the hung file's child pid has come through a FIFO and the quick file's `ok` line is in; no `limit`. A test file's cutoff choice and words are test-cut-off.mjs `decide`, tested from numbers in test-cut-off.test.mjs; one real process (the mocked-Date file with a ps that never answers) shows exit-with-run.mjs wires it, asserting the exit and the words, not the seconds. The per-file limit and near-cutoff tests still run on real limits.
 
+**Since (#1290):** both limits count from the last finished test, so the near-the-run's-cutoff test, the not-started test and the cut-off rerun tests are gone with what they tested; the mocked-Date test is a slow-ps test at the per-file limit. One real run, about 9 s of sleeps and little CPU, shows a file and a run still finishing tests outlast both limits (docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md).
+
 ### board/ticket-paths.test.mjs
 
 | line | test | waits on | kind | seam | injection point exists? |

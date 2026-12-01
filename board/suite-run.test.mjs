@@ -5,7 +5,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, failingOnBase, nodeTests, passTests, testArgs, testConcurrency } from './worktree.mjs';
-import { CUT_OFF_EXIT } from './test-cut-off.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { until } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -21,7 +20,7 @@ function home(t) {
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 // docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
-// The file blocks its own event loop, so its near-cutoff timer can't end it and only the run's cutoff does. The cutoff
+// The file blocks its own event loop, so its per-file limit can't end it and only the run's cutoff does. The cutoff
 // is a trigger, pulled once the hung file has started its child and the quick file's result is in, not a time limit.
 test('a suite still running at the run cutoff is killed with its whole process group, and the land refuses naming the file that hung, saving the partial output and the processes left', async (t) => {
   const dir = home(t);
@@ -77,80 +76,56 @@ test('a test that runs past the per-test limit fails as timed out, and the rest 
   assert.match(r.failures[0], /^(slow|\S*slow\.test\.mjs)\n.*slow\.test\.mjs:\d+:\d+\n  test timed out after 2000ms/);
 });
 
-test('a test file still running past the per-file limit, held open after its tests or stuck before them, fails by name with what holds it, and the rest of the suite still passes', async (t) => {
+// docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md
+test('a test file gone the per-file limit with no test finishing, held open after its tests, stuck in one or before any, fails by name with what holds it and the test it is in, and the rest of the suite still passes', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
   fs.writeFileSync(path.join(tree, 'held.test.mjs'), "import test from 'node:test';\ntest('done', () => {});\nsetInterval(() => {}, 1000);\n");
+  fs.writeFileSync(path.join(tree, 'stalls.test.mjs'), "import test from 'node:test';\ntest('first', () => {});\ntest('waits', () => new Promise(() => setInterval(() => {}, 1000)));\n");
   fs.writeFileSync(path.join(tree, 'stuck.test.mjs'), "import test from 'node:test';\nawait new Promise(() => setInterval(() => {}, 1000));\ntest('never', () => {});\n");
   fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
   // The file limit is long enough for the passing file to start under load.
   const r = await nodeTests(tree, { fileLimit: 4000, limit: 30000 });
   assert.equal(r.ok, false);
   assert.equal(r.hung, undefined);
-  assert.equal(r.pass, 2);
-  assert.deepEqual(r.failedFiles, ['held.test.mjs', 'stuck.test.mjs']);
-  const failures = r.failures.toSorted();
-  assert.equal(failures.length, 2);
-  for (const [i, name] of ['held', 'stuck'].entries()) {
-    assert.match(failures[i], new RegExp(`^\\S*${name}\\.test\\.mjs\\n.*${name}\\.test\\.mjs:\\d+:\\d+\\n  Error: test file still running after 4 seconds, held open by .*Timeout`));
-  }
+  assert.equal(r.pass, 3);
+  assert.deepEqual(r.failedFiles, ['held.test.mjs', 'stalls.test.mjs', 'stuck.test.mjs']);
+  const failures = r.failures.filter((f) => /^\S*\.test\.mjs\n/.test(f)).toSorted();
+  assert.equal(failures.length, 3);
+  const said = (name, words) => new RegExp(`^\\S*${name}\\.test\\.mjs\\n.*${name}\\.test\\.mjs:\\d+:\\d+\\n  Error: test file still running ${words}, held open by .*Timeout`);
+  assert.match(failures[0], said('held', '4 seconds after its last finished test'));
+  assert.match(failures[1], said('stalls', '4 seconds after its last finished test, in "waits"'));
+  assert.match(failures[2], said('stuck', 'after 4 seconds'));
 });
 
-test("a test file still running near the run's cutoff ends before it, failing by name with what holds it and the commands it waits on, and the run still reports the rest", async (t) => {
+// A file and a run whose tests keep finishing run past both limits: each limit counts from the last finished test.
+// Each test takes well under the limits and all of them together well over, so a busy host has seconds of slack.
+test('a test file and a run still finishing tests past their limits are cut off by neither', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  fs.writeFileSync(path.join(tree, 'waits.test.mjs'), `import test from 'node:test';
-import { spawn } from 'node:child_process';
-test('waits on a child', () => new Promise((resolve) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'slow-command'], { stdio: 'ignore' }).on('exit', resolve)));
+  fs.writeFileSync(path.join(tree, 'steady.test.mjs'), `import test from 'node:test';
+for (const n of [1, 2, 3]) test(\`step \${n}\`, () => new Promise((r) => setTimeout(r, 3000)));
 `);
-  fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
-  // The file limit is past the run's cutoff, so only the cutoff ends the waiting file.
-  const r = await nodeTests(tree, { limit: 16000, fileLimit: 60000 });
-  assert.equal(r.ok, false);
-  assert.equal(r.hung, undefined);
-  assert.equal(r.pass, 1);
-  // Cut off, not failed: no failing file or failure, so the land reruns it rather than refusing.
-  assert.deepEqual(r.failedFiles, []);
-  assert.deepEqual(r.failures, []);
-  assert.equal(r.cutOff.after, '16 seconds');
-  assert.deepEqual(r.cutOff.files, ['waits.test.mjs']);
-  assert.equal(r.cutOff.failures.length, 1);
-  assert.match(r.cutOff.failures[0], /^\S*waits\.test\.mjs\n.*waits\.test\.mjs:\d+:\d+\n  Error: test file still running near the run's 16-second cutoff after \d+ seconds, held open by .*ProcessWrap.*, waiting on .*-e setInterval\(\(\) => \{\}, 1000\) slow-command/);
+  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000, limit: 7000 }), { ok: true, pass: 3, fail: 0 });
 });
 
-// What T-855's and T-859's lands hit: the runner starts a queued file after the run's end, which runs into the cutoff.
-test("a test file the runner starts after the run's end exits at once as cut off, before any of its code runs", (t) => {
-  const dir = home(t);
-  const ran = path.join(dir, 'ran');
-  const file = path.join(dir, 'late.test.mjs');
-  fs.writeFileSync(file, `import fs from 'node:fs';\nfs.writeFileSync(${JSON.stringify(ran)}, 'ran');\n`);
-  const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
-    encoding: 'utf8',
-    env: { ...process.env, NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() - 1000), KICKFLIP_TEST_RUN_LIMIT: '900000' },
-  });
-  assert.equal(r.status, CUT_OFF_EXIT);
-  assert.equal(r.stderr, "Error: test file not started: the run's 15-minute cutoff is near\n");
-  assert.equal(fs.existsSync(ran), false);
-});
-
-// The cutoff's words and branches are test-cut-off.test.mjs's, from numbers. This one real process shows exit-with-run.mjs
-// wires them: the elapsed time comes from a clock the file's mocked Date can't move (a mocked one reads minutes, huge
-// or negative), and a ps that never answers is cut short, so the file still exits as cut off.
-test("a test file that mocks Date and waits on a ps that never answers is still cut off near the run's cutoff, saying the seconds it ran", (t) => {
+// One real process shows exit-with-run.mjs wires the per-file limit: a ps that never answers is cut short, so the file
+// still fails at its limit, by what holds it.
+test('a test file whose ps never answers still fails at its per-file limit, by what holds it', (t) => {
   const dir = home(t);
   const ps = path.join(dir, 'slow-ps.mjs');
   fs.writeFileSync(ps, `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
-  const file = path.join(dir, 'mocks-date.test.mjs');
-  fs.writeFileSync(file, 'Date.now = () => 1e15;\nsetInterval(() => {}, 1000);\n');
-  // The head start lets the file start before the run's end on a busy host; nothing asserts how long it took.
+  const file = path.join(dir, 'held.test.mjs');
+  fs.writeFileSync(file, 'setInterval(() => {}, 1000);\n');
   const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
     encoding: 'utf8',
-    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '60000', KICKFLIP_TEST_RUN_ENDS: String(Date.now() + 10000), KICKFLIP_TEST_RUN_LIMIT: '8000', KICKFLIP_PS: ps },
+    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '4000', KICKFLIP_PS: ps },
   });
-  assert.equal(r.status, CUT_OFF_EXIT);
-  assert.match(r.stderr, /^Error: test file still running near the run's 8-second cutoff after \d+ seconds, held open by [^,\n]*\n$/);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Error: test file still running after 4 seconds, held open by [^\n]*Timeout\n$/);
+  assert.doesNotMatch(r.stderr, /waiting on/);
 });
 
 test('a suite that passes resolves with its counts and saves no log', async (t) => {
@@ -228,70 +203,6 @@ test("a land passes a run whose failing files fail on the base too, each untouch
   const own = await passTests('/wt', { runTests: run({ 'x.test.mjs': ['a'], 'y.test.mjs': ['a'] }, ['y.test.mjs']), outcome: 'nothing landed', onBaseRun: base({ 'y.test.mjs': ['a'] }) }).catch((e) => e);
   assert.match(own.message, /tests failed in \/wt/);
   assert.equal(own.failsOnBase, undefined, 'x.test.mjs passes on the base, so the change broke it');
-});
-
-// A run whose test files were cut off by its time limit, else failing: cut, the files cut off; failed, each failing file's
-// failures' keys.
-const cutRun = (cut, failed = {}) => ({
-  ok: false, pass: 5, fail: cut.length + Object.keys(failed).length, failedFiles: Object.keys(failed), signatures: failed,
-  failures: Object.values(failed).flat(),
-  ...(cut.length ? { cutOff: { after: '15 minutes', files: cut, failures: cut.map((f) => `${f}\n  Error: test file still running near the run's 15-minute cutoff`) } } : {}),
-});
-
-test('a land whose only failures are files the run cut off reruns just those once, and lands when they pass', async (t) => {
-  home(t);
-  const runs = [];
-  const said = [];
-  const runTests = async (dir, { files } = {}) => { runs.push(files); return runs.length === 1 ? cutRun(['a.test.mjs', 'b.test.mjs']) : { ok: true, pass: 7, fail: 0 }; };
-  const passed = await passTests('/wt', { say: (l) => said.push(l), runTests, outcome: 'nothing landed', onBaseRun: () => assert.fail('a cut-off file is not rerun on the base') });
-  assert.equal(passed, undefined);
-  assert.deepEqual(runs, [undefined, ['a.test.mjs', 'b.test.mjs']]);
-  assert.deepEqual(said, [
-    "a.test.mjs, b.test.mjs cut off by the run's limit of 15 minutes; running them again on their own",
-    'tests passed: 12',
-  ]);
-});
-
-test('a land whose cut-off files are cut off or fail again refuses, naming them', async (t) => {
-  home(t);
-  const again = (second) => { let n = 0; return async () => (n++ ? second : cutRun(['a.test.mjs', 'b.test.mjs'])); };
-  const cut = await passTests('/wt', { say: () => {}, runTests: again({ ...cutRun(['b.test.mjs']), log: '/logs/land-1.tap' }), outcome: 'nothing landed' }).catch((e) => e);
-  assert.equal(cut.message, [
-    "tests cut off by the run's limit of 15 minutes twice in b.test.mjs; nothing landed",
-    "b.test.mjs\n  Error: test file still running near the run's 15-minute cutoff",
-    'Full test output: /logs/land-1.tap',
-  ].join('\n'));
-  const failed = await passTests('/wt', { say: () => {}, runTests: again(cutRun([], { 'a.test.mjs': ['a broke'] })), outcome: 'nothing landed', onBaseRun: () => assert.fail('the rerun is not rerun on the base') }).catch((e) => e);
-  assert.equal(failed.message, 'tests failed in /wt (1 failing); nothing landed\na broke');
-});
-
-test('a land with a real failure beside cut-off files refuses naming the failure, rerunning nothing but the failing file on the base', async (t) => {
-  home(t);
-  const runs = [];
-  const asked = [];
-  const runTests = async (dir, { files } = {}) => { runs.push(files); return cutRun(['a.test.mjs', 'b.test.mjs'], { 'server.test.mjs': ['server broke'] }); };
-  const e = await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun: async (files) => { asked.push(files); return { failedFiles: [], signatures: {} }; } }).catch((err) => err);
-  assert.deepEqual(runs, [undefined]);
-  assert.deepEqual(asked, [['server.test.mjs']]);
-  assert.equal(e.message, [
-    'tests failed in /wt (1 failing); nothing landed',
-    'server broke',
-    "cut off by the run's limit of 15 minutes, not run again: a.test.mjs, b.test.mjs",
-  ].join('\n'));
-});
-
-test('a land whose real failures fail the same on the base still reruns its cut-off files before it goes on', async (t) => {
-  home(t);
-  const runs = [];
-  const said = [];
-  const runTests = async (dir, { files } = {}) => { runs.push(files); return runs.length === 1 ? cutRun(['a.test.mjs'], { 'x.test.mjs': ['x broke'] }) : { ok: true, pass: 3, fail: 0 }; };
-  const passed = await passTests('/wt', { say: (l) => said.push(l), runTests, outcome: 'nothing landed', onBaseRun: async () => ({ failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['x broke'] } }) });
-  assert.deepEqual(runs, [undefined, ['a.test.mjs']]);
-  assert.deepEqual(passed, { failingOnBase: ['x.test.mjs'] });
-  assert.deepEqual(said, [
-    "a.test.mjs cut off by the run's limit of 15 minutes; running it again on its own",
-    'x.test.mjs fail on the base too, so the change didn\'t break them',
-  ]);
 });
 
 test('a failing run keys each failure by its file, the same wherever the run is checked out: no location, duration or stack', async (t) => {

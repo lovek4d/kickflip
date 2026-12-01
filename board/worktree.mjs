@@ -27,7 +27,6 @@ import { readMachineState } from '../shared/machine-gate.mjs';
 import { backgroundArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptsOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
-import { CUT_OFF_EXIT } from './test-cut-off.mjs';
 import { heard } from './heard.mjs';
 
 export const skillRepo = cloneRoot;
@@ -335,17 +334,18 @@ export const testArgs = (testLimit, files) => ['--test', '--test-reporter=tap', 
 // would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
 // run loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
-// testLimit; each test file's process ends once it runs past fileLimit, or near the run's cutoff (FILE_END_MARGIN before
-// limit), failed by name with what holds it open and the commands it waits on, whether a handle its tests left holds it
-// open, a child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
-// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md,
-// docs/adr/2026-11-22-1400-a-test-file-still-running-near-the-runs-cutoff-ends-by-name.md); and the whole run is cut off
-// at limit, or once cutoff, when given, resolves (inGroup): its process group is killed, so a hung file's child dies
-// with it, and → {hung: {after, files}} naming the files still running, with the partial output and those processes
-// saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md). Whatever the run's
-// tests left running in its process group is killed as the run exits, headless Chromes its files left behind are swept
-// at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md), and the temp
-// folder its TMPDIR names is removed.
+// testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
+// tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
+// child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
+// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md); and the whole run is cut off
+// once limit passes with no test of any file finishing, or once cutoff, when given, resolves (inGroup), so a run still
+// finishing tests runs on however long a busy host makes it
+// (docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md): its process group is killed, so a hung
+// file's child dies with it, and → {hung: {after, files}} naming the files still running, with the partial output and
+// those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md).
+// Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
+// left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
+// and the temp folder its TMPDIR names is removed.
 export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, report, every = REPORT_EVERY } = {}) {
   sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
@@ -354,7 +354,7 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
   const said = [report?.start(chosen ? `${files.length} test files` : `full suite, ${files.length} test files`)];
   // The runner's TAP lists every test of every file at the top level, each with its own "ok" or "not ok" line, and
   // names no total before the run ends, so progress counts the tests that have run.
-  const testsDone = (tap) => [...tap.matchAll(/^(not )?ok \d+ /gm)].map((m) => Boolean(m[1]));
+  const testsDone = (tap) => [...tap.matchAll(new RegExp(TEST_DONE, 'gm'))].map((m) => Boolean(m[1]));
   const ticker = report && setInterval(() => { // poll: test-progress
     const done = testsDone(run.stdout);
     said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
@@ -364,12 +364,11 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
   // run's settings by its own rules, so this run's copy replaces it.
   const exitWithRun = `--import=${JSON.stringify(EXIT_WITH_RUN)}`;
   const options = [rest.NODE_OPTIONS?.replace(/\s*--import="[^"]*\/exit-with-run\.mjs"/g, '').trim(), exitWithRun].filter(Boolean).join(' ');
-  const ends = began + limit - Math.min(FILE_END_MARGIN, limit / 4);
   // The run's own temp folder, its TMPDIR, removed as it ends: a test file killed outright leaves its temp dirs there.
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), KICKFLIP_TEST_RUN_ENDS: String(ends), KICKFLIP_TEST_RUN_LIMIT: String(limit), NODE_OPTIONS: options };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, limit, cutoff });
+  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options };
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files)], { cwd: dir, env, limit, cutoff, progress: TEST_DONE });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});
     const { stdout, stderr, left } = run;
@@ -377,11 +376,9 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 });
     const count = (name) => Number(stdout.match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? 0);
     const result = { ok: status === 0, pass: count('pass'), fail: count('fail') };
-    const all = result.ok ? [] : tapFailures(stdout, dir);
-    const failed = all.filter((f) => !f.cutOff);
-    const cut = all.filter((f) => f.cutOff);
+    const failed = result.ok ? [] : tapFailures(stdout, dir);
     const seconds = Math.round((Date.now() - began) / 1000);
-    said.push(report?.end(`${result.pass} passed, ${result.fail - cut.length} failed${cut.length ? `, ${cut.length} cut off` : ''} in ${minutes(seconds)}`, { failed: result.fail - cut.length }));
+    said.push(report?.end(`${result.pass} passed, ${result.fail} failed in ${minutes(seconds)}`, { failed: result.fail }));
     await Promise.all(said);
     if (result.ok) return result;
     Object.assign(result, saveLog(stdout + stderr, left, 'tap'));
@@ -389,20 +386,16 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
     const children = left?.filter((line) => Number(line.split(/\s+/)[1]) !== run.pid);
     if (left) result.hung = { after: duration(limit), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
     result.failures = failed.map((f) => f.text);
-    // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys;
-    // and those the run cut off, each reported as a failure of the whole file (exit-with-run.mjs).
-    const filesOf = (some) => files.map((f) => path.relative(dir, f)).filter((rel) => some.some((f) => f.location?.includes(`/${rel}:`)));
-    result.failedFiles = filesOf(failed);
-    if (cut.length) result.cutOff = { after: duration(limit), files: filesOf(cut), failures: cut.map((f) => f.text) };
+    // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
+    result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
     result.signatures = Object.fromEntries(result.failedFiles.map((rel) => [rel, failed.filter((f) => f.location?.includes(`/${rel}:`)).map((f) => f.key)]));
     const firstErr = stderr.trim().split('\n')[0];
     result.error = `${signal ? `test runner killed by ${signal}` : `test runner exited ${status}`}${firstErr ? `: ${firstErr}` : ''}`;
     return result;
   });
 }
-// How long before the run's cutoff a test file still running ends, so the runner can report it and the rest; a quarter
-// of a run's limit when that is shorter.
-const FILE_END_MARGIN = 30 * 1000;
+// A test's line in the runner's TAP, once it finished: "ok" or "not ok", its number and name.
+const TEST_DONE = /^(not )?ok \d+ /m;
 // How often a run's progress is reported.
 const REPORT_EVERY = 2 * 60 * 1000;
 const duration = (ms) => ms % 60000 ? `${ms / 1000} seconds` : `${ms / 60000} minutes`;
@@ -415,20 +408,27 @@ export function killGroup(pgid) {
 }
 
 // argv run at background priority (background.mjs) in dir, in a process group of its own, killed with its group as it
-// exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, or, when cutoff is given, once
-// the promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
+// exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
+// stdout line matching progress when that is given; or, when cutoff is given, once the promise cutoff({heard}) returns
+// resolves; heard(pattern) resolves once the run's stdout matches pattern
 // (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
 // null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit, cutoff }) {
+function inGroup(argv, { cwd, env, limit, cutoff, progress }) {
   const [wrapper, ...wrapped] = backgroundArgv(argv);
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
-  child.stdout.setEncoding('utf8').on('data', (d) => { run.stdout += d; run.both += d; });
-  child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
   let ended = false;
   let timer;
+  let checked = 0; // where stdout's last whole line ends, past which progress hasn't been looked for
+  child.stdout.setEncoding('utf8').on('data', (d) => {
+    run.stdout += d;
+    run.both += d;
+    if (progress && timer && progress.test(run.stdout.slice(checked, run.stdout.lastIndexOf('\n') + 1))) timer.refresh();
+    checked = run.stdout.lastIndexOf('\n') + 1;
+  });
+  child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
   const cutOff = () => {
     if (ended) return;
     run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
@@ -510,7 +510,7 @@ async function scriptTests(dir, { home, file, args, limit = 15 * 60 * 1000, repo
 
 // Each failing test of a TAP run in dir: {text, the name, location and error excerpt a refusal shows; location; key,
 // its name and diagnostic without the location, duration and stack, and dir read as ".", so the same failure in another
-// checkout of the repo has the same key; cutOff, a test file whose process the run's cutoff ended (CUT_OFF_EXIT)}.
+// checkout of the repo has the same key}.
 const UNKEYED = ['location', 'duration_ms', 'stack'];
 function tapFailures(tap, dir) {
   // The longer first, so a symlinked tmp's real path (/private/var/…) isn't half replaced through its link (/var/…).
@@ -560,7 +560,6 @@ function tapFailures(tap, dir) {
       text: `${name}\n  ${location ? scalar(location) : 'file not reported by test runner'}${excerpt.length ? '\n' + excerpt.slice(0, 3).map((line) => `  ${line}`).join('\n') : ''}`,
       location: location && scalar(location),
       key: here.reduce((k, d) => k.split(d).join('.'), [name, ...kept].join('\n')),
-      cutOff: field('exitCode') === String(CUT_OFF_EXIT),
     });
   }
   return failures;
@@ -874,10 +873,8 @@ export function syncBase(repo, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run; given
-// files, just those, as passTests' rerun of the files a run cut off.
-export const affectedRun = (base, say = console.log) => (dir, { report, files: only } = {}) => {
-  if (only) return nodeTests(dir, { files: only, report });
+// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run.
+export const affectedRun = (base, say = console.log) => (dir, { report } = {}) => {
   const { files, full, touched } = affectedTests(dir, base);
   say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
   return nodeTests(dir, { files, report }).then((tests) => ({ ...tests, touched }));
@@ -930,13 +927,9 @@ export async function untilHostEases({ say = console.log, report, wait = sleep }
 // failure left to a Found: call, not the card.
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
 // files, so the land waits on main's fix rather than the card's.
-// The test files the run's cutoff ended (nodeTests cutOff) are never run on base. When they are all that failed, or the
-// rest fail on base too, they run again once on their own, and a failure or cutoff there refuses
-// (docs/adr/2026-11-24-2240-a-test-file-cut-off-by-the-runs-limit-reruns-on-its-own.md). Beside another failure they
-// are named in its refusal, not run again.
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false }) {
   if (!bumped) await untilHostEases({ say, report, wait });
-  let tests = await runTests(dir, { report });
+  const tests = await runTests(dir, { report });
   let failsOnBase;
   let excused;
   if (!tests.ok && !tests.hung && onBaseRun && tests.failedFiles?.length) {
@@ -948,27 +941,15 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
       else failsOnBase = tests.failedFiles;
     }
   }
-  if (tests.cutOff && !tests.hung && (excused || !tests.failedFiles.length)) {
-    const { files, after } = tests.cutOff;
-    say(`${files.join(', ')} cut off by the run's limit of ${after}; running ${files.length === 1 ? 'it again on its own' : 'them again on their own'}`);
-    const rerun = await runTests(dir, { report, files });
-    if (!rerun.ok) excused = undefined;
-    tests = { ...rerun, pass: tests.pass + rerun.pass };
-  }
   if (excused) {
     say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
     return { failingOnBase: excused };
   }
   const log = tests.log ? [`Full test output: ${tests.log}`] : tests.logError ? [tests.logError] : [];
   if (tests.hung) fail([`tests hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}; ${outcome}`, ...log].join('\n'));
-  const cut = tests.cutOff;
-  // Only a rerun's cutoff leaves a run with nothing else failing here.
-  if (cut && !tests.failedFiles.length) fail([`tests cut off by the run's limit of ${cut.after} twice in ${cut.files.join(', ')}; ${outcome}`, ...cut.failures, ...log].join('\n'));
-  const failing = tests.fail - (cut?.failures.length ?? 0);
   if (!tests.ok) throw Object.assign(new BoardError([
-    `tests failed in ${dir}${failing ? ` (${failing} failing)` : ''}; ${outcome}`,
+    `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
     ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),
-    ...(cut ? [`cut off by the run's limit of ${cut.after}, not run again: ${cut.files.join(', ')}`] : []),
     ...log,
   ].join('\n')), failsOnBase ? { failsOnBase, log: tests.log } : {});
   say(tests.passed ?? `tests passed: ${tests.pass}`);

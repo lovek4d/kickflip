@@ -1,5 +1,7 @@
 # A test file still running near the run's cutoff ends by name
 
+Status: superseded by [test limits count from the last finished test](2026-12-01-1240-test-limits-count-from-the-last-finished-test.md) (#1290): with no fixed run end, no file is cut off near it.
+
 Amends [a test file still running past its limit fails by name](2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md).
 
 The per-file limit (10 minutes) counts from a file's own start, and a land's full suite takes about 13 of its 15 minutes. A file that starts in the run's second half and stalls never reaches its own limit. The run's cut-off kills the whole run first, which loses the TAP of every file still open (the runner prints a file's tests only once the file ends) and refuses with "tests hung past 15 minutes in" each file still running. The lands of 11/22 (T-514, T-811, T-814, T-815, T-820) each named four or five such files (hub/sessions, hub/try*, hub/views) with nothing to say which of them waited on what.

@@ -1,5 +1,7 @@
 # A test file cut off by the run's limit reruns on its own
 
+Status: superseded by [test limits count from the last finished test](2026-12-01-1240-test-limits-count-from-the-last-finished-test.md) (#1290): with no fixed run end, no file is cut off near it.
+
 Amends [a test file still running near the run's cutoff ends by name](2026-11-22-1400-a-test-file-still-running-near-the-runs-cutoff-ends-by-name.md), which made a file ended at the cutoff an ordinary failure.
 
 T-855's land (11/24, load average about 26, two lands testing at once) ran 204 test files: 2118 tests passed and 44 files failed in 14m59s. 43 of the 44 were files the run's cutoff ended, and 35 of those were ended 0 to 5 seconds after they started: `node --test` kept starting queued files after the run's end, each of whose near-cutoff timer fired at once. Nothing was slow inside a file; the set didn't fit in 15 minutes on that host. As failures, the 43 went to `failingOnBase`, a second long run on main on the same busy host, before the land refused. T-859's run was killed whole at 15 minutes with no totals: hub/leftovers*.test.mjs were started in its last seconds, after its end (a file started 29 seconds past the end warned of a negative timeout, and theirs started later still), and the processes left at the kill include the `ps` their near-cutoff timer runs before it exits. Alone, those files pass in 12 seconds at a load of about 20.
