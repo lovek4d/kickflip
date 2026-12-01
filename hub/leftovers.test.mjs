@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sweepLeftovers } from './leftovers.mjs';
-import { at, git, commit, scratchRepo, branches, onOrch, onHome, read, write } from '../board/board-fixture.mjs';
+import { at, boardsManifest, git, commit, scratchRepo, branches, onOrch, onHome, read, site, write } from '../board/board-fixture.mjs';
 
 const DAY = 86400_000;
 const tree = (id) => at('kickflip', 'worktrees', 'orch', id);
@@ -60,15 +60,19 @@ test("the sweep removes an archived task's worktree, a folder git no longer list
   assert.ok(fs.existsSync(tree('orch-prototypes')));
 });
 
-test('the sweep deletes agent and failed-land logs older than 14 days, and leaves newer ones and every other log', async (t) => {
+test("the sweep deletes agent logs and land logs and taps untouched for 7 days, and leaves newer ones, a live run's and every other log", async (t) => {
   onHome(t);
   const logs = at('kickflip', 'logs');
+  boardsManifest();
   const names = {
     old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log'],
-    kept: ['builder-A1-new.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'script-x.log', 'hub.log', 'host-load-2026-11-01.jsonl'],
+    kept: ['builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'script-x.log', 'hub.log', 'host-load-2026-11-01.jsonl'],
   };
   for (const name of [...names.old, ...names.kept]) write(path.join(logs, name), 'x');
-  for (const name of [...names.old, ...names.kept.filter((n) => !n.includes('new') && !n.startsWith('land-'))]) age(path.join(logs, name), 15);
+  for (const name of names.old) age(path.join(logs, name), 7.01);
+  age(path.join(logs, 'builder-A1-edge.log'), 6.99);
+  for (const name of ['builder-A9-live.log', 'script-x.log', 'hub.log', 'host-load-2026-11-01.jsonl']) age(path.join(logs, name), 30);
+  write(site('orch', 'data', 'headless-builders.json'), { 'w/A9': { pid: process.pid, log: path.join(logs, 'builder-A9-live.log') } });
 
   const swept = await sweepLeftovers();
   assert.deepEqual(swept.logs.sort(), names.old.sort());

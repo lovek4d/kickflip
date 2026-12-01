@@ -1,14 +1,15 @@
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
-// landed, and one a running build still works in), folders there git no longer lists, and the agent and failed-land logs
-// past KEEP_DAYS. It runs in the hub's process, so every git call and file read, removal and stat is async: the
+// landed, and one a running build still works in), folders there git no longer lists, and the agent and land logs
+// past 7 days. It runs in the hub's process, so every git call and file read, removal and stat is async: the
 // biggest sweep, the first, never holds the hub's event loop.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { KEEP_DAYS } from './host-load-log.mjs';
+import { liveLogs } from '../board/runs.mjs';
 import { itemSources, readJSON } from '../board/files.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { AGENT_LOG, launchLives } from '../board/headless.mjs';
@@ -17,6 +18,7 @@ import { storedPRs } from '../shared/card-prs.mjs';
 
 const DAY = 86400_000;
 const KEEP = KEEP_DAYS * DAY;
+const LOG_KEEP = 7 * DAY;
 const list = (dir) => fs.readdir(dir).catch(() => []);
 
 // Each worktree path a board's builder records name → the records naming it, [{key, item, tree, base, started, live}]:
@@ -53,14 +55,16 @@ async function listed(dir) {
   } catch (e) { return e.code === 'EISDIR'; }
 }
 
-// The agent logs (board/headless.mjs AGENT_LOG) and failed-land logs (board/worktree.mjs LAND_LOG) in logs last written
-// over KEEP_DAYS ago, deleted. → their names
-async function expireLogs(logs, now) {
+// The agent logs (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) in logs last written
+// over 7 days ago, deleted, but for one a board's tracked live run writes (board/runs.mjs liveLogs). → their names
+async function expireLogs(logs, now, manifest) {
+  const live = new Set();
+  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) for (const name of await liveLogs(site.dir)) live.add(name);
   const expired = [];
   for (const name of await list(logs)) {
     if (!AGENT_LOG.test(name) && !LAND_LOG.test(name)) continue;
     const file = path.join(logs, name);
-    if (now - (await fs.stat(file)).mtimeMs <= KEEP) continue;
+    if (live.has(name) || now - (await fs.stat(file)).mtimeMs <= LOG_KEEP) continue;
     await fs.rm(file, { force: true });
     expired.push(name);
   }
@@ -110,5 +114,5 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
     } catch (e) { failed.push(`${dir}: ${e.message}`); }
   }
   for (const repo of repos) await gitAsync(repo, 'worktree', 'prune');
-  return { worktrees, logs: await expireLogs(path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now), failed };
+  return { worktrees, logs: await expireLogs(path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now, manifest), failed };
 }

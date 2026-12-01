@@ -122,6 +122,18 @@ export async function alive(site) {
   return map;
 }
 
+// The log file names (in ~/.claude/kickflip/logs) of the runs of the board at site whose process lives: its tracked
+// builders, landers and rebase runs.
+export async function liveLogs(site) {
+  const names = [];
+  for (const file of [TRACKED, LANDERS, REBASES]) {
+    for (const entry of Object.values(await readJSON(fileOf(site, file), {}))) {
+      if (Number.isInteger(entry?.pid) && entry.log && pidAlive(entry.pid)) names.push(path.basename(entry.log));
+    }
+  }
+  return names;
+}
+
 // ---- Starting a run ----
 
 // What a start came to, for the audit log: started, bumped behind its blockers, or refused.
