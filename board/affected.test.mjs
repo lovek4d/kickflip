@@ -212,15 +212,19 @@ const OTHER = new Set([
   'board/progress-review.test.mjs claude.js', 'board/ui.test.mjs sw.js', 'board/ui.test.mjs boards.mjs',
   'shared/service.test.mjs hub.mjs', 'hub/files.test.mjs index.html', 'hooks-plugin/hooks/waits-filter-gate.test.mjs wait-events.mjs',
 ]);
+// The two whole-repo tests below read the same checkout, so the graph is built once for the file.
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let repoGraph;
+const repoDependencies = () => (repoGraph ??= testDependencies(repoRoot));
+
 test("the shared test helpers reach no board server or page, so a page change reruns only the tests that start a server", () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const reached = [...testDependencies(root).get('shared/test-helpers.test.mjs')];
+  const reached = [...repoDependencies().get('shared/test-helpers.test.mjs')];
   assert.deepEqual(reached.filter((f) => f === 'board/server.mjs' || f.startsWith('board/public/')), []);
 });
 
 test('every repo file a test names in a quote is in its computed set', () => {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const deps = testDependencies(root);
+  const root = repoRoot;
+  const deps = repoDependencies();
   const tracked = git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
   const byName = new Map();
   for (const file of tracked) byName.set(path.basename(file), [...(byName.get(path.basename(file)) ?? []), file]);
