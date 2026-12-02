@@ -203,9 +203,12 @@
     const hidden = lines.filter((m, i) => i < top && isMessage(m)).length;
     return { start: hidden ? top : 0, hidden };
   }
+  // A Run card nobody has run or declined waits on the owner, so it draws above the window, in the order offered,
+  // wherever its place in the history is; run or declined, it stays in the history.
+  const pinnedSplit = (lines) => ({ pinned: lines.filter((m) => m.script?.state === 'waiting'), rest: lines.filter((m) => m.script?.state !== 'waiting') });
   // The ts of the oldest line the window draws, null when it hides none: the open card's `from`.
   function threadFrom(msgs, view) {
-    const lines = foldStatus(withReplies(msgs));
+    const { rest: lines } = pinnedSplit(foldStatus(withReplies(msgs)));
     const { start } = threadWindow(lines, view);
     return start ? String(lines[start].ts) : null;
   }
@@ -216,11 +219,11 @@
   // draws the open card's window, so lines after `upto` add below without hiding older ones; null draws every line.
   function threadMessages(msgs, links = {}, view = null) {
     if (!msgs.length) return '<div class="muted small">No messages here yet.</div>';
-    const lines = foldStatus(withReplies(msgs));
+    const { pinned, rest: lines } = pinnedSplit(foldStatus(withReplies(msgs)));
     const { start, hidden } = view ? threadWindow(lines, view) : { start: 0, hidden: 0 };
     const shown = lines.slice(start);
-    if (start && shown[0].kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
-    return (hidden ? moreButton(hidden) : '') + shown.map((m) => line(m, links)).join('');
+    if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
+    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map((m) => line(m, links)).join('');
   }
 
   // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md

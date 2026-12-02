@@ -41,3 +41,20 @@ test('a script offer reads running with its live log, finished with its output f
   assert.match(text(offer({ state: 'replaced' })), /Replaced by a newer script · nothing ran \d/);
   for (const state of ['running', 'finished', 'failed', 'declined', 'replaced']) assert.doesNotMatch(offer({ state, exit: 1, output: '' }), /data-script-run|data-script-decline/, state);
 });
+
+test('a pending script offer older than the window draws above Show more, and once declined draws in its place', () => {
+  const at = (i) => new Date(Date.UTC(2026, 10, 14, 12, i)).toISOString();
+  const thread = (state) => [
+    { ts: at(0), who: 'claude', text: 'Offer text', script: { id: 's1', body, sha: 'abc', host: 'mac', user: 'love', state } },
+    ...Array.from({ length: 8 }, (_, i) => ({ ts: at(i + 1), who: 'claude', text: `later ${i}` })),
+  ];
+  const view = { seenAt: null, more: 0, upto: null, from: null };
+  const pending = ui.threadMessages(thread('waiting'), {}, view);
+  assert.ok(pending.indexOf('data-script-run') < pending.indexOf('thread-more'));
+  assert.equal(pending.match(/data-script-run/g).length, 1);
+  assert.doesNotMatch(pending, /Offer text.*Offer text/s);
+  const declined = ui.threadMessages(thread('declined'), {}, view);
+  assert.match(declined, /thread-more/);
+  assert.doesNotMatch(declined, /Offer text/);
+  assert.doesNotMatch(declined, /data-script-run/);
+});
