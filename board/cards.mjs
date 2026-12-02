@@ -510,6 +510,17 @@ export async function readScriptOffer(site, key, id) {
   const events = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.data?.key === key && e.data?.id === id);
   return { offer, state: scriptStateOf(offer, events, offers.at(-1).script.id).state };
 }
+// Closing card key declines the offer still waiting on its Run (the card's newest, never run or declined), so a Done
+// card never asks for a run. A script offered after the close waits again.
+async function declineWaitingScript(site, key) {
+  const offers = (await readLog(threadFile(site, key))).filter((m) => m.script);
+  if (!offers.length) return;
+  const id = offers.at(-1).script.id;
+  const { state } = await readScriptOffer(site, key, id);
+  if (state !== 'waiting') return;
+  await appendEvent(boardTarget(site), SCRIPT_EVENTS.decline, { key, id });
+  await appendCommand(site, key, { command: 'script-declined', text: 'Declined the script: the task closed' });
+}
 // A finished run of script id on card key ({exit, output, timedOut, ms}) as its script-result event, through the board
 // server so it wakes the watcher (hub/boards.mjs appendEvent).
 export async function recordScriptResult(site, key, id, result) {
@@ -1206,6 +1217,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
       : lastLine.status ? await appendStatus(site, key, ...lastLine.status) : await appendMessage(site, key, { text: lastLine.text });
     resolved.push(...written.lines);
   }
+  if (done && site) await declineWaitingScript(site, key);
   if (title !== undefined && site && item.lane === 'todo') await clearRefusal(site, key);
   // The ticket stays open while the card waits on its owner step or its release, while another open card shares it, and
   // when the card closed on a PR closed unmerged.
