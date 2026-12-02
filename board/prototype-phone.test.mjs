@@ -60,13 +60,18 @@ export const render = (stage) => {
     + '<div class="f"><div class="p" id="f1" style="flex:1"></div><div class="p" id="f2" style="flex:1"></div></div>'
     + '<div><div class="mock" id="mock"></div></div>';
 };`;
-const PROBE = `<script>addEventListener('load', () => setTimeout(() => {
+// The probe runs once the page has loaded and a frame has painted; a stage page also waits for its first take to
+// draw (PrototypeKit.drawn), which the viewer, whose take is in its frame, never resolves.
+const whenDrawn = (awaitTake) => `addEventListener('load', async () => {
+  ${awaitTake ? 'await PrototypeKit.drawn;' : ''}
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));`;
+const PROBE = `<script>${whenDrawn(true)}
   const box = (id) => document.getElementById(id).getBoundingClientRect();
   const mock = document.getElementById('mock');
   parent.postMessage(JSON.stringify({ gridStacked: box('g2').top >= box('g1').bottom, flexStacked: box('f2').top >= box('f1').bottom,
     mockWidth: mock.getBoundingClientRect().width, scrollWidth: document.documentElement.scrollWidth, innerWidth,
     mockScrolls: mock.parentElement.scrollWidth > mock.parentElement.clientWidth }), '*');
-}, 800))</script>`;
+})</script>`;
 
 // Serves the real prototype viewer (prototype.html) or stage (prototype-stage.html), with header in the viewer's header
 // slot and probe before </body>, and loads it at 390px in headless Chrome; → what the probe posted, parsed.
@@ -102,10 +107,10 @@ test('at phone width a take that pairs panels with grid or a non-wrapping flex r
 
 // The page's header bar is hidden, so nothing is below the footer: its bottom is the window's.
 test('at phone width the viewer footer sits on the bottom edge with no gap below it, though the page has a hidden header bar', { skip: !chromeInstalled }, async () => {
-  const probe = `<script>addEventListener('load', () => setTimeout(() => {
+  const probe = `<script>${whenDrawn(false)}
   parent.postMessage(JSON.stringify({ footerBottom: document.querySelector('.ps-switch').getBoundingClientRect().bottom, innerHeight,
     appBottom: getComputedStyle(document.documentElement).getPropertyValue('--app-bottom').trim() }), '*');
-}, 800))</script>`;
+})</script>`;
   const got = await phoneProbe({ template: 'prototype.html', header: '<header class="top"><a class="back" href="./">Back</a></header>', probe });
   assert.equal(got.footerBottom, got.innerHeight, `the footer ends ${got.innerHeight - got.footerBottom}px above the bottom (--app-bottom: ${got.appBottom})`);
 });

@@ -121,11 +121,14 @@ test('the install choice reads null until init records fork or base, and refuses
 test('setInstall waits out a held settings lock and has written the choice when it returns', async () => {
   const h = home();
   fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
-  // A live holder that drops the lock after a nap in its own process; setInstall blocks this thread, so nothing here can release it.
-  const code = "const fs=require('fs');const l=process.argv[1]+'.lock';fs.mkdirSync(l);fs.writeFileSync(l+'/pid',String(process.pid));console.log('held');Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,500);fs.rmSync(l,{recursive:true})";
+  // A live holder that drops the lock once a second process writes its release file; setInstall blocks this thread, so
+  // nothing here can release it. The releaser's start takes longer than setInstall's first try at the lock.
+  const release = settingsFile(h) + '.release';
+  const code = "const fs=require('fs');const l=process.argv[1]+'.lock';fs.mkdirSync(l);fs.writeFileSync(l+'/pid',String(process.pid));console.log('held');while(!fs.existsSync(process.argv[1]+'.release'))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);fs.rmSync(l,{recursive:true})";
   const holder = spawn(process.execPath, ['-e', code, settingsFile(h)], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve) => holder.stdout.once('data', resolve));
+  const releaser = spawn(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], "")', release], { stdio: 'ignore' });
   setInstall('fork', h);
   assert.equal(readInstall(h), 'fork');
-  await new Promise((resolve) => holder.once('exit', resolve));
+  await Promise.all([holder, releaser].map((p) => new Promise((resolve) => p.once('exit', resolve))));
 });

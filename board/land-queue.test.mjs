@@ -20,9 +20,11 @@ test('a land that finds another card landing waits for it, saying whom, and land
   const dir = home(t);
   const order = [];
   const waited = [];
-  const first = holdingLandLock('#210', async () => { order.push('#210 start'); await sleep(300); order.push('#210 end'); });
-  await sleep(50);
-  const second = holdingLandLock('#250', async () => { order.push('#250'); }, { onWait: (card) => waited.push(card) });
+  let release, holding;
+  const held = new Promise((r) => { holding = r; });
+  const first = holdingLandLock('#210', async () => { order.push('#210 start'); holding(); await new Promise((r) => { release = r; }); order.push('#210 end'); });
+  await held;
+  const second = holdingLandLock('#250', async () => { order.push('#250'); }, { onWait: (card) => { waited.push(card); release(); } });
   await Promise.all([first, second]);
   assert.deepEqual(order, ['#210 start', '#210 end', '#250']);
   assert.deepEqual(waited, ['#210']);
@@ -32,13 +34,18 @@ test('a land that finds another card landing waits for it, saying whom, and land
 test('lands waiting on one another go in the order they asked', async (t) => {
   home(t);
   const order = [];
-  const hold = holdingLandLock('#1', () => sleep(300));
-  await sleep(50);
+  let release, holding;
+  const held = new Promise((r) => { holding = r; });
+  const hold = holdingLandLock('#1', () => new Promise((r) => { release = r; holding(); }));
+  await held;
   const later = [];
   for (const card of ['#2', '#3', '#4']) {
-    later.push(holdingLandLock(card, async () => { order.push(card); }));
-    await sleep(20);
+    let waiting;
+    const queued = new Promise((r) => { waiting = r; });
+    later.push(holdingLandLock(card, async () => { order.push(card); }, { onWait: waiting }));
+    await queued;
   }
+  release();
   await Promise.all([hold, ...later]);
   assert.deepEqual(order, ['#2', '#3', '#4']);
 });
@@ -159,13 +166,14 @@ test('a held land whose tested commit is still on top of main lands without test
 test('a land asked for a card already landing joins that land: it waits for it to end and lands nothing itself', async (t) => {
   home(t);
   const order = [];
-  const first = joiningLand('#251', async () => { order.push('first start'); await sleep(300); order.push('first end'); return { said: 'landed' }; });
-  await sleep(50);
+  let release;
+  const first = joiningLand('#251', async () => { order.push('first start'); await new Promise((r) => { release = r; }); order.push('first end'); return { said: 'landed' }; });
   const second = joiningLand('#251', async () => { order.push('second ran'); });
+  release();
   assert.deepEqual(await Promise.all([first, second]), [{ said: 'landed' }, { joined: true }]);
   assert.deepEqual(order, ['first start', 'first end']);
   // Another card does not join it.
-  const other = await Promise.all([joiningLand('#1', () => sleep(100).then(() => 1)), joiningLand('#2', async () => 2)]);
+  const other = await Promise.all([joiningLand('#1', async () => 1), joiningLand('#2', async () => 2)]);
   assert.deepEqual(other, [1, 2]);
 });
 

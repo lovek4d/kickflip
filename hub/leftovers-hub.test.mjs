@@ -26,16 +26,19 @@ test('the hub answers requests while a sweep waits on a slow git', async (t) => 
   write(path.join(site, 'data', 'items.json'), { items: [{ id: 'S1', title: 'fix: one', lane: 'done', lane_at: now, closed_at: now }] });
   write(path.join(site, 'data', 'agents', 'S1.json'), { started: now, done: now, worktree: { path: tree, branch: 's1', repo } });
   write(path.join(web, 'manifest.json'), { version: 1, sites: { sweep: { dir: site, port: 1, cmd: ['node', '/x/board/server.mjs'] } } });
-  // Each git the sweep runs takes a second.
+  // Every git the sweep runs waits while the hold file exists.
+  const hold = path.join(home, 'git-hold');
+  fs.writeFileSync(hold, '');
   const stub = path.join(bin, 'git');
-  fs.writeFileSync(stub, '#!/bin/sh\nsleep 1\nexec /usr/bin/git "$@"\n', { mode: 0o755 });
-  t.after(() => fs.rmSync(stub, { force: true }));
+  fs.writeFileSync(stub, `#!/bin/sh\nwhile [ -e '${hold}' ]; do sleep 0.02; done\nexec /usr/bin/git "$@"\n`, { mode: 0o755 });
+  t.after(() => { fs.rmSync(stub, { force: true }); fs.rmSync(hold, { force: true }); });
 
   let swept = false;
   const sweeping = hub.sweep().then(() => { swept = true; });
   const answer = await fetch(`${hub.base}/_hub/api/hub`);
   assert.equal(answer.status, 200);
   assert.equal(swept, false, 'the hub answered while the sweep still ran');
+  fs.rmSync(hold);
   await sweeping;
   assert.equal(fs.existsSync(tree), false);
   await hub.logged(/swept 1 worktrees and 0 logs/);

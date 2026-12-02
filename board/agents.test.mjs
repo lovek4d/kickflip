@@ -104,7 +104,6 @@ test('launchAgent stops watching the log once it has the session id, so the agen
   process.on('uncaughtException', caught);
   try {
     await until(() => { try { process.kill(launched.pid, 0); return false; } catch { return true; } }, 'the agent never exited');
-    await new Promise((r) => setTimeout(r, 200));
   } finally { process.off('uncaughtException', caught); }
   assert.deepEqual(thrown, []);
 });

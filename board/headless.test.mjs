@@ -1210,14 +1210,15 @@ test('a build whose builder fails to launch goes back to Todo with the reason, a
 });
 
 // docs/adr/2026-11-05-0900-done-and-hold-stop-the-cards-headless-builder.md
-test('stopAgents signals only the agents whose process started when their session was recorded, then kills what lingers', async () => {
+test('stopAgents signals only the agents whose process started when their session was recorded, then kills what lingers', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const at = '2026-11-05T10:00:00.000Z';
   const sent = [];
   const starts = (pids) => new Map(pids.map((p) => [p, p === 3 ? Date.parse('2026-11-01T00:00:00Z') : Date.parse(at) - 5000]));
   const n = stopAgents([{ pid: 1, at }, { pid: 2, at }, { pid: 3, at }, { pid: null, at: null }], { starts, kill: (pid, sig) => sent.push([pid, sig]), killAfter: 10 });
   assert.equal(n, 2, 'pid 3 started long before the session, so it is a reused pid; the record with no pid only closes');
   assert.deepEqual(sent, [[1, 'SIGTERM'], [2, 'SIGTERM']]);
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  t.mock.timers.tick(10);
   assert.deepEqual(sent.slice(2), [[1, 'SIGKILL'], [2, 'SIGKILL']]);
   assert.equal(stopAgents([{ pid: 9, at }], { starts: () => null, kill: () => assert.fail('ps gave no answer') }), 0);
 });

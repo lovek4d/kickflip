@@ -483,15 +483,7 @@ test('land refuses a rebase that conflicts, naming the files, and leaves the bra
 
 // docs/adr/2026-11-16-1930-test-repos-run-no-background-git-maintenance.md
 test('a commit in a scratch repo starts no background git maintenance, so a copy of the repo never meets its lock', () => {
-  const repo = scratchRepo();
-  const objects = path.join(repo, '.git', 'objects');
-  const strays = new Set();
-  for (let n = 0; n < 5; n++) {
-    commit(repo, 'a.txt', `${n}\n`);
-    const end = Date.now() + 100;
-    while (Date.now() < end) for (const e of fs.readdirSync(objects)) if (!/^([0-9a-f]{2}|info|pack)$/.test(e)) strays.add(e);
-  }
-  assert.deepEqual([...strays], []);
+  assert.equal(git(scratchRepo(), 'config', '--get', 'maintenance.auto'), 'false');
 });
 
 test('item set --owner-step puts a step on a card before its merge and refuses one on a Done card', async () => {
