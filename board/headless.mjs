@@ -123,7 +123,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     `- The PR's title and body, like a commit message, leave the board: cite earlier work by its ticket, PR or commit, never by a task key such as ${key.split('/')[1]}, and work that never left the board not at all. builder done refuses a task key in them.`,
     "- --risk is your judgment of how likely your change is to break something, from what it touches and how well the tests cover it: it colours the PR's Slack message for its reviewers.",
     "- If you recorded a judgment call, it hands the task back for the orchestrator to verify your calls; stop there: the orchestrator's verification finishes the task.",
-    "- If your change touches the page (board/public, shared/colors.css), it hands the task back for its final visual, with calls or none; stop there: the orchestrator briefs the visual and its verification lands the task.",
+    "- If your change touches the page (board/public, shared/colors.css), it hands the task back for the orchestrator's check, with calls or none; stop there: the orchestrator checks the build and its verification lands the task.",
     ...finishSteps({ route, key, worktree, base }),
     '',
     'Never push.',

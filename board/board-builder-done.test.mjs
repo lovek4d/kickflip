@@ -263,7 +263,7 @@ test('builder verified on a handed-back build finishes the card in the same step
 });
 
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
-test("builder done with no calls on a build that changes the page hands back for its final visual, and builder verified lands it; a change off the page lands as before", async () => {
+test("builder done with no calls on a build that changes the page hands back for the orchestrator's check, and builder verified lands it; a change off the page lands as before", async () => {
   const repo = scratchRepo();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'fix: one' }, { id: 'A2', title: 'fix: two' }, { id: 'A3', title: 'fix: three' }] });
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
@@ -271,8 +271,8 @@ test("builder done with no calls on a build that changes the page hands back for
   const main = git(repo, 'rev-parse', 'main');
   const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Made links red.', '--text', 'Checked it.');
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^handed back for its final visual: board\/public\/style\.css; Next "Brief the final visual, then run builder verified w\/A1"$/m);
-  assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), itemOf().next], [undefined, 'string', main, 'Brief the final visual, then run builder verified w/A1']);
+  assert.match(r.out, /^handed back for the orchestrator's check: board\/public\/style\.css; Next "Check the build, then run builder verified w\/A1"$/m);
+  assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), itemOf().next], [undefined, 'string', main, 'Check the build, then run builder verified w/A1']);
   const verified = await onOrch('builder', 'verified', 'w/A1', '--note', 'The visual matches.');
   assert.equal(verified.code, 0, verified.err);
   assert.ok(verified.out.includes('\nA1: judgment calls verified; landed and done\n'), verified.out);

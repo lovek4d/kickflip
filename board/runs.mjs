@@ -2158,9 +2158,9 @@ export async function handBackCalls(site, key, { dir, agent = 'main', next }) {
 
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
 // `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): its records
-// close as handed back with the Next the final visual asks for, and `builder verified` lands it. A lander's, rebase
+// close as handed back with the Next the orchestrator's check asks for, and `builder verified` lands it. A lander's, rebase
 // run's or CI fix's done, and a build verified once already, land what the verification let through.
-// → {lines}, or null when the build touches no page file or is past its visual.
+// → {lines}, or null when the build touches no page file or is verified already.
 export async function handBackPage(site, key) {
   const record = await readJSON(await builderFile(site, key), null);
   if (record.verified || [LANDER, REBASE_LABEL, FIX_LABEL].includes(record.label)) return null;
@@ -2168,9 +2168,9 @@ export async function handBackPage(site, key) {
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
   const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
   if (!files.length) return null;
-  const next = `Brief the final visual, then run builder verified ${key}`;
+  const next = `Check the build, then run builder verified ${key}`;
   const set = await setItem(site, key, { handBack: true, next });
-  return { lines: [`handed back for its final visual: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
+  return { lines: [`handed back for the orchestrator's check: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
 }
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
