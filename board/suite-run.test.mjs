@@ -21,7 +21,8 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 
 // docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
 // The file blocks its own event loop, so its per-file limit can't end it and only the run's cutoff does. The cutoff
-// is a trigger, pulled once the hung file has started its child and the quick file's result is in, not a time limit.
+// is a trigger, pulled once the hung file has started its child, the quick file's result is in and its process is gone,
+// not a time limit. A file's result can be heard while its process is still exiting, when ps would name it as hung too.
 test('a suite still running at the run cutoff is killed with its whole process group, and the land refuses naming the file that hung, saving the partial output and the processes left', async (t) => {
   const dir = home(t);
   const tree = path.join(dir, 'tree');
@@ -37,12 +38,19 @@ test('hangs', () => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
 `);
-  fs.writeFileSync(path.join(tree, 'a-quick.test.mjs'), "import test from 'node:test';\ntest('quick', () => {});\n");
+  const quickFifo = path.join(dir, 'quick.fifo');
+  execFileSync('mkfifo', [quickFifo]);
+  fs.writeFileSync(path.join(tree, 'a-quick.test.mjs'), `import test from 'node:test';
+import fs from 'node:fs';
+test('quick', () => { fs.openSync(${JSON.stringify(quickFifo)}, 'w'); });
+`);
   // Reading the FIFO waits for the hung file to open and close its write end.
   const grandchild = fs.promises.readFile(pidFifo, 'utf8').then(Number);
+  // The quick file never closes its write end, so this read ends as its process exits.
+  const quickExit = fs.promises.readFile(quickFifo);
   const said = [];
   await assert.rejects(
-    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { cutoff: ({ heard }) => Promise.all([grandchild, heard(/^ok \d+ - quick$/m)]) }), outcome: 'nothing landed' }),
+    passTests(tree, { say: (l) => said.push(l), runTests: (d) => nodeTests(d, { cutoff: ({ heard }) => Promise.all([grandchild, quickExit, heard(/^ok \d+ - quick$/m)]) }), outcome: 'nothing landed' }),
     (e) => {
       const [first, logLine] = e.message.split('\n');
       assert.equal(first, 'tests hung past 15 minutes in board/hang.test.mjs; nothing landed');
