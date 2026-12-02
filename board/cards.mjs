@@ -929,7 +929,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. Close it with --done --text "<what was done, or why it closes without landing>"`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1158,15 +1158,17 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // and a block write their own lines, the rest a move line.
   const repo = boardRepoOf(site, itemFile);
   let moveLine = null;
+  let pulledMoved = false;
+  const laneAtBefore = item.lane_at;
   const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
   if (done) moveTo('done', null);
   else if (handover && item.lane !== 'done') {
     moveTo('review', pr !== undefined ? `PR ${prNames([].concat(pr).map(parsePRRef), repo)} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
   } else if (start && !wasFinished) {
-    // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: a build the pull just started already
-    // has its line, the pull's own "Moved to In Progress: slot available".
-    const pulled = (await readLog(threadFile(site, key))).at(-1)?.line === 'pulled';
+    // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: the pull's start writes the pull's line
+    // after this move, in place of a move line.
     moveTo('progress', pulled ? null : 'a build started');
+    pulledMoved = Boolean(pulled) && item.lane_at !== laneAtBefore;
   }
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
   const madeAtReady = phase === 'ready' && !item.ticket && ticket === undefined && !newTicket && Boolean(site && await boardSource(site));
@@ -1181,6 +1183,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   await writeReply();
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
   if (moveLine) await appendLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
+  if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, said);
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
   // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).

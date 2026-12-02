@@ -435,6 +435,13 @@ test("the server launches the builder for a tap and a pull instead of waking the
   assert.equal(runs.length, 3);
   assert.match(runs[2].prompt, /builder start t\/H2 --kind build/, 'the pulled builder launches');
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H2.json'), 'utf8')).dispatched, 'hub');
+  // The pull's line comes after the card's move, in one start: the card is In Progress before its builder checks in.
+  const pulledCard = JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items.find((i) => i.id === 'H2');
+  assert.equal(pulledCard.lane, 'progress');
+  const pullLines = thread('H2').filter((m) => m.line === 'pulled');
+  assert.equal(pullLines.length, 1);
+  assert.equal(thread('H2').filter((m) => /Moved to In Progress/.test(m.text)).length, 1, 'no second move line');
+  assert.ok(pullLines[0].ts >= pulledCard.lane_at, "the pull's line is not before the move");
   assert.deepEqual(log().filter((e) => e.kind === 'card-pull' || e.kind === 'card-build'), []);
 
   // The owner's answer to H4's question lets its lander go, once.

@@ -1612,7 +1612,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const held = pullable.filter((k) => hold.includes(k));
     if (held.length) logCall({ call: 'pull', result: 'held', reason: 'An overnight triage waits for the session\'s reply and names these tasks, so the pull leaves them until it is answered or quiet hours end.', inputs: { cards: held } });
     const startPull = async (key) => {
-      const { started } = await runs.start(here, key, 'build', runIo);
+      const { started } = await runs.start(here, key, 'build', { ...runIo, pull: true });
       logCall({ call: 'pull', key, result: runs.startResult(started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable, waiting } });
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
@@ -1765,18 +1765,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
   // The pull starts the build of each card domain.mjs pullOf says fills a free slot, tracked in data/pulled.json
   // (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md).
-  const PULL = { file: 'pulled.json', line: 'pulled' };
+  const PULL = { file: 'pulled.json' };
   // The marker {keys, at}: keys are the cards started that still wait for their agent, at when the marker last changed.
   // A marker from before the cap holds one key instead. → the keys started.
   const markedOf = (marker) => marker.keys || (marker.key ? [marker.key] : []);
   const sentOf = async ({ file }) => markedOf(await readJSON(path.join(data, file), {}));
-  // Writes the thread line and starts each of go, and marks keep and go as started. The
+  // Starts each of go (its start moves the card and writes the pull's thread line) and marks keep and go as started. The
   // marker is written only when its keys move, since each write is itself a board change. → true while any is marked.
-  async function sendPulls({ file: name, line }, keep, go, start) {
+  async function sendPulls({ file: name }, keep, go, start) {
     const file = path.join(data, name);
     const keys = [...keep, ...go];
     for (const key of go) {
-      await appendStatus(here, key, line);
       await start(key);
     }
     if (JSON.stringify(markedOf(await readJSON(file, {}))) !== JSON.stringify(keys)) await writeJSON(file, { keys, at: now().toISOString() }, { told: false });

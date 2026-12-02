@@ -245,7 +245,7 @@ export async function start(site, key, kind, io) {
   io = ioOf(io);
   const pass = { held: false };
   if (kind === 'build') {
-    const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', io.full === undefined ? {} : { full: io.full });
+    const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull });
     await handOff(site, started, io);
     return { held: pass.held, started };
   }
@@ -962,7 +962,7 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [VISUAL]: 'sonnet', 
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
 // {file, alreadyOpen: true, lines: []} for a session's dispatch on a record the tap opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
-export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, brief, target }) {
+export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target }) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
@@ -1027,7 +1027,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     // A helper's record keeps what agent launch asked of it.
     ...(k === HELPER && before?.kind === HELPER ? { label: before.label, task: before.task, writes: before.writes, requested: before.requested } : {}),
   };
-  const marked = marking ? await setItem(site, key, { start: true }) : { lines: [] };
+  const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
   let wt;
   let remade = null;
   // A build started again on the card keeps the worktree its last record left, while that is still there.
@@ -1092,7 +1092,7 @@ async function keepPastRun(file, before) {
 // [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // dispatch 'hub' is a pull the board server starts itself, or a resume on a card already In Progress.
-export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false } = {}) {
+export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false } = {}) {
   try {
     const { held, blockers } = await tapRefusals(site, key);
     // The owner's Implement lifts their own block to start the build it held, so no block-ended step follows.
@@ -1100,7 +1100,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     if (blockers.length) return await bumpBlocked(site, key, blockers);
     if (full) return await bumpBlocked(site, key, ['a free implementer slot']);
     try {
-      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch });
+      const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull });
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
       if (held) await restoreHold(site, key, held);
