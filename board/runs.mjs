@@ -42,7 +42,8 @@ import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns } from './headless.mjs';
 import { beside, besideAgent, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
-import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
+import { readPermissions } from './permissions.mjs';
+import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
 import { builderPick, heldFor, holdsWork, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { runLimit, runHeld } from '../hub/usage.mjs';
@@ -1991,10 +1992,12 @@ async function cardLinks(site, key) {
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // The cards whose verified build waits to land: handed back (domain.mjs handedBackAt), every call on their records
 // verified. A lander lands one with no skip; skip says why one gets none (domain.mjs landStep reads it as the card's
-// step): {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open. What blocks the card, and
+// step): {step: 'running'} while a land of it runs, which may have removed its worktree already, else
+// {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open. unpushed is {base, error} when its
+// land stopped with its commit on base and not on origin (unpushedOf), or null. What blocks the card, and
 // whether it has finished, are the built card's (domain.mjs landSkipOf, finished): the snapshot reader calls this
 // before any card is built (snapshot.mjs readSnapshot), so its callers apply them.
-// → [{key, verified, kind, model, skip}], verified the newest verification's time, and kind and model the newest
+// → [{key, verified, kind, model, skip, unpushed}], verified the newest verification's time, and kind and model the newest
 // record's, so the lander runs as the agent that built the card.
 export async function landable(site) {
   const out = [];
@@ -2008,14 +2011,28 @@ export async function landable(site) {
       const key = `${source.slug}/${item.id}`;
       const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));
       const newest = builds.find((r) => r.worktree?.path);
-      const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
-        : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
-        : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
+      const skip = runningLand(await cardName(site, key)) ? { step: 'running' }
+        : !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
+        : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' } : null;
       const built = newest ?? builds[0];
-      out.push({ key, verified, kind: providerOf(built?.kind), model: built?.model, skip });
+      out.push({ key, verified, kind: providerOf(built?.kind), model: built?.model, skip, unpushed: newest ? await unpushedOf(site, key, newest.worktree) : null });
     }
   }
   return out;
+}
+
+// docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
+// {base, error} when a land of the card from its worktree tree fast-forwarded the board's base and base didn't reach
+// origin, on a board that pushes it; error is git's reason from the card's newest push-failed line, or null for a land
+// that was stopped. Null otherwise.
+async function unpushedOf(site, key, tree) {
+  if (!tree.repo || !tree.branch) return null;
+  const { base } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  if (!await unpushedLand(tree, base)) return null;
+  // A settings file that can't be read grants no push; the finish refuses on it with the reason.
+  const permissions = await readPermissions(tree.repo, site).catch(() => ({}));
+  if (!permissions.pushMain) return null;
+  return { base, error: (await readLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
 }
 
 // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md

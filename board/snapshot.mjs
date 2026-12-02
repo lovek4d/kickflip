@@ -225,7 +225,10 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   // landSkips {<key>: skip}: what runs.mjs landable skips each verified card for, so its land step reads what
   // runs.mjs tick will do. Only a card with a verified record can wait to land, so with none landable isn't read.
   const verifiedAny = files.some(({ agents }) => Object.values(agents || {}).some((byAgent) => Object.values(byAgent).some((r) => r?.verified)));
-  const landSkips = verifiedAny ? Object.fromEntries((await landable(here)).filter((c) => c.skip).map((c) => [c.key, c.skip])) : {};
+  // landUnpushed {<key>: {base, error}}: the ones whose land stopped before origin had it.
+  const toLand = verifiedAny ? await landable(here) : [];
+  const landSkips = Object.fromEntries(toLand.filter((c) => c.skip).map((c) => [c.key, c.skip]));
+  const landUnpushed = Object.fromEntries(toLand.filter((c) => c.unpushed).map((c) => [c.key, c.unpushed]));
 
   const owner = await readJSON(path.join(data, 'owner.json'), { items: [] });
   const tries = await readJSON(path.join(data, 'try.json'), null);
@@ -236,7 +239,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
-    screening: await readScreening(here), queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips,
+    screening: await readScreening(here), queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
   };
 }
 

@@ -72,6 +72,16 @@ test("a verified card's status line and its wait on the orchestrator print its l
   const gone = read({ landSkips: { 'w/A1': { step: 'worktree-gone' } } });
   assert.deepEqual([gone.land, gone.words, gone.waits[0][0]], ['worktree-gone', "Lander can't start: its worktree is gone", 'stale']);
   assert.match(gone.waits[0][1], /^Its worktree is gone, so no lander can start/);
+  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a land that stopped before origin had it is the
+  // fault, over the step it waits on, until a lander runs.
+  const landUnpushed = { 'w/A1': { base: 'main', error: 'no route' } };
+  const kept = read({ landUnpushed });
+  assert.deepEqual([kept.land, kept.words, kept.waits[0][0]], ['fault', "main didn't reach origin: no route", 'stale']);
+  assert.match(kept.waits[0][1], /^main didn't reach origin: no route\. Its next lander pushes and finishes it without testing again\. The board launches a lander/);
+  assert.equal(read({ landUnpushed: { 'w/A1': { base: 'main', error: null } } }).words, "main didn't reach origin: its land stopped before the push");
+  assert.match(read({ landUnpushed, landSkips: { 'w/A1': { step: 'worktree-gone' } } }).waits[0][1], /Its worktree is gone, so push main by hand, then close it with item set w\/A1 --done/);
+  assert.match(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], relaunched: 1 } } }).waits[0][1], /Its lander exited twice: clear what stops the push, then board\.mjs lander w\/A1/);
+  assert.equal(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).land, 'running');
   // Calls still to verify: no land step yet.
   const unverified = buildBoard({ now: Date.parse('2026-11-14T06:00:00Z'), owner: {}, events: [], threads: {}, working: {},
     files: [{ slug: 'w', agents: { A1: { main: { ...agents.A1.main, verified: null } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress' }] } }] });

@@ -164,7 +164,20 @@ export const LAND_WORDS = {
   asking: { card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
   'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${STALL_NEXT}` },
   fault: { card: () => 'Lander exited twice without landing', next: ({ key }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --ask "<the fix>" --parent ${key} --blocks ${key} (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${STALL_NEXT}` },
+  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a fault whose commit is on base and not on origin
+  // (landOf). then is the land step it waits on; gone, with no worktree, no lander can take it up.
+  unpushed: {
+    card: ({ unpushed }) => unpushedWhy(unpushed),
+    next: ({ unpushed, key }) => {
+      const { base, gone, then } = unpushed;
+      const how = gone ? `Its worktree is gone, so push ${base} by hand, then close it with item set ${key} --done --text "<what landed>"`
+        : then.step === 'fault' ? `Its lander exited twice: clear what stops the push, then board.mjs lander ${key} pushes and finishes it without testing again`
+        : `Its next lander pushes and finishes it without testing again. ${LAND_WORDS[then.step].next(then)}`;
+      return `${unpushedWhy(unpushed)}. ${how}`;
+    },
+  },
 };
+const unpushedWhy = ({ base, error }) => `${base} didn't reach origin: ${error ?? 'its land stopped before the push'}`;
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
 // nor a lander.
@@ -259,7 +272,7 @@ const countsUnread = (m) => (m.who === 'claude' || m.via === 'github' || m.via =
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, topicItems, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, topicItems, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOf).
   const waits = waitsOf(thread);
   thread = waits.lines;
@@ -389,12 +402,13 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // A checked card with nothing left to verify waits to land: its land step (landStep), read from the server's lander
   // for it (landers {<key>: {...entry, alive, limited}}), what holds a launch of its kind (landHeld {<kind>: words}, a
   // bumped card's from landHeld.bumped) and
-  // what runs.mjs landable skips it for (landSkips {<key>: skip}), as runs.mjs launchLanders reads them.
+  // what runs.mjs landable skips it for (landSkips {<key>: skip}), as runs.mjs launchLanders reads them; landUnpushed
+  // {<key>: {base, error}} names a land that stopped before origin had it.
   const verifiedAt = agents.map((a) => a.verified?.at).filter(Boolean).map(String).sort().at(-1) ?? null;
   const lander = routeRecord(landers, key);
   // The step itself is taken once the board knows what blocks the card (buildBoard landOf).
   const landFrom = waitsOn === 'checking' && verifiedAt && !unverifiedOf(agents)
-    ? { verified: verifiedAt, entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null } : null;
+    ? { verified: verifiedAt, entry: lander, alive: lander?.alive, limited: lander?.limited, skip: routeRecord(landSkips, key) ?? null, unpushed: routeRecord(landUnpushed, key) ?? null, held: routeRecord(bumpable && bumpStands ? landHeld.bumped ?? {} : landHeld, providerOf(newestBuild(agents)?.kind) ?? 'claude') ?? null } : null;
   return {
     land: null,
     landFrom,
@@ -706,10 +720,14 @@ const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
 export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
   : it.blocked ? { step: 'blocked', blocked: blockWordsOf(it) } : skip ?? null);
 // The card's land step from its landStep inputs (workItem landFrom) and what blocks it; the card's status line reads
-// the step's words (public/ui-cards.js).
+// the step's words (public/ui-cards.js). An unpushed land reads as a fault until its lander runs.
 function landOf(it) {
   if (!it.landFrom) return null;
   const step = landStep({ ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) });
+  if (it.landFrom.unpushed && step.step !== 'running') {
+    const unpushed = { ...it.landFrom.unpushed, gone: it.landFrom.skip?.step === 'worktree-gone', then: step };
+    return { ...step, step: 'fault', unpushed, words: LAND_WORDS.unpushed.card({ unpushed }) };
+  }
   return { ...step, words: LAND_WORDS[step.step].card(step) };
 }
 function placeOwnerWait(it, questionById, autoMerge) {
@@ -1559,7 +1577,7 @@ export function buildBoard(snapshot) {
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
         topicItems, prSlack: snapshot.prSlack || {}, boardReviewers: snapshot.reviewers || [], now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
-        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
+        mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landUnpushed: snapshot.landUnpushed || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
       // An offered script waits on the owner's Run or Decline (actionOf).
@@ -2593,7 +2611,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, workingSince }) {
       : it.lane === 'review' && it.stale && { kind: 'stale', since: new Date(Date.parse(it.inReviewSince) + STALE_AFTER).toISOString(), daily: true, next: `Find out why the review went stale (CI red, a conflict, changes requested, reviewers silent) and fix what you can: rebase, CI, comments; re-ping silent reviewers once in Slack; write one thread line, naming who when only a reviewer owes it; ask the owner only for a decision (close it, change reviewers); or ${STALL_NEXT}` },
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.handedBackAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
         // A verified card's wait says its land step; a lander that faulted, or one with no worktree to land from, is stale.
-        : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.handedBackAt, next: LAND_WORDS[it.land.step].next({ ...it.land, key: it.key }) }
+        : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.handedBackAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key }) }
         : { kind: 'checking', since: facts.handedBackAt, next: facts.next || 'Land the checked build' }),
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },

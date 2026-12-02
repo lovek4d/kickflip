@@ -570,9 +570,9 @@ function tapFailures(tap, dir) {
 // unless the repo has base checked out, naming it, or while the worktree has uncommitted changes or the branch adds
 // nothing; squashes it into one commit and rebases that onto base when base moved, refusing on a conflict with the
 // rebase undone; runs the repo's tests unless that commit passed them already (prepareLand); fast-forwards base
-// (landPrepared); removes the worktree and branch. It restarts nothing: the hub restarts what runs new code once idle
+// (landPrepared); pushes it when the caller asks (push); removes the worktree and branch. It restarts
+// nothing: the hub restarts what runs new code once idle
 // (docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md).
-// Never pushes.
 // One land at a time on the host: ~/.claude/kickflip/land.lock
 // {card, pid, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
 // ask in ~/.claude/kickflip/land.queue, named <asked ms>-<count>-<pid> and holding {card, site, key, first}, calling
@@ -978,12 +978,20 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
 // of that commit onto base when base moved, a release's check (release.mjs checkRelease), and the repo's
 // tests (repoRun: its test script, else the node tests the change affects).
 // title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs. → the commit it tested. refs/kickflip/tested/<branch> keeps that commit, so a branch whose head is
-// still it, with base not moved past it, is not tested again. site is the card's board, whose release script the check runs.
+// still it, with base not moved past it, is not tested again; a branch whose tested commit an earlier land already
+// fast-forwarded base to is answered as it is, for its land to finish
+// (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
+// check runs.
 export async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ home: scriptsOf(site), base, say }), report, found = () => {}, bumped = false } = {}) {
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   onBase(repo, base);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
-  if (Number(git(repo, 'rev-list', '--count', `${base}..${branch}`).out) === 0) fail(`${branch} has no commits beyond ${base}; nothing to land`);
+  if (Number(git(repo, 'rev-list', '--count', `${base}..${branch}`).out) === 0) {
+    const tip = git(repo, 'rev-parse', branch).out;
+    if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) fail(`${branch} has no commits beyond ${base}; nothing to land`);
+    say(`${branch} is on ${base} already, tested; finishing its land`);
+    return tip;
+  }
   const fault = title !== undefined && subjectFault(title);
   if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
   refuseNumberedAdr(repo, base, branch);
@@ -1013,6 +1021,19 @@ export async function prepareLand({ path: dir, branch, repo, base, commit, title
   return head;
 }
 const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
+
+// docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
+// Whether a land fast-forwarded base to branch's tested commit and stopped before origin had it: the commit is on base
+// and not on origin's base as the repo last saw it, and the branch, when it is still there, has nothing past it.
+// → a promise of true or false
+export async function unpushedLand({ repo, branch }, base) {
+  const tested = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch));
+  if (!tested.ok) return false;
+  const tip = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
+  if (tip.ok && tip.out !== tested.out) return false;
+  const on = async (ref) => (await gitAsync(repo, 'merge-base', '--is-ancestor', tested.out, ref)).ok;
+  return await on(`refs/heads/${base}`) && !await on(`refs/remotes/origin/${base}`);
+}
 function onBase(repo, base) {
   const head = git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out;
   if (head !== base) fail(`${repo} is on ${head || 'a detached HEAD'}, not ${base}; switch it to ${base} (git -C ${repo} switch ${base}) and land again`);
@@ -1054,19 +1075,24 @@ export async function land(tree, { hold = false, ...opts } = {}) {
   if (!landPrepared(tree, tested, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
 }
 
-// Under the land lock: fast-forwards base to tested, the commit prepareLand tested, takes its release when it is one
-// (release.mjs landRelease), then removes the worktree and branch. → {release, commit}, landRelease's release and the
+// Under the land lock: fast-forwards base to tested, the commit prepareLand tested, unless an earlier land did, takes its
+// release when it is one (release.mjs landRelease), runs push, which throws when base didn't reach origin and so keeps
+// the worktree and branch for the next land, then removes both. → {release, commit}, landRelease's release and the
 // commit it landed, or false, changing nothing, when base moved past tested or the branch moved.
-export function landPrepared({ path: dir, branch, repo, base }, tested, { say = console.log } = {}) {
+export function landPrepared({ path: dir, branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
   onBase(repo, base);
-  if (git(repo, 'rev-parse', branch).out !== tested || !git(repo, 'merge-base', '--is-ancestor', base, tested).ok) return false;
-  const merged = git(repo, 'merge', '--quiet', '--ff-only', tested);
-  if (!merged.ok) fail(`could not fast-forward ${base} in ${repo}: ${merged.err}`);
-  say(`${base} fast-forwarded to ${short(repo, base)} in ${repo}`);
+  if (git(repo, 'rev-parse', branch).out !== tested) return false;
+  if (!git(repo, 'merge-base', '--is-ancestor', tested, base).ok) {
+    if (!git(repo, 'merge-base', '--is-ancestor', base, tested).ok) return false;
+    const merged = git(repo, 'merge', '--quiet', '--ff-only', tested);
+    if (!merged.ok) fail(`could not fast-forward ${base} in ${repo}: ${merged.err}`);
+    say(`${base} fast-forwarded to ${short(repo, base)} in ${repo}`);
+  }
 
   const failed = [];
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.
   const release = landRelease(repo, tested);
+  push();
 
   const removed = git(repo, 'worktree', 'remove', dir);
   if (removed.ok) say(`worktree removed: ${dir}`); else failed.push(`could not remove ${dir} (${removed.err})`);

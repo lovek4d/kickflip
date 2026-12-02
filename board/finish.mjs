@@ -7,9 +7,9 @@
 // Anywhere else, a local board (the hub board on Merge included) or a board on GitHub with PRs off, it verifies the worktree
 // as a land does and, with Auto-merge off, stops there: the card waits in In Review for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
-// lands the worktree (worktree.mjs land), closes the card and its ticket, and pushes the branch to origin when the
-// board's "Push main after a land" switch is on (permissions.mjs pushMain). Each refuses with the reason before it
-// changes the card, so the builder stays on, fixes it and finishes again.
+// lands the worktree (worktree.mjs landInTurn), pushing the branch to origin before the worktree goes when the board's
+// "Push main after a land" switch is on (permissions.mjs pushMain), then closes the card and its ticket. Each refuses
+// with the reason before it changes the card, so the builder stays on, fixes it and finishes again.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -85,7 +85,8 @@ async function landCard(site, key, { tree, ref, base, remote, repo, settings, te
   if (blocked) fail(`${ref} is blocked ${blocked}, so it can't land; it lands once nothing blocks it`);
   await checkClose(site, key, text, ownerStep, check);
   await checkCallsVerified(site, key);
-  // The branch was made from origin's base, which it tracks, and land deletes it before main reaches origin.
+  // The branch was made from origin's base, which it tracks, and with pushMain off land deletes it before main reaches
+  // origin.
   if (remote) {
     syncBase(tree.repo, base);
     git(tree.repo, 'branch', '--unset-upstream', tree.branch);
@@ -97,10 +98,14 @@ async function landCard(site, key, { tree, ref, base, remote, repo, settings, te
   const queue = { site, key, first: await landFirst(site, key) };
   const report = await testReport(site, key, { phase: 'landing' });
   const testWaits = waitLines(site, key, 'test-waiting');
+  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
+  const permissions = go ? await readPermissions(repo, site) : null;
+  const push = () => { if (permissions.pushMain) pushBase(repo, base); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, found: (words) => recordCall(site, key, words, {}), sync: () => remote && syncBase(tree.repo, base) });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (words) => recordCall(site, key, words, {}), sync: () => remote && syncBase(tree.repo, base) });
   } catch (e) {
+    if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
     if (!e.failsOnBase) throw e;
     return waitOnMainFix(site, key, { files: e.failsOnBase, log: e.log, base });
@@ -117,13 +122,12 @@ async function landCard(site, key, { tree, ref, base, remote, repo, settings, te
   // orchestrator does by hand.
   // On a board that pushes main with Run release script off, the tag waits for the owner, which the card reads as untagged.
   await dropPRBody(site, key);
-  const permissions = landed.release ? await readPermissions(repo, site) : null;
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: permissions.pushMain && !permissions.runRelease } : undefined;
   const closed = await setItem(site, key, { done: true, landed: landed.commit, release, ...(closing ? { closing } : { text }), ownerStep, check });
   return {
     said: release ? `landed; waits until release ${release.version} is published`
       : ownerStep === undefined ? 'landed and done' : `landed; waits on the owner step "${ownerStep.trim()}"`,
-    lines: [...closed.lines, ...await pushBase(site, key, repo, base, landed)],
+    lines: [...closed.lines, ...(permissions.pushMain ? await afterPush(site, key, repo, base, landed, permissions) : [])],
   };
 }
 
@@ -151,23 +155,21 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
       try { await launch(site, { key, model: await builderModel(site, key) }, { why }); } catch (err) {
         await appendStatus(site, key, 'lander-failed', { error: err.message });
       }
-    } else await appendStatus(site, key, 'land-failed', { why });
+    } else if (!e.pushFailed) await appendStatus(site, key, 'land-failed', { why });
     throw e;
   }
 }
 
-// The card has already landed, so a push that fails is said, on the card's thread too, and leaves the land standing.
-// release, the land's (release.mjs landRelease), ships once base reached origin
-// (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md).
-async function pushBase(site, key, repo, base, { release, commit }) {
-  const permissions = await readPermissions(repo, site);
-  if (!permissions.pushMain) return [];
+// The land's push, under the land lock and before its worktree goes. One that fails refuses the finish with the branch
+// on base and its worktree kept (pushFailed, git's reason), so the card's next finish pushes again.
+function pushBase(repo, base) {
   const pushed = git(repo, 'push', '--quiet', 'origin', base);
-  if (!pushed.ok) {
-    const why = `${base} didn't reach origin: ${pushed.err}; push it with git -C ${repo} push origin ${base}`;
-    await appendStatus(site, key, 'push-failed', { base, error: pushed.err });
-    return [`landed, but ${why}`];
-  }
+  if (!pushed.ok) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });
+}
+
+// What follows base reaching origin, with the card closed: its ticket's comment, then release, the land's (release.mjs
+// landRelease), ships (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md).
+async function afterPush(site, key, repo, base, { release, commit }, permissions) {
   const lines = [`pushed ${base} to origin`];
   // The landed commit is announced on the card's ticket once, when its push put it on origin.
   const github = boardRepo(boardAt(site).route).github;
