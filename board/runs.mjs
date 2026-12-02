@@ -45,7 +45,7 @@ import { pageFiles } from './affected.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
 import { builderPick, heldFor, holdsWork, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
-import { runLimit } from '../hub/usage.mjs';
+import { runLimit, runHeld } from '../hub/usage.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -89,12 +89,12 @@ async function trackLaunch(site, key, entry) {
 }
 
 // data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether its run ended on
-// the usage limit (limited), as landStep reads them. An entry from before landers kept their pid is a verification alone.
+// the usage limit or the host-busy refusal (limited), as landStep reads them. An entry from before landers kept their pid is a verification alone.
 export async function readLanders(site) {
   return Object.fromEntries(Object.entries(await readJSON(fileOf(site, LANDERS), {})).map(([key, v]) => {
     const entry = typeof v === 'string' ? { verified: v, pid: null } : v;
     const alive = Number.isInteger(entry.pid) && pidAlive(entry.pid);
-    return [key, { ...entry, alive, limited: !alive && (Boolean(entry.limited) || (Boolean(entry.log) && Boolean(runLimit(entry.log)))) }];
+    return [key, { ...entry, alive, limited: !alive && (Boolean(entry.limited) || (Boolean(entry.log) && (Boolean(runLimit(entry.log)) || runHeld(entry.log)))) }];
   }));
 }
 
@@ -507,7 +507,7 @@ async function launchRebases(site, items, stopped, io, pass) {
     if (!Number.isInteger(run.pid) || run.handedBack || stopped.has(key) || pidAlive(run.pid)) continue;
     const open = items.find((i) => i.key === key)?.agents?.find((a) => a.started && !a.done && a.label === REBASE_LABEL);
     if (!open) continue;
-    const limited = Boolean(run.limited) || (Boolean(run.log) && Boolean(runLimit(run.log)));
+    const limited = Boolean(run.limited) || (Boolean(run.log) && (Boolean(runLimit(run.log)) || runHeld(run.log)));
     // landStep reads a run's conflict where it reads a lander's verification.
     const step = landStep({ verified: run.conflict, entry: { ...run, verified: run.conflict }, limited, held: launchHeldWords(gate, open.kind ?? 'claude', Boolean(bump(key))) });
     const inputs = { conflict: run.conflict, before: run };

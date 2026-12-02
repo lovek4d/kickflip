@@ -160,6 +160,20 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
 });
 
+test("readLanders reads a dead lander's run as limited when its log ends on the host-busy refusal, not when it only quoted it", async (t) => {
+  const { site, data } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress' }]);
+  const dead = 2 ** 22 + 12345;
+  const refusal = 'Work is held: the host is busy (load high). It starts again when the host eases.';
+  const logOf = (name, content) => { const file = path.join(home, name); fs.writeFileSync(file, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content, is_error: true, tool_use_id: 'x' }] } }) + '\n'); return file; };
+  fs.writeFileSync(path.join(data, 'landers.json'), JSON.stringify({
+    't/B1': { verified: 'v1', pid: dead, relaunched: 1, log: logOf('refused.log', `Exit code 1\n${refusal}`) },
+    't/B2': { verified: 'v1', pid: dead, relaunched: 1, log: logOf('quoted.log', `// ${refusal}`) },
+  }));
+  const landers = await runs.readLanders(site);
+  assert.equal(landers['t/B1'].limited, true);
+  assert.equal(landers['t/B2'].limited, false);
+});
+
 test('restartLander drops the lander entry so the next tick launches it as a first, and refuses a card with no lander', async (t) => {
   const { site, data } = board([{ id: 'R1', title: 'fix(board): restart', lane: 'progress' }]);
   fs.writeFileSync(path.join(data, 'landers.json'), JSON.stringify({ 't/R1': { verified: 'v1', pid: 2 ** 22 + 12345, relaunched: 1, handedBack: true } }));

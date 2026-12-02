@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { usageReader, checkUsagePause, contextReading, runLimit, toneOf } from './usage.mjs';
+import { usageReader, checkUsagePause, contextReading, runLimit, runHeld, toneOf } from './usage.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const originalHome = process.env.HOME;
@@ -182,6 +182,20 @@ test("runLimit gives the reset of a run whose last usage event the limit rejecte
   assert.equal(runLimit(weekly, NOW), iso(NOW + 24 * HOUR));
   assert.equal(runLimit(runLog(f, 'planner', NOW - HOUR, { events: [{ five: 0.98, status: 'rejected', fiveStatus: 'rejected' }, { five: 0.1, reset: NOW + 5 * HOUR }] }), NOW), null);
   assert.equal(runLimit(f.file('missing.log'), NOW), null);
+});
+
+test('runHeld reads a run that ended on the host-busy refusal of builder start, not one that quoted the phrase', (t) => {
+  const f = fixture(t);
+  const event = (type, content) => JSON.stringify({ type, message: { role: type, content } });
+  const result = (content) => event('user', [{ type: 'tool_result', content, is_error: true, tool_use_id: 'x' }]);
+  const logOf = (name, ...events) => { const file = f.file(name); write(file, events.join('\n') + '\n'); return file; };
+  const words = 'Work is held: the host is busy (memory thrashing, fseventsd holds 5 GB). It starts again when the host eases.';
+  assert.equal(runHeld(logOf('refused.log', event('assistant', [{ type: 'tool_use', name: 'Bash' }]), result(`Exit code 1\n${words}`))), true);
+  assert.equal(runHeld(logOf('bare.log', result(words))), true);
+  const quoted = `const busyReason = (gate) => \`${words}\`;\n// Work is held: the host is busy (`;
+  assert.equal(runHeld(logOf('quoted.log', result(quoted), result('ok'))), false, 'a file the run read that holds the phrase');
+  assert.equal(runHeld(logOf('said.log', event('assistant', [{ type: 'text', text: words }]))), false);
+  assert.equal(runHeld(f.file('missing.log')), false);
 });
 
 test('the hub remembers the gate across ticks and restarts, wakes after paused and never after going', async (t) => {

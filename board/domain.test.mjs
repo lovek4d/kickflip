@@ -27,6 +27,8 @@ test("landStep gives a verified card's land one step for every way its lander ca
   // A run that ended on the usage limit spends no relaunch.
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { limited: true }), { step: 'launch', fresh: true, relaunched: 1 });
   assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { limited: true, held: 'usage paused' }), { step: 'held', held: 'usage paused', relaunched: 1 });
+  // A run that ended on the host-busy refusal reads as limited does (runs.mjs readLanders): held, not a fault.
+  assert.deepEqual(step({ verified: v, pid: 8, relaunched: 1 }, { limited: true, held: 'the host is busy' }), { step: 'held', held: 'the host is busy', relaunched: 1 });
   // A card store.mjs landable skips takes the skip as its step, over a hold: no lander starts while it stands.
   assert.deepEqual(step(undefined, { skip: { step: 'blocked', blocked: 'by #12' }, held: 'host busy' }), { step: 'blocked', blocked: 'by #12', relaunched: 0 });
   assert.deepEqual(step({ verified: v, pid: 7 }, { skip: { step: 'worktree-gone' } }), { step: 'worktree-gone', relaunched: 0 });

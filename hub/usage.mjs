@@ -74,6 +74,14 @@ export function runLimit(file, now = Date.now()) {
   return at && Date.parse(at) > now ? at : null;
 }
 
+// Whether a run's log holds a Bash result that is the host-busy refusal of `builder start`: a user event's tool_result
+// whose content is a string that, after an optional "Exit code 1" line, starts "Work is held: the host is busy (". It ends
+// a lander before it began and nothing failed, so the run spends no relaunch. A result that only quotes the phrase
+// inside a file the run read doesn't start with it.
+const BUSY_REFUSAL = /^(Exit code 1\n)?Work is held: the host is busy \(/;
+export const runHeld = (file) => Boolean(lastMatch(file, 'Work is held: the host is busy (', (o) => (
+  o?.type === 'user' && Array.isArray(o.message?.content) && o.message.content.some((c) => c?.type === 'tool_result' && typeof c.content === 'string' && BUSY_REFUSAL.test(c.content)) ? true : null)));
+
 // The board's run logs, ~/.claude/kickflip/logs/<role>-<id>-<launch time>.log, newest written first: the CLAUDE_LOGS
 // newest, each with its launch time, whether it is a Claude run (its first line a stream-json event) and its newest
 // rate_limit_event's windows. A file is read again only once its size or mtime changes.
