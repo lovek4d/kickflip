@@ -35,7 +35,10 @@ test('a reconcile probes a board with a running server once', async (t) => {
 
 test('a board server that exits starts again on its own once its backoff is over, not waiting for the 15 s clock', async (t) => {
   await shop(true);
-  const hub = await inProcessHub(t, { codeRestarts: false, ticks: true });
+  // The backoff, asked for each exit in a row, is over at once; the 15 s clock never ticks within the test.
+  const asked = [];
+  const hub = await inProcessHub(t, { codeRestarts: false, ticks: true, backoff: (n) => { asked.push(n); return 0; } });
   await hub.logged(/^started shop/, 2);
   assert.ok(hub.lines.some((l) => /^shop exited/.test(l)));
+  assert.equal(asked[0], 0);
 });

@@ -415,6 +415,10 @@ function fromLoopback(req) {
     && !req.headers.origin && !Object.keys(req.headers).some((h) => h === 'forwarded' || h.startsWith('x-forwarded-'));
 }
 
+// The grace a site the hub stops gets between SIGTERM and SIGKILL, and the restart backoff: 1 s, doubling to 60 s.
+const KILL_AFTER = 5000;
+const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
+
 // Starts the hub on ~/.claude/kickflip of os.homedir(), listening on 127.0.0.1:port (0 picks a free one), and resolves
 // once it listens. Options stand in for what it reads of the host:
 //   now() → the time in ms the supervisor's restart waits, the poll schedule and the caches read;
@@ -431,12 +435,14 @@ function fromLoopback(req) {
 //   log(...parts): each line the hub logs, stamped on stdout by default;
 //   ticks: false runs neither of its clocks (shared/polls.mjs CLOCKS), so no reconcile, tick, hung check, new-code
 //   check or nightly suite of its own, and no poll it wasn't asked for: the caller runs each pass;
+//   killAfter: how long close() gives each site it stops to exit on SIGTERM before it sends SIGKILL;
+//   backoff(n) → the ms a server waits before its next start after its nth exit or failed start in a row;
 //   exit(code) ends the process once the hub has stopped (shutdown()).
 // → {port, reconcile(), hung(), tick(), poll(options), outbox(), settled(), close(), shutdown()}: reconcile, hung, tick,
 // poll and outbox (the peer outbox's retry) run one pass and resolve when it is done; settled() resolves once every pass started so far, by a call, a timer or a
 // request, is done; close() stops every site and the server; shutdown() runs close(), at most STOP_WITHIN, then exit(0),
 // as the hub does on SIGTERM and to restart itself.
-export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, peers = tailnetPeers, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, exit = (code) => process.exit(code) } = {}) {
+export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, peers = tailnetPeers, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = KILL_AFTER, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
   const HOME = path.join(os.homedir(), '.claude', 'kickflip');
   const MANIFEST = path.join(HOME, 'manifest.json');
   const LOGS = path.join(HOME, 'logs');
@@ -482,7 +488,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // Every child spawned and not yet exited, including one whose route has left procs.
   const children = new Set();
   let shuttingDown = false;
-  const KILL_AFTER = 5000;
   const STOP_WITHIN = 6000;
   const keyOf = (s) => JSON.stringify([s.cmd, s.cwd || s.dir, s.port, s.env || {}, s.restart_at || 0]);
   const runs = (s) => Array.isArray(s?.cmd) && s.cmd.length > 0 && Boolean(s.port);
@@ -592,8 +597,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     child.on('error', (e) => { log(`${route} spawn error: ${e.message}`); if (!child.pid) ended(e.code, null); });
     child.on('exit', ended);
   }
-
-  const backoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 
   function stop(route) {
     const p = procs.get(route);
@@ -1001,7 +1004,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   // Sites run detached, so the hub must not exit while one it started still runs: close() stops each, kills one that
-  // ignores SIGTERM for KILL_AFTER, stops the try runs, waits out the passes in flight, and closes the server.
+  // ignores SIGTERM for killAfter, stops the try runs, waits out the passes in flight, and closes the server.
   let closing = null;
   function close() {
     closing ||= (async () => {
@@ -1012,7 +1015,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       for (const p of procs.values()) if (p.child) p.stopping = true;
       const exits = [...children].map((c) => new Promise((resolve) => {
         if (c.exitCode !== null || c.signalCode !== null) { resolve(); return; }
-        const kill = setTimeout(() => { log(`pid ${c.pid} ignored SIGTERM; killing it`); signal(c, 'SIGKILL'); }, KILL_AFTER);
+        const kill = setTimeout(() => { log(`pid ${c.pid} ignored SIGTERM; killing it`); signal(c, 'SIGKILL'); }, killAfter);
         c.once('exit', () => { clearTimeout(kill); resolve(); });
         signal(c, 'SIGTERM');
       }));

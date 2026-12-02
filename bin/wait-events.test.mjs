@@ -233,7 +233,8 @@ test('a watcher stopped by SIGTERM leaves its exit time in watcher.json, and end
   const { home, watcherRecord, watch } = shop(t);
   ownSession(home, 's1');
   const w = watch();
-  await until(() => Number.isInteger(watcherRecord()?.pid) && watcherRecord().checks >= 1, 'the watcher checked once');
+  // watch() takes SIGTERM before it writes its pid, so the pid alone says the signal is handled; no pass need run.
+  await until(() => watcherRecord()?.pid === w.child.pid, 'the watcher started');
   w.child.kill('SIGTERM');
   assert.equal((await w.done).signal, 'SIGTERM');
   assert.equal(typeof watcherRecord().exited_at, 'string');

@@ -14,3 +14,5 @@ instead of a timer.
 
 The watcher tests in board/server.test.mjs and hub/close-board.test.mjs spawn the real script against a real board
 server and stay as they are.
+
+hub/close-board.test.mjs and hub/boards.test.mjs now run `watch` in process too (docs/adr/2026-12-01-1837-hub-and-watcher-tests-drive-their-timers.md).

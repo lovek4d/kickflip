@@ -20,9 +20,10 @@ const { readManifest, writeManifest, withManifestLock, saveJSON } = await import
 const writeManifestFile = (m) => withManifestLock(() => saveJSON(path.join(home, '.claude', 'kickflip', 'manifest.json'), m));
 const freePort = () => new Promise((resolve, reject) => { const s = http.createServer().on('error', reject).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); }); });
 
-function runHook(input, port, preload) {
+// env adds to the hook's environment.
+function runHook(input, port, preload, env = {}) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [...(preload ? ['--import', `data:text/javascript,${encodeURIComponent(preload)}`] : []), HOOK], { env: { ...process.env, KICKFLIP_HUB_PORT: String(port) } });
+    const child = spawn(process.execPath, [...(preload ? ['--import', `data:text/javascript,${encodeURIComponent(preload)}`] : []), HOOK], { env: { ...process.env, KICKFLIP_HUB_PORT: String(port), ...env } });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.on('close', (status) => resolve({ status, out: out ? JSON.parse(out) : null }));
@@ -441,7 +442,8 @@ test("a session that owns no board waits on the hub page by its folder and count
   const total = async () => (await (await fetch(`${base}/_hub/needs.json`)).json()).total;
   const two = { ...question, session_id: 's-nobody', cwd: path.join(home, 'work'), tool_input: { questions: [...question.tool_input.questions, { question: 'Size?', header: '', multiSelect: false, options: [{ label: 'S', description: '' }] }] } };
   const posted = hubLogs(/^prompt /);
-  const hook = runHook(two, hub.port);
+  // The restart below cuts the hook's long poll; it tries again at once rather than after its 2 s pause.
+  const hook = runHook(two, hub.port, null, { KICKFLIP_HOOK_RETRY_MS: '0' });
   await posted;
   const [p] = await hubPrompts();
   assert.deepEqual([p.title, p.cwd, p.tool, p.questions.map((q) => q.question)], ['~/work', '~/work', 'AskUserQuestion', ['Colour?', 'Size?']]);

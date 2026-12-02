@@ -86,7 +86,8 @@ test("Restart stops a board's session, restarts its server and resumes the sessi
     shop: board(home, 'shop', shopPort, { title: 'The Shop', owner: { session: id, repo, label: 'Shop' } }, signal.args),
     'hub-orchestrator': board(home, 'hub-orchestrator', hubPort, { title: 'Hub', hub: true, owner: { session: hubId, repo, label: 'Hub' } }, signal.args),
   } });
-  const hub = await inProcessHub(t);
+  // A stopped server starts again as soon as its group is gone, not after the 1 s backoff.
+  const hub = await inProcessHub(t, { backoff: () => 0 });
   const base = hub.base;
   const calls = () => fs.readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const restart = (route) => fetch(`${base}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }) });

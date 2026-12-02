@@ -227,15 +227,16 @@ export function boardAt(dir, manifest = readManifest()) {
 // One event on a board, through its server's own append path, so the line has the server's id scheme and wakes its
 // watcher; it asks for no board in the answer (?board=0), only the id. A board with no port, nothing listening on it, or a
 // port fetch won't connect to gets the same line appended directly, through the one append every process uses (files.mjs). A server that took the request may already have the line, so any other failure
-// throws rather than write it twice: no answer within `timeout`, an answer that isn't ok, or a dropped connection
+// throws rather than write it twice: no answer within `timeout` (signal, which a test aborts with a TimeoutError to
+// stand for it), an answer that isn't ok, or a dropped connection
 // (docs/adr/2026-11-05-0820-a-hub-event-a-board-took-is-never-written-twice.md,
 // docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md). → the event id
-export async function appendEvent(board, kind, data, { timeout = 30000 } = {}) {
+export async function appendEvent(board, kind, data, { timeout = 30000, signal = AbortSignal.timeout(timeout) } = {}) {
   if (board.port) {
     let r;
     try {
       r = await fetch(`http://127.0.0.1:${board.port}/_claude/events?board=0`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, ...data }), signal: AbortSignal.timeout(timeout),
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, ...data }), signal,
       });
     } catch (e) {
       if (e.name === 'TimeoutError') throw new Error(`/${board.route} didn't answer within ${timeout / 1000} s, so it may already have the ${kind} event`);

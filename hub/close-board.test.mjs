@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lockWaited, ownSession } from '../shared/test-helpers.mjs';
+import { lockWaited } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('close-board-'));
@@ -267,20 +267,12 @@ test('reopen rewinds to the cursor saved before stopping even if the old watcher
     return { status: 0, stdout: 'backgrounded · 12345678 · Shop' };
   } });
   assert.deepEqual(read(cursor), { 'data/events.jsonl': 0 });
-  const watcherFile = fileURLToPath(new URL('../bin/wait-events.mjs', import.meta.url));
-  ownSession(home, id);
-  const watcher = spawn(process.execPath, [watcherFile, 'shop', id], { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
-  const result = await new Promise((resolve, reject) => {
-    let stdout = '';
-    let stderr = '';
-    watcher.stdout.on('data', (chunk) => { stdout += chunk; });
-    watcher.stderr.on('data', (chunk) => { stderr += chunk; });
-    watcher.on('error', reject);
-    watcher.on('close', (code) => resolve({ code, stdout, stderr }));
-  });
-  fs.rmSync(path.join(home, '.claude', 'sessions', `${process.pid}-${id}.json`));
-  assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /event data\/events.jsonl .*"id":"waiting"/);
+  // The reopened board's watcher, in this process on a sleep that returns at once and its session alive, wakes on the
+  // line the rewound cursor puts back in front of it.
+  const { watch } = await import('../bin/wait-events.mjs');
+  const lines = [];
+  assert.equal(await watch({ route: 'shop', session: id, sleep: async () => {}, sessionGone: () => null, log: (line) => lines.push(line), pid: 900001, links: () => [] }), 0);
+  assert.ok(lines.some((line) => /^event data\/events.jsonl .*"id":"waiting"/.test(line)), lines.join('\n'));
 });
 
 

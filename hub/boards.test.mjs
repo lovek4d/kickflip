@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { reposDir } from '../shared/repos.mjs';
 import { startFakeDevice } from './fake-device.mjs';
 import { fakeGh, prView, writePR, writeUser, queried } from '../shared/fake-gh.mjs';
-import { freePorts, ownSession, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
+import { freePorts, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 // The board servers the hub starts are their own processes, which check the owner's sign-in.
@@ -130,11 +130,13 @@ test("an event for a board that is down is appended directly, and one a board to
   await appendEvent({ dir, port: 1 }, 'ping', { title: 'Bad port' });
   assert.deepEqual(lines().map((e) => e.data.title), ['Down', 'Bad port']);
   // A board that reads the request and never answers may well have written the line: the hub can't tell, so it says so.
-  const slow = http.createServer(() => {});
+  // The slow board's taking the request fires the time limit, as if its 30 s were over.
+  const limit = new AbortController();
+  const slow = http.createServer(() => limit.abort(new DOMException('The operation timed out.', 'TimeoutError')));
   await new Promise((resolve) => slow.listen(0, '127.0.0.1', resolve));
   try {
-    await assert.rejects(appendEvent({ dir, port: slow.address().port, route: 'slow' }, 'ping', { title: 'Slow' }, { timeout: 300 }),
-      /^Error: \/slow didn't answer within 0\.3 s, so it may already have the ping event$/);
+    await assert.rejects(appendEvent({ dir, port: slow.address().port, route: 'slow' }, 'ping', { title: 'Slow' }, { signal: limit.signal }),
+      /^Error: \/slow didn't answer within 30 s, so it may already have the ping event$/);
     assert.equal(lines().length, 2);
   } finally { slow.closeAllConnections(); slow.close(); }
   // A board that wrote the line and then failed its answer, or dropped the connection, has the event already: the hub
@@ -288,7 +290,8 @@ exit 1
   orchSession = liveSession('s-orch');
   write(site('orch', 'data', 'watcher.json'), { pid: orchWatcher.pid, since: ago(1) });
 
-  hub = await inProcessHub({ after: (close) => hubClosers.push(close) }, { now: () => Date.now() + clock.ahead });
+  // killAfter 0: the last test's close() kills a site that ignores SIGTERM at once rather than after the 5 s grace.
+  hub = await inProcessHub({ after: (close) => hubClosers.push(close) }, { now: () => Date.now() + clock.ahead, killAfter: 0 });
   ({ port, base } = hub);
   process.env.KICKFLIP_HUB_PORT = String(port);
   await serving('orch', 'shop');
@@ -628,11 +631,11 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     assert.notEqual(health.word, 'healthy');
     assert.match(health.detail, /^\d+ of \d+ sites up · \d+ links? failing/);
     write(cursor, { 'data/events.jsonl': 0 });
-    ownSession(home, 's-shop');
-    kept.push([claude('sessions', `${process.pid}-s-shop.json`), null]);
-    const watched = await cli(path.join(SKILL, 'bin', 'wait-events.mjs'), ['shop', 's-shop']);
-    fs.rmSync(claude('sessions', `${process.pid}-s-shop.json`));
-    assert.ok(watched.stdout.split('\n').includes(`link repo-fetch ${detail}`), watched.stdout);
+    // The watcher runs in this process on a sleep that returns at once, its session alive, so it wakes on its first pass.
+    const { watch } = await import('../bin/wait-events.mjs');
+    const watched = [];
+    assert.equal(await watch({ route: 'shop', session: 's-shop', sleep: async () => {}, sessionGone: () => null, log: (line) => watched.push(line), pid: 900001 }), 0);
+    assert.ok(watched.includes(`link repo-fetch ${detail}`), watched.join('\n'));
     fs.rmSync(failing);
     await poll();
     const cleared = await repoFetch();
@@ -1137,9 +1140,11 @@ test('stopping the hub stops every site it started, one that ignores SIGTERM and
   const pidFiles = () => fs.readdirSync(run).filter((f) => f.endsWith('.pid'));
   const pids = pidFiles().map((f) => Number(fs.readFileSync(path.join(run, f), 'utf8')));
   assert.ok(['orch', 'shop', 'stubborn'].every((route) => pidFiles().includes(`${route}.pid`)), pidFiles().join(', '));
-  // close() resolves once every site it started has exited, the stubborn one by SIGKILL.
+  const stubborn = Number(fs.readFileSync(path.join(run, 'stubborn.pid'), 'utf8'));
+  // close() resolves once every site it started has exited, the stubborn one by SIGKILL once its grace (killAfter) is over.
   await hub.close();
   try {
+    assert.ok(hub.lines.includes(`pid ${stubborn} ignored SIGTERM; killing it`), hub.lines.join('\n'));
     assert.equal(hub.lines.some((l) => l.startsWith('started late')), false);
     assert.deepEqual(pidFiles(), []);
     for (const pid of pids) assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' }, `pid ${pid} still runs`);

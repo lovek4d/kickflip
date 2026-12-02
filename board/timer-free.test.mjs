@@ -42,7 +42,7 @@ const TIMED = {
   'board/test-cut-off.test.mjs': 2,
   'board/ui.test.mjs': 2,
   'board/view.test.mjs': 1,
-  'hub/boards.test.mjs': 3,
+  'hub/boards.test.mjs': 2,
   'hub/close-board.test.mjs': 1,
   'hub/locks.test.mjs': 1,
   'hub/new-board.test.mjs': 5,
