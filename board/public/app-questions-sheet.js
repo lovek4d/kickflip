@@ -158,7 +158,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       if (live) kept = new Set(openOf().map((q) => q.id));
       else { kept = new Set(answered); kept = new Set(batches()[0].qs.map((q) => q.id)); }
     }
-    if (!sheet.open) { modal = !matchMedia('(min-width: 900px)').matches; unfit ||= BoardDialogs.fitSheet(sheet); }
+    if (!sheet.open) { modal = !BoardUI.paneShows(); unfit ||= BoardDialogs.fitSheet(sheet); }
     if (!sheet.open || !auto) BoardUI.openSheet(sheet, { modal, auto });
     draw();
     return true;
@@ -171,11 +171,11 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     } catch { toast('Could not load the answers.'); return; }
     open(id);
   }
-  // From 900px, a card the owner opens opens its questions sheet while none is open or the open one is autoOpen on top of
+  // While the pane shows (BoardUI.paneShows), a card the owner opens opens its questions sheet while none is open or the open one is autoOpen on top of
   // the stack; a card with no open questions closes an autoOpen sheet. → whether a sheet is now showing, so the card's
   // notes stay shut.
   function followCard(key) {
-    if (!matchMedia('(min-width: 900px)').matches) return false;
+    if (!BoardUI.paneShows()) return false;
     if (sheet.open && (!autoOpen || !BoardUI.isTopSheet(sheet))) return true;
     if (!open(`item:${key}`, { auto: true }) && sheet.open) close();
     return isShowing();

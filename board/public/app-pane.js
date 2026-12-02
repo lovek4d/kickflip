@@ -3,7 +3,7 @@
 // name, one line, and chips counting what needs the owner, the questions and the ready cards, each setting the board
 // filter to show only those (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md), then the board at a
 // glance: its lanes, what's building and what's done today (glanceHtml). Below 900px there is
-// no pane, and a sheet opens over the board. A questions URL lands here at every width (shell.js go, focusQuestion).
+// no pane, and a sheet opens over the board; collapsed from its handle or the header's toggle (col-resize.js), as below 900px. A questions URL lands here at every width (shell.js go, focusQuestion).
 // Needs app-core.js and app-lanes.js.
 BoardView.part((B) => {
   const { $, state } = B;
@@ -146,6 +146,17 @@ BoardView.part((B) => {
     const open = ev.target.closest?.('[data-glance-open]');
     if (open) B.select(open.dataset.glanceOpen);
   });
+
+  // The header's toggle, its right half filled while the pane is open (style.css).
+  const toggle = $('#paneToggle');
+  function labelToggle() {
+    const open = !document.documentElement.classList.contains('pane-collapsed');
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.title = open ? 'Collapse the right pane' : 'Bring the right pane back';
+  }
+  labelToggle();
+  B.on(document, 'pane-collapse', labelToggle);
+  B.on(toggle, 'click', () => ColResize.togglePane());
 
   // The shell's one rule for a questions URL (shell.js go): it shows the board and asks here for the question or topic
   // id, or null for none → false while the board hasn't loaded, so the shell asks again. A card's question or topic

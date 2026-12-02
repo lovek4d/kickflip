@@ -11,3 +11,5 @@ From 900px the board has three columns: the sidebar rail, the lanes and the Wait
 Superseded in part by [the board has no Needs you deck or pane](2026-11-12-0700-the-board-has-no-needs-you-deck-or-pane.md): the lanes | pane seam, `--pane-w` and `hub:paneWidth` are gone; the sidebar's edge still drags.
 
 Restored by [the desktop pane is back without the Needs you deck](2026-11-12-2330-the-desktop-pane-is-back-without-the-needs-you-deck.md): the lanes | pane seam, `--pane-w` and `hub:paneWidth` are back.
+
+Amended by [a drag past a column's minimum collapses it](2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md): past the minimum, letting go collapses the column.

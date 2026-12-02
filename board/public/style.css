@@ -758,18 +758,10 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   .search-bar { top: calc(-1 * var(--edge)); margin-top: calc(-1 * var(--edge)); }
 }
 .top .nav #refresh:disabled, .top .nav a.icon[aria-disabled="true"] { opacity: .35; pointer-events: none; }
-/* The header's icon buttons drawn as the bare icon, with a count on its corner (the waits chip). */
-.top .pages-switch { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; width: auto; height: auto; margin: 0; padding: 4px; border: 0; border-radius: 0; line-height: 1; color: var(--muted); }
-.top .pages-switch:hover { color: var(--text); }
-.top .pages-switch:active { background: none; }
-.pages-switch .q-badge { position: absolute; top: 0; right: -2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--color-notice); color: #1c1407;
-  font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 1.5px var(--bg); }
-.pages-switch .q-badge[hidden] { display: none; }
-/* The header's chip counting what waits on the orchestrator, short under the desktop width, and its sheet's list
-   (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
-#waitsChip:empty { display: none; }
-.pages-switch .q-badge.tone-red { background: var(--color-danger); color: #fff; }
-.pages-switch .q-badge.tone-grey { background: var(--color-quiet); color: #fff; }
+/* The pane's toggle, the bare grey icon at the header's far right from 900px (the desktop block below). */
+.top .nav .pane-toggle { display: none; align-items: center; justify-content: center; margin: 0; padding: 4px; border: 0; line-height: 1; color: var(--muted); }
+.top .nav .pane-toggle:hover { color: var(--text); }
+/* The sheet of what waits on the orchestrator (docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md; ui-waits.js). */
 .waits-list { list-style: none; margin: 0; padding: 0 0 6px; }
 .waits-row + .waits-row { border-top: 1px solid var(--line); }
 .waits-open { display: flex; gap: 10px; width: 100%; margin: 0; padding: 9px 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -822,6 +814,10 @@ main > * { transition: opacity .25s ease; }
 .board-menu-item:is(:hover, :focus-visible) { background: var(--chip); }
 .board-menu-item[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .board-menu-item .it { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
+.menu-count:is(.tone-red, .tone-orange, .tone-grey) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-notice); color: #1c1407; font-size: 11px; font-weight: 700; line-height: 18px; }
+.menu-count.tone-red { background: var(--color-danger); color: #fff; }
+.menu-count.tone-grey { background: var(--color-quiet); color: #fff; }
 .join-sheet .join-state { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .join-sheet p { margin: 8px 0 0; line-height: 1.4; }
 .join-cmd { display: flex; gap: 8px; align-items: stretch; min-width: 0; }
@@ -1025,7 +1021,7 @@ main > * { transition: opacity .25s ease; }
     position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 7;
     border-bottom: 0; border-top: 1px solid var(--line); padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom));
   }
-  .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon, .top .pages-switch, .top .nav .board-filter { min-width: 44px; min-height: 44px; }
+  .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon, .top .nav .board-filter { min-width: 44px; min-height: 44px; }
   body > main, body.has-sidebar > :not(.sidebar) > main, body.has-sidebar > :not(.sidebar) > .split > main { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(96px + var(--app-bottom, 0px) + var(--search-lift, 0px) + env(safe-area-inset-bottom)); }
   .view-frame:not(.own-header) { padding-bottom: var(--app-bottom, 0px); }
   .sheet { bottom: max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px)));
@@ -1270,6 +1266,16 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .col-handle:focus-visible { outline: none; }
   html.col-dragging, html.col-dragging * { cursor: col-resize !important; user-select: none; }
   .split > .col-handle { right: calc(var(--pane-w, 50%) - 4px); }
+  /* A column dragged past its minimum is a greyed sliver until it is let go, its content held at its width (col-resize.js);
+     the sidebar's is sidebar.css's. */
+  html[data-sliver="pane"] :is(.board-pane, .sheet.reader-sheet) { padding-left: 0; padding-right: 0; overflow: hidden; opacity: .4; filter: grayscale(1); }
+  html[data-sliver="pane"] :is(.board-pane, .sheet.reader-sheet) > * { min-width: 360px; }
+  html[data-sliver] .col-handle.dragging::after { background: var(--color-notice); }
+  html[data-sliver] .col-handle.dragging::before { content: 'Release to collapse'; position: absolute; z-index: 1; top: 50%; left: 18px; transform: translateY(-50%); padding: 5px 9px; border-radius: 7px; background: var(--text); color: var(--bg); font-size: 12px; white-space: nowrap; pointer-events: none; }
+  html[data-sliver="pane"] .col-handle.dragging::before { left: auto; right: 18px; }
+  html.pane-collapsed :is(.board-pane, .split > .col-handle) { display: none; }
+  .top .nav .pane-toggle { display: inline-flex; }
+  html.pane-collapsed .pane-toggle .pane-fill { display: none; }
   /* The one width every sheet over the board takes (reader, card page, questions): the pane's, else half the room right of the sidebar. It sits on body, where --sidebar-w resolves. */
   body { --sheet-w: var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)); }
   /* A toast centres on the room it has: right of the sidebar on a page, and on the lanes (the room left of the pane) on the board. */
@@ -1287,6 +1293,14 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .reader-sheet::backdrop { background: transparent; }
   .sheet.reader-sheet[data-over] { top: calc(56px + var(--below, 0) * var(--peek)); }
   .sheet.reader-sheet:is([data-over], [data-under]) { border-top-width: 1px; border-top-left-radius: 12px; }
+  /* With the pane collapsed, the reader family opens in the phone style: full height on the bottom edge, over the dimmed board. */
+  html.pane-collapsed .sheet.reader-sheet { inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
+    --standard-height: calc(100dvh - max(12px, env(safe-area-inset-top))); height: var(--standard-height); max-height: var(--standard-height);
+    border-width: 1px 1px 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
+  html.pane-collapsed .sheet.reader-sheet[data-over] { height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); max-height: calc(var(--standard-height) - var(--below, 0) * var(--peek)); }
+  html.pane-collapsed .sheet.reader-sheet[open] { animation: sheet-in .22s ease-out; }
+  html.pane-collapsed .sheet.reader-sheet.closing { animation: sheet-out .18s ease-in forwards; }
+  html.pane-collapsed .reader-sheet:not([data-over])::backdrop { background: rgba(0,0,0,calc(.35 * (1 - var(--swipe, 0)))); }
   .board-pane { display: flex; flex-direction: column; position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: var(--edge) max(0px, calc(var(--edge) - var(--scrollbar-w))) 0 var(--edge); border-left: 1px solid var(--line); }
   /* The landing: the board's name, one line and the chips, then the glance, in a column at the pane's top. */
   .pane-landing { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 6px; text-align: center; }

@@ -330,11 +330,11 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.doesNotMatch(logo, /settingsLink|archBulb/, 'the gear and bulb are rows of the board menu');
   assert.equal(text(logo), 'iOS <Orchestrator> …');
 
-  // navAfter's slot is right of the refresh and its time and ends the nav: the board's search, filter and waits mark
+  // navAfter's slot is right of the refresh and its time and ends the nav: the board's search, filter and pane toggle
   // (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
-  const withSlot = ui.header({ lead: 'logo', title: 'Board', navAfter: '<span id="waitsChip"></span>' });
-  assert.match(withSlot, /id="refresh"[^]*id="status"[^]*<\/span><span id="waitsChip"><\/span><\/nav>/);
-  assert.doesNotMatch(withSlot, /questionsLink|pages-switch/);
+  const withSlot = ui.header({ lead: 'logo', title: 'Board', navAfter: '<span id="paneToggle"></span>' });
+  assert.match(withSlot, /id="refresh"[^]*id="status"[^]*<\/span><span id="paneToggle"><\/span><\/nav>/);
+  assert.doesNotMatch(withSlot, /questionsLink|waitsChip/);
 
   const back = ui.header({ lead: 'back', backHref: '/', backLabel: 'Back to Claude', title: 'Settings', logoSrc: '/_hub/kickflip.png', time: 'now' });
   assert.match(back, /^<header class="top"><div class="brand"><a class="hub" href="\/_hub\/" aria-label="Boards"><img src="\/_hub\/kickflip\.png" alt=""><\/a><a class="back" href="\/" aria-label="Back to Claude"><svg width="24" height="24"[^>]*>.*?<\/svg><\/a><h1>Settings<\/h1><\/div>/);

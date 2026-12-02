@@ -11,3 +11,5 @@ The board's foot under the lanes, with the bulb and the gear, is removed, along 
 Pause board also stays in Board Settings: that page's section and the sidebar redraw it drives are unchanged, and the menu is a second way in.
 
 There is no board triage control to move: Triage overnight is one hub-wide switch on the Hub's settings (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md). The confirmed visual left the Triage row out unless the owner said what it should do, so the menu has none.
+
+Amended by [Active waits is the board menu's first row](2026-12-02-0616-active-waits-is-the-board-menus-first-row.md).

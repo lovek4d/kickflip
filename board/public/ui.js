@@ -612,6 +612,18 @@
     how = as;
     try { return fn(); } finally { how = was; }
   }
+  // Whether the pane beside the lanes shows: from 900px, unless the owner collapsed it (col-resize.js). Without it the
+  // reader family opens as on a phone, modal, none by itself.
+  const paneShows = () => globalThis.matchMedia('(min-width: 900px)').matches && !document.documentElement.classList.contains('pane-collapsed');
+  // The pane collapsed or came back: the reader family's open sheets show again modal or not, as they would open now,
+  // their stack kept. One that opened by itself closes as the pane goes.
+  function refitPane() {
+    const modal = !paneShows();
+    if (modal) for (const l of layers.filter((x) => !x.page && x.auto && x.sheet.matches('.reader-sheet'))) dismiss(l.sheet);
+    for (const l of layers) if (!l.page && l.sheet.matches('.reader-sheet')) l.modal = modal;
+    shown = [];
+    restack();
+  }
   // The sheet the owner's last click landed in, else null; a page framed in a sheet reports its own taps (tappedIn).
   let tapped = null;
   const tappedIn = (sheet) => { tapped = sheet; };
@@ -710,6 +722,7 @@
     }
   }
   if (typeof document !== 'undefined') {
+    document.addEventListener('pane-collapse', refitPane);
     // The one Escape for the stack: it closes the top sheet. A dialog outside the stack (a confirm above it) or an open
     // popup has its own, as has a field in a sheet marked data-own-escape (the Related to search, app-cards.js); focus
     // left in a lower sheet still closes the top.
@@ -929,7 +942,7 @@
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
+    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
     attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };

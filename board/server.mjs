@@ -777,7 +777,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown(), arch: self ? archOf(await readReviews(here), built.items, built.owner, { repo: repoName(boardRepo(self.route)), waits: reviewWaits() }) : null };
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-  // What waits on the orchestrator as the board header's chip lists it: data/orchestrator-waits.json's waits in its
+  // What waits on the orchestrator as the board menu's Active waits counts and lists it: data/orchestrator-waits.json's waits in its
   // order, each {key, ref, title, kind, since, tone}, leaving out the wake bookkeeping that moves while the wait stays.
   const waitsShown = async () => ((await readJSON(path.join(data, 'orchestrator-waits.json'), null))?.waits || [])
     .map(({ key, ref, title, kind, since, tone }) => ({ key, ref, title, kind, since, tone }));

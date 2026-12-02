@@ -3,7 +3,7 @@
 // the GitHub mark's Hub links sheet and a new board's setup checklist (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md);
 // and the wake: any tap on an asleep board's page, refresh included, asks the hub to resume its session
 // (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md); and the board menu the board's
-// name opens, with Join in terminal, Settings, Repo review and Pause. Needs app-core.js.
+// name opens, with Active waits, Join in terminal, Settings, Repo review and Pause. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
   const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, pendingCheck, githubRefresh, headerControls } = BoardUI;
@@ -123,7 +123,9 @@ BoardView.part((B) => {
   const menuOptions = () => {
     const pause = B.pause?.();
     const a = state.board?.arch;
+    const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
+      waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
       settings: headerControls(controls).settings,
       arch: a ? { running: Boolean(a.last?.running), at: a.last?.at } : null,
       pause: { paused: Boolean(pause?.paused), mine: pause?.manual === 'board', words: BoardUI.pauseUntilWords(pause?.resets_at) },
@@ -179,7 +181,7 @@ BoardView.part((B) => {
   B.on(menu, 'click', (ev) => {
     const hit = (sel) => ev.target.closest(sel);
     if (hit('[aria-disabled="true"]')) { ev.preventDefault(); return; }
-    if (!hit('[data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume]')) return;
+    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume]')) return;
     showMenu(false);
     if (hit('[data-join-open]')) {
       joinSheet.classList.remove('closing');

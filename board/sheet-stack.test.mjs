@@ -203,3 +203,26 @@ test('on a phone a centred modal replaces the open sheet, as every sheet does', 
     assert.deepEqual((await p.state()).open, ['m']);
   } finally { await p.close(); }
 });
+
+// docs/adr/2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md
+test('collapsing the pane turns the open sheets into modal phone sheets in their order, restoring turns them back, and one that opened by itself closes', { skip: !chromeInstalled }, async () => {
+  const p = await load({ width: 1280, height: 800, modal: false });
+  try {
+    const flip = (on) => p.run(`document.documentElement.classList.toggle('pane-collapsed', ${on}); document.dispatchEvent(new Event('pane-collapse'))`);
+    const modal = () => p.run("[...document.querySelectorAll('dialog[open]')].map((d) => [d.id, d.matches(':modal')])");
+    await p.run('open(a); BoardUI.opening("stack", () => open(b))');
+    assert.deepEqual(await modal(), [['a', false], ['b', false]]);
+    await flip(true);
+    assert.deepEqual([(await p.state()).open, await modal()], [['a', 'b'], [['a', true], ['b', true]]]);
+    const b = await p.box('b');
+    assert.deepEqual([Math.round(b.width), Math.round(b.bottom), Math.round(b.left)], [560, 800, 360]);
+    await flip(false);
+    assert.deepEqual(await modal(), [['a', false], ['b', false]]);
+    assert.equal(Math.round((await p.box('b')).bottom), 800);
+    await p.escape();
+    await p.escape();
+    await p.run('open(c, { auto: true })');
+    await flip(true);
+    assert.deepEqual((await p.state()).open, []);
+  } finally { await p.close(); }
+});

@@ -164,7 +164,7 @@ BoardView.part((B) => {
     tools.innerHTML = '';
     more.hidden = true;
     body.innerHTML = '<p class="muted">Loading…</p>';
-    if (!sheet.open) modal = !matchMedia('(min-width: 900px)').matches;
+    if (!sheet.open) modal = !BoardUI.paneShows();
     // Opened from another sheet it stacks on it; a page over the first stacks on the sheet.
     if (over) BoardUI.pushPage(sheet, { auto }); else BoardUI.openSheet(sheet, { modal, auto });
     return opened;
@@ -216,10 +216,10 @@ BoardView.part((B) => {
     }
     if (n === opened) paintNotes(answer.key ?? key, answer.markdown, answer.ref);
   }
-  // From 900px, a card the owner opens opens its notes while no view is open or the open one is notes that followed, on
+  // While the pane shows (BoardUI.paneShows), a card the owner opens opens its notes while no view is open or the open one is notes that followed, on
   // top of the stack; a card with open questions (asked) or no notes closes followed notes.
   function followCardNotes(key, asked) {
-    if (!matchMedia('(min-width: 900px)').matches) return;
+    if (!BoardUI.paneShows()) return;
     const shown = sheet.open && !sheet.classList.contains('closing');
     if (shown && (!autoNotes || !BoardUI.isTopSheet(sheet))) return;
     if (asked || !state.board?.items.find((i) => i.key === key)?.hasNotes) { if (shown) closeAll(); return; }

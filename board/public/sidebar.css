@@ -298,6 +298,9 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
   html:not(.sb-collapsed) body.has-sidebar > .top .hub, html:not(.sb-collapsed) body.has-sidebar > :not(.sidebar) > .top .hub { display: none; }
   html.sb-collapsed body.has-sidebar { padding-left: 0; }
   body.has-sidebar > .col-handle { position: fixed; left: calc(var(--sidebar-w, 272px) - 4px); }
+  /* Dragged past its minimum, a greyed sliver until it is let go, its content held at its width (col-resize.js). */
+  html[data-sliver="sidebar"] body.has-sidebar .sidebar { padding: 0; opacity: .4; filter: grayscale(1); }
+  html[data-sliver="sidebar"] body.has-sidebar .sidebar > * { min-width: 220px; }
   html.sb-collapsed body.has-sidebar > .col-handle { display: none; }
   html.sb-collapsed body.has-sidebar .sidebar { transform: translateX(-102%); visibility: hidden; }
   /* Switch mode shows a collapsed rail over the page until it ends, and leaves it collapsed. */

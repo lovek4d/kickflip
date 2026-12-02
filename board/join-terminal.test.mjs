@@ -103,18 +103,18 @@ test("a header with a title menu draws the title as the menu's button, its text 
 });
 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
-test("the board menu lists Join in terminal, Repo review, Pause and Settings in that order, Settings the link the shell opens as Board Settings", () => {
+test("the board menu lists Active waits, Join in terminal, Repo review, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
   const menu = ui.boardMenu('awake', { settings: true, arch: { running: false, at: '2026-11-12T10:00:00.000Z' }, pause: { paused: false } });
-  assert.deepEqual(plain([...menu.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Join in terminal', 'Repo review', 'Pause', 'Settings']);
+  assert.deepEqual(plain([...menu.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Join in terminal', 'Repo review', 'Pause', 'Settings']);
   assert.match(menu, /<a role="menuitem" class="board-menu-item" href="settings\.html" id="settingsLink" aria-haspopup="dialog">/);
   assert.match(menu, /data-arch-sheet[\s\S]*it-grey[\s\S]*Last review Nov 12/);
   assert.match(menu, /data-pause-open[\s\S]*it-green[\s\S]*Running/);
-  assert.doesNotMatch(menu, /chev|›/);
+  assert.doesNotMatch(menu, /chev|›|<hr|separator/);
 });
 
 test("the menu's Settings is greyed until the header's controls are on, Repo review is absent without a repo and reads Running in orange while a review runs", () => {
   assert.match(ui.boardMenu('awake', { settings: false }), /id="settingsLink"[^>]*aria-disabled="true" tabindex="-1"/);
-  assert.doesNotMatch(ui.boardMenu('awake', { settings: true }), /aria-disabled|Repo review/);
+  assert.doesNotMatch(ui.boardMenu('awake', { settings: true, waits: { count: 1, tone: 'grey' } }), /aria-disabled|Repo review/);
   assert.match(ui.boardMenu('awake', { arch: { running: true, at: '2026-11-12T10:00:00.000Z' } }), /Repo review[\s\S]*it-orange[\s\S]*Running/);
   assert.match(ui.boardMenu('awake', { arch: { running: false } }), /No review yet/);
 });
@@ -126,4 +126,12 @@ test("the menu's pause row becomes Resume in grey while the owner's Pause board 
   const hub = ui.boardMenu('awake', { pause: { paused: true, mine: false, words: 'until you resume' } });
   assert.match(hub, /aria-disabled="true" disabled[\s\S]*it-grey[\s\S]*Paused until you resume/);
   assert.doesNotMatch(hub, /data-pause-resume|data-pause-open/);
+});
+
+// docs/adr/2026-12-02-0616-active-waits-is-the-board-menus-first-row.md
+test("the menu's Active waits row carries the count in the strongest tone on its right, and at 0 reads a plain grey 0 and takes no tap", () => {
+  const menu = ui.boardMenu('awake', { waits: { count: 4, tone: 'orange' } });
+  assert.match(menu, /^<button role="menuitem" class="board-menu-item" type="button" data-waits aria-haspopup="dialog"><svg[^]*?<\/svg><span>Active waits<\/span><span class="menu-count tone-orange">4<\/span><\/button>/);
+  assert.match(ui.boardMenu('awake', { waits: { count: 1, tone: 'red' } }), /menu-count tone-red">1</);
+  assert.match(ui.boardMenu('awake'), /^<button [^>]*data-waits aria-haspopup="dialog" aria-disabled="true" disabled>[^]*?<span class="menu-count">0<\/span>/);
 });

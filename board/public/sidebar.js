@@ -4,7 +4,7 @@
 // through setData from its one stream (shell.js). The page header's logo (a.hub) toggles the sidebar at every
 // width, with what waits on the other sites in its accessible label. Below 900px the sidebar is a drawer: the logo or a swipe in from the
 // left edge opens it, and the scrim, Escape, ✕, the drawer's own logo or a swipe back closes it. From 900px it is a
-// rail, which its own logo collapses and the page's logo brings back; this device remembers that, and <html> carries
+// rail, which its own logo or a drag past its minimum (col-resize.js) collapses and the page's logo brings back; this device remembers that, and <html> carries
 // sb-collapsed meanwhile (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
 // Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
 // row's key (ui-sidebar.js switchKeys), opening the drawer or showing a collapsed rail until it ends; the next key opens
@@ -168,12 +168,13 @@
       aside.classList.remove('open');
       scrim?.classList.remove('on');
     }
-    // sb-anim slides the rail only on a tap, so a page that opens collapsed doesn't slide into it.
+    // sb-anim slides the rail only on a tap, so a page that opens collapsed, or a drag that already shrank it to a sliver,
+    // doesn't slide it.
     let settle = null;
-    function collapse(on) {
+    function collapse(on, { slide = true } = {}) {
       collapsed = on;
       write(COLLAPSED_KEY, on ? '1' : '0');
-      html.classList.add('sb-anim');
+      html.classList.toggle('sb-anim', slide);
       html.classList.toggle('sb-collapsed', on);
       window.ColResize?.fit();
       clearTimeout(settle);
@@ -395,6 +396,7 @@
       e.preventDefault();
       toggle();
     });
+    document.addEventListener('sidebar-collapse', () => collapse(true, { slide: false }));
     scrim?.addEventListener('click', close);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && isOpen()) close(); });
 

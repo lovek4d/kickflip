@@ -1938,7 +1938,8 @@ test("the page header's logo toggles the sidebar at every width: from 900px it c
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: false });
   tap('.top a.hub');
   assert.deepEqual(state(), { collapsed: false, stored: '0', drawer: false });
-  tap('.top a.hub');
+  handlers.find((h) => h.type === 'sidebar-collapse').fn();
+  assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: false }, "a drag past the rail's minimum, let go, collapses it as the logo does");
   wide.matches = false;
   tap('.top a.hub');
   assert.deepEqual(state(), { collapsed: true, stored: '1', drawer: true });
@@ -8532,20 +8533,21 @@ test("the board has no foot: the bulb and the gear are rows of the board menu", 
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-test("at every width the board header ends in search, the board filter and the orchestrator's waits mark, in that order, with no ?; the bulb and gear are never in the header", async () => {
+test("at every width the board header ends in search, the board filter and the pane toggle, which a phone hides, in that order, with no ? and no waits chip; the bulb and gear are never in the header", async () => {
   for (const width of [390, 1280]) {
     const b = boardOnDom({ board: questionsBoard([openQuestion('q1', 't1')]), threads: {}, width });
     await b.settle();
     const nav = b.root.querySelector('.top .nav');
-    assert.deepEqual(nav.querySelectorAll('#searchOpen, #boardFilter, #waitsChip').map((el) => el.id), ['searchOpen', 'boardFilter', 'waitsChip']);
-    assert.equal(nav.children.at(-1).id, 'waitsChip', 'the waits mark is rightmost');
+    assert.deepEqual(nav.querySelectorAll('#searchOpen, #boardFilter, #paneToggle').map((el) => el.id), ['searchOpen', 'boardFilter', 'paneToggle']);
+    assert.equal(nav.children.at(-1).id, 'paneToggle', 'the pane toggle is rightmost');
+    assert.deepEqual([b.root.querySelector('#waitsChip'), nav.querySelector('[data-waits]')], [null, null]);
     assert.deepEqual([b.root.querySelector('#questionsLink'), b.root.querySelector('.q-count'), b.root.querySelector('.top #archBulb'), b.root.querySelector('.top #settingsLink'), b.root.querySelector('.board-foot')], [null, null, null, null, null]);
     b.view.unmount();
   }
 });
 
 // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
-test("the board header's chip counts what waits on the orchestrator, its tap opens the list in the file's order, a card's row opens the card, and at 0 the hourglass stays without a badge", async () => {
+test("the board menu's Active waits row counts what waits on the orchestrator, its tap closes the menu and opens the list in the file's order, a card's row opens the card, and at 0 the row stays, counting live while the menu is open", async () => {
   const ago = (m) => new Date(NOW - m * 60000).toISOString();
   const orchestratorWaits = [
     { key: 'w/T2', ref: 'T2', title: 'Work T2', kind: 'calls', since: ago(34), tone: 'red' },
@@ -8554,22 +8556,51 @@ test("the board header's chip counts what waits on the orchestrator, its tap ope
   ];
   const b = boardOnDom({ board: { ...boardOf([workCard('T1'), workCard('T2')]), orchestratorWaits }, threads: {} });
   await b.settle();
-  const chip = () => b.root.querySelector('.top .nav #waitsChip [data-waits]');
+  const menu = b.root.querySelector('#boardMenu');
+  const openMenu = () => b.page.fire(b.root.querySelector('#boardMenuOpen'), 'click', { target: b.root.querySelector('#boardMenuOpen') });
+  const row = () => menu.querySelector('[data-waits]');
+  openMenu();
   const sheet = b.root.querySelector('#waitsSheet');
-  assert.equal(chip().getAttribute('aria-label'), '3 waiting on the orchestrator');
-  assert.equal(chip().querySelector('.q-badge').textContent, '3');
-  assert.ok(chip().querySelector('.q-badge.tone-red'), 'one wait is past the 30-minute push');
-  b.page.fire(b.root.querySelector('#waitsChip'), 'click', { target: chip() });
-  assert.equal(sheet.open, true);
+  assert.equal(row().querySelector('.menu-count').textContent, '3');
+  assert.ok(row().querySelector('.menu-count.tone-red'), 'one wait is past the 30-minute push');
+  b.page.fire(menu, 'click', { target: row() });
+  assert.deepEqual([menu.hidden, sheet.open], [true, true]);
   assert.equal(b.root.querySelector('#waitsTitle').textContent, 'Waiting on the orchestrator · 3');
   assert.deepEqual(sheet.querySelectorAll('.waits-ref').map((r) => r.textContent), ['T2', 'T1', '2026-11-12']);
   b.page.fire(sheet, 'click', { target: sheet.querySelector('[data-wait-open="w/T1"]') });
   assert.deepEqual([sheet.open, b.page.win.location.hash], [false, '#selectedCard=w%2FT1']);
+  openMenu();
   await b.change({ board: { ...b.server.board, orchestratorWaits: [], version: undefined } });
-  assert.ok(chip(), 'the hourglass stays at 0');
-  assert.equal(chip().querySelector('.q-badge'), null);
-  b.page.fire(b.root.querySelector('#waitsChip'), 'click', { target: chip() });
+  assert.equal(row().querySelector('.menu-count').textContent, '0', 'the row stays at 0');
+  b.page.fire(menu, 'click', { target: row() });
   assert.equal(sheet.open, false, 'a tap at 0 has no list to open');
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md
+test("the pane toggle asks ColResize and says which way it is; while the pane is collapsed a card opens no sheet by itself, its notes open as the phone's modal sheet, and the pane stays collapsed", async () => {
+  const board = { ...boardOf([workCard('B1', { hasNotes: true })]) };
+  const b = boardOnDom({ open: ['w/B1'], board, threads: {}, notes: { 'w/B1': '# Notes B1' }, width: 1280 });
+  await b.settle();
+  const html = b.page.win.document.documentElement;
+  const toggle = b.root.querySelector('#paneToggle');
+  let toggles = 0;
+  b.page.win.ColResize = { togglePane: () => { toggles += 1; } };
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  b.page.fire(toggle, 'click', { target: toggle });
+  assert.equal(toggles, 1);
+  html.classList.add('pane-collapsed');
+  b.page.fire(b.page.win.document, 'pane-collapse', {});
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  const reader = b.root.querySelector('#readerSheet');
+  const card = b.root.querySelector('details.item[data-key="w/B1"]');
+  card.open = false;
+  b.page.fire(b.root, 'click', { target: card.querySelector('summary'), button: 0 });
+  await b.settle();
+  assert.equal(reader.open, false, 'as on a phone');
+  b.page.fire(b.root, 'click', { target: b.root.querySelector('a[href="notes.html?item=w%2FB1"]'), button: 0 });
+  await b.settle();
+  assert.deepEqual([reader.open, reader.modal, html.classList.contains('pane-collapsed')], [true, true, true]);
   b.view.unmount();
 });
 

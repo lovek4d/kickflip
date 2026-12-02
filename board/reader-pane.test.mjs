@@ -30,7 +30,7 @@ test('one seam, --sheet-w, gives every desktop sheet its width: no other rule se
   const sheetSel = /\.reader-sheet|\.reader-page|#questionsSheet|\.questions-sheet/;
   const rules = [...wide.replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body]);
   const setters = rules.filter(([sel, body]) => sheetSel.test(sel) && /(^|[\s;])(max-)?width\s*:/.test(body)).map(([sel]) => sel);
-  assert.deepEqual(setters, ['.sheet.reader-sheet'], 'only the reader sheet rule sets a width, from --sheet-w');
+  assert.deepEqual(setters, ['.sheet.reader-sheet', 'html.pane-collapsed .sheet.reader-sheet'], 'only the reader sheet rule sets a width, from --sheet-w, and the phone style while the pane is collapsed');
 });
 
 // Below 900px every standard sheet (the reader family, the architecture review, settings) is one height: the screen
@@ -58,7 +58,7 @@ test('every sheet height comes from 100dvh, which follows rotation and ignores t
 test('no other rule gives a standard sheet its own height', () => {
   const rules = [...css.replace(/\/\*[^]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)].map(([, sel, body]) => [sel.trim(), body]);
   const own = rules.filter(([sel, body]) => /reader-sheet|reader-page|arch-sheet|settings-modal/.test(sel) && /(^|[\s;])(max-)?height\s*:\s*(?!auto|none|fit-content)/.test(body)).map(([sel]) => sel.replace(/\s+/g, ' '));
-  assert.deepEqual(own.map((sel) => sel.replace(/^@media[^{]*$/, '').replace(/^.*\) /, '')), ['.sheet.reader-sheet', '.settings-modal, .sheet.arch-sheet']);
+  assert.deepEqual(own.map((sel) => sel.replace(/^@media[^{]*$/, '').replace(/^.*\) /, '')), ['.sheet.reader-sheet', '.settings-modal, .sheet.arch-sheet', 'html.pane-collapsed .sheet.reader-sheet', 'html.pane-collapsed .sheet.reader-sheet[data-over]']);
   assert.doesNotMatch(css, /\.reader-page \{[^}]*height:/);
 });
 
@@ -84,4 +84,14 @@ test('--sheet-w is declared on body, where --sidebar-w resolves, not on :root', 
 test('opening or closing the rail re-fits the pane', () => {
   const sidebar = fs.readFileSync(new URL('./public/sidebar.js', import.meta.url), 'utf8');
   assert.match(sidebar.slice(sidebar.indexOf('function collapse')), /ColResize\?\.fit\(\)/);
+});
+
+// docs/adr/2026-12-02-0615-a-drag-past-a-columns-minimum-collapses-it.md
+test('while the pane is collapsed the reader family stands on the bottom edge in the phone style, dimming the board', () => {
+  const sheet = wide.match(/\n  html\.pane-collapsed \.sheet\.reader-sheet \{[^}]*\}/)?.[0] ?? '';
+  assert.match(sheet, /inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;/);
+  assert.match(sheet, /border-radius: 16px 16px 0 0/);
+  assert.match(wide, /html\.pane-collapsed \.reader-sheet:not\(\[data-over\]\)::backdrop \{ background: rgba\(0,0,0,calc\(\.35/);
+  assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\[open\] \{ animation: sheet-in/);
+  assert.match(wide, /html\.pane-collapsed \.sheet\.reader-sheet\.closing \{ animation: sheet-out/);
 });
