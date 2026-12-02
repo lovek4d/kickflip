@@ -473,7 +473,8 @@ const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) 
 // time it stamps or compares; launch starts each agent the board launches, a builder, lander, planner, visual
 // agent or helper, taking agents.mjs launchAgent's arguments and answering as it does (launchAgent itself unless a test
 // passes its own); startScript starts an offered script's run, taking startScriptRunner's arguments (itself unless a
-// test passes its own). → {server, changed(file), minute(), settled(), close()}:
+// test passes its own); changeQuiet the quiet window, in ms, before a burst of writes sends its one change signal (a
+// test passes 0). → {server, changed(file), minute(), settled(), close()}:
 // - changed(file) signals a write to file (a path, relative to site or absolute), or with no file a change it can't
 //   name, as a store write in this process does.
 // - minute() runs the minute's checks, which the script runs every 60 s.
@@ -483,7 +484,7 @@ const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) 
 // describeNightly turns on the overnight triage's description check (checkTriage); the script entry below turns it on,
 // and a test opts in, so a test's board, whose manifest entry has no description, sends no triage for it at night.
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, describeNightly = false, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, describeNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -992,13 +993,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // A burst of writes, such as a rename after a temp file, sends one signal; a steady stream of them still sends one
   // every CHANGE_MAX.
-  const CHANGE_QUIET = 100;
   const CHANGE_MAX = 500;
   let changeTimer = null;
   let changeFirst = 0;
   let changeSent = null;
   // A write to file, which the server made itself, a store write told it of (files.mjs wrote), or with no file a change
-  // it can't name: the data version steps at once, and after 100 ms of quiet (500 ms at most) pages get one change
+  // it can't name: the data version steps at once, and after changeQuiet ms of quiet (100 by default, 500 ms at most) pages get one change
   // signal and the change passes run. data/sync.json, the server's own record of its change numbers, signals nothing.
   // changed({ read: true }), the minute's signal for a write no one told the server of, leaves the data version, which
   // the minute stepped already.
@@ -1023,7 +1023,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         for (const pass of [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, checkActions, checkWaits, checkAuto, checkIdle]) track(pass());
         sent();
       });
-    }, Math.max(0, Math.min(CHANGE_QUIET, changeFirst + CHANGE_MAX - at)));
+    }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at)));
   }
   // The server writes through files.mjs as every process does. A data/ file the board build reads is told (changed); a
   // file only the passes read is written with told false, since the pass that wrote it has acted on it already.

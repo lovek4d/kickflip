@@ -51,7 +51,7 @@ before(async () => {
   // Builders and planners the server launches run `true`, which exits at once.
   Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', ...pushEnv, ...mergeEnv, ...slackEnv });
   const { startServer } = await import('./server.mjs');
-  board = await startServer({ site, now: () => new Date(Date.now() + clockSkewMs), signedIn: () => true });
+  board = await startServer({ site, now: () => new Date(Date.now() + clockSkewMs), signedIn: () => true, changeQuiet: 0 });
   base = `http://127.0.0.1:${board.server.address().port}`;
   await board.settled();
 });
