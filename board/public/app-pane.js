@@ -125,12 +125,12 @@ BoardView.part((B) => {
       const [tone, word] = closedToday(it) ? ['quiet', 'closed'] : merged(it) ? ['merged', 'merged'] : ['success', 'landed'];
       return row('l', it, tone, word, ' landed', it.sortAt);
     }).join('')
-      + (landedAll.length > landed.length ? moreRow('glance-show-more', `Show more (${landedAll.length - landed.length} more today)`) : '')
+      + (landedAll.length > landed.length ? moreRow('glance-show-more', `Show more (${landedAll.length - landed.length} more)`) : '')
       + (landedShown > LANDED_SHOWN && landedAll.length > LANDED_SHOWN ? moreRow('glance-show-less', 'Show less') : '');
     const none = (words) => `<div class="glance-none">${words}</div>`;
     return `<div class="glance"><h3>Lanes</h3><div class="glance-lanes">${lanes}</div>`
       + `<h3>Building</h3><div class="glance-building">${buildingRows || none('Nothing is building')}</div>`
-      + `<h3>Done</h3><div class="glance-landed">${doneRows || none('Nothing done today')}</div></div>`;
+      + `<h3>Done today</h3><div class="glance-landed">${doneRows || none('Nothing done today')}</div></div>`;
   }
 
   // A Done row's time counts up on the page's tick with no repaint, as the hub page's status rows do (view-hub.js).

@@ -6965,6 +6965,11 @@ test('a closed Done does not preload, and a failed preload leaves the tap to fet
   b.view.unmount();
 });
 
+test("the Done lane's Show more reads grey and bold, leaving the thread's Show more as it is", () => {
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.thread-more\[data-lane-more\] \{[^}]*color: var\(--muted\)[^}]*font-weight: 700/);
+});
+
 test("a busy Show more has no underline and draws its spinner at the left, where its text starts", () => {
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.thread-more\[aria-busy="true"\] \{[^}]*text-decoration: none/);
@@ -7779,7 +7784,7 @@ test("under the pane landing's chips the glance lists each lane with its count a
   const wide = boardOnDom({ board: glanceBoard(), threads: {}, width: 1280 });
   await wide.settle();
   const g = glanceOf(wide.root);
-  assert.deepEqual(g.heads, ['Lanes', 'Building', 'Done']);
+  assert.deepEqual(g.heads, ['Lanes', 'Building', 'Done today']);
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'danger', 'In Progress1 building · 1 landing · 2 blocked', '4'],
@@ -7860,11 +7865,11 @@ test("Done shows five, then a Show more row opening five more in place and Show 
   await wide.settle();
   const landedRows = () => glanceOf(wide.root).landed;
   assert.equal(landedRows().length, 6);
-  assert.equal(landedRows()[5][2], 'Show more (8 more today)');
+  assert.equal(landedRows()[5][2], 'Show more (8 more)');
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('#glance-show-more .glance-text') });
   await wide.settle();
   assert.equal(landedRows().length, 12, 'ten cards, Show more, Show less');
-  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['Show more (3 more today)', 'Show less']);
+  assert.deepEqual(landedRows().slice(-2).map((r) => r[2]), ['Show more (3 more)', 'Show less']);
   assert.equal(wide.root.querySelectorAll('#boardPane .glance .fresh').length, 0, 'the rows Show more opens pop in with no wash');
   wide.view.B.render();
   await wide.settle();
