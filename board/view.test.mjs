@@ -3296,7 +3296,7 @@ test("a starting board's seconds tick in place each second without a repaint, an
   assert.equal(aside.querySelector('a.sb-row[href="/audit/"]').classList.contains('sb-joined'), false);
 });
 
-test("s s shows each sidebar row's key and the Boards label's hint, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field or with a dialog open; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
+test("s s shows each sidebar row's key and the Boards label's hint, and the next key opens that row through the shell; Escape, a click, a held modifier or 3 s with no key end it with nothing opened; s s does nothing in a text field, and over an open sheet focuses the lanes and leaves the sheet; on a drawer it opens the drawer and closes it again; and its keys never count toward the board's n n; a repaint mid-countdown carries the bar on from where it was", () => {
   const page = fakePage(memoryStorage().localStorage);
   const { win } = page;
   win.Element = page.El;
@@ -3362,9 +3362,15 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
   press('s', { target: field });
   press('s', { target: field });
   assert.equal(switching(), false);
+  // An open sheet doesn't block s s: it focuses the lanes first and the sheet stays.
   dialog = {};
+  const lanes = board.B.root.querySelector('#lanes');
+  let focused = 0;
+  lanes.focus = () => { focused += 1; };
+  win.document.querySelector = (sel) => (sel === 'dialog[open]' ? dialog : sel === '#lanes' ? lanes : null);
   sw();
-  assert.equal(switching(), false);
+  assert.deepEqual([switching(), focused, dialog !== null], [true, 1, true]);
+  press('Escape');
   dialog = null;
 
   wide.matches = false;
@@ -3389,12 +3395,14 @@ test("s s shows each sidebar row's key and the Boards label's hint, and the next
   assert.deepEqual([opened.at(-1), sheet.open], ['/ios/', false]);
   press('n');
   assert.equal(sheet.open, true);
-  // Another dialog open (a side sheet left behind after a thread send) no longer blocks n n; the open New task sheet does.
+  // Another dialog open (a side sheet left behind after a thread send) no longer blocks n n, which focuses the lanes
+  // first and stacks New task; the open New task sheet does.
   sheet.close();
   dialog = {};
+  focused = 0;
   press('n');
   press('n');
-  assert.equal(sheet.open, true);
+  assert.deepEqual([sheet.open, focused], [true, 1]);
   dialog = null;
   board.unmount();
 });
@@ -3445,8 +3453,14 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
   assert.equal(sheet(), null);
   const other = body.appendChild(new Element('dialog'));
   other.open = true;
+  const lanes = body.appendChild(new Element('div'));
+  let focused = 0;
+  lanes.focus = () => { focused += 1; };
+  const query = (sel) => body.querySelector(sel);
+  win.document.querySelector = (sel) => (sel === '#lanes' ? lanes : query(sel));
   twice();
   assert.ok(sheet(), 'another open dialog no longer blocks h h');
+  assert.deepEqual([focused, other.open], [1, true], 'the lanes took focus and the other sheet stayed');
   press('Escape');
   other.remove();
   desktop.matches = false;
@@ -9444,6 +9458,55 @@ test('f twice or / opens the search from outside a text box; not from a field, w
     assert.equal(b.bar().hidden, true, keys.map(([key]) => key).join(' '));
     b.wait(1000);
   }
+  b.view.unmount();
+});
+
+test('f f over an open sheet focuses the lanes, then opens the search, and the sheet stays open; Escape over a sheet still leaves the search alone', async () => {
+  const b = searchOnDom();
+  await b.settle();
+  const moves = [];
+  const lanes = b.root.querySelector('#lanes');
+  lanes.focus = () => moves.push('lanes');
+  b.field().focus = () => moves.push('field');
+  const sheet = b.root.appendChild(b.doc.createElement('dialog'));
+  sheet.open = true;
+  await b.press('f', { target: sheet });
+  assert.equal((await b.press('f', { target: sheet })).defaultPrevented, true);
+  assert.deepEqual([moves, b.bar().hidden, sheet.open], [['lanes', 'field'], false, true]);
+  const box = sheet.appendChild(b.doc.createElement('textarea'));
+  await b.press('Escape', { target: b.field() });
+  b.wait(1000);
+  await b.press('f', { target: box });
+  await b.press('f', { target: box });
+  assert.deepEqual([moves.length, b.bar().hidden], [2, true], 'a text box inside the sheet keeps the keys');
+  b.view.unmount();
+});
+
+test('f f over the New task sheet closes it as Esc does, then opens the search', async () => {
+  const b = searchOnDom();
+  await b.settle();
+  const sheet = b.root.querySelector('#sheet');
+  await b.press('n');
+  await b.press('n');
+  assert.equal(sheet.open, true);
+  await b.press('f', { target: sheet });
+  await b.press('f', { target: sheet });
+  b.page.runTimers(180);
+  assert.deepEqual([sheet.open, b.bar().hidden, b.doc.activeElement], [false, false, b.field()]);
+  b.view.unmount();
+});
+
+test('f f over the shortcuts help closes it as Esc does, then opens the search', async () => {
+  const b = searchOnDom();
+  await b.settle();
+  const help = b.doc.createElement('dialog');
+  help.open = true;
+  let cancelled = false;
+  help.addEventListener('cancel', (e) => { cancelled = true; e.preventDefault(); help.close(); });
+  b.doc.querySelector = (sel) => (sel === '#shortcutsSheet' ? help : null);
+  await b.press('f', { target: help });
+  assert.equal((await b.press('f', { target: help })).defaultPrevented, true);
+  assert.deepEqual([cancelled, help.open, b.bar().hidden, b.doc.activeElement], [true, false, false, b.field()]);
   b.view.unmount();
 });
 

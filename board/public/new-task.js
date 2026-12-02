@@ -63,6 +63,7 @@ globalThis.BoardNewTask = (function () {
       if (ev.timeStamp - lastN > TWICE_MS) { lastN = ev.timeStamp; return; }
       lastN = -Infinity;
       ev.preventDefault();
+      BoardUI.focusLeftPane(B.root);
       openSheet();
     };
     B.newTaskKey = newTaskKey;

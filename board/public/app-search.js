@@ -66,12 +66,14 @@ BoardView.part((B) => {
   }
 
   // f twice within TWICE_MS, or /, opens the bar, as n twice opens New task (new-task.js): never from a text box, with a
-  // modifier, over a dialog or a board that is down or hidden, nor from a key switch mode used (sidebar.js), which comes
+  // modifier, nor a board that is down or hidden, nor from a key switch mode used (sidebar.js), which comes
   // defaultPrevented. Any other key between the two f's starts the pair again.
   const TWICE_MS = 500;
   let lastF = -Infinity;
   const inField = (el) => el?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
-  const blocked = (ev) => B.root.classList.contains('down') || ev.target?.closest?.('dialog') || $('dialog[open]');
+  const down = () => B.root.classList.contains('down');
+  // Escape belongs to an open sheet first; the shortcut keys fire over one.
+  const overSheet = (ev) => ev.target?.closest?.('dialog') || $('dialog[open]');
   B.on(document, 'keydown', (ev) => {
     if (ev.target === field) {
       if (ev.key === 'Escape') { ev.preventDefault(); endSearch(); }
@@ -83,18 +85,24 @@ BoardView.part((B) => {
       return;
     }
     if (ev.key === 'Escape') {
-      if (ev.defaultPrevented || inField(ev.target) || blocked(ev)) return;
+      if (ev.defaultPrevented || inField(ev.target) || down() || overSheet(ev)) return;
       if (!bar.hidden) endSearch();
       else if (linked) endLinked();
       else endTag();
       return;
     }
     if (ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey || ev.repeat || ev.isComposing
-      || (ev.key !== 'f' && ev.key !== '/') || inField(ev.target) || blocked(ev)) { lastF = -Infinity; return; }
+      || (ev.key !== 'f' && ev.key !== '/') || inField(ev.target) || down()) { lastF = -Infinity; return; }
     if (ev.key === 'f' && ev.timeStamp - lastF > TWICE_MS) { lastF = ev.timeStamp; return; }
     lastF = -Infinity;
     ev.preventDefault();
-    openSearch();
+    // New task and the shortcuts help are centred modals that keep the page inert, so they close as Esc closes them
+    // (a New task draft is kept) and the search opens once they have.
+    const modal = [$('#sheet'), document.querySelector('#shortcutsSheet')].find((el) => el?.open);
+    const search = () => { BoardUI.focusLeftPane(B.root); openSearch(); };
+    if (!modal) { search(); return; }
+    modal.addEventListener('close', search, { once: true });
+    modal.dispatchEvent(new Event('cancel', { cancelable: true }));
   });
   // iOS keeps the fixed bar on the layout viewport, so while the field has focus --kb, measured as dialogs.js fitSheet
   // does, lifts the bar above the keyboard (style.css .search-bar).

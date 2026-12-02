@@ -6,7 +6,7 @@
 // left edge opens it, and the scrim, Escape, ✕, the drawer's own logo or a swipe back closes it. From 900px it is a
 // rail, which its own logo collapses and the page's logo brings back; this device remembers that, and <html> carries
 // sb-collapsed meanwhile (docs/adr/2026-10-29-1639-a-sidebar-of-every-board-replaces-the-hub-home.md).
-// Switch mode: s pressed twice within a second, outside a text field, a contenteditable or an open dialog, shows each
+// Switch mode: s pressed twice within a second, outside a text field or a contenteditable, over an open sheet too, focuses the board's lanes and shows each
 // row's key (ui-sidebar.js switchKeys), opening the drawer or showing a collapsed rail until it ends; the next key opens
 // that row through open(href). Escape, a click, a held modifier, typing in a field or 3 seconds with no key end it
 // with nothing opened. A key it uses is defaultPrevented, so the board's other shortcuts skip it.
@@ -417,7 +417,6 @@
     }
     // A framed page's event comes from another window, so its target is checked by duck type, not instanceof.
     const inField = (t) => Boolean(t?.closest?.(FIELD));
-    const dialogOpen = (t) => Boolean(document.querySelector('dialog[open]') || t?.ownerDocument?.querySelector?.('dialog[open]'));
 
     // help: {el, previous} while the shortcuts sheet shows, previous holding the focus to give back.
     let help = null;
@@ -468,12 +467,12 @@
       const now = Date.now();
       if (key === 'h') {
         if (!matchMedia(DESKTOP).matches || help) { lastH = -Infinity; return; }
-        if (now - lastH <= TWICE_MS) { lastH = -Infinity; e.preventDefault(); toggleHelp(); return; }
+        if (now - lastH <= TWICE_MS) { lastH = -Infinity; e.preventDefault(); BoardUI.focusLeftPane(); toggleHelp(); return; }
         lastH = now;
         return;
       }
-      if (dialogOpen(e.target) || !data) { lastS = -Infinity; return; }
-      if (now - lastS <= TWICE_MS) { e.preventDefault(); startSwitch(); return; }
+      if (!data) { lastS = -Infinity; return; }
+      if (now - lastS <= TWICE_MS) { e.preventDefault(); BoardUI.focusLeftPane(); startSwitch(); return; }
       lastS = now;
     }
     function pointerdown() { endSwitch({ keepDrawer: true }); }

@@ -681,6 +681,14 @@
     if (target) target.focus({ preventScroll: true });
     else { top.tabIndex = -1; top.focus({ preventScroll: true }); }
   }
+  // A shortcut's key puts the focus on the board's lanes, the left pane, before it acts, wherever the focus was; a page
+  // with no lanes leaves it. Open sheets stay open.
+  function focusLeftPane(root = document) {
+    const lanes = root.querySelector('#lanes');
+    if (!lanes) return;
+    lanes.tabIndex = -1;
+    lanes.focus({ preventScroll: true });
+  }
   // The top sheet closes as Escape closes it: by its own cancel, which every sheet's own close path answers, else
   // through closeSheet. → whether the stack lost a layer; a sheet that asks first may stay.
   function shutTop() {
@@ -921,7 +929,7 @@
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
+    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
     attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
