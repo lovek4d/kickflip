@@ -90,7 +90,7 @@ test("item triage on a Quick build ask refuses any phase but staging, and lands 
   for (const phase of ['discussing', 'grilling', 'prototyping', 'visual', 'ready']) {
     const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--phase', phase, '--site', 'audit');
     assert.equal(r.code, 1, phase);
-    assert.equal(r.err, `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why\n`, phase);
+    assert.equal(r.err, `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why\n`, phase);
   }
   assert.deepEqual([item('T-1').phase, thread('T-1')], [undefined, []], 'a refusal writes nothing');
   const r = await board('item', 'triage', key, '--title', 'fix(board): pin the header', '--relate', 'A1', '--site', 'audit');
@@ -169,7 +169,7 @@ test("a Quick build ask's intake wait asks for item triage with no phase, which 
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Pin the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }] } }],
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Implement, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: the owner tapped Implement, so item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --summary "<your understanding of the task>" \[--relate <keys>\] \[--parent <key> \[--split\]\] \[--blocked-by <keys>\] \[--ticket <id>\] stages it, taking no --phase\. Then judge it as any staged task: item notes, then the checks a staged task gets \(check that no open or merged task/);
   assert.match(wait.next, /\), then item set w\/T-1 --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why\.$/);
   assert.doesNotMatch(wait.next, /--phase discussing\|/);
 });

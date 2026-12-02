@@ -2612,7 +2612,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
     const key = `w/T-${id.slice(1)}`;
     return `Triage the new task first, from what you know of the board, reading no code: ${triage(key)}. Then investigate: item notes, questions, a reply ${key}.`;
   };
-  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|visual [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
+  const triage = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|visual --summary "<your understanding of the task>" [--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>], or --fold-into <task> for a duplicate`;
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });

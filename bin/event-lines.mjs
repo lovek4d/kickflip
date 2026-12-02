@@ -72,7 +72,7 @@ const slackWriter = (c, e) => (e.data?.slack ? `${e.data.slack.by ? `${e.data.sl
 // The kinds whose line names the card the event is on.
 export const ON_CARD = {
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
-  'item-message': (c, e) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Implement asked on ${c}: item triage it with --title and its links and no --phase, which stages it; then judge it as any staged task`
+  'item-message': (c, e) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Implement asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
     : e.data?.intent === 'build' ? `Implement asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? `${slackWriter(c, e)}: reply to it, which posts into the Slack thread too` : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`),
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
   'card-bump': (c) => `${c} bumped: handle its waits lines first; with none, leave it`,
@@ -98,7 +98,7 @@ export const ON_CARD = {
   'script-run': (c) => `the owner ran the script you offered on ${c}: its script-result event follows when it ends; nothing to do until then`,
   'script-result': (c, e) => `the script you offered on ${c} ${e.data?.exit === 0 ? 'finished' : 'failed'}: exit ${e.data?.exit}${e.data?.timedOut ? ', stopped at its time limit' : ''}; output tail: ${outputTail(e.data?.output)}; the whole output is in log ${e.data?.log}; carry on from it in its thread`,
   'script-decline': (c) => `the owner declined the script you offered on ${c}: don't run it another way; ask in its thread what they want instead`,
-  'card-added': (c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase and its links, then item notes`,
+  'card-added': (c) => `${c} added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes`,
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   'issue-pulled': (c, e) => `${c} pulled in from ${e.data?.source === 'linear' ? 'Linear' : 'GitHub'} issue ${e.data?.ticket} (${e.data?.url}), discussing: read the issue, retitle it Conventionally with item set <its key> --title and link it, then move it on as any filed task`,
   // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md,
@@ -108,10 +108,10 @@ export const ON_CARD = {
   // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md: a schedule's fire comes with Implement.
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: so does any quick ask.
   ask: (c, e) => (e.data?.asked?.by === 'schedule'
-    ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title and its links and no --phase, which stages it; then judge and size it as any staged task`
+    ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
-      ? `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}, to build: item triage <its key> --title and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|visual with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reviewer first (item brief <its key> --kind reviewer)' : ''}`),
+      ? `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
+      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reviewer first (item brief <its key> --kind reviewer)' : ''}`),
 };
 
 // One plain line per event line, from its kind and card (data.key, data.id for an ask-* event, or an ask's own id), or null for a

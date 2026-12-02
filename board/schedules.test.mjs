@@ -93,7 +93,7 @@ test('a due fire files a staged-to-build ask from the schedule, skips while its 
   assert.deepEqual(first.lines, [`schedule news: filed ${key}`]);
   assert.deepEqual([schedules()[0].last, schedules()[0].fired_at], [key, now.toISOString()]);
   assert.equal(schedules()[0].due_at, new Date(now.getTime() + 4 * 3600_000).toISOString());
-  assert.match(await plainLine(audit(),JSON.stringify(ask)), /from the board's schedule news received as .*, to build: item triage <its key> --title and its links and no --phase/);
+  assert.match(await plainLine(audit(),JSON.stringify(ask)), /from the board's schedule news received as .*, to build: item triage <its key> --title --summary and its links and no --phase/);
 
   // Due again while its task is short of Done: skipped and noted, its pointer kept.
   const later = new Date(now.getTime() + 5 * 3600_000);

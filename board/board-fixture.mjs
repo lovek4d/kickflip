@@ -42,11 +42,12 @@ export function run(script, args, input, env = {}) {
 export async function boardWith(args, env = {}) {
   return boardAs(withNotes(args), env);
 }
-// item add refuses a task with no notes, so the tests that file cards for another purpose get a stub; the refusal's own
-// tests spawn the CLI with run, which adds nothing.
+// item add refuses a task with no notes, and item triage one with no summary, so the tests that file or sort cards for
+// another purpose get a stub; the refusals' own tests spawn the CLI with run, which adds nothing.
 export const withNotes = (args) => {
-  const i = args.findIndex((a, n) => a === 'item' && args[n + 1] === 'add');
-  return i < 0 || args.some((a) => ['--notes', '--notes-from', '--from-ask', '--ask'].includes(a)) ? args : [...args, '--notes', 'Notes.'];
+  const at = (cmd) => args.some((a, n) => a === 'item' && args[n + 1] === cmd);
+  if (at('triage')) return args.some((a) => ['--summary', '--fold-into'].includes(a)) ? args : [...args, '--summary', 'Summary.'];
+  return !at('add') || args.some((a) => ['--notes', '--notes-from', '--from-ask', '--ask'].includes(a)) ? args : [...args, '--notes', 'Notes.'];
 };
 async function boardAs(args, env) {
   const set = cliEnv(env);

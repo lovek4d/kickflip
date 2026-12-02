@@ -9,3 +9,5 @@ The thread file on disk holds the board's and agents' lines and the owner's comm
 A builder now follows a later owner message over the notes where they contradict, where it used to treat the contradiction as blocked and ask.
 
 A fault line for a failed follow-up to Send now reads "moving the card on", the only step left after the answers.
+
+Amended by [a task's notes lead with Original task, Orchestrator triage and Working notes](2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md): item triage writes the first ask's words verbatim under Original task, the one quote of the thread notes keep.

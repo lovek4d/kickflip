@@ -24,3 +24,5 @@ What it fixes: #341 was filed with `cat > triage-agent-notes.md`, #317's file, o
 Considered (the architecture review on #387):
 - keep agent-named files and refuse a taken one at `--notes-file`, with `set -C` (noclobber) in the briefs. Smallest, but the refusal runs after the overwrite, and noclobber is skill wording;
 - a folder per card with one file per section, append-only by construction. Every reader changes, and agents still write `data/` from the shell.
+
+Amended by [a task's notes lead with Original task, Orchestrator triage and Working notes](2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md): notes triaged since lead with three sections, and `item notes` appends a `###` sub-section to Working notes or, with `--section triage`, a stamped paragraph to Orchestrator triage.

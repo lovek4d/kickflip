@@ -628,30 +628,69 @@ export function freeNotesName(dir, id) {
 }
 export const writeNotesFile = (file, content) => replace(file, content, { mode: NOTES_MODE });
 const notesHeading = (v) => (/\n/.test(text(v, '--heading')) ? fail('--heading is one line, the section\'s title') : text(v, '--heading'));
-const withSection = (notes, heading, body) => `${notes.replace(/\n*$/, '\n')}\n## ${heading}\n${body.replace(/^\n+|\s+$/g, '')}\n`;
+// docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
+// A task triaged since the lead sections has notes led by Original task, Orchestrator triage and Working notes, the
+// last of them: every later write appends to the end of Working notes as a ### sub-section, or to the end of
+// Orchestrator triage as a stamped paragraph. Notes without them take ## sections at the end, as before.
+const LED = /^## Working notes$/m;
+const trimmed = (body) => body.replace(/^\n+|\s+$/g, '');
+// body with its markdown headings, outside code fences, by levels deeper (at most ######), so they sit inside the
+// section they are written to.
+function nested(body, by) {
+  let fenced = false;
+  return body.split('\n').map((line) => {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    const hashes = !fenced && /^(#{1,6}) /.exec(line)?.[1].length;
+    return hashes ? `${'#'.repeat(Math.min(6, hashes + by))}${line.slice(hashes)}` : line;
+  }).join('\n');
+}
+const withSection = (notes, heading, body, level = 2) => `${notes.replace(/\n*$/, '\n')}\n${'#'.repeat(level)} ${heading}\n${trimmed(body)}\n`;
+// notes with body written into section (triage or working) of card key's notes; heading heads a working section.
+function written(notes, key, section, heading, body) {
+  if (!LED.test(notes)) {
+    if (section === 'triage') fail(`${key}'s notes have no Orchestrator triage (item triage writes it on tasks triaged since the lead sections); add a section with --heading`);
+    return withSection(notes, notesHeading(heading), body);
+  }
+  if (section === 'working') return withSection(notes, notesHeading(heading), nested(trimmed(body), 3), 3);
+  const at = notes.search(LED);
+  return `${notes.slice(0, at).replace(/\n*$/, '\n')}\n**${noteStamp()}**\n${nested(trimmed(body), 2)}\n\n${notes.slice(at)}`;
+}
 
-// Appends a section, ## heading then body, to the card's notes, first making the card's <id>-notes.md when it has
-// none, or starting its named file again, with a thread line saying so, when that file is gone. → its file name.
-export async function appendNotes(site, key, heading, body) {
+// Appends to the card's notes, first making the card's <id>-notes.md when it has none, or starting its named file
+// again, with a thread line saying so, when that file is gone: a section headed heading (working, the default), or a
+// stamped paragraph in Orchestrator triage (triage). → its file name.
+export async function appendNotes(site, key, heading, body, { section = 'working' } = {}) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
     const { source, itemFile, item } = await loadItem(site, key);
-    let file;
-    if (item.plan) {
-      file = await planPath(source.dir, item.plan, { missingOk: true });
-      if (!existsSync(file)) await appendStatus(site, key, 'notes-missing');
-    } else {
-      item.plan = freeNotesName(source.dir, item.id);
-      file = path.join(source.dir, item.plan);
-      await writeJSON(source.file, itemFile);
-    }
+    const file = item.plan ? await planPath(source.dir, item.plan, { missingOk: true }) : path.join(source.dir, freeNotesName(source.dir, item.id));
     const notes = existsSync(file) ? await fs.readFile(file, 'utf8') : `# ${item.title}\n`;
-    await writeNotesFile(file, withSection(notes, notesHeading(heading), body));
+    const next = written(notes, key, section, heading, body);
+    if (!item.plan) {
+      item.plan = path.basename(file);
+      await writeJSON(source.file, itemFile);
+    } else if (!existsSync(file)) await appendStatus(site, key, 'notes-missing');
+    await writeNotesFile(file, next);
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
     if (item.triaged && !item.triaged.investigated_at) {
       item.triaged.investigated_at = new Date().toISOString();
       await writeJSON(source.file, itemFile);
     }
+    return item.plan;
+  });
+}
+
+// item triage's notes for the card it sorts: Original task, asked (who asked, and when) over the ask's words quoted
+// verbatim, Orchestrator triage holding summary, then an empty Working notes. Written as the card is triaged, they are
+// not its investigation, so its investigate wait stays.
+export async function leadNotes(site, key, { asked, words, summary }) {
+  const { source, item: { id } } = await loadItem(site, key);
+  return notesLock(source.dir, id, async () => {
+    const { source, itemFile, item } = await loadItem(site, key);
+    item.plan ??= freeNotesName(source.dir, item.id);
+    await writeJSON(source.file, itemFile);
+    const quoted = trimmed(words).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
+    await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n\n## Original task\n${asked}:\n\n${quoted}\n\n## Orchestrator triage\n${nested(trimmed(summary), 2)}\n\n## Working notes\n`);
     return item.plan;
   });
 }
@@ -688,9 +727,10 @@ export async function refuseCardNotes(site, draft, flag, hint) {
 export const DRAFT_HINT = 'write a draft of your own outside the board\'s data folder';
 
 // `item notes <key> --heading <h> --file <draft>`, or `--from <other key>` to fold that card's notes in as a section
-// (headed --heading, or "Folded from <ref> "<title>""). Resolves the card's answered questions still waiting on Claude,
+// (headed --heading, or "Folded from <ref> "<title>""), or `--section triage --file <draft>` to add to the card's
+// Orchestrator triage (appendNotes). Resolves the card's answered questions still waiting on Claude,
 // as recording their answers in the notes acts on them. → {file, heading, lines}
-export async function addNotes(site, key, { heading, file, from }) {
+export async function addNotes(site, key, { heading, file, from, section = 'working' }) {
   let body;
   if (from !== undefined) {
     if (from === key) fail(`${key} can't fold its own notes into itself; pass --from <the other task>`);
@@ -703,13 +743,13 @@ export async function addNotes(site, key, { heading, file, from }) {
     body = await refuseCardNotes(site, file, '--file', (card) => (card.key === key ? `${DRAFT_HINT}, holding only the new section` : `${DRAFT_HINT}, or fold that task's notes in with item notes ${key} --from ${card.key}`));
   }
   if (!body.trim()) fail(`${from ?? file} is empty`);
-  const name = await appendNotes(site, key, heading, body);
-  await passNews(site, key, { from: 'notes', text: `the section "${heading}"; read it in ${path.resolve((await loadItem(site, key)).source.dir, name)}` });
+  const name = await appendNotes(site, key, heading, body, { section });
+  await passNews(site, key, { from: 'notes', text: `${section === 'triage' ? 'an addition to Orchestrator triage' : `the section "${heading}"`}; read it in ${path.resolve((await loadItem(site, key)).source.dir, name)}` });
   const lines = await resolveAnswered(site, key, "Recorded in the task's notes");
   // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: notes are written while
   // investigating, so a task the section names that isn't linked yet becomes Related rather than a refusal.
   const linked = await linkedWith(site, key);
-  const unlinked = (await namedTasks(site, `${heading}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
+  const unlinked = (await namedTasks(site, `${heading ?? ''}\n${body}`)).filter((n) => n.key !== key && !linked.has(n.key)).map((n) => n.key);
   if (unlinked.length) await setItem(site, key, { relate: unlinked.join(',') });
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
@@ -967,7 +1007,7 @@ export async function writeBrief(site, key, { kind, file, final }) {
   const body = (await refuseCardNotes(site, file, '--file', () => `${DRAFT_HINT}, holding only the brief`)).trim();
   if (!body) fail(`${file} is empty`);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
-  const heading = `Brief for ${kind} round ${(notes.match(new RegExp(`^## Brief for ${kind} round \\d+`, 'gm')) || []).length + 1}`;
+  const heading = `Brief for ${kind} round ${(notes.match(new RegExp(`^#{2,3} Brief for ${kind} round \\d+`, 'gm')) || []).length + 1}`;
   await appendNotes(site, key, heading, body);
   const { source, itemFile, item: briefed } = await loadItem(site, key);
   const at = new Date().toISOString();
