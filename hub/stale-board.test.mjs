@@ -88,11 +88,7 @@ test('a board server whose code changed on disk waits while a land is landing, i
   const gone = await fetch(`${hub.base}/nowhere/api/board`);
   assert.deepEqual([gone.status, gone.headers.get('x-kickflip-down')], [404, 'removed']);
 
-  // It starts again a second after it exited, the first step of its backoff.
-  clock.ms += 999;
-  await hub.reconcile();
-  assert.equal(hub.lines.filter((l) => l.startsWith('started shop')).length, 1);
-  clock.ms += 1;
+  // A stop the hub chose has no backoff: it starts again on the reconcile after its exit, with no clock advance.
   await hub.reconcile();
   assert.equal(hub.lines.filter((l) => l.startsWith('started shop')).length, 2);
   signal.release();

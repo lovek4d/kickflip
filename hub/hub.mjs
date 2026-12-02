@@ -582,11 +582,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try { fs.unlinkSync(pidFile(route)); } catch {}
       const ranLong = clock() - p.since > 60_000;
       if (ranLong) p.restarts = 0;
-      Object.assign(p, { child: null, state: p.stopping ? 'stopped' : 'crashed', exitCode: code ?? sig, nextStart: clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
+      Object.assign(p, { child: null, state: p.stopping ? 'stopped' : 'crashed', exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
       p.stopping = false;
       log(`${route} exited (${code ?? sig})`);
       // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
-      // The reconcile rides the 15 s clock; a child's exit has it start the server again once that and its backoff are over.
+      // The reconcile rides the 15 s clock; a child's exit has it start the server again once that and its backoff are over; a stop the hub chose has no backoff.
       p.draining = groupExit(child.pid, site.port).then(() => {
         p.draining = null;
         if (ticks && !shuttingDown) setTimeout(reconcileLogged, Math.max(0, p.nextStart - clock())).unref(); // poll: none, one reconcile per exit
@@ -660,7 +660,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         log(`${route} entry changed; restarting it`);
         stop(route);
         p.restarts = 0;
-        p.nextStart = clock() + 1500;
         continue;
       }
       // docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md
@@ -743,7 +742,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     log(`${route} hasn't answered for a minute; restarting it`);
     logRestart({ board: route, what: 'server', why: HUNG, outcome: 'restarted' }, { now: new Date(clock()) });
     stop(route);
-    Object.assign(p, { restarts: 0, nextStart: clock() + 1500 });
+    p.restarts = 0;
     p.hung.restartedAt = clock();
   }
   // The hub restarts itself for new code once it is whole on disk (self-restart.mjs), and a board server whose code
@@ -753,7 +752,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // Stops route's server for its new code; the reconcile starts it again, its page reading restarting · its code changed.
   function restartForCode(route) {
     stop(route);
-    Object.assign(procs.get(route), { restarts: 0, nextStart: clock() + 1500, why: 'code' });
+    Object.assign(procs.get(route), { restarts: 0, why: 'code' });
   }
   const selfRestart = restarter({ root: cloneRoot(), files: hubCode().files, restart: restartSelf, idle: async () => codeRestartHeld(), log });
   const reconcileLogged = () => reconcile().catch((e) => log('reconcile failed:', e.message));
