@@ -1174,120 +1174,128 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         // Any kind, a bare Implement's staged line and an answer set's events included
         // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
         const sendId = body.sendId ? String(body.sendId) : null;
-        const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
-        if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
-        // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
-        // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
-        const plan = TAP_KINDS.has(kind) ? tapPlan((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
-        if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
-        delete body.version;
-        if (kind === 'card-hold' && body.hold && body.for !== undefined) {
-          const end = durationEnd(now(), body.for);
-          if (!end) return json(res, 400, { error: 'That block ends in the past or more than 30 days on. Pick another time.' });
-          delete body.for;
-          if (end !== FOREVER) body.until = end.toISOString();
-        }
-        // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md: a Run or Decline only of the
-        // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once.
-        if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) {
-          const key = String(body.key || '');
-          const id = String(body.id || '');
-          let read, cwd;
-          try {
-            read = await readScriptOffer(here, key, id);
-            if (kind === SCRIPT_EVENTS.run) cwd = builderRepo(here).repo;
-          } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-          if (read.state !== 'waiting' || scriptTaps.has(id)) return json(res, 400, { error: `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${kind === SCRIPT_EVENTS.run ? 'Run' : 'Decline'}.` });
-          if (kind === SCRIPT_EVENTS.run && body.sha !== read.offer.sha) return json(res, 409, { error: 'This script changed since the page drew it. Read it again before you run it.' });
-          if (kind === SCRIPT_EVENTS.run && scriptSha(read.offer.body) !== read.offer.sha) return json(res, 409, { error: 'This script\'s stored text no longer matches the text that was offered. It is not run.' });
-          scriptTaps.add(id);
-          try {
-            const eventId = await appendEvent(kind, { key, id, ...(kind === SCRIPT_EVENTS.run ? { sha: read.offer.sha } : {}), ...(sendId ? { sendId } : {}) });
-            await appendCommand(here, key, { who: 'love', command: kind === SCRIPT_EVENTS.run ? 'script-ran' : 'script-declined', sendId });
-            if (kind === SCRIPT_EVENTS.run) runOfferedScript(key, id, cwd, read.offer.body);
-            return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
-          } finally { scriptTaps.delete(id); }
-        }
-        // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
-        // recorded in the last 30 seconds answers as recorded, and writes nothing. A message with a sendId is a
-        // distinct send of the page's, which its sendId already guards, so it is not compared.
-        if (kind === 'item-message' || kind === 'ask') {
-          const text = String(body.text || '');
-          const repeat = text.trim() && !body.sendId && (await readLog(events)).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
-            && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
-          if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
-        }
-        if (plan) return json(res, 200, { id: await applyTap(plan, kind, body, sendId), board: await answerBoard(req, since) });
-        if (kind === 'owner-answer') {
-          const refused = await handedOver(here, [body]);
-          if (refused) return json(res, 400, { error: refused });
-          return json(res, 200, { id: (await recordAnswers([body]))[0] ?? null, board: await answerBoard(req, since) });
-        }
-        if (kind === 'owner-answers') {
-          const refused = await answersRefused(body.answers) || (await handedOver(here, body.answers));
-          if (refused) return json(res, 400, { error: refused });
-          return json(res, 200, { ids: await recordAnswers(body.answers), board: await answerBoard(req, since) });
-        }
-        // A Save's removes and adds are both written here, and recorded as reviewers-removed and reviewers-added, which the
-        // session takes no action on (docs/adr/2026-11-05-2100-the-server-adds-reviewers-from-fetched-lists.md).
-        if (kind === 'reviewers') {
-          const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : null);
-          const add = list(body.add), remove = list(body.remove);
-          const text = (v) => typeof v === 'string' && v.trim();
-          if (!add || !remove || (!add.length && !remove.length)) return json(res, 400, { error: 'Send the people to add and the names to remove, each as a list.' });
-          if (!remove.every(text) || !add.every((a) => text(a?.name) && text(a.slack_user) && text(a.github))) return json(res, 400, { error: 'Each person to add needs a name, a Slack member and a GitHub login.' });
-          try {
-            if (remove.length) await removeReviewers(here, remove.map((n) => n.trim()));
-            if (add.length) await addReviewers(here, await withDMs(add));
-          } catch (e) {
-            if (e instanceof BoardError || e instanceof SlackError) return json(res, 400, { error: e.message });
-            throw e;
+        // A second copy of a send arriving while the first is being recorded waits for it, then reads as recorded
+        // (docs/adr/2026-12-02-0700-one-send-applies-once-even-when-two-copies-arrive-together.md).
+        const heldId = sendId ?? body.answers?.[0]?.sendId;
+        while (heldId && sendsInFlight.has(heldId)) await sendsInFlight.get(heldId);
+        let release;
+        if (heldId) sendsInFlight.set(heldId, new Promise((r) => { release = () => { sendsInFlight.delete(heldId); r(); }; }));
+        try {
+          const recorded = await recordedSend(sendId ?? body.answers?.[0]?.sendId, String(body.key || ''));
+          if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
+          // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
+          // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
+          const plan = TAP_KINDS.has(kind) ? tapPlan((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
+          if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
+          delete body.version;
+          if (kind === 'card-hold' && body.hold && body.for !== undefined) {
+            const end = durationEnd(now(), body.for);
+            if (!end) return json(res, 400, { error: 'That block ends in the past or more than 30 days on. Pick another time.' });
+            delete body.for;
+            if (end !== FOREVER) body.until = end.toISOString();
           }
-          const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add: add.map((a) => a.name) }]] : [])]);
-          return json(res, 200, { id: ids.at(-1), board: await answerBoard(req, since) });
-        }
-        if (kind === 'reask-request') {
-          const refused = await reaskRefused(String(body.question || ''));
-          if (refused) return json(res, 400, { error: refused });
-        }
-        if (kind === 'review-answer') {
-          try {
-            if (!['post', 'skip'].includes(body.answer)) throw new BoardError(`a review answer is post or skip, not "${body.answer}"`);
-            await heldReview(here, Number(body.pr));
-          } catch (e) {
-            if (e instanceof BoardError) return json(res, 400, { error: e.message });
-            throw e;
+          // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md: a Run or Decline only of the
+          // card's waiting offer, a Run only of the text the page drew (its sha); a Run starts the script once.
+          if (kind === SCRIPT_EVENTS.run || kind === SCRIPT_EVENTS.decline) {
+            const key = String(body.key || '');
+            const id = String(body.id || '');
+            let read, cwd;
+            try {
+              read = await readScriptOffer(here, key, id);
+              if (kind === SCRIPT_EVENTS.run) cwd = builderRepo(here).repo;
+            } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+            if (read.state !== 'waiting' || scriptTaps.has(id)) return json(res, 400, { error: `That script is ${scriptTaps.has(id) ? 'running' : read.state}, so it takes no ${kind === SCRIPT_EVENTS.run ? 'Run' : 'Decline'}.` });
+            if (kind === SCRIPT_EVENTS.run && body.sha !== read.offer.sha) return json(res, 409, { error: 'This script changed since the page drew it. Read it again before you run it.' });
+            if (kind === SCRIPT_EVENTS.run && scriptSha(read.offer.body) !== read.offer.sha) return json(res, 409, { error: 'This script\'s stored text no longer matches the text that was offered. It is not run.' });
+            scriptTaps.add(id);
+            try {
+              const eventId = await appendEvent(kind, { key, id, ...(kind === SCRIPT_EVENTS.run ? { sha: read.offer.sha } : {}), ...(sendId ? { sendId } : {}) });
+              await appendCommand(here, key, { who: 'love', command: kind === SCRIPT_EVENTS.run ? 'script-ran' : 'script-declined', sendId });
+              if (kind === SCRIPT_EVENTS.run) runOfferedScript(key, id, cwd, read.offer.body);
+              return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
+            } finally { scriptTaps.delete(id); }
           }
-        }
-        // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md: a Delete once its task's build has
-        // started records nothing, and the page reads not deleted.
-        if (kind === 'ask-withdrawn') {
-          const refused = await withdrawRefused(here, String(body.id || ''));
-          if (refused) return json(res, 400, { error: refused });
-        }
-        // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a new task's card is filed
-        // before its event is written, so the watcher's line names the card. An ask from the page is stored under its
-        // send id, so one id runs from the tap to the card's from_ask, and a Delete names it before the board answers.
-        const preset = kind === 'ask' ? (sendId && /^[\w.-]{1,64}$/.test(sendId) ? sendId : eventId(now())) : undefined;
-        const filed = preset ? await fileAsk(here, preset, { id: preset, ts: now().toISOString(), kind, data: body }) : null;
-        // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: a new task sent with a request (its
-        // Prototype, Grill or Visual) owes that kind's brief on its card, with the task's text and files, as the tap on a card does.
-        if (filed && BRIEF_KINDS.includes(body.request)) {
-          await planAgain(here, filed, body.request, { ...(body.text ? { text: String(body.text) } : {}), ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}) });
-        }
-        const id = (await appendEvents([[kind, body, preset]]))[0];
-        if (kind === 'ask-edited') await retitleAskCard(here, String(body.id || ''));
-        // A deleted ask's New card goes with it.
-        if (kind === 'ask-withdrawn') await dropAskCard(here, String(body.id || ''));
-        if (kind === 'ask-withdrawn') await setHidden(here, String(body.id || ''), true);
-        // The owner's Post it or Skip on a held review is applied here, without waking the orchestrator; a failure
-        // leaves a review-failed event, a red line on the review's card and a wait.
-        if (kind === 'review-answer') {
-          try { await applyReviewAnswer(here, Number(body.pr), body.answer); }
-          catch (e) { await appendEvent('review-failed', { pr: Number(body.pr), answer: body.answer, error: e.message }); }
-        }
-        // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
-        return json(res, 200, { id, board: await answerBoard(req, since) });
+          // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
+          // recorded in the last 30 seconds answers as recorded, and writes nothing. A message with a sendId is a
+          // distinct send of the page's, which its sendId already guards, so it is not compared.
+          if (kind === 'item-message' || kind === 'ask') {
+            const text = String(body.text || '');
+            const repeat = text.trim() && !body.sendId && (await readLog(events)).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
+              && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
+            if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
+          }
+          if (plan) return json(res, 200, { id: await applyTap(plan, kind, body, sendId), board: await answerBoard(req, since) });
+          if (kind === 'owner-answer') {
+            const refused = await handedOver(here, [body]);
+            if (refused) return json(res, 400, { error: refused });
+            return json(res, 200, { id: (await recordAnswers([body]))[0] ?? null, board: await answerBoard(req, since) });
+          }
+          if (kind === 'owner-answers') {
+            const refused = await answersRefused(body.answers) || (await handedOver(here, body.answers));
+            if (refused) return json(res, 400, { error: refused });
+            return json(res, 200, { ids: await recordAnswers(body.answers), board: await answerBoard(req, since) });
+          }
+          // A Save's removes and adds are both written here, and recorded as reviewers-removed and reviewers-added, which the
+          // session takes no action on (docs/adr/2026-11-05-2100-the-server-adds-reviewers-from-fetched-lists.md).
+          if (kind === 'reviewers') {
+            const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : null);
+            const add = list(body.add), remove = list(body.remove);
+            const text = (v) => typeof v === 'string' && v.trim();
+            if (!add || !remove || (!add.length && !remove.length)) return json(res, 400, { error: 'Send the people to add and the names to remove, each as a list.' });
+            if (!remove.every(text) || !add.every((a) => text(a?.name) && text(a.slack_user) && text(a.github))) return json(res, 400, { error: 'Each person to add needs a name, a Slack member and a GitHub login.' });
+            try {
+              if (remove.length) await removeReviewers(here, remove.map((n) => n.trim()));
+              if (add.length) await addReviewers(here, await withDMs(add));
+            } catch (e) {
+              if (e instanceof BoardError || e instanceof SlackError) return json(res, 400, { error: e.message });
+              throw e;
+            }
+            const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add: add.map((a) => a.name) }]] : [])]);
+            return json(res, 200, { id: ids.at(-1), board: await answerBoard(req, since) });
+          }
+          if (kind === 'reask-request') {
+            const refused = await reaskRefused(String(body.question || ''));
+            if (refused) return json(res, 400, { error: refused });
+          }
+          if (kind === 'review-answer') {
+            try {
+              if (!['post', 'skip'].includes(body.answer)) throw new BoardError(`a review answer is post or skip, not "${body.answer}"`);
+              await heldReview(here, Number(body.pr));
+            } catch (e) {
+              if (e instanceof BoardError) return json(res, 400, { error: e.message });
+              throw e;
+            }
+          }
+          // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md: a Delete once its task's build has
+          // started records nothing, and the page reads not deleted.
+          if (kind === 'ask-withdrawn') {
+            const refused = await withdrawRefused(here, String(body.id || ''));
+            if (refused) return json(res, 400, { error: refused });
+          }
+          // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a new task's card is filed
+          // before its event is written, so the watcher's line names the card. An ask from the page is stored under its
+          // send id, so one id runs from the tap to the card's from_ask, and a Delete names it before the board answers.
+          const preset = kind === 'ask' ? (sendId && /^[\w.-]{1,64}$/.test(sendId) ? sendId : eventId(now())) : undefined;
+          const filed = preset ? await fileAsk(here, preset, { id: preset, ts: now().toISOString(), kind, data: body }) : null;
+          // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md: a new task sent with a request (its
+          // Prototype, Grill or Visual) owes that kind's brief on its card, with the task's text and files, as the tap on a card does.
+          if (filed && BRIEF_KINDS.includes(body.request)) {
+            await planAgain(here, filed, body.request, { ...(body.text ? { text: String(body.text) } : {}), ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}) });
+          }
+          const id = (await appendEvents([[kind, body, preset]]))[0];
+          if (kind === 'ask-edited') await retitleAskCard(here, String(body.id || ''));
+          // A deleted ask's New card goes with it.
+          if (kind === 'ask-withdrawn') await dropAskCard(here, String(body.id || ''));
+          if (kind === 'ask-withdrawn') await setHidden(here, String(body.id || ''), true);
+          // The owner's Post it or Skip on a held review is applied here, without waking the orchestrator; a failure
+          // leaves a review-failed event, a red line on the review's card and a wait.
+          if (kind === 'review-answer') {
+            try { await applyReviewAnswer(here, Number(body.pr), body.answer); }
+            catch (e) { await appendEvent('review-failed', { pr: Number(body.pr), answer: body.answer, error: e.message }); }
+          }
+          // docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md
+          return json(res, 200, { id, board: await answerBoard(req, since) });
+        } finally { release?.(); }
       }
       if (p === '/api/rules' && req.method === 'GET') return json(res, 200, { board: await readBoardRules(here), hub: readHubRules() });
       if (p === '/api/rules' && req.method === 'POST') {
@@ -1683,6 +1691,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   // The script offers whose Run or Decline is being recorded, so two taps at once record one.
   const scriptTaps = new Set();
+  // The send ids being recorded now, each a promise that settles once its send is written.
+  const sendsInFlight = new Map();
   // Starts card key's offered script id, whose checked text is body, in cwd (startScript), a runner that couldn't start going in the audit log.
   function runOfferedScript(key, id, cwd, body) {
     startScript(here, key, id, cwd, body).on('error', (e) => logCall({ call: 'script-run', key, result: 'failed', reason: e.message, inputs: { id } }));

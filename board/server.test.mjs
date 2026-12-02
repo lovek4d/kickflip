@@ -852,6 +852,29 @@ test("a thread message sent again with the same send id records once: the resend
   assert.equal(log().length, 2);
 });
 
+// docs/adr/2026-12-02-0700-one-send-applies-once-even-when-two-copies-arrive-together.md
+test("two copies of one send arriving together record once, whatever the kind: a message, a New task and a set of answers", async () => {
+  await putWave(JSON.stringify({ items: [{ id: 'SID3', title: 'Doubled' }] }));
+  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const events = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const ownerFile = path.join(site, 'data', 'owner.json');
+  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'dblq', topic: 'item:t/SID3', question: 'which?', options: [{ id: 'A', label: 'This' }] }] }));
+  const bodies = [
+    { kind: 'item-message', key: 't/SID3', text: 'Twice at once', sendId: 'dbl-msg' },
+    { kind: 'ask', text: 'A doubled new task', sendId: 'dbl-ask' },
+    { kind: 'owner-answers', answers: [{ id: 'dblq', question: 'which?', choice: 'A', label: 'A. This', note: '', sendId: 'dbl-answers' }] },
+  ];
+  try {
+    for (const body of bodies) {
+      const sid = body.sendId ?? body.answers[0].sendId;
+      const [a, b] = await Promise.all([post(body), post(body)]);
+      assert.equal(a.error, undefined, body.kind);
+      assert.equal(b.error, undefined, body.kind);
+      assert.equal(events().filter((e) => e.data.sendId === sid).length, 1, body.kind);
+    }
+  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); await heard(ownerFile); }
+});
+
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
 test("a reply-box tap sent again with the same send id records once, whatever its kind: a request and a Hold answer with the first event's id", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID2', title: 'Tapped' }] }));
