@@ -5571,7 +5571,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
     return { counts, ui: b.page.win.BoardUI };
   };
   const shown = await mounted(built.items);
-  const without = await mounted(built.items.map((i) => ({ ...i, questions: undefined })));
+  const without = await mounted(built.items.map((i) => ({ ...i, questions: undefined, action: i.action?.kind === ACTION_KIND.questions ? null : i.action })));
   for (const i of built.items) {
     const [controls, orange] = shown.counts[i.key];
     assert.deepEqual([controls - without.counts[i.key][0], orange], [i.questions && !(i.lane === 'todo' && i.kind === 'work') ? 1 : 0, i.action ? 1 : 0], `${i.key}: ${i.action?.kind}`);

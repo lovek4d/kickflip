@@ -745,16 +745,19 @@ test("a thread's visual line is a plain link to its card page, so the shell open
 test('Action needed shows only while the card waits on the owner, as orange words that link to what they act on', () => {
   assert.equal(ui.actionWords({ questions: { open: 2, first: 'q1' }, action: null }), '');
   const pick = ui.actionWords({ action: { kind: 'pick', url: 'https://mac.ts.net/r/prototype-x.html?q=q1', label: 'Prototypes ready: pick a take' } });
-  assert.match(pick, /^<a class="card-action card-open-items" href="https:\/\/mac\.ts\.net\/r\/prototype-x\.html\?q=q1"[^>]*>Open items<\/a>$/);
+  assert.match(pick, /^<a class="card-action card-open-items" href="https:\/\/mac\.ts\.net\/r\/prototype-x\.html\?q=q1"[^>]*>1 open item<\/a>$/);
   assert.doesNotMatch(pick, /target=|chip/);
   assert.match(ui.actionWords({ action: { kind: 'ready', url: 'https://github.com/o/r/pull/7', label: 'Tap Ready on GitHub' } }), /href="https:\/\/github\.com\/o\/r\/pull\/7"[^>]*target="_blank"/);
 });
 
-test('a card waiting on your answers reads Open items, and every other kind reads Action needed', () => {
-  const word = (kind) => ui.actionWords({ action: { kind, url: '#u', label: 'L' } }).replace(/<[^>]*>/g, '');
-  for (const kind of ['pick', 'questions']) assert.equal(word(kind), 'Open items');
+test('a card waiting on your answers reads N open items, and every other kind reads Action needed', () => {
+  const word = (kind) => ui.actionWords({ questions: { open: 1 }, action: { kind, url: '#u', label: 'L' } }).replace(/<[^>]*>/g, '');
+  for (const kind of ['pick', 'questions']) assert.equal(word(kind), '1 open item');
+  const asking = (questions) => ui.actionWords({ questions, action: { kind: 'questions', url: '#u', label: 'L' } }).replace(/<[^>]*>/g, '');
+  assert.equal(asking({ open: 3, answered: 0, replied: 0, state: 'open' }), '3 open items');
+  assert.equal(asking({ open: 1, answered: 1, replied: 0, state: 'open' }), '1 open item');
   for (const kind of ['implement', 'close', 'merge', 'ready', 'steps', 'stalled']) assert.equal(word(kind), 'Action needed');
-  assert.match(ui.actionWords({ action: { kind: 'questions', url: '#u', label: 'L' } }), /aria-label="Open items: L"/);
+  assert.match(ui.actionWords({ questions: { open: 1 }, action: { kind: 'questions', url: '#u', label: 'L' } }), /aria-label="1 open item: L"/);
   assert.match(ui.actionWords({ action: { kind: 'merge', url: '#u', label: 'L' } }), /aria-label="Action needed: L"/);
 });
 
@@ -1719,7 +1722,7 @@ test('every In Progress card shows its four phase bars: empty before a phase, fi
   const sortAt = '2020-01-01T10:00:00.000Z';
   const card = { ...workCard, lane: 'progress', sortAt, builder: null, next: null };
   const building = { progress: 'Building · the limiter', words: 'Building · the limiter', phase: 'building', at: null };
-  const questions = { kind: 'questions', url: 'questions.html#q1', label: 'Answer 2 questions' };
+  const questions = { questions: { open: 2, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 2 questions' } };
   const strip = (it) => {
     const m = workLines(it).match(/<span class="phase-bars( dim)?" role="img" aria-label="([^"]*)" title="\2">((?:<i class="\w*"><\/i>){4})<\/span>/);
     return m && { dim: Boolean(m[1]), label: m[2], bars: [...m[3].matchAll(/class="(\w*)"/g)].map((b) => b[1] || '-').join(' ') };
@@ -1731,8 +1734,8 @@ test('every In Progress card shows its four phase bars: empty before a phase, fi
     [{ builder: { ...building, phase: 'landing' } }, { dim: false, label: 'Landing, step 4 of 4', bars: 'done done done now' }],
     [{ builder: { ...building, stale: true } }, { dim: false, label: 'Building, step 2 of 4', bars: 'done now - -' }],
     [{ waitsOn: 'checking' }, { dim: false, label: 'Orchestrator review, step 3 of 4', bars: 'done done now -' }],
-    [{ builder: building, action: questions }, { dim: true, label: 'Building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
-    [{ reachedPhase: 'building', action: questions }, { dim: true, label: 'Stopped at building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
+    [{ builder: building, ...questions }, { dim: true, label: 'Building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
+    [{ reachedPhase: 'building', ...questions }, { dim: true, label: 'Stopped at building, step 2 of 4, waiting on your answers', bars: 'done done - -' }],
     [{ reopened: true, reachedPhase: 'building' }, { dim: true, label: 'Reopened, all 4 steps done', bars: 'done done done done' }],
     [{ reachedPhase: 'landing', next: 'Fix the failing CI' }, { dim: true, label: 'Stopped at landing, step 4 of 4', bars: 'done done done done' }],
     [{}, { dim: true, label: 'No step yet', bars: '- - - -' }],
@@ -2005,9 +2008,9 @@ test('a work card reads its title, then its next step or builder, its chips, and
   const internal = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], linear: [], next: null };
   assert.deepEqual(lines(workLines(internal)), ['INT-3 Five']);
   assert.deepEqual(lines(workLines({ ...workCard, questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
-    ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', 'Open items']);
+    ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', '1 open item']);
   assert.deepEqual(lines(workLines({ ...workCard, questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } }, { unread: 3 })),
-    ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', 'Open items · 3 new messages']);
+    ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', '1 open item · 3 new messages']);
   const blocked = { ...internal, lane: 'todo', deps: ['S1', 'S2'], blockedBy: [{ key: 'site/S2', ref: 'INT-2' }] };
   assert.deepEqual(lines(workLines(blocked)), ['INT-3 Five', 'blocked by INT-2']);
   assert.match(workLines(blocked), /<div class="line6 sub card-time"><a class="card-blocked" href="#selectedCard=site%2FS2">blocked by INT-2<\/a><\/div>/);
@@ -2022,14 +2025,14 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.match(workLines({ ...until, blockedBy: blocked.blockedBy }), />blocked by INT-2<\/a><span class="card-blocked"> and until the CI run on main is green, the suite is red &lt;now&gt;<\/span><\/div>/);
   // docs/adr/2026-11-05-0802-todo-has-no-queue.md: a bumped blocked card waits for the pull; blocked by the owner too, it reads both (below).
   assert.match(workLines({ ...blocked, bumpedAt: '2026-11-05T10:00:00.000Z' }), /<a class="card-blocked" href="#selectedCard=site%2FS2">blocked by INT-2<\/a>/);
-  assert.deepEqual(lines(workLines({ ...blocked, blockedBy: [], next: 'Answer 1 question', action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
-    ['INT-3 Five', 'Next: Answer 1 question', 'Open items']);
+  assert.deepEqual(lines(workLines({ ...blocked, blockedBy: [], next: 'Answer 1 question', questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
+    ['INT-3 Five', 'Next: Answer 1 question', '1 open item']);
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md: no bumped badge; the card's "…" fills orange while
   // bumped (docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
   const sortAt = ago(2);
   const waiting = { ...workCard, lane: 'todo', deps: ['S2'], blockedBy: [{ key: 'site/S2', ref: 'INT-2' }], bumpable: true, bumpedAt: ago(1), ownerBlock: { until: null }, sortAt,
-    action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } };
-  assert.deepEqual(lines(workLines(waiting, { unread: 1 })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', `${ui.cardTime(sortAt)} · blocked · blocked by INT-2`, 'Open items · 1 new message']);
+    questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } };
+  assert.deepEqual(lines(workLines(waiting, { unread: 1 })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', `${ui.cardTime(sortAt)} · blocked · blocked by INT-2`, '1 open item · 1 new message']);
   assert.match(workLines(waiting), /<button type="button" class="ghost icon card-more bumped" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="Bumped · More">/);
   assert.doesNotMatch(workLines(waiting), /disabled|data-confirm="bump"|data-card-bump/);
   assert.match(workLines({ ...waiting, bumpedAt: null }), /<button type="button" class="ghost icon card-more" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">/);
@@ -3100,7 +3103,7 @@ test("a card's top right holds one bare glyph that follows the card's action: Im
   const slot = (it) => (workLines(it).match(/<div class="ask-actions">(<button[^]*?<\/button>)?<button type="button" class="ghost icon card-more"/) || [])[1] || '';
   const step = 'Add the npm trusted publisher';
   const done = { ...workCard, lane: 'review', action: { kind: 'close', url: '#', label: step, step }, bumpable: false };
-  const withAction = (kind) => ({ ...workCard, lane: 'todo', action: { kind, url: '#', label: kind } });
+  const withAction = (kind) => ({ ...workCard, lane: 'todo', questions: { open: 1, first: 'q1' }, action: { kind, url: '#', label: kind } });
   assert.match(slot(done), /class="ghost icon owner-done" data-confirm="finish"/);
   // Each action kind maps to its glyph or to none, as the card's action flag does.
   const glyphOf = { implement: 'implement', close: 'finish' };

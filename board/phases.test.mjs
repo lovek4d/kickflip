@@ -211,9 +211,9 @@ test('a stale review reads one stale; a blocked ready card shows ready, then its
 });
 
 test('Open items carries the info tone, Action needed the notice tone', async () => {
-  const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
-  assert.deepEqual(actionOf('questions'), ['card-action card-open-items', 'Open items']);
-  assert.deepEqual(actionOf('pick'), ['card-action card-open-items', 'Open items']);
+  const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
+  assert.deepEqual(actionOf('questions'), ['card-action card-open-items', '1 open item']);
+  assert.deepEqual(actionOf('pick'), ['card-action card-open-items', '1 open item']);
   assert.deepEqual(actionOf('implement'), ['card-action', 'Action needed']);
 });
 

@@ -218,15 +218,15 @@
     });
     return [...mine, ...others].join('');
   }
-  const pendingQuestions = (it) => (it.questions && it.questions.state !== 'resolved' ? it.questions.open + it.questions.answered + it.questions.replied : 0);
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
-  // Open items on a card asking questions, else Action needed: last of the time line's orange words, linking to what the owner acts on
+  // "N open items" on a card asking questions, else Action needed: last of the time line's orange words, linking to what the owner acts on
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md).
   function actionWords(it) {
     if (!it.action) return '';
     const external = it.action.kind === ACTION_KIND.ready ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
     const open = it.action.kind === ACTION_KIND.pick || it.action.kind === ACTION_KIND.questions;
-    const word = open ? 'Open items' : 'Action needed';
+    const count = it.action.kind === ACTION_KIND.questions ? it.questions.open : 1;
+    const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
     return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
   }
   // The server's blocked entry (domain.mjs footerOf): each unfinished dep linking to its card after the lead
@@ -797,5 +797,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, pendingQuestions, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, tagRows, tagRow, tagPicker, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, tagRows, tagRow, tagPicker, relatedRow, linkHits });
 })();
