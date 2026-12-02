@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { runInstall, installLinks, installClaudeSettings, removeRetiredState, uninstallStatusLine, storedPath, nodeBin, WATCHER_STOP } from './install.mjs';
 import { tailnetUrl } from '../shared/tailnet.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -430,6 +430,27 @@ test('the uninstall command removes the owned status-line link and preserves ski
   assert.equal(fs.existsSync(statusline()), false);
   assert.ok(skillLinks().every((link) => fs.existsSync(link)));
   assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
+});
+
+test('uninstall ends the caffeinate Keep awake left running and drops its saved pid', async (t) => {
+  // bash -s waits on its stdin, and ps lists it as caffeinate -s.
+  const child = spawn('/bin/bash', ['-s'], { argv0: 'caffeinate', stdio: ['pipe', 'ignore', 'ignore'] });
+  t.after(() => child.kill('SIGKILL'));
+  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve(signal)));
+  const saved = path.join(home, '.claude', 'kickflip', 'caffeinate.pid');
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  fs.writeFileSync(saved, String(child.pid));
+  // Only ps is on the PATH: no launchctl or systemctl.
+  const bin = path.join(home, 'ps-bin');
+  fs.mkdirSync(bin);
+  fs.symlinkSync('/bin/ps', path.join(bin, 'ps'));
+  const result = spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'uninstall'], {
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: bin, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, new RegExp(`stopping caffeinate \\(pid ${child.pid}\\)`));
+  assert.equal(await exited, 'SIGTERM');
+  assert.equal(fs.existsSync(saved), false);
 });
 
 test('uninstall unmaps / only on the recorded daemon, and leaves it mapped with the fault when another daemon answers', () => {

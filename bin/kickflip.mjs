@@ -155,7 +155,7 @@
 //               npm package (--base installs as before); with gh signed out it says so and installs base, recording nothing. The choice is saved as
 //               `install` in settings.json and doctor shows it. --base on a fork unlinks it, installs the npm package globally and
 //               runs init --base from it (the checkout and board stay); --fork on a base host reuses them.
-//               uninstall stops the hub and removes its service, kickflip's status-line link and, while the tailnet is on,
+//               uninstall stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
 //               Claude settings and skill links are kept
 //   kickflip update [--no-restart]
@@ -238,6 +238,7 @@ import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, switchToBase, dropForkLink } from './fork.mjs';
+import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
@@ -1108,6 +1109,7 @@ const commands = {
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
     const service = hubService();
     service.remove();
+    caffeinate({ log: out }).end();
     // Off leaves Tailscale alone; on unmaps through the recorded daemon only (../shared/tailnet.mjs unmapHub).
     const unmapped = tailnetOn() ? await unmapHub({ tailscale: tailscaleDaemon() }) : '';
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);

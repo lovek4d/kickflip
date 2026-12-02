@@ -234,7 +234,7 @@
 // answer, each logged to auto-restarts.jsonl
 // (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md).
 // Every 15 seconds it drops the pending prompts whose hook has gone (prompts.mjs expired).
-// It runs caffeinate -s while Keep awake is on, and starts it again as it starts (awake.mjs).
+// It runs caffeinate -s while Keep awake is on; a hub that stops leaves it running and the next one takes it over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
 // It reads the Mac and keeps machine-state.json, with a load sample a minute for the last hour, which holds every board's new work while the Mac is busy
 // (shared/machine-gate.mjs; docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
@@ -245,7 +245,7 @@
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
 // State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json, wake-state.json,
-// deaf-state.json, link-faults.json, repo-fetch.json, hub-code.json, resume-state.json, auto-restarts.jsonl, prompts.json, secrets.json,
+// deaf-state.json, link-faults.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts.jsonl, prompts.json, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
@@ -1031,7 +1031,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     closing ||= (async () => {
       shuttingDown = true;
       for (const t of timers) clearInterval(t);
-      awake.stop();
       log('hub stopping; stopping sites');
       for (const p of procs.values()) if (p.child) p.stopping = true;
       const exits = [...children].map((c) => new Promise((resolve) => {
