@@ -181,9 +181,9 @@ export async function gitAsync(cwd, ...args) {
   return { ok: r.ok, out: (r.stdout || '').trim(), err: (r.stderr || '').trim().split('\n')[0] };
 }
 
-// A closed card's worktree tree ({path, branch, repo}), removed with its branch when it holds no work its card's base
-// lacks: no commits that neither the base here nor origin's holds (landed counts them as landed, as a PR merged on
-// GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
+// A closed card's worktree tree ({path, branch, repo}), removed with its branch and tested ref (prepareLand) when it
+// holds no work its card's base lacks: no commits that neither the base here nor origin's holds (landed counts them as
+// landed, as a PR merged on GitHub has them) and no uncommitted changes. force removes it whatever it holds; --force takes the ignored files
 // (node_modules and the like) with it. Every git call and file check is async, so the hub's sweep never holds its
 // event loop. → a promise of null once it is gone, or why it was kept: "1 commit never landed and 2 changed files".
 export async function removeClosedWorktree(tree, { base, landed = false, force = false }) {
@@ -200,6 +200,7 @@ export async function removeClosedWorktree(tree, { base, landed = false, force =
   const removed = await gitAsync(repo, 'worktree', 'remove', '--force', dir);
   if (!removed.ok) return `git could not remove it (${removed.err})`;
   await gitAsync(repo, 'branch', '--quiet', '-D', branch);
+  await gitAsync(repo, 'update-ref', '-d', testedRef(branch));
   return null;
 }
 
@@ -570,8 +571,8 @@ function tapFailures(tap, dir) {
 // unless the repo has base checked out, naming it, or while the worktree has uncommitted changes or the branch adds
 // nothing; squashes it into one commit and rebases that onto base when base moved, refusing on a conflict with the
 // rebase undone; runs the repo's tests unless that commit passed them already (prepareLand); fast-forwards base
-// (landPrepared); pushes it when the caller asks (push); removes the worktree and branch. It restarts
-// nothing: the hub restarts what runs new code once idle
+// (landPrepared); pushes it when the caller asks (push). The worktree and branch go once its card is closed
+// (removeClosedWorktree). It restarts nothing: the hub restarts what runs new code once idle
 // (docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md).
 // One land at a time on the host: ~/.claude/kickflip/land.lock
 // {card, pid, at} names the card landing. A land that finds it held waits its turn across every process, in a file per
@@ -1068,18 +1069,20 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
   }, { slots, onWait: onTestWait, onTurn: onTestTurn, asked, ...queue });
 }
 
-// The land as one synchronous step, for a caller that holds the land lock already.
+// The land as one step with its cleanup, for a caller that holds the land lock already.
 export async function land(tree, { hold = false, ...opts } = {}) {
   const tested = await prepareLand(tree, opts);
   if (hold) return;
   if (!landPrepared(tree, tested, opts)) fail(`${tree.base} moved while ${tree.branch} was tested; land again`);
+  await removeClosedWorktree(tree, tree);
 }
 
 // Under the land lock: fast-forwards base to tested, the commit prepareLand tested, unless an earlier land did, takes its
-// release when it is one (release.mjs landRelease), runs push, which throws when base didn't reach origin and so keeps
-// the worktree and branch for the next land, then removes both. → {release, commit}, landRelease's release and the
-// commit it landed, or false, changing nothing, when base moved past tested or the branch moved.
-export function landPrepared({ path: dir, branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
+// release when it is one (release.mjs landRelease) and runs push, which throws when base didn't reach origin. The
+// worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
+// (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
+// and the commit it landed, or false, changing nothing, when base moved past tested or the branch moved.
+export function landPrepared({ branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
   onBase(repo, base);
   if (git(repo, 'rev-parse', branch).out !== tested) return false;
   if (!git(repo, 'merge-base', '--is-ancestor', tested, base).ok) {
@@ -1089,16 +1092,8 @@ export function landPrepared({ path: dir, branch, repo, base }, tested, { say = 
     say(`${base} fast-forwarded to ${short(repo, base)} in ${repo}`);
   }
 
-  const failed = [];
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.
   const release = landRelease(repo, tested);
   push();
-
-  const removed = git(repo, 'worktree', 'remove', dir);
-  if (removed.ok) say(`worktree removed: ${dir}`); else failed.push(`could not remove ${dir} (${removed.err})`);
-  const deleted = git(repo, 'branch', '--quiet', '-d', branch);
-  if (deleted.ok) say(`branch deleted: ${branch}`); else failed.push(`could not delete branch ${branch} (${deleted.err})`);
-  git(repo, 'update-ref', '-d', testedRef(branch));
-  if (failed.length) fail(`landed, but ${failed.join('; ')}`);
   return { release, commit: tested };
 }

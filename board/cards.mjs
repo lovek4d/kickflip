@@ -941,7 +941,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release, landedTree }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. Close it with --done --text "<what was done, or why it closes without landing>"`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1188,6 +1188,17 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (newTicket && item.ticket) fail(`${key} already has ticket ${item.ticket}`);
   const linking = ticket !== undefined || newTicket;
   if (linking) await assignTicket(site, itemFile, item, ticket, options, source.dir);
+  // The ticket stays open while the card waits on its owner step or its release, while another open card shares it, and
+  // when the card closed on a PR closed unmerged.
+  // The ticket is already closed when the card closed on its issue closing upstream.
+  const keepsTicket = done && (item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, key, item.ticket));
+  // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
+  // pulled task closed with no build behind it closes its issue as not planned.
+  const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
+  const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
+  // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
+  // still owes, so a process that dies before that move returns leaves it to the hub's poll.
+  if (done && target && ticketIn(await boardSource(site), item.ticket)) item.ticket_retry = target;
   await writeJSON(source.file, itemFile);
   // The card as the board draws it after this write, for what a block or its end does.
   const after = blockedNow !== null ? await shownCard(site, key) : null;
@@ -1220,20 +1231,6 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   }
   if (done && site) await declineWaitingScript(site, key);
   if (title !== undefined && site && item.lane === 'todo') await clearRefusal(site, key);
-  // The ticket stays open while the card waits on its owner step or its release, while another open card shares it, and
-  // when the card closed on a PR closed unmerged.
-  // The ticket is already closed when the card closed on its issue closing upstream.
-  const keepsTicket = done && (item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, key, item.ticket));
-  // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
-  // pulled task closed with no build behind it closes its issue as not planned.
-  const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
-  const target = keepsTicket ? null : ticketTarget({ start, done, handover, wontdo });
-  const moved = target && await moveTicket(await boardSource(site), item, target, { ...options, repo });
-  if (moved) {
-    const { line, lines } = await appendStatus(site, key, moved.kind, moved.inputs);
-    resolved.push(...lines, line.text);
-  }
-  if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   // A builder that forgot builder done would keep the card In Progress after it was handed back; a hand-back's records
   // close marked handed_back, and a handover or a close ends the hand-back.
   if (handover || done || handBack) {
@@ -1250,21 +1247,31 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     resolved.unshift(`unblocked: ${key}`);
   }
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
-  if (done && !wasFinished && site) {
-    for (const why of await removeCardWorktrees(site, key, source.dir, item, { landed: storedPRs(item).some((p) => p.merged_at) })) await appendStatus(site, key, 'worktree-kept', { why });
+  // landedTree is the worktree whose land this close is (finish.mjs), {path, branch, repo}.
+  const closes = done && !wasFinished;
+  if (site && (closes || landedTree)) {
+    for (const why of await removeCardWorktrees(site, key, source.dir, item, { landed: storedPRs(item).some((p) => p.merged_at), own: landedTree })) await appendStatus(site, key, 'worktree-kept', { why });
   }
-  if (!done || wasFinished) return { file: source.file, lines: resolved };
-  if (split) await moveWaiters(site, key, split);
-  const unblocked = await unblockedBy(site, key);
-  // The owner reads a card's wait in its thread, so the line that ends it goes there too. A blocker that closed without
-  // landing leaves its waiters to the orchestrator's check that each still applies.
-  const card = await cardName(site, key);
-  const closedBy = typeof landed === 'string' || item.landed_sha || storedPRs(item).some((p) => p.merged_at) ? null : card;
-  for (const k of unblocked) {
-    const { line } = await appendStatus(site, k, closedBy ? 'unblocked-closed' : 'unblocked-done', { card });
-    await blockEnded(site, k, line.ts, { closedBy });
+  if (closes && split) await moveWaiters(site, key, split);
+  const unblocked = closes ? await unblockedBy(site, key) : [];
+  if (closes) {
+    // The owner reads a card's wait in its thread, so the line that ends it goes there too. A blocker that closed without
+    // landing leaves its waiters to the orchestrator's check that each still applies.
+    const card = await cardName(site, key);
+    const closedBy = typeof landed === 'string' || item.landed_sha || storedPRs(item).some((p) => p.merged_at) ? null : card;
+    for (const k of unblocked) {
+      const { line } = await appendStatus(site, k, closedBy ? 'unblocked-closed' : 'unblocked-done', { card });
+      await blockEnded(site, k, line.ts, { closedBy });
+    }
+    if (site) await endOnOtherBoards(site, key, !closedBy);
   }
-  if (site) await endOnOtherBoards(site, key, !closedBy);
+  // The ticket's move goes last: its source can take minutes to answer, and every local step is written by then.
+  const moved = target && await moveTicket(await boardSource(site), item, target, { ...options, repo });
+  if (moved) {
+    const { line, lines } = await appendStatus(site, key, moved.kind, moved.inputs);
+    resolved.push(...lines, line.text);
+  }
+  if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...resolved] };
 }
 

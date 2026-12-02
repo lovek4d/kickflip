@@ -79,7 +79,7 @@ test("a verified card's status line and its wait on the orchestrator print its l
   assert.deepEqual([kept.land, kept.words, kept.waits[0][0]], ['fault', "main didn't reach origin: no route", 'stale']);
   assert.match(kept.waits[0][1], /^main didn't reach origin: no route\. Its next lander pushes and finishes it without testing again\. The board launches a lander/);
   assert.equal(read({ landUnpushed: { 'w/A1': { base: 'main', error: null } } }).words, "main didn't reach origin: its land stopped before the push");
-  assert.match(read({ landUnpushed, landSkips: { 'w/A1': { step: 'worktree-gone' } } }).waits[0][1], /Its worktree is gone, so push main by hand, then close it with item set w\/A1 --done/);
+  assert.match(read({ landUnpushed, landSkips: { 'w/A1': { step: 'worktree-gone' } } }).waits[0][1], /restore w\/A1's worktree from its branch/);
   assert.match(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], relaunched: 1 } } }).waits[0][1], /Its lander exited twice: clear what stops the push, then board\.mjs lander w\/A1/);
   assert.equal(read({ landUnpushed, landers: { 'w/A1': { ...dead['w/A1'], alive: true } } }).land, 'running');
   // Calls still to verify: no land step yet.

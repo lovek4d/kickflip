@@ -303,7 +303,7 @@ test('land rebases onto a moved main, fast-forwards main, and removes the worktr
   assert.equal(git(repo, 'log', '-1', '--format=%B', 'main').trim(), 'change board/server.mjs');
   assert.equal(fs.readFileSync(path.join(repo, 'board', 'server.mjs'), 'utf8'), '2\n');
   assert.equal(fs.existsSync(worktree()), false);
-  assert.deepEqual(branches(repo), ['main']);
+  assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/kickflip'), 'refs/heads/main');
 });
 
 // docs/adr/2026-11-15-2221-new-server-code-waits-behind-a-restart-row-and-restarts-itself-once-idle.md

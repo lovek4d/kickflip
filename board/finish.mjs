@@ -7,8 +7,8 @@
 // Anywhere else, a local board (the hub board on Merge included) or a board on GitHub with PRs off, it verifies the worktree
 // as a land does and, with Auto-merge off, stops there: the card waits in In Review for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
-// lands the worktree (worktree.mjs landInTurn), pushing the branch to origin before the worktree goes when the board's
-// "Push main after a land" switch is on (permissions.mjs pushMain), then closes the card and its ticket. Each refuses
+// lands the worktree (worktree.mjs landInTurn), pushing the branch to origin when the board's "Push main after a land"
+// switch is on (permissions.mjs pushMain), then closes the card, removes its worktree and closes its ticket. Each refuses
 // with the reason before it changes the card, so the builder stays on, fixes it and finishes again.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -123,7 +123,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo, settings, te
   // On a board that pushes main with Run release script off, the tag waits for the owner, which the card reads as untagged.
   await dropPRBody(site, key);
   const release = landed.release ? { version: landed.release.version, pkg: landed.release.pkg, untagged: permissions.pushMain && !permissions.runRelease } : undefined;
-  const closed = await setItem(site, key, { done: true, landed: landed.commit, release, ...(closing ? { closing } : { text }), ownerStep, check });
+  const closed = await setItem(site, key, { done: true, landed: landed.commit, landedTree: { path: tree.path, branch: tree.branch, repo: tree.repo }, release, ...(closing ? { closing } : { text }), ownerStep, check });
   return {
     said: release ? `landed; waits until release ${release.version} is published`
       : ownerStep === undefined ? 'landed and done' : `landed; waits on the owner step "${ownerStep.trim()}"`,
@@ -160,8 +160,8 @@ export async function landHeld(site, key, { launch = landByBuilder } = {}) {
   }
 }
 
-// The land's push, under the land lock and before its worktree goes. One that fails refuses the finish with the branch
-// on base and its worktree kept (pushFailed, git's reason), so the card's next finish pushes again.
+// The land's push, under the land lock and before its card closes. One that fails refuses the finish with the branch
+// on base and the card open (pushFailed, git's reason), so the card's next finish pushes again.
 function pushBase(repo, base) {
   const pushed = git(repo, 'push', '--quiet', 'origin', base);
   if (!pushed.ok) throw Object.assign(new BoardError(`${base} didn't reach origin: ${pushed.err}; its worktree is kept, and finishing again pushes ${base} without testing again`), { pushFailed: pushed.err });

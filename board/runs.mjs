@@ -1992,10 +1992,9 @@ async function cardLinks(site, key) {
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // The cards whose verified build waits to land: handed back (domain.mjs handedBackAt), every call on their records
 // verified. A lander lands one with no skip; skip says why one gets none (domain.mjs landStep reads it as the card's
-// step): {step: 'running'} while a land of it runs, which may have removed its worktree already, else
-// {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open. unpushed is {base, error} when its
-// land stopped with its commit on base and not on origin (unpushedOf), or null. What blocks the card, and
-// whether it has finished, are the built card's (domain.mjs landSkipOf, finished): the snapshot reader calls this
+// step): {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open, else {step: 'running'} while a
+// land of it runs. unpushed is {base, error} when its land stopped with its commit on base and not on origin
+// (unpushedOf), or null. What blocks the card, and whether it has finished, are the built card's (domain.mjs landSkipOf, finished): the snapshot reader calls this
 // before any card is built (snapshot.mjs readSnapshot), so its callers apply them.
 // → [{key, verified, kind, model, skip, unpushed}], verified the newest verification's time, and kind and model the newest
 // record's, so the lander runs as the agent that built the card.
@@ -2011,9 +2010,9 @@ export async function landable(site) {
       const key = `${source.slug}/${item.id}`;
       const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));
       const newest = builds.find((r) => r.worktree?.path);
-      const skip = runningLand(await cardName(site, key)) ? { step: 'running' }
-        : !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
-        : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' } : null;
+      const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
+        : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
+        : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
       const built = newest ?? builds[0];
       out.push({ key, verified, kind: providerOf(built?.kind), model: built?.model, skip, unpushed: newest ? await unpushedOf(site, key, newest.worktree) : null });
     }
@@ -2244,17 +2243,22 @@ export async function closeBuilders(fileDir, id, cardFinished, { handedBack, end
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 // As card key closes for good, each worktree it kept goes with its branch: its builds' and helpers', from its records,
 // and the one it got on entering In Progress (worktree.mjs removeClosedWorktree, landed when its PR merged). One holding
-// work that never landed stays, as do all of them while a run the board launched for the card still lives; the hub's
-// sweep (hub/leftovers.mjs) takes what stays 14 days after the close. → why each kept worktree stays.
-export async function removeCardWorktrees(site, key, fileDir, item, { landed }) {
+// work that never landed stays, as do all of them but own, the worktree whose land closes the card, while a run the board
+// launched for the card still lives: a builder that lands its own build is that run. The hub's sweep (hub/leftovers.mjs)
+// takes what stays 14 days after the close. → why each kept worktree stays.
+export async function removeCardWorktrees(site, key, fileDir, item, { landed, own }) {
   const files = await builderFiles(fileDir, item.id);
   const records = await Promise.all(files.map((f) => readJSON(f, null)));
-  const trees = new Map([item, ...records].filter((r) => r?.worktree?.path).map((r) => [r.worktree.path, r.worktree]));
+  const trees = new Map([...[item, ...records].map((r) => r?.worktree), own].filter((t) => t?.path).map((t) => [t.path, t]));
   if (!trees.size) return [];
   const agentOf = (file) => path.basename(file, '.json').slice(String(item.id).length + 1) || 'main';
-  if (files.some((f) => launchLives(site, key, agentOf(f)))) return [...trees.values()].filter((t) => existsSync(t.path)).map(() => 'its build was still running');
+  const live = files.some((f) => launchLives(site, key, agentOf(f)));
   const kept = [];
   for (const tree of trees.values()) {
+    if (live && tree.path !== own?.path) {
+      if (existsSync(tree.path)) kept.push('its build was still running');
+      continue;
+    }
     const why = await removeClosedWorktree(tree, { base: builderRepo(site, { repo: tree.repo, id: item.id }).base, landed });
     if (why) kept.push(why);
   }

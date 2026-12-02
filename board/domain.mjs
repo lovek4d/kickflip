@@ -165,14 +165,13 @@ export const LAND_WORDS = {
   'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${STALL_NEXT}` },
   fault: { card: () => 'Lander exited twice without landing', next: ({ key }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --ask "<the fix>" --parent ${key} --blocks ${key} (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${STALL_NEXT}` },
   // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a fault whose commit is on base and not on origin
-  // (landOf). then is the land step it waits on; gone, with no worktree, no lander can take it up.
+  // (landOf). then is the land step it waits on.
   unpushed: {
     card: ({ unpushed }) => unpushedWhy(unpushed),
     next: ({ unpushed, key }) => {
-      const { base, gone, then } = unpushed;
-      const how = gone ? `Its worktree is gone, so push ${base} by hand, then close it with item set ${key} --done --text "<what landed>"`
-        : then.step === 'fault' ? `Its lander exited twice: clear what stops the push, then board.mjs lander ${key} pushes and finishes it without testing again`
-        : `Its next lander pushes and finishes it without testing again. ${LAND_WORDS[then.step].next(then)}`;
+      const { then } = unpushed;
+      const how = then.step === 'fault' ? `Its lander exited twice: clear what stops the push, then board.mjs lander ${key} pushes and finishes it without testing again`
+        : `Its next lander pushes and finishes it without testing again. ${LAND_WORDS[then.step].next({ ...then, key })}`;
       return `${unpushedWhy(unpushed)}. ${how}`;
     },
   },
@@ -725,7 +724,7 @@ function landOf(it) {
   if (!it.landFrom) return null;
   const step = landStep({ ...it.landFrom, skip: landSkipOf(it, it.landFrom.skip) });
   if (it.landFrom.unpushed && step.step !== 'running') {
-    const unpushed = { ...it.landFrom.unpushed, gone: it.landFrom.skip?.step === 'worktree-gone', then: step };
+    const unpushed = { ...it.landFrom.unpushed, then: step };
     return { ...step, step: 'fault', unpushed, words: LAND_WORDS.unpushed.card({ unpushed }) };
   }
   return { ...step, words: LAND_WORDS[step.step].card(step) };

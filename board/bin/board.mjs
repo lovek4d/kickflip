@@ -10,7 +10,7 @@ import * as slackStore from '../slack-store.mjs';
 import * as schedules from '../schedules.mjs';
 import { keyRef, waitsHistory, waitsHistoryLines } from '../domain.mjs';
 import { cardTiming, cardTimingLines, timingDays, timingDaysLines } from '../timing.mjs';
-import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, repoRun, worktreePath } from '../worktree.mjs';
+import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, removeClosedWorktree, repoRun, worktreePath } from '../worktree.mjs';
 import { ownTests } from '../affected.mjs';
 import { pidAlive } from '../headless.mjs';
 import { fileFindings } from '../arch-review.mjs';
@@ -1544,9 +1544,12 @@ const COMMANDS = {
       const recorded = await store.recordedWorktree(site, key, { dir: f.dir });
       const { repo, base } = builderRepo(site, { repo: f.repo ?? recorded?.repo });
       const report = site ? await store.testReport(site, key, { phase: 'landing' }) : undefined;
-      await landInTurn({ path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
+      const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base };
+      await landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
       if (site) await store.dropPRBody(site, key);
-      return site ? store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };
+      const { lines } = site ? await store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };
+      const kept = await removeClosedWorktree(tree, tree);
+      return { lines: [...lines, ...(kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`])] };
     });
     return ran.joined ? { lines: [`joined the land already running for ${ref ?? key}`] } : ran;
   }],

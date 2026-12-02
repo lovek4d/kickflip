@@ -39,3 +39,32 @@ test("a card's failed ticket close is kept and retried by the hub's poll until i
   assert.equal(calls.length, before, 'a card with its move done is not tried again');
   assert.deepEqual(failed, []);
 });
+
+// docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md
+test("a close killed inside its ticket's close is Done, with the rest of the close written, and the hub's poll closes the ticket", async (t) => {
+  const { saveBoardSettings, ghAnswers, cli } = await ticketCli(t);
+  const { setItem } = await import('./cards.mjs');
+  const { runTicketRetries } = await import('../hub/ticket-retry.mjs');
+  await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
+  const waveFile = site('audit', 'data', 'items.json');
+  write(waveFile, { ...read(waveFile), repo: 'o/r' });
+  ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
+  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0);
+  assert.equal(await cli('item', 'set', 'audit/A1', '--blocked-by', 'R1'), 0);
+  const record = site('audit', 'data', 'agents', 'R1.json');
+  write(record, { kind: 'claude', started: '2026-11-01T10:00:00.000Z' });
+  const item = () => read(waveFile).items.find((it) => it.id === 'R1');
+  const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map((m) => m.line);
+  const answer = async (cmd, argv) => ({ status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' });
+  // GitHub never answers the close, as for a process killed inside it.
+  let closing;
+  const reached = new Promise((resolve) => { closing = resolve; });
+  const hung = (cmd, argv) => (argv[1] === 'close' ? new Promise(() => closing()) : answer(cmd, argv));
+  setItem(site('audit'), 'audit/R1', { done: true, force: true, text: 'Done.' }, { run: hung });
+  await reached;
+  assert.deepEqual([item().lane, item().ticket_retry, typeof read(record).done], ['done', 'done', 'string']);
+  assert.ok(thread('A1').includes('unblocked-closed'), 'its dependents are freed');
+  const failed = [];
+  await runTicketRetries([{ route: 'audit', dir: site('audit'), files: [{ slug: 'audit', itemFile: read(waveFile) }] }], failed, { run: answer });
+  assert.deepEqual([failed, item().ticket_retry, thread('R1').filter((l) => l?.startsWith('ticket-'))], [[], undefined, ['ticket-closed']]);
+});

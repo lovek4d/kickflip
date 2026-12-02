@@ -192,7 +192,7 @@ test("a later land's push takes a kept land's commit to origin with its own, and
   assert.deepEqual([git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'), itemOf('A1').lane], [tip, tip, 'done']);
 });
 
-test("a verified card whose land stopped before origin had it reads the fault with its reason, its worktree kept or gone, until its push", async (t) => {
+test("a verified card whose land stopped before origin had it reads the fault with its reason until its push", async (t) => {
   onHome(t);
   const { repo, origin, finish } = pushBoard();
   allowPush(repo);
@@ -208,30 +208,67 @@ test("a verified card whose land stopped before origin had it reads the fault wi
   assert.match(kept.words, /^main didn't reach origin: .*gone\.git/);
   assert.equal(kept.unpushed.then.step, 'launch', 'its lander still launches');
 
-  git(repo, 'worktree', 'remove', '--force', treeOf('A1'));
-  const gone = await land();
-  assert.deepEqual([gone.step, gone.words, gone.unpushed.gone], ['fault', kept.words, true]);
-
   git(repo, 'push', '--quiet', origin, 'main');
   git(repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  assert.equal((await land()).step, 'worktree-gone', 'on origin, it is no unpushed land');
+  const pushed = await land();
+  assert.deepEqual([pushed.step, pushed.unpushed], ['launch', undefined], 'on origin, it is no unpushed land');
 });
 
-test('a card whose land runs reads running, its worktree removed or not', async (t) => {
+// docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md
+test('a land killed after its push, before its close, keeps its worktree and the next finish closes it', async () => {
+  const { repo, origin, finish } = pushBoard();
+  allowPush(repo);
+  heldBoard();
+  assert.equal((await finish('A1')).code, 0);
+  git(repo, 'merge', '--quiet', '--ff-only', itemOf('A1').merge_ready.branch);
+  git(repo, 'push', '--quiet', 'origin', 'main');
+  const landed = git(origin, 'rev-parse', 'main');
+  tapMerge();
+  const again = await onOrch('merge', 'w/A1');
+  assert.equal(again.code, 0, again.err);
+  assert.ok(!again.out.includes('tests passed'), again.out);
+  assert.deepEqual([itemOf('A1').lane, itemOf('A1').landed_sha, fs.existsSync(treeOf('A1'))], ['done', landed, false]);
+});
+
+test('a land from builder done, its builder still live, removes its own worktree, branch and tested ref, and keeps its live helper\'s', async (t) => {
   onHome(t);
   const { repo, finish } = pushBoard();
-  allowPush(repo);
-  git(repo, 'remote', 'set-url', 'origin', path.join(home, 'gone.git'));
-  assert.equal((await finish('A1')).code, 1);
-  const now = new Date().toISOString();
-  write(at('waves', 'w', 'agents', 'A1.json'), { ...record('A1'), done: now, handed_back: now, verified: { at: now } });
-  git(repo, 'worktree', 'remove', '--force', treeOf('A1'));
-  const { joiningLand } = await import('./worktree.mjs');
-  const { builtCards } = await import('./snapshot.mjs');
-  const { cardName } = await import('./store.mjs');
-  await joiningLand(await cardName(site('orch'), 'w/A1'), async () => {
-    assert.equal((await builtCards(site('orch'))).get('w/A1').land.step, 'running');
-  });
+  const { launchLives } = await import('./headless.mjs');
+  const done = await finish('A1');
+  assert.equal(done.code, 0, done.err);
+  assert.equal(launchLives(site('orch'), 'w/A1'), true);
+  assert.deepEqual([itemOf('A1').lane, fs.existsSync(treeOf('A1'))], ['done', false]);
+  assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/kickflip'), 'refs/heads/main');
+  assert.deepEqual(threadOf('A1').filter((l) => l.line === 'worktree-kept'), []);
+
+  launched('orch', 'w/A2');
+  assert.equal((await onOrch('builder', 'start', 'w/A2', '--kind', 'build')).code, 0);
+  commit(treeOf('A2'), 'A2.txt', 'built\n', 'feat: work\n\nRefs: A2');
+  const helper = at('kickflip', 'worktrees', 'orch', 'A2-tests');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'A2-tests', helper, 'main');
+  write(at('waves', 'w', 'agents', 'A2@tests.json'), { kind: 'helper', started: new Date().toISOString(), done: new Date().toISOString(), worktree: { path: helper, branch: 'A2-tests', repo } });
+  const both = await onOrch('builder', 'done', 'w/A2', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(both.code, 0, both.err);
+  assert.deepEqual([itemOf('A2').lane, fs.existsSync(treeOf('A2')), fs.existsSync(helper)], ['done', false, true]);
+  assert.deepEqual(threadOf('A2').filter((l) => l.line === 'worktree-kept').map((l) => l.text), ['Kept its worktree, removed in 14 days: its build was still running']);
+});
+
+test("a land whose worktree can't be removed is Done all the same, with a worktree-kept line, and the hub's sweep takes the worktree", async (t) => {
+  onHome(t);
+  const { repo, finish } = pushBoard();
+  heldBoard();
+  assert.equal((await finish('A1')).code, 0);
+  git(repo, 'worktree', 'lock', treeOf('A1'));
+  fs.rmSync(site('orch', 'data', 'launches'), { recursive: true });
+  tapMerge();
+  const landed = await onOrch('merge', 'w/A1');
+  assert.equal(landed.code, 0, landed.err);
+  assert.deepEqual([itemOf('A1').lane, fs.existsSync(treeOf('A1'))], ['done', true]);
+  assert.match(threadOf('A1').find((l) => l.line === 'worktree-kept').text, /^Kept its worktree, removed in 14 days: git could not remove it/);
+  git(repo, 'worktree', 'unlock', treeOf('A1'));
+  const { sweepLeftovers } = await import('../hub/leftovers.mjs');
+  assert.deepEqual((await sweepLeftovers()).worktrees, [treeOf('A1')]);
+  assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/kickflip'), 'refs/heads/main');
 });
 
 test("a tapped Merge whose push fails says so once and waits for its Merge again", async () => {
