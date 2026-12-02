@@ -1,5 +1,7 @@
 # A closed board keeps its folder and can be reopened
 
+Superseded in its typed-name confirmation by [closing a board is a press and hold, and deleting one asks its name](2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md).
+
 Closing a board stops its work here while keeping what the owner may want to return to. The owner picked take A of `prototype-close-board.html`, keeping the folder and warning about active work, and added a typed-name confirmation. Deleting cards, threads and notes would make closing irreversible; refusing while a PR or builder is open would make the owner finish work they want to stop.
 
 - **Confirmation.** Board Settings has a Close board row. Its sheet names the session, server and sidebar row that stop, says the folder stays, and lists open PRs and running builder records as a warning. Close stays disabled until the exact board title is typed; the hub and CLI check that title too.

@@ -1050,78 +1050,120 @@ test('a Landing tap saves prs and skip_draft together with no confirmation, Merg
   view.unmount();
 });
 
-test('Board Settings warns about active work, requires the exact board name and waits for the close response before opening the hub', async () => {
+// Board Settings' Close board sheet open over a closure, its POSTs held until answer(), its toasts and confirms kept.
+async function closeBoardSheet({ closure, agree = () => false }) {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
-  const opened = [];
-  const posts = [];
-  let answer;
-  let sidebarChanges = 0;
-  const closure = { title: 'The Shop', hub: false, prs: [{ pr: 42, repo: 'o/r', file: 'shop', id: 'S1' }], builders: [{ label: 'Codex builder', key: 'shop/S1' }] };
+  const s = { page, root, opened: [], posts: [], toasts: [], confirms: [], focused: [], changed: 0 };
   page.win.fetch = async (url, opts = {}) => {
     if (opts.method === 'POST') {
-      posts.push([url, JSON.parse(opts.body), opts.headers['content-type']]);
-      return new Promise((resolve) => { answer = resolve; });
+      s.posts.push([url, JSON.parse(opts.body), opts.headers['content-type']]);
+      return new Promise((resolve) => { s.answer = resolve; });
     }
     const body = url === '/_hub/close-board/shop' ? closure : {};
     return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
   };
-  const markup = page.win.AppViews.settings.markup();
+  s.sheet = root.querySelector('#closeBoardSheet');
+  s.confirm = root.querySelector('#closeBoardConfirm');
+  s.confirm.closest = (sel) => (sel === '#closeBoardConfirm' ? s.confirm : null);
+  s.sheet.contains = () => true;
+  root.querySelector('#closeBoardTitle').focus = () => s.focused.push('title');
+  page.win.BoardToasts.create = (at) => ({ toast: (text) => s.toasts.push([at === s.sheet, text]), destroy() {} });
+  page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return agree(); };
+  s.baseline = page.left();
+  s.view = page.win.AppViews.settings.create(root, '/shop', { open: (url) => s.opened.push(url), sidebarChanged: () => s.changed++ });
+  s.settle = () => new Promise((resolve) => setImmediate(resolve));
+  s.view.mount();
+  await s.settle();
+  s.openSheet = async () => { page.fire(root.querySelector('#closeBoard'), 'click'); await s.settle(); };
+  s.press = () => page.fire(s.sheet, 'pointerdown', { target: s.confirm, button: 0 });
+  s.release = () => page.fire(page.win.document, 'pointerup', { target: s.confirm });
+  s.hold = () => { s.press(); page.runTimers(page.win.BoardHold.HOLD_MS); };
+  // The click assistive tech sends, which no pointer or key made.
+  s.assistiveClick = async () => { page.fire(s.sheet, 'click', { target: s.confirm, detail: 0 }); await s.settle(); };
+  return s;
+}
+
+const SHOP_CLOSURE = { title: 'The Shop', hub: false, prs: [{ pr: 42, repo: 'o/r', file: 'shop', id: 'S1' }], builders: [{ label: 'Codex builder', key: 'shop/S1' }] };
+
+test("Board Settings' Close board sheet warns about active work, takes no typed name, closes only on a full hold, and waits for the close response before opening the hub", async () => {
+  const s = await closeBoardSheet({ closure: SHOP_CLOSURE });
+  const markup = s.page.win.AppViews.settings.markup();
   assert.match(markup, /id="closeBoard" disabled/);
   assert.match(markup, /Stop the board’s session[\s\S]*Stop its server[\s\S]*Remove its sidebar row/);
   assert.match(markup, /Keep its folder, tasks, threads and notes/);
-  const baseline = page.left();
-  const view = page.win.AppViews.settings.create(root, '/shop', { open: (url) => opened.push(url), sidebarChanged: () => sidebarChanges++ });
-  const settle = () => new Promise((resolve) => setImmediate(resolve));
-  view.mount();
-  await settle();
-  const row = root.querySelector('#closeBoard');
-  const sheet = root.querySelector('#closeBoardSheet');
-  const typed = root.querySelector('#closeBoardTyped');
-  const confirm = root.querySelector('#closeBoardConfirm');
-  const form = root.querySelector('#closeBoardForm');
-  assert.equal(row.disabled, false);
-  page.fire(row, 'click');
-  await settle();
-  assert.equal(sheet.open, true);
-  assert.match(root.querySelector('#closeBoardWarning').innerHTML, /PR #42[\s\S]*Codex builder[\s\S]*PRs stay open on GitHub/);
-  for (const name of ['', 'the shop', ' The Shop']) {
-    typed.value = name;
-    page.fire(typed, 'input');
-    assert.equal(confirm.disabled, true);
-    page.fire(form, 'submit');
-    await settle();
-    assert.equal(posts.length, 0);
-  }
-  typed.value = 'The Shop';
-  page.fire(typed, 'input');
-  assert.equal(confirm.disabled, false);
-  page.fire(form, 'submit');
-  page.fire(form, 'submit');
-  assert.equal(confirm.disabled, true);
-  assert.deepEqual(posts, [['/_hub/close-board', { route: 'shop', name: 'The Shop' }, 'application/json']]);
-  assert.deepEqual(opened, []);
-  answer({ ok: false, json: async () => ({ error: 'Session did not stop.' }) });
-  await settle();
-  assert.equal(root.querySelector('#closeBoardError').textContent, 'Session did not stop.');
-  assert.equal(sheet.open, true);
-  assert.equal(confirm.disabled, false);
-  page.fire(form, 'submit');
-  answer({ ok: true, json: async () => ({ next: '/_hub/' }) });
-  await settle();
-  assert.deepEqual(opened, ['/_hub/']);
-  assert.equal(sidebarChanges, 1);
-  assert.equal(sheet.open, false);
-  view.unmount();
-  assert.deepEqual(page.left(), baseline);
+  assert.match(markup, /<button type="button" class="danger close-hold" id="closeBoardConfirm"><span class="hold-fill" aria-hidden="true"><\/span><span>Close board<\/span><\/button>/);
+  assert.doesNotMatch(markup, /closeBoardTyped|to confirm|[Hh]old to close/, 'no typed name and no hint line');
+  assert.equal(s.root.querySelector('#closeBoard').disabled, false);
+  await s.openSheet();
+  assert.equal(s.sheet.open, true);
+  assert.deepEqual(s.focused, ['title'], 'the sheet opens on its title, so a held Enter from the row holds nothing');
+  assert.match(s.root.querySelector('#closeBoardWarning').innerHTML, /PR #42[\s\S]*Codex builder[\s\S]*PRs stay open on GitHub/);
+  s.press();
+  s.release();
+  s.page.runTimers(s.page.win.BoardHold.HOLD_MS);
+  s.page.fire(s.sheet, 'click', { target: s.confirm, detail: 1 });
+  await s.settle();
+  assert.deepEqual([s.posts, s.confirms], [[], []]);
+  assert.deepEqual(s.toasts, [[true, 'Hold to close']], 'the toast sits in the sheet');
+  s.hold();
+  assert.equal(s.confirm.disabled, true, 'the button waits on the hub');
+  s.hold();
+  assert.deepEqual(s.posts, [['/_hub/close-board', { route: 'shop', name: 'The Shop' }, 'application/json']]);
+  assert.deepEqual(s.opened, []);
+  s.answer({ ok: false, json: async () => ({ error: 'Session did not stop.' }) });
+  await s.settle();
+  assert.equal(s.root.querySelector('#closeBoardError').textContent, 'Session did not stop.');
+  assert.equal(s.sheet.open, true);
+  assert.equal(s.confirm.disabled, false);
+  s.hold();
+  s.answer({ ok: true, json: async () => ({ next: '/_hub/' }) });
+  await s.settle();
+  assert.deepEqual(s.opened, ['/_hub/']);
+  assert.equal(s.changed, 1);
+  assert.equal(s.sheet.open, false);
+  s.view.unmount();
+  assert.deepEqual(s.page.left(), s.baseline);
+});
+
+test('a Close board sheet shut while the button is still held closes nothing', async () => {
+  const s = await closeBoardSheet({ closure: SHOP_CLOSURE });
+  await s.openSheet();
+  s.press();
+  s.sheet.close();
+  s.page.runTimers(s.page.win.BoardHold.HOLD_MS);
+  await s.settle();
+  assert.deepEqual(s.posts, []);
+  s.view.unmount();
+});
+
+test("assistive tech's click on Close board asks a confirm saying the sheet's warning, and closes only once agreed", async () => {
+  let agree = false;
+  const s = await closeBoardSheet({ closure: SHOP_CLOSURE, agree: () => agree });
+  await s.openSheet();
+  await s.assistiveClick();
+  assert.match(s.confirms[0], /Close The Shop\?[\s\S]*still has active work[\s\S]*PR #42 \(o\/r\) — shop\/S1[\s\S]*Codex builder — shop\/S1[\s\S]*PRs stay open on GitHub/);
+  assert.deepEqual(s.posts, []);
+  agree = true;
+  await s.assistiveClick();
+  assert.deepEqual(s.posts.map(([, body]) => body), [{ route: 'shop', name: 'The Shop' }]);
+  s.view.unmount();
+});
+
+test('with no active work the Close board sheet has no warning line, and its confirm none either', async () => {
+  const s = await closeBoardSheet({ closure: { title: 'The Shop', prs: [], builders: [] } });
+  await s.openSheet();
+  assert.equal(s.root.querySelector('#closeBoardWarning').innerHTML, '');
+  await s.assistiveClick();
+  assert.match(s.confirms[0], /Close The Shop\?/);
+  assert.doesNotMatch(s.confirms[0], /active work|PRs/);
+  s.view.unmount();
 });
 
 test('Board Settings offers Close board for the hub board like any other once its closure loads', async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
-  const requests = [];
-  page.win.fetch = async (url, opts = {}) => {
-    requests.push([url, opts.method]);
+  page.win.fetch = async (url) => {
     const body = url === '/_hub/close-board/dev' ? { title: 'Dev', prs: [], builders: [] } : {};
     return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
   };
@@ -1130,8 +1172,6 @@ test('Board Settings offers Close board for the hub board like any other once it
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(root.querySelector('#closeBoard').disabled, false);
   assert.equal(root.querySelector('#closeBoardReason').textContent, '');
-  page.fire(root.querySelector('#closeBoardForm'), 'submit');
-  assert.equal(requests.some(([, method]) => method === 'POST'), false);
   view.unmount();
 });
 
@@ -1195,23 +1235,47 @@ test('Hub Settings lists closed boards; a row opens its detail sheet, whose Reop
   s.view.unmount();
 });
 
-test("a closed board's Delete confirms what goes and stays, reads deleting… on its row, shows a refusal with Retry, and the row is gone once deleted", async () => {
+test("a closed board's Delete asks for its title typed exactly in a sheet saying what goes and stays, reads deleting… on its row, shows a refusal with Retry, and the row is gone once deleted", async () => {
   let refuse = true;
   const rowWords = [];
   const s = await closedBoardsSettings({ answer: () => (rowWords.push(s.root.querySelector('[data-closed-open="shop"]')?.textContent), refuse ? { ok: false, out: { error: '/w/S1 holds uncommitted work; commit or remove it, then delete again.' } } : { ok: true, out: { route: 'shop' } }), confirm: () => true });
+  const ask = s.root.querySelector('#deleteSheet');
+  const typed = s.root.querySelector('#deleteTyped');
+  const confirm = s.root.querySelector('#deleteConfirm');
+  const form = s.root.querySelector('#deleteForm');
+  const type = (name) => { typed.value = name; s.page.fire(typed, 'input'); };
   s.open();
   s.tap('[data-closed-delete="shop"]');
+  assert.deepEqual([ask.open, s.sheet.open], [true, true], 'it stacks on the detail sheet');
+  assert.equal(s.root.querySelector('#deleteTitle').textContent, 'Delete The <Shop> for good?');
+  assert.equal(s.root.querySelector('#deleteTypeName').textContent, 'The <Shop>');
+  assert.match(ask.textContent, /Goes:[\s\S]*freeing \/shop[\s\S]*site folder[\s\S]*worktrees[\s\S]*Kept:[\s\S]*GitHub[\s\S]*can’t be undone/);
+  for (const name of ['', 'the <shop>', ' The <Shop>']) {
+    type(name);
+    assert.equal(confirm.disabled, true);
+    s.page.fire(form, 'submit');
+    await s.settle();
+  }
+  assert.deepEqual(s.posts, []);
+  type('The <Shop>');
+  assert.equal(confirm.disabled, false);
+  s.tap('[data-delete-cancel]');
+  assert.deepEqual([ask.open, s.sheet.open], [false, true]);
+  s.tap('[data-closed-delete="shop"]');
+  assert.deepEqual([typed.value, confirm.disabled], ['', true], 'a reopened sheet starts empty');
+  type('The <Shop>');
+  s.page.fire(form, 'submit');
   await s.settle();
   assert.match(rowWords[0], /deleting…/);
-  assert.match(s.confirms[0], /Delete The <Shop> for good\?[\s\S]*site folder[\s\S]*worktrees[\s\S]*Kept:[\s\S]*GitHub[\s\S]*can’t be undone/);
-  assert.equal(s.sheet.open, false);
+  assert.deepEqual([ask.open, s.sheet.open], [false, false]);
   assert.deepEqual(s.posts, [['/_hub/delete-board', { route: 'shop' }]]);
   assert.match(s.root.innerHTML, /holds uncommitted work/);
   refuse = false;
   s.tap('[data-closed-retry="shop"]');
   await s.settle();
   assert.equal(s.posts.length, 2);
-  assert.equal(s.confirms.length, 1, 'Retry repeats the confirmed delete without asking again');
+  assert.equal(ask.open, false, 'Retry repeats the confirmed delete without asking again');
+  assert.deepEqual(s.confirms, []);
   assert.match(s.root.innerHTML, /No closed boards/);
   assert.equal(s.changed, 1);
   s.view.unmount();

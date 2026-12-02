@@ -876,8 +876,11 @@ main > * { transition: opacity .25s ease; }
 .view-settings .close-board-row .sub { display: block; margin-top: 3px; }
 .view-settings .close-board-sheet { text-align: left; line-height: 1.5; }
 .view-settings .close-board-sheet h2 { color: var(--text); font-size: 18px; text-transform: none; letter-spacing: normal; }
-.view-settings .close-board-sheet input { display: block; width: 100%; margin-top: 8px; }
 .view-settings .close-board-sheet .danger { color: var(--color-danger); }
+/* Held to close (hold.js): the red button fills while held. */
+.view-settings .close-hold { position: relative; overflow: hidden; border-color: var(--color-danger); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.view-settings .close-hold .hold-fill { background: color-mix(in srgb, var(--color-danger) 28%, transparent); }
+.view-settings .close-hold > span:last-child { position: relative; }
 .view-settings .close-board-warning:has(li) { border: 1px solid var(--color-danger); padding: 0 12px; border-radius: 10px; margin-bottom: 14px; }
 .view-questions .q { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 12px 0; }
 .view-questions .q.urgent { border-color: var(--color-notice); }

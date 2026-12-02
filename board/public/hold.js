@@ -1,5 +1,6 @@
-// Press and hold (docs/adr/2026-12-02-0436-one-press-and-hold-module.md), for an action that can't be undone: the
-// thread's script Run card (app-threads.js) and the Host load sheet's orphan Stop (sidebar.js).
+// Press and hold (docs/adr/2026-12-02-0436-one-press-and-hold-module.md), for an action a tap must not set off: the
+// thread's script Run card (app-threads.js), the Host load sheet's orphan Stop (sidebar.js) and Board Settings' Close
+// board (view-settings.js).
 // BoardHold.attach(root, {selector, words, fire, ask, toast}) → off(), which removes every listener it added.
 // A button under root matching selector runs fire(button) only after a press of HOLD_MS: the main pointer held down on
 // it, or Space or Enter held while it has focus. Meanwhile it carries the class holding and --hold-ms, which its

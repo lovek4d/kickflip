@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 
 const src = (name) => fs.readFileSync(fileURLToPath(new URL(`./public/${name}`, import.meta.url)), 'utf8');
 
-test('New task and Close board focus their field through focusField', () => {
+test("New task and a closed board's Delete focus their field through focusField", () => {
   const calls = [
     ['new-task.js', "BoardDialogs.focusField($('#askText'))"],
-    ['view-settings.js', 'BoardDialogs.focusField(typed)'],
+    ['view-hub-settings.js', 'BoardDialogs.focusField(deleteTyped)'],
   ];
   for (const [file, call] of calls) assert.ok(src(file).includes(call), `${file} focuses its field with focusField`);
 });

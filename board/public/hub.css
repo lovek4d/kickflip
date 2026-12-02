@@ -129,6 +129,12 @@
 .hub-view .closed-sheet .closed-body { padding: 10px 16px max(16px, calc(env(safe-area-inset-bottom) - var(--app-bottom, 0px))); }
 .hub-view .closed-sheet .group { margin-top: 10px; }
 .hub-view .closed-sheet .closed-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+/* A closed board's Delete asks for its title in a sheet over the detail sheet. */
+.hub-view .delete-sheet { text-align: left; line-height: 1.5; }
+.hub-view .delete-sheet h2 { font-size: 18px; margin: 0; }
+.hub-view .delete-sheet input { display: block; box-sizing: border-box; width: 100%; margin-top: 8px; padding: .5rem .6rem; font: inherit; font-size: 16px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+.hub-view .delete-sheet .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.hub-view .delete-sheet .danger { color: var(--color-danger); border-color: var(--color-danger); }
 .hub-view .hub-modal .sub .danger { color: var(--color-danger); }
 /* Sign in a device (view-hub.js), opened by Hub settings › Devices' Show PIN (view-hub-settings.js)
    (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md). The PIN's bar is

@@ -104,14 +104,13 @@
   <dialog class="sheet close-board-sheet" id="closeBoardSheet" aria-labelledby="closeBoardTitle">
     <form id="closeBoardForm">
       <div class="grab" aria-hidden="true"></div>
-      <h2 id="closeBoardTitle">Close this board?</h2>
+      <h2 id="closeBoardTitle" tabindex="-1">Close this board?</h2>
       <p id="closeBoardName"></p>
       <ul><li>Stop the board’s session.</li><li>Stop its server.</li><li>Remove its sidebar row and manifest entry.</li></ul>
       <p>Keep its folder, tasks, threads and notes on the host. Reopen later from Hub → Closed boards.</p>
       <div class="close-board-warning" id="closeBoardWarning"></div>
-      <label for="closeBoardTyped">Type <strong id="closeBoardTypeName"></strong> to confirm.<input id="closeBoardTyped" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
       <p class="muted small" id="closeBoardError" role="status"></p>
-      <div class="row sheet-actions"><button type="button" id="closeBoardCancel">Cancel</button><button class="danger" type="submit" id="closeBoardConfirm" disabled>Close board</button></div>
+      <div class="row sheet-actions"><button type="button" id="closeBoardCancel">Cancel</button><button type="button" class="danger close-hold" id="closeBoardConfirm"><span class="hold-fill" aria-hidden="true"></span><span>Close board</span></button></div>
     </form>
   </dialog>
 </div><div class="settings-footer"><button type="button" data-settings-dismiss>Done</button></div></dialog>`,
@@ -171,11 +170,13 @@
     const route = B.route;
     const closeRow = $('#closeBoard');
     const closeSheet = $('#closeBoardSheet');
-    const typed = $('#closeBoardTyped');
     const closeConfirm = $('#closeBoardConfirm');
     let closing = false;
     let closure = null;
-    let unfit = null;
+    // The sheet's active work, a line per open PR and running builder.
+    let active = [];
+    const ACTIVE_HEAD = 'This board still has active work';
+    const ACTIVE_FATE = 'Running implementers will be stopped with a note. PRs stay open on GitHub; this board stops polling them.';
     const loadClosure = async () => {
       const { body: d } = await get(`/_hub/close-board/${encodeURIComponent(route)}`);
       if (!B.alive()) return;
@@ -183,10 +184,8 @@
       closeRow.disabled = false;
       $('#closeBoardReason').textContent = '';
       $('#closeBoardName').textContent = d.title;
-      $('#closeBoardTypeName').textContent = d.title;
-      const warnings = [...(d.prs || []).map((p) => `<li>PR #${esc(p.pr)} (${esc(p.repo)}) — ${esc(p.file)}/${esc(p.id)}</li>`),
-        ...(d.builders || []).map((b) => `<li>${esc(b.label)} — ${esc(b.key)}</li>`)];
-      $('#closeBoardWarning').innerHTML = warnings.length ? `<h3>This board still has active work</h3><ul>${warnings.join('')}</ul><p>Running implementers will be stopped with a note. PRs stay open on GitHub; this board stops polling them.</p>` : '';
+      active = [...(d.prs || []).map((p) => `PR #${p.pr} (${p.repo}) — ${p.file}/${p.id}`), ...(d.builders || []).map((b) => `${b.label} — ${b.key}`)];
+      $('#closeBoardWarning').innerHTML = active.length ? `<h3>${ACTIVE_HEAD}</h3><ul>${active.map((line) => `<li>${esc(line)}</li>`).join('')}</ul><p>${ACTIVE_FATE}</p>` : '';
     };
     loadClosure().catch(() => { if (B.alive()) $('#closeBoardReason').textContent = 'Could not load Close board. Is the host awake?'; });
     B.on(closeRow, 'click', async () => {
@@ -195,27 +194,28 @@
       try {
         await loadClosure();
         if (!B.alive()) return;
-        typed.value = '';
-        closeConfirm.disabled = true;
         $('#closeBoardError').textContent = '';
-        unfit?.();
-        unfit = BoardDialogs.fitSheet(closeSheet);
         BoardUI.openSheet(closeSheet);
-        B.atUnmount(BoardDialogs.focusField(typed));
+        // Not the red button: a key still held from the row would hold it.
+        $('#closeBoardTitle').focus({ preventScroll: true });
       } catch { $('#closeBoardReason').textContent = 'Could not load Close board. Is the host awake?'; closeRow.disabled = false; }
     });
-    B.on(typed, 'input', () => { closeConfirm.disabled = closing || typed.value !== closure?.title; });
+    // The toasts sit in the sheet: a page's own would show under the modal.
+    let holdToasts = null;
+    const dropToasts = () => { holdToasts?.destroy(); holdToasts = null; };
     B.on($('#closeBoardCancel'), 'click', () => closeSheet.close());
     B.atUnmount(BoardUI.swipeToDismiss(closeSheet));
-    B.on(closeSheet, 'close', () => { unfit?.(); unfit = null; });
+    B.on(closeSheet, 'close', dropToasts);
     B.on(closeSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closeSheet) && !closing) closeSheet.close(); });
-    B.on($('#closeBoardForm'), 'submit', async (e) => {
-      e.preventDefault();
-      if (closing || typed.value !== closure?.title) return;
+    async function closeThisBoard() {
+      // Escape or a swipe can shut the sheet under a button still held.
+      if (!closeSheet.open) return;
       closing = true;
-      // Close board waits until the hub has stopped the board's session and server.
+      $('#closeBoardError').textContent = '';
+      // Close board waits until the hub has stopped the board's session and server. It names the title the sheet shows,
+      // so the hub refuses a board renamed since.
       const post = (async () => {
-        const r = await fetch('/_hub/close-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, name: typed.value }) });
+        const r = await fetch('/_hub/close-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, name: closure.title }) });
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not close board.');
         return out;
@@ -230,10 +230,16 @@
         if (B.alive()) $('#closeBoardError').textContent = error.message || 'Could not close board. Is the host awake?';
       } finally {
         closing = false;
-        closeConfirm.disabled = typed.value !== closure?.title;
       }
-    });
-    B.atUnmount(() => { unfit?.(); closeSheet.close(); });
+    }
+    // docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md
+    B.own(BoardHold.attach(closeSheet, {
+      selector: '#closeBoardConfirm', words: 'Hold to close', fire: closeThisBoard,
+      toast: (text) => (holdToasts ||= BoardToasts.create(closeSheet)).toast(text),
+      ask: async () => await BoardDialogs.confirm([`Close ${closure.title}? Its session and server stop.`,
+        ...(active.length ? [`${ACTIVE_HEAD}: ${active.join('; ')}. ${ACTIVE_FATE}`] : [])].join('\n\n')) && B.alive(),
+    }));
+    B.atUnmount(() => { dropToasts(); closeSheet.close(); });
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;

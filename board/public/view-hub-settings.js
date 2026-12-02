@@ -7,9 +7,11 @@
 // hours' times and hold to /_hub/settings/quiet, its Overnight work toggles to /_hub/settings/overnight, and saves at once, as Linear's key and Slack's token do through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
 // and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes every 30 seconds while nothing is being edited.
-// A Closed boards row opens that board's detail sheet, stacked on the modal, whose Reopen and Delete each confirm, then
-// post to /_hub/reopen-board or /_hub/delete-board while the row reads reopening… or deleting…; a refusal shows under
-// the row with Retry (docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md).
+// A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
+// sheet over it asking for the board's title typed exactly. Each then posts to /_hub/reopen-board or /_hub/delete-board
+// while the row reads reopening… or deleting…; a refusal shows under the row with Retry
+// (docs/adr/2026-11-18-2300-a-closed-board-can-be-deleted.md,
+// docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md).
 // Devices lists the devices signed in with a PIN and the blocked ones from GET /_hub/devices, read again with each
 // refresh; Remove, after a confirm under its row, sends DELETE /_hub/devices/<id>, and Unblock DELETE
 // /_hub/blocked/<key>. Its last row's Show PIN opens Sign in a device (view-hub.js)
@@ -93,7 +95,8 @@
   const closedDetail = (b) => `<div class="group">${HubUI.row({ title: 'Route', trail: `<span class="muted">/${esc(b.route)}</span>` })}${b.closedAt ? HubUI.row({ title: 'Closed', trail: `<span class="muted">${esc(BoardUI.cardTime(b.closedAt))}</span>` }) : ''}${b.repo ? HubUI.row({ title: 'Repo', sub: esc(b.repo), wrap: true }) : ''}</div>`
     + `<div class="closed-actions"><button class="btn" type="button" data-closed-reopen="${esc(b.route)}">Reopen</button><button class="btn danger" type="button" data-closed-delete="${esc(b.route)}">Delete</button></div>`;
   const reopenConfirm = (b) => `Reopen ${b.title}? /${b.route} and its port are taken back and its session starts.`;
-  const deleteConfirm = (b) => `Delete ${b.title} for good?\n\nGoes: its closed entry, freeing /${b.route} and its port; its site folder with its tasks, threads, notes and visuals; its builders’ worktrees and local branches; and its clone in the hub’s repos folder unless another board uses it.\n\nKept: your own repo folder, anything another board still uses, and GitHub’s issues, PRs and branches.\n\nThis can’t be undone and touches no GitHub data.`;
+  // What the Delete sheet says goes and stays.
+  const deleteWords = (b) => `<p><b>Goes:</b> its closed entry, freeing /${esc(b.route)} and its port; its site folder with its tasks, threads, notes and visuals; its builders’ worktrees and local branches; and its clone in the hub’s repos folder unless another board uses it.</p><p><b>Kept:</b> your own repo folder, anything another board still uses, and GitHub’s issues, PRs and branches.</p><p class="muted small">This can’t be undone and touches no GitHub data.</p>`;
 
   // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
   // docs/adr/2026-11-19-0630-the-pin-page-signs-in-at-the-eighth-digit-and-devices-holds-sign-in-a-device.md
@@ -136,7 +139,8 @@
 <dialog class="settings-modal hub-modal" id="hubSettingsModal" aria-labelledby="hubSettingsTitle"><div class="settings-head"><div><h2 id="hubSettingsTitle" tabindex="-1"></h2><p class="muted small">Hub settings</p></div><button type="button" class="ghost" data-settings-dismiss aria-label="Close hub settings">✕</button></div><div class="set settings-body"><div class="hs-flash"></div><div class="setting-content"></div></div><div class="settings-footer"><button type="button" data-settings-dismiss>Done</button></div>
 <dialog class="sheet alerts-sheet" id="alertsSheet" aria-labelledby="alertsTitle"><div class="alerts-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="alertsTitle">Alerts</h2><button type="button" class="ghost" data-alerts-dismiss aria-label="Close Alerts">✕</button></div><div class="alerts-content"></div></div></dialog>
 <dialog class="sheet alerts-sheet" id="remindersSheet" aria-labelledby="remindersTitle"><div class="alerts-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="remindersTitle">Reminders</h2><button type="button" class="ghost" data-reminders-dismiss aria-label="Close Reminders">✕</button></div><div class="reminders-content"></div></div></dialog>
-<dialog class="sheet closed-sheet" id="closedSheet" aria-labelledby="closedTitle"><div class="closed-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="closedTitle"></h2><button type="button" class="ghost" data-closed-dismiss aria-label="Close">✕</button></div><div class="closed-content"></div></div></dialog></dialog>`;
+<dialog class="sheet closed-sheet" id="closedSheet" aria-labelledby="closedTitle"><div class="closed-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="closedTitle"></h2><button type="button" class="ghost" data-closed-dismiss aria-label="Close">✕</button></div><div class="closed-content"></div></div></dialog>
+<dialog class="sheet delete-sheet" id="deleteSheet" aria-labelledby="deleteTitle"><form id="deleteForm"><div class="grab" aria-hidden="true"></div><h2 id="deleteTitle"></h2><div class="delete-words"></div><label for="deleteTyped">Type <strong id="deleteTypeName"></strong> to confirm.<input id="deleteTyped" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><div class="sheet-actions"><button type="button" data-delete-cancel>Cancel</button><button class="danger" type="submit" id="deleteConfirm" disabled>Delete</button></div></form></dialog></dialog>`;
 
   globalThis.HubSettings = {
     markup,
@@ -147,6 +151,12 @@
       const alertsSheet = B.$('#alertsSheet');
       const remindersSheet = B.$('#remindersSheet');
       const closedSheet = B.$('#closedSheet');
+      const deleteSheet = B.$('#deleteSheet');
+      const deleteTyped = B.$('#deleteTyped');
+      const deleteConfirm = B.$('#deleteConfirm');
+      // The closed board the Delete sheet asks about, and what undoes that sheet's keyboard fit and focus.
+      let deleting = null;
+      let unfitDelete = null;
       // The closed board whose detail sheet is open; the act running, {route, act: 'reopen'|'delete'}; and each route's
       // refused act, {act, error}, shown under its row with Retry.
       let shownClosed = null;
@@ -203,7 +213,7 @@
           content.innerHTML = `<div class="group">${(last.closed || []).length ? last.closed.map((b) => closedRow(b, { pending, failed })).join('') : '<p class="note">No closed boards.</p>'}</div>`;
         }
         const shown = closedSheet.open && (last.closed || []).find((b) => b.route === shownClosed);
-        if (closedSheet.open && !shown) closedSheet.close();
+        if (closedSheet.open && !shown) { deleteSheet.close(); closedSheet.close(); }
         if (shown) {
           B.$('#closedTitle').textContent = shown.title;
           B.$('.closed-content').innerHTML = closedDetail(shown);
@@ -258,6 +268,7 @@
       function closeModal(restore = true) {
         if (alertsSheet.open) alertsSheet.close();
         if (remindersSheet.open) remindersSheet.close();
+        if (deleteSheet.open) deleteSheet.close();
         if (closedSheet.open) closedSheet.close();
         unfitModal?.(); unfitModal = null;
         modal.close();
@@ -324,9 +335,35 @@
       B.atUnmount(BoardUI.swipeToDismiss(alertsSheet));
       B.atUnmount(BoardUI.swipeToDismiss(remindersSheet));
       B.atUnmount(BoardUI.swipeToDismiss(closedSheet));
+      B.atUnmount(BoardUI.swipeToDismiss(deleteSheet));
       B.on(alertsSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, alertsSheet)) alertsSheet.close(); });
       B.on(remindersSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, remindersSheet)) remindersSheet.close(); });
       B.on(closedSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closedSheet)) closedSheet.close(); });
+      B.on(deleteSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, deleteSheet)) deleteSheet.close(); });
+      const releaseDelete = () => { unfitDelete?.(); unfitDelete = null; };
+      B.on(deleteSheet, 'close', releaseDelete);
+      B.atUnmount(releaseDelete);
+      function askDelete(board) {
+        deleting = board;
+        B.$('#deleteTitle').textContent = `Delete ${board.title} for good?`;
+        B.$('.delete-words').innerHTML = deleteWords(board);
+        B.$('#deleteTypeName').textContent = board.title;
+        deleteTyped.value = '';
+        deleteConfirm.disabled = true;
+        releaseDelete();
+        const unfit = BoardDialogs.fitSheet(deleteSheet);
+        BoardUI.openSheet(deleteSheet);
+        const unfocus = BoardDialogs.focusField(deleteTyped);
+        unfitDelete = () => { unfit(); unfocus(); };
+      }
+      B.on(deleteTyped, 'input', () => { deleteConfirm.disabled = deleteTyped.value !== deleting.title; });
+      B.on(B.$('#deleteForm'), 'submit', (e) => {
+        e.preventDefault();
+        if (pending || deleteTyped.value !== deleting?.title) return;
+        deleteSheet.close();
+        closedSheet.close();
+        act(deleting.route, 'delete');
+      });
       const device = HubKit.device(B, { paint, changed: () => ctx.sidebarChanged?.() });
       device.ready.then(() => { if (B.alive()) paint(); });
       // Reopens or deletes the closed board at route, its row reading reopening… or deleting… until the hub answers.
@@ -393,6 +430,7 @@
       });
       B.on(root, 'click', async (e) => {
         if (e.target.closest?.('[data-closed-dismiss]')) { closedSheet.close(); return; }
+        if (e.target.closest?.('[data-delete-cancel]')) { deleteSheet.close(); return; }
         const opener = e.target.closest?.('[data-closed-open]');
         if (opener) {
           if (pending) return;
@@ -407,8 +445,9 @@
         if (!button || pending) return;
         const kind = button.dataset.closedDelete ? 'delete' : 'reopen';
         const board = (last.closed || []).find((b) => b.route === (button.dataset.closedDelete || button.dataset.closedReopen));
-        if (!board || !(await BoardDialogs.confirm(kind === 'delete' ? deleteConfirm(board) : reopenConfirm(board)))) return;
-        if (!B.alive() || pending) return;
+        if (!board) return;
+        if (kind === 'delete') { askDelete(board); return; }
+        if (!(await BoardDialogs.confirm(reopenConfirm(board))) || !B.alive() || pending) return;
         closedSheet.close();
         act(board.route, kind);
       });

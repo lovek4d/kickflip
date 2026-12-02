@@ -1,5 +1,7 @@
 # A closed board can be deleted
 
+Superseded in its plain confirm on Delete by [closing a board is a press and hold, and deleting one asks its name](2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md).
+
 A closed board can now be deleted for good from its detail sheet. The owner asked to "allow permanently deleting closed boards", picked take B of `prototype-delete-closed-board.html` (Delete inside a closed board's detail sheet, with a plain confirm) and added "similar confirmation for reopen as well".
 
 - **Where.** Hub → Settings → Closed boards lists each closed board as a row; a tap opens its detail sheet, stacked on the settings modal, with its route, closed time and repo, then Reopen and a red Delete. Each asks the browser's own confirm first ([confirmations are the browser's own](2026-11-03-0259-confirmations-are-the-browsers-own.md)). Reopen's names what comes back: the route and port, and its session starting. Delete's lists what goes and what stays, and says it can't be undone and touches no GitHub data.
