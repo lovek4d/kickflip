@@ -724,7 +724,7 @@
   if (typeof document !== 'undefined') {
     document.addEventListener('pane-collapse', refitPane);
     // The one Escape for the stack: it closes the top sheet. A dialog outside the stack (a confirm above it) or an open
-    // popup has its own, as has a field in a sheet marked data-own-escape (the Related to search, app-cards.js); focus
+    // popup has its own, as has a field in a sheet marked data-own-escape (an open card's add search, app-cards.js); focus
     // left in a lower sheet still closes the top.
     document.addEventListener('keydown', (ev) => {
       const top = layers.at(-1)?.sheet;

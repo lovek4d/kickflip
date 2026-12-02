@@ -1382,7 +1382,7 @@ export function retagged(tags = [], { add = [], drop = [] }) {
   for (const t of add) if (!kept.some((k) => sameTag(k, t))) kept.push(t);
   return kept;
 }
-// The tags --tag puts on card key and --untag takes off (comma lists, or the one name the owner's Tag… picker sends), each
+// The tags --tag puts on card key and --untag takes off (comma lists, or the one name the owner's tap in the Tags row sends), each
 // change a Tagged or Untagged line in its thread from who, with the tap's sendId. A card in any lane takes them, Done
 // included. → {tagged, untagged} with the names changed, or null when nothing changed.
 export async function tagItem(site, key, { tag, untag, who = 'claude', sendId }) {
@@ -1425,7 +1425,7 @@ export async function relateItem(site, key, other, on, { who = 'love', sendId } 
 }
 
 // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
-// The board's archived tags, data/tags.json {archived: [names]}: tags the picker no longer offers, still on their cards.
+// The board's archived tags, data/tags.json {archived: [names]}: tags the Tags search no longer offers, still on their cards.
 // Names match whatever their case; a tag no card carries can be archived too. Writes run one at a time.
 export const tagsFile = (site) => path.join(site, 'data', 'tags.json');
 export const readArchivedTags = async (site) => (await readJSON(tagsFile(site), { archived: [] })).archived || [];
@@ -1445,7 +1445,7 @@ export function archiveTag(site, name, archived) {
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
-// a Tag… pick (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem) or a
+// a tag's pick or × (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem) or a
 // bell (card-bell {key, on}, bellItem),
 // recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as item set --done does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing

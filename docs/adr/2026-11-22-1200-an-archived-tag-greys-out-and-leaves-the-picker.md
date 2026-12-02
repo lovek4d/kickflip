@@ -13,3 +13,5 @@ The owner (task #1158, split 3 of T-730) settled that archiving archives the tag
   refused with why. The built board carries `archivedTags`, and each card the `archivedTags` among its own tags
   (`domain.mjs buildBoard`), which its chips draw grey.
 - **Not done**: no CLI flag for agents, and archiving leaves no thread line, since it is no card's change.
+
+Superseded in its picker by [tags and Related to share one search-and-add chip](2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md): Archive and Restore sit on the tag banner, and an archived tag is not listed.

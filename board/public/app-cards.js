@@ -207,10 +207,10 @@ BoardView.part((B) => {
     for (const [label, list] of [['Parent', it.parent ? [it.parent] : []], ['Children', it.children], ['Related to', it.related], ['Blocked by', it.blockers], ['Blocks', it.blocks]]) {
       // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: the Tags row, always shown for its + Add tag, sits
       // above Related to.
-      if (label === 'Related to') rows.push(['Tags', BoardUI.tagRow(it)]);
+      if (label === 'Related to') rows.push(['Tags', BoardUI.tagRow(it, searchOn('tags', it))]);
       // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: Related to, always shown for
       // its + Add link, draws its links as chips, as Tags does.
-      if (label === 'Related to') rows.push([label, BoardUI.relatedRow(it, linkSearch?.key === it.key ? { typed: linkSearch.typed, items: drawnItems() } : null)]);
+      if (label === 'Related to') rows.push([label, BoardUI.relatedRow(it, searchOn('related', it))]);
       else if (list?.length) rows.push([label, list.map(cardLink).join(', ')]);
     }
     // The builder's risk (builder done --risk), its word coloured as its PR's Slack bar.
@@ -521,136 +521,77 @@ BoardView.part((B) => {
     const linked = ev.target.closest('#cardMenu button[data-linked]');
     if (linked?.hasAttribute('data-on')) B.endLinked();
     else if (linked) B.showLinked(linked.dataset.linked);
-    const tag = ev.target.closest('#cardMenu button[data-card-tag]');
     if (ev.target.closest('#cardMenu button[role^="menuitem"]')) closeCardMenu();
-    if (tag) openTagPicker(tag.dataset.cardTag);
   });
 
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
-  // A card's Tag… opens its picker (ui-cards.js tagPicker), a popup under the card's "…", and its open card's + Add tag
-  // opens it under that button (anchorOf); a Tags row × takes that tag off. The field narrows the board's
-  // tags, a tap on one puts it on the card or takes it off, and New tag puts on the name typed. Each is a card-tag
-  // {key, tag, on} through the card's outbox, drawn on the card at once (ui-snapshot.js tapped). The picker stays open
-  // for more picks, its field as typed, until Esc or a tap outside it; Enter picks the tag typed, or makes it.
-  let tagKey = null;
-  let tagAnchor = 'more';
-  const anchorOf = (key) => (tagAnchor === 'add' ? $(`details.item[data-key="${CSS.escape(key)}"] button[data-tag-add]`) : moreOf(key));
-  const picker = () => $('#tagPicker');
-  const tagField = () => picker().querySelector('[data-tag-field]');
+  // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
+  // An open card's + Add tag or + Add link turns into a search field in its row (ui-cards.js searchAddChip), the hits under
+  // it narrowed as the field changes; a hit's tap, or Enter for the first, picks it and closes the field, which Esc, its ×
+  // or a tap anywhere else closes too. A chip's × asks to confirm, then takes it off. ADD_ROWS is what each row's hits,
+  // picks and ×s are: a tag is a card-tag {key, tag, on}, a link a card-relate {key, other, on}, each through the card's
+  // outbox, drawn at once (ui-snapshot.js tapped). An archived tag's hit opens its banner, where Restore is.
   const drawnItems = () => BoardUI.tapped(state.board.items, store.get('outbox', []));
-  function openTagPicker(key, from = 'more') {
-    tagAnchor = from;
-    const anchor = anchorOf(key);
-    if (!anchor) return;
-    tagKey = key;
-    BoardUI.setHTML(picker(), BoardUI.tagPicker(menuCard(key), BoardUI.boardTags(drawnItems(), state.board.archivedTags)));
-    picker().hidden = false;
-    Popup.open(picker(), anchor, { align: 'end', onClose: closeTagPicker });
-    tagField().focus();
-  }
-  function drawTagRows() {
-    BoardUI.setHTML(picker().querySelector('.tag-rows'), BoardUI.tagRows(menuCard(tagKey), BoardUI.boardTags(drawnItems(), state.board.archivedTags), tagField().value));
-  }
-  function closeTagPicker() {
-    if (!tagKey) return;
-    Popup.close(picker());
-    picker().hidden = true;
-    tagKey = null;
-  }
-  // A repaint keeps the picker on its card's "…", its rows redrawn, or closes it once the card's "…" is gone.
-  function keepTagPicker() {
-    if (!tagKey) return;
-    const anchor = anchorOf(tagKey);
-    if (!anchor || !menuCard(tagKey)) { closeTagPicker(); return; }
-    drawTagRows();
-    Popup.open(picker(), anchor, { align: 'end', onClose: closeTagPicker });
-  }
-  async function removeTag(key, tag) {
-    if (!(await B.confirm(`Remove the tag ${tag} from ${menuCard(key).ref}?`)) || !B.alive()) return;
-    B.enqueue(key, { kind: 'card-tag', fields: { tag, on: false } });
-  }
-  function pickTag(tag, on) {
-    B.enqueue(tagKey, { kind: 'card-tag', fields: { tag, on } });
-    keepTagPicker();
-  }
-  B.on(B.root, 'click', (ev) => {
-    const add = ev.target.closest('button[data-tag-add]');
-    const remove = ev.target.closest('button[data-tag-remove]');
-    if (add) openTagPicker(add.dataset.tagAdd, 'add');
-    if (remove) removeTag(remove.dataset.key, remove.dataset.tagRemove);
-    // An Archive or Restore is a tag-archive {key, tag, on} through the open card's outbox; the board's answer redraws
-    // the picker (keepTagPicker) with the tag moved.
-    const archive = ev.target.closest('#tagPicker button[data-tag-archive]');
-    const restore = ev.target.closest('#tagPicker button[data-tag-restore]');
-    if (archive || restore) B.enqueue(tagKey, { kind: 'tag-archive', fields: { tag: (archive || restore).dataset[archive ? 'tagArchive' : 'tagRestore'], on: Boolean(archive) } });
-    const pick = ev.target.closest('#tagPicker button[data-tag-pick]');
-    const fresh = ev.target.closest('#tagPicker button[data-tag-new]');
-    if (pick) pickTag(pick.dataset.tagPick, !pick.hasAttribute('data-on'));
-    if (fresh) {
-      tagField().value = '';
-      pickTag(fresh.dataset.tagNew, true);
-      tagField().focus();
-    }
-  });
-  B.on(B.root, 'input', (ev) => { if (ev.target.matches('#tagPicker [data-tag-field]')) drawTagRows(); });
-
-  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
-  // An open card's + Add link turns into a search field in its Related to row (ui-cards.js relatedRow), the hits under
-  // it narrowed as the field changes; a hit's tap, or Enter for the first, links the card and closes the field, which
-  // Esc, its × or a tap anywhere else closes too. A link's × asks to confirm, then unlinks it. Each is a card-relate {key, other, on} through
-  // the card's outbox, drawn on both cards at once (ui-snapshot.js tapped). linkSearch: {key, typed} while open.
-  let linkSearch = null;
-  const linkField = () => linkSearch && $(`[data-link-field="${CSS.escape(linkSearch.key)}"]`);
-  function openLinkSearch(key) {
-    linkSearch = { key, typed: '' };
+  const ADD_ROWS = {
+    tags: {
+      hits: (it, typed) => BoardUI.tagHits(it, BoardUI.boardTags(drawnItems(), state.board.archivedTags), typed),
+      pick(key, tag) {
+        if (B.tagArchived(tag)) B.showTag(tag, key);
+        else B.enqueue(key, { kind: 'card-tag', fields: { tag, on: true } });
+      },
+      asks: (key, tag) => `Remove the tag ${tag} from ${menuCard(key).ref}?`,
+      remove: (key, tag) => B.enqueue(key, { kind: 'card-tag', fields: { tag, on: false } }),
+    },
+    related: {
+      hits: (it, typed) => BoardUI.linkHits(it, drawnItems(), typed),
+      pick: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: true } }),
+      asks: (key, other) => `Unlink ${menuCard(key).ref} and ${menuCard(other).ref}? Both cards drop the link.`,
+      remove: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: false } }),
+    },
+  };
+  // The one open search: {row, key, typed}, or null.
+  let addSearch = null;
+  const searchOn = (row, it) => (addSearch?.row === row && addSearch.key === it.key ? { typed: addSearch.typed, hits: ADD_ROWS[row].hits(it, addSearch.typed) } : null);
+  function openSearch(row, key) {
+    addSearch = { row, key, typed: '' };
     B.render();
-    linkField().focus();
+    $(`[data-add-field="${row}"][data-key="${CSS.escape(key)}"]`).focus();
   }
-  function closeLinkSearch() {
-    linkSearch = null;
+  function closeSearch() {
+    addSearch = null;
     B.render();
   }
-  function relate(key, other, on) { B.enqueue(key, { kind: 'card-relate', fields: { other, on } }); }
-  async function unlink(key, other) {
-    if (!(await B.confirm(`Unlink ${menuCard(key).ref} and ${menuCard(other).ref}? Both cards drop the link.`)) || !B.alive()) return;
-    relate(key, other, false);
+  function pickHit(value) {
+    const { row, key } = addSearch;
+    closeSearch();
+    ADD_ROWS[row].pick(key, value);
   }
-  function linkTo(other) {
-    const { key } = linkSearch;
-    closeLinkSearch();
-    relate(key, other, true);
+  async function removeChip(row, key, value) {
+    if (!(await B.confirm(ADD_ROWS[row].asks(key, value))) || !B.alive()) return;
+    ADD_ROWS[row].remove(key, value);
   }
   B.on(B.root, 'click', (ev) => {
-    const add = ev.target.closest('button[data-link-add]');
-    const remove = ev.target.closest('button[data-link-remove]');
-    if (remove) unlink(remove.dataset.key, remove.dataset.linkRemove);
-    if (add) { openLinkSearch(add.dataset.linkAdd); return; }
-    if (!linkSearch) return;
-    const pick = ev.target.closest('[data-link-pick]');
-    if (pick) linkTo(pick.dataset.linkPick);
-    else if (!ev.target.closest('.link-field, .link-hits') || ev.target.closest('[data-link-cancel]')) closeLinkSearch();
+    const add = ev.target.closest('button[data-add-open]');
+    const remove = ev.target.closest('button[data-chip-remove]');
+    if (remove) removeChip(remove.dataset.addRow, remove.dataset.key, remove.dataset.chipRemove);
+    if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
+    if (!addSearch) return;
+    const pick = ev.target.closest('[data-add-pick]');
+    if (pick) pickHit(pick.dataset.addPick);
+    else if (!ev.target.closest('.add-field, .add-hits') || ev.target.closest('[data-add-cancel]')) closeSearch();
   });
   B.on(B.root, 'input', (ev) => {
-    if (!linkSearch || !ev.target.matches('[data-link-field]')) return;
-    linkSearch.typed = ev.target.value;
-    BoardUI.setHTML(ev.target.closest('dd').querySelector('.link-hits'), BoardUI.linkHits(menuCard(linkSearch.key), drawnItems(), linkSearch.typed));
+    if (!addSearch || !ev.target.matches('[data-add-field]')) return;
+    addSearch.typed = ev.target.value;
+    BoardUI.setHTML(ev.target.closest('dd').querySelector('.add-hits'), BoardUI.addHits(ADD_ROWS[addSearch.row].hits(menuCard(addSearch.key), addSearch.typed)));
   });
   B.on(B.root, 'keydown', (ev) => {
-    if (!linkSearch || !ev.target.matches('[data-link-field]')) return;
-    if (ev.key === 'Escape') { ev.preventDefault(); closeLinkSearch(); }
+    if (!addSearch || !ev.target.matches('[data-add-field]')) return;
+    if (ev.key === 'Escape') { ev.preventDefault(); closeSearch(); }
     if (ev.key === 'Enter' && !ev.isComposing) {
       ev.preventDefault();
-      const hot = ev.target.closest('dd').querySelector('.link-hit.hot');
-      if (hot) linkTo(hot.dataset.linkPick);
+      const hot = ev.target.closest('dd').querySelector('.add-hit.hot');
+      if (hot) pickHit(hot.dataset.addPick);
     }
-  });
-  B.on(B.root, 'keydown', (ev) => {
-    if (ev.key !== 'Enter' || !ev.target.matches('#tagPicker [data-tag-field]')) return;
-    ev.preventDefault();
-    const typed = ev.target.value.trim().replace(/\s+/g, ' ').toLowerCase();
-    const rows = picker().querySelector('.tag-rows');
-    const same = [...rows.querySelectorAll('button[data-tag-pick]')].find((b) => b.dataset.tagPick.toLowerCase() === typed);
-    (rows.querySelector('button[data-tag-new]') || same)?.click();
   });
   B.on(document, 'scroll', (ev) => { if (!$('#cardMenu').contains(ev.target)) closeCardMenu(); }, { capture: true, passive: true });
 
@@ -700,5 +641,5 @@ BoardView.part((B) => {
 
   function cardOf(key) { return state.board.items.find((i) => i.key === key); }
 
-  Object.assign(B, { captureStrips, moveStrips, detail, card, confirmTap, keepCardMenu, keepTagPicker, paintMain });
+  Object.assign(B, { captureStrips, moveStrips, detail, card, confirmTap, keepCardMenu, paintMain });
 });

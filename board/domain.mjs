@@ -2381,7 +2381,7 @@ export function tapPlan(card, kind, body) {
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.
   if (kind === 'card-bump' || kind === 'card-unbump') return [event, { do: 'moveLand', first: kind === 'card-bump' }, { do: 'line', command: kind === 'card-bump' ? 'bumped' : 'unbumped' }];
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a Tag… pick (card-tag {key, tag, on}) is written to the
+  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag {key, tag, on}) is written to the
   // item file with its line, a Done card's too, and wakes no session.
   if (kind === 'card-tag') {
     const tag = String(body.tag || '');
@@ -2399,7 +2399,7 @@ export function tapPlan(card, kind, body) {
     const other = String(body.other || '');
     return [{ do: 'record', nothing: `${card?.ref || key} ${body.on ? 'is already related to' : 'isn’t related to'} ${other.slice(other.indexOf('/') + 1)}, so nothing changed.`, stops: false }];
   }
-  // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md: an Archive or Restore in the picker
+  // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md: an Archive or Restore on the tag banner
   // (tag-archive {key, tag, on}, on archiving) is written to the board's data/tags.json, wakes no session.
   if (kind === 'tag-archive') {
     const tag = String(body.tag || '');

@@ -21,13 +21,14 @@ const row = (label, html) => `<dt>${label}</dt><dd>${html}</dd>`;
 const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"></head><body><div class="detail"><dl class="grid">
 ${row('Tags', ui.tagRow(card))}${row('Related to', ui.relatedRow(card))}${row('Tags', ui.tagRow({ key: 'w/A1' }))}${row('Related to', ui.relatedRow({ key: 'w/A1' }))}
-${row('Related to', ui.relatedRow({ ...card, related: [] }, { typed: 'T-7', items: [] }).split('<div class="link-hits"')[0])}
-</dl><dl class="grid">${row('Related to', ui.relatedRow(card, { typed: 'T-7', items: hits }))}</dl></div>
+${row('Related to', ui.relatedRow({ ...card, related: [] }, { typed: 'T-7', hits: { hits: [] } }).split('<div class="add-hits"')[0])}
+${row('Tags', ui.tagRow({ ...card, tags: [] }, { typed: 'ph', hits: { hits: [] } }).split('<div class="add-hits"')[0])}
+</dl><dl class="grid">${row('Related to', ui.relatedRow(card, { typed: 'T-7', hits: ui.linkHits(card, hits, 'T-7') }))}</dl></div>
 <script>{
   const h = (el) => Math.round(el.getBoundingClientRect().height * 10) / 10;
-  const chips = [...document.querySelectorAll('.tag-chip.whole, .tag-add, .link-field')].map((el) => [el.className, h(el)]);
+  const chips = [...document.querySelectorAll('.add-chip, .add-open, .add-field')].map((el) => [el.className, h(el)]);
   const rows = [...document.querySelectorAll('dl:first-of-type dd')].map(h);
-  const past = Math.round(document.querySelector('.link-hits').getBoundingClientRect().right - innerWidth);
+  const past = Math.round(document.querySelector('.add-hits').getBoundingClientRect().right - innerWidth);
   const probe = document.createElement('pre'); probe.id = 'probe';
   probe.textContent = JSON.stringify({ chips, rows, past });
   document.body.append(probe);

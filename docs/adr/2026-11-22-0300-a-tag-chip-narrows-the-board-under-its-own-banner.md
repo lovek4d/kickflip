@@ -7,3 +7,5 @@ Tapping a tag chip on a card narrows every lane to the cards carrying that tag, 
 - The tap does not open the card. Esc ends the search, then the chain, then the tag.
 - Like the chain, it narrows the cards the page holds (the board's, Done's loaded pages and the search's matches); Done's Show more stops while a tag is on.
 - In memory only, so a reload ends it. The "+N" chip and the open card's whole chips don't filter.
+
+Amended by [tags and Related to share one search-and-add chip](2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md): a name in the open card's Tags row opens the banner too.

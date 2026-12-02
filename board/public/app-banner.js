@@ -106,16 +106,25 @@ BoardView.part((B) => {
 
   // docs/adr/2026-11-22-0300-a-tag-chip-narrows-the-board-under-its-own-banner.md
   // The tag banner while a tag chip narrows the board (app-search.js showTag): the chain banner's style, under it,
-  // reading the tag and how many cards the page holds that carry it, its × ending the tag.
+  // reading the tag and how many cards the page holds that carry it, with Archive, or Restore for an archived tag, its ×
+  // ending the tag. The tap is a tag-archive {key, tag, on} through the outbox of the card the tag was opened from; the
+  // board's answer redraws the banner (docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md).
   const TAG = svg('<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>', 16);
   function renderTagBanner() {
     const el = $('#tagBanner');
     const name = B.taggedName();
     el.hidden = name === null;
     if (name === null) { BoardUI.setHTML(el, ''); return; }
+    const archived = B.tagArchived(name);
     BoardUI.setHTML(el, `<div class="hold-banner linked" role="status">${TAG}<span>Tag: <b>${esc(name)}</b> · ${plural(B.taggedCards().length, 'card')}</span>`
+      + `<button type="button" class="btn quiet" data-tag-archive="${!archived}">${archived ? 'Restore' : 'Archive'}</button>`
       + `<button type="button" class="btn quiet" data-tag-end aria-label="Show every card" title="Show every card (Esc)">${X}</button></div>`);
   }
+
+  B.on(B.root, 'click', (ev) => {
+    const archive = ev.target.closest?.('[data-tag-archive]');
+    if (archive) B.enqueue(B.taggedKey(), { kind: 'tag-archive', fields: { tag: B.taggedName(), on: archive.dataset.tagArchive === 'true' } });
+  });
 
   Object.assign(B, { renderBanner, renderStart, renderLinked, renderTagBanner, renderFilterBanner });
 });

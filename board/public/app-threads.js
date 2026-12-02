@@ -158,7 +158,7 @@ BoardView.part((B) => {
   // The line a tap draws until the board's own takes its place, in the board's words (domain.mjs COMMANDS, ACTION_LABELS,
   // INTENT_LABELS): with text or files the owner's message with the tap in its footer, else the tap's status line. waits:
   // whether a session picks the board's line up, so it reads waiting… once the board has it; the board applies a Block,
-  // Unblock, Done, Reopen, Bump, Unbump, Tag… pick, link pick or ×, bell and bare Implement itself. A Merge's line is the board's on a held card; on a
+  // Unblock, Done, Reopen, Bump, Unbump, tag or link pick or ×, bell and bare Implement itself. A Merge's line is the board's on a held card; on a
   // card with a PR its own words stand until a thread load after the answer.
   const REQUESTED = { 'prototype-request': 'Prototype requested', 'grill-more': 'Grill requested', 'visual-request': 'Visual requested', 'review-request': 'Review requested' };
   const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': () => 'Merge requested',

@@ -104,7 +104,7 @@
     const rest = tags.slice(TAGS_SHOWN);
     return tags.slice(0, TAGS_SHOWN).map(tagChip).join('') + (rest.length ? `<span class="tag-chip more" title="${esc(rest.join(', '))}">+${rest.length}</span>` : '');
   }
-  // The board's tags for the Tag… picker, each with the count of work cards carrying it, most used first, then by name.
+  // The board's tags for the Tags row's search, each with the count of work cards carrying it, most used first, then by name.
   // Names differing only in case are one tag, spelled as first met.
   // archived is the board's archived tag names (board.archivedTags): each is flagged archived, and one no card carries is
   // listed too, with a count of 0.
@@ -122,72 +122,63 @@
     for (const tag of byName.values()) if (archived.some((a) => a.toLowerCase() === tag.name.toLowerCase())) tag.archived = true;
     return [...byName.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
-  // The Tag… picker's rows for card it (app-cards.js opens it from the card's menu) under the words typed: each of the
-  // board's tags (boardTags) whose name holds them, ticked where the card carries it, whose tap puts it on or takes it
-  // off; then, for a typed name no tag has, a New tag row that puts it on. The rules for a name are board/cards.mjs
-  // tagName's, which the board applies.
-  const TAG_MAX = 48;
-  const TAG_ICON = globalThis.BoardUI.iconText('tag', 'current', '');
-  const PLUS = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
-  const typedTag = (typed) => String(typed || '').trim().replace(/\s+/g, ' ');
-  function tagRows(it, tags, typed) {
-    const name = typedTag(typed);
-    const low = name.toLowerCase();
-    const carries = (tag) => (it.tags || []).some((t) => t.toLowerCase() === tag.toLowerCase());
-    const shown = tags.filter((t) => t.name.toLowerCase().includes(low));
-    const line = (t) => {
-      const on = carries(t.name);
-      return `<div class="tag-line"><button type="button" role="menuitemcheckbox" aria-checked="${on}" data-tag-pick="${esc(t.name)}"${on ? ' data-on' : ''}><span class="tag-tick" aria-hidden="true">${on ? '✓' : ''}</span><span class="tag-name">${esc(t.name)}</span><span class="tag-count">${plural(t.count, 'card')}</span></button><button type="button" class="tag-archive" data-tag-archive="${esc(t.name)}" aria-label="Archive the tag ${esc(t.name)}">Archive</button></div>`;
-    };
-    // An archived tag is no pick: it sits greyed in its own group with a Restore, below the tags the picker offers.
-    const old = (t) => `<div class="tag-line archived"><span class="tag-name">${esc(t.name)}</span><span class="tag-count">${plural(t.count, 'card')}</span><button type="button" class="tag-archive" data-tag-restore="${esc(t.name)}" aria-label="Restore the tag ${esc(t.name)}">Restore</button></div>`;
-    const archivedShown = shown.filter((t) => t.archived);
-    const rows = shown.filter((t) => !t.archived).map(line).join('')
-      + (archivedShown.length ? `<div class="tag-group">Archived</div>${archivedShown.map(old).join('')}` : '');
-    const fault = name.includes(',') ? 'A tag takes no comma.' : name.length > TAG_MAX ? `A tag is ${TAG_MAX} characters at most.` : '';
-    const fresh = name && !fault && !tags.some((t) => t.name.toLowerCase() === low)
-      ? `<button type="button" role="menuitem" data-tag-new="${esc(name)}">${PLUS}<span class="tag-name">New tag “${esc(name)}”</span><span class="tag-count">Create</span></button>` : '';
-    const empty = !tags.some((t) => !t.archived) && !name ? '<p class="tag-note">No tags on this board yet: type one.</p>' : '';
-    return rows + (fault ? `<p class="tag-note">${fault}</p>` : '') + fresh + empty;
+  // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
+  // SearchAddChip, the open card's row of chips (app-cards.js detail): each chip {value, html, remove} with a × that takes
+  // it off (remove is its label), then + <add>, or, while the row's search is open (search: {typed, hits}), its field in
+  // the add chip's place, with the hits under the row. row names the row in app-cards.js ADD_ROWS, which holds what its
+  // hits, picks and ×s do.
+  function searchAddChip({ row, key, add, label, chips, search }) {
+    const at = `"${row}" data-key="${esc(key)}"`;
+    const drawn = chips.map((c) => `<span class="add-chip">${c.html}<button type="button" data-chip-remove="${esc(c.value)}" data-add-row=${at} aria-label="${esc(c.remove)}">×</button></span>`);
+    const end = !search ? `<button type="button" class="add-open" data-add-open=${at}>+ ${add}</button>`
+      : `<span class="add-field"><input type="text" data-add-field=${at} data-own-escape value="${esc(search.typed)}" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(label)}"><button type="button" data-add-cancel aria-label="Close the search">×</button></span><div class="add-hits" role="listbox">${addHits(search.hits)}</div>`;
+    return [...drawn, end].join(' ');
   }
-  // The open card's Tags row (app-cards.js detail): each tag whole, with a × that takes it off, then + Add tag, which
-  // opens the Tag… picker under it.
-  const tagRow = (it) => (it.tags || []).map((t) => `<span class="tag-chip whole">${esc(t)}<button type="button" data-tag-remove="${esc(t)}" data-key="${esc(it.key)}" aria-label="Remove the tag ${esc(t)}">×</button></span>`).join(' ')
-    + `${it.tags?.length ? ' ' : ''}<button type="button" class="tag-add" data-tag-add="${esc(it.key)}">+ Add tag</button>`;
-  // The picker as it opens: its card's name, the field to type in and the rows (tagRows), which app-cards.js redraws as
-  // the field changes and the card's tags do, leaving the field as typed.
-  const tagPicker = (it, tags) => `<div class="tag-head">${TAG_ICON}<span>Tag ${esc(it.ref)}</span></div>
-    <input type="text" data-tag-field placeholder="Type or pick a tag" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tag ${esc(it.ref)}">
-    <div class="tag-rows" role="menu">${tagRows(it, tags, '')}</div>`;
-  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
-  // The open card's Related to row (app-cards.js detail): each linked card as a chip that opens it, with a × that
-  // unlinks it, then + Add link. While its search is open (search: {typed, items}, the board's cards as drawn) the add
-  // chip is the search field, with the hits under the row.
-  function relatedRow(it, search) {
-    const { taskLink } = globalThis.BoardUI;
-    const chips = (it.related || []).map((l) => `<span class="tag-chip whole link-chip">${taskLink(l.key, l.ref, l.lane, { cls: 'card-link' })}<button type="button" data-link-remove="${esc(l.key)}" data-key="${esc(it.key)}" aria-label="Remove the link to ${esc(l.ref)}">×</button></span>`).join(' ');
-    const end = !search ? `<button type="button" class="tag-add" data-link-add="${esc(it.key)}">+ Add link</button>`
-      : `<span class="link-field"><input type="text" data-link-field="${esc(it.key)}" data-own-escape value="${esc(search.typed)}" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Link ${esc(it.ref)} to a card"><button type="button" data-link-cancel aria-label="Close the search">×</button></span><div class="link-hits" role="listbox">${linkHits(it, search.items, search.typed)}</div>`;
-    return chips + (chips ? ' ' : '') + end;
-  }
-  const LINK_HITS = 8;
-  // The search's hits for the words typed: this board's work cards whose key, ticket or title has them (cardMatches),
-  // leaving out the card itself and the cards it links, open ones first and then Done, at most LINK_HITS. The first is
+  // A search's hits, each {value, html, group?, cls?}, under a heading where the group starts, then its note. The first is
   // hot: Enter picks it.
+  function addHits({ hits, note }) {
+    return hits.map((h, i) => `${h.group && h.group !== hits[i - 1]?.group ? `<div class="add-group">${h.group}</div>` : ''}<button type="button" role="option" class="add-hit${h.cls ? ` ${h.cls}` : ''}${i ? '' : ' hot'}" data-add-pick="${esc(h.value)}">${h.html}</button>`).join('')
+      + (note ? `<p class="add-note">${note}</p>` : '');
+  }
+  // The open card's Tags row: each tag whole, its name opening the tag's banner (app-search.js showTag), then + Add tag.
+  const tagRow = (it, search) => searchAddChip({ row: 'tags', key: it.key, add: 'Add tag', label: `Tag ${it.ref}`, search,
+    chips: (it.tags || []).map((t) => ({ value: t, html: `<span role="button" tabindex="0" data-tag-filter="${esc(t)}">${esc(t)}</span>`, remove: `Remove the tag ${t}` })) });
+  // The Tags search's hits for the words typed: the board's unarchived tags (boardTags) whose name holds them, leaving out
+  // the card's own, each with its count, one named exactly as typed first; then, for a typed name no tag has, New tag, or for an archived tag's name, its
+  // Archived row. The rules for a name are board/cards.mjs tagName's, which the board applies.
+  const TAG_MAX = 48;
+  function tagHits(it, tags, typed) {
+    const name = String(typed || '').trim().replace(/\s+/g, ' ');
+    const words = searchWords(typed);
+    const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+    const offered = tags.filter((t) => !t.archived && !(it.tags || []).some((own) => same(own, t.name)));
+    const hits = offered.filter((t) => matchesWords(words, [t.name])).sort((a, b) => same(b.name, name) - same(a.name, name))
+      .map((t) => ({ value: t.name, html: `<span class="add-name">${marked(t.name, words)}</span><span class="add-count">${t.count}</span>` }));
+    const fault = name.includes(',') ? 'A tag takes no comma.' : name.length > TAG_MAX ? `A tag is ${TAG_MAX} characters at most.` : '';
+    if (fault) return { hits, note: fault };
+    const known = tags.find((t) => same(t.name, name));
+    if (known?.archived) hits.push({ value: known.name, cls: 'archived', html: `<span class="add-name">${marked(known.name, words)}</span><span class="add-count">Archived</span>` });
+    else if (name && !known) hits.push({ value: name, html: `<span class="add-name">New tag “${esc(name)}”</span>` });
+    if (hits.length) return { hits };
+    return { hits, note: name ? 'Already on this card.' : tags.some((t) => !t.archived) ? 'No more tags.' : 'No tags on this board yet: type one.' };
+  }
+  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
+  // The open card's Related to row: each linked card as a chip that opens it, then + Add link.
+  const relatedRow = (it, search) => searchAddChip({ row: 'related', key: it.key, add: 'Add link', label: `Link ${it.ref} to a card`, search,
+    chips: (it.related || []).map((l) => ({ value: l.key, html: globalThis.BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link' }), remove: `Remove the link to ${l.ref}` })) });
+  const LINK_HITS = 8;
+  // The Related to search's hits for the words typed: this board's work cards whose key, ticket or title has them
+  // (cardMatches), leaving out the card itself and the cards it links, open ones first and then Done, at most LINK_HITS.
   function linkHits(it, items, typed) {
     const words = searchWords(typed);
-    if (!words.length) return '<p class="tag-note">Type a key or title.</p>';
+    if (!words.length) return { hits: [], note: 'Type a key or title.' };
     const { laneRing } = globalThis.BoardUI;
     const linked = new Set([it.key, ...(it.related || []).map((l) => l.key)]);
     const found = items.filter((c) => c.kind === 'work' && !linked.has(c.key) && cardMatches(c, words));
-    const groups = [['Open', found.filter((c) => c.lane !== 'done')], ['Done', found.filter((c) => c.lane === 'done')]];
-    let shown = 0;
-    const hit = (c) => `<button type="button" role="option" class="link-hit${c.lane === 'done' ? ' done' : ''}${shown++ ? '' : ' hot'}" data-link-pick="${esc(c.key)}"><span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="link-title">${marked(c.title, words)}</span></button>`;
-    const html = groups.map(([name, cards]) => {
-      const kept = cards.slice(0, LINK_HITS - shown);
-      return kept.length ? `<div class="link-group">${name}</div>${kept.map(hit).join('')}` : '';
-    }).join('');
-    return html || '<p class="tag-note">No card matches.</p>';
+    const hits = [...found.filter((c) => c.lane !== 'done'), ...found.filter((c) => c.lane === 'done')].slice(0, LINK_HITS).map((c) => ({
+      value: c.key, group: c.lane === 'done' ? 'Done' : 'Open', cls: c.lane === 'done' ? 'done' : '',
+      html: `<span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="add-name">${marked(c.title, words)}</span>` }));
+    return { hits, note: hits.length ? '' : 'No card matches.' };
   }
   // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: gray ● pending,
   // orange ● commented, red ✗ changes, green ✓ approved.
@@ -524,7 +515,8 @@
     const card = byKey.get(root);
     return new Set([root, ...(card ? linksOf(card) : [])]);
   }
-  // The "…" at a card's top right, on every work card, opening its menu (cardMenu), filled orange while the card is bumped.
+  // The "…" at a card's top right, opening its menu (cardMenu), filled orange while the card is bumped; a card whose menu
+  // would be empty has none.
   const DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   const moreButton = (it) => `<button type="button" class="ghost icon card-more${it.bumpedAt ? ' bumped' : ''}" data-card-menu="${esc(it.key)}" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="${it.bumpedAt ? 'Bumped · More' : 'More'}">${DOTS}</button>`;
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
@@ -546,7 +538,7 @@
     const on = Boolean(it.remindWhen);
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
   };
-  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Tag…, and Notify me or Stop notifying me
+  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
   // (bellItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
   const LINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
   // While the board is narrowed to this card's chain (narrowed is app-search.js linkedTo), the item reads on and its
@@ -555,14 +547,12 @@
     const on = narrowed?.key === key;
     return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-linked="${esc(key)}"${on ? ' data-on' : ''}>${LINK}<span>Linked</span></button>`;
   };
-  // Tag… is on every card's menu, Done included; it opens the Tag… picker (tagPicker).
   function cardMenu(it, narrowed = null) {
     const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
-    const tag = `<button type="button" role="menuitem" data-card-tag="${esc(it.key)}">${TAG_ICON}<span>Tag…</span></button>`;
-    return bump + tag + bellItem(it) + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
+    return bump + bellItem(it) + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
   }
   function cardActions(it) {
-    const buttons = ownerNext(it) + bellButton(it) + moreButton(it);
+    const buttons = ownerNext(it) + bellButton(it) + (cardMenu(it) ? moreButton(it) : '');
     return `<div class="ask-actions">${buttons}</div>`;
   }
 
@@ -797,5 +787,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, tagRows, tagRow, tagPicker, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
 })();

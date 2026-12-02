@@ -103,7 +103,7 @@
   const tapAct = (m) => (m.intent === 'build' ? 'build' : TAP_ACTS[m.kind]?.(m));
   const tapped = (items, outbox) => {
     const sending = new Map();
-    // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a Tag… pick (card-tag) disables nothing; its card
+    // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a tag's pick or × (card-tag) disables nothing; its card
     // draws with the tag put on or taken off at once.
     const picks = new Map();
     // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: a link's pick or × (card-relate)

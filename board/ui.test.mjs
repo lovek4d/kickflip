@@ -3145,21 +3145,22 @@ test("a card's chain is its links walked both ways, one hop: the card and its di
   assert.deepEqual([ui.hasLinks(cards[6]), ui.hasLinks(cards[4])], [false, true]);
 });
 
-test("a card's menu holds Bump or Unbump when it can be bumped, Tag… on every card and Notify me on one not Done, then Linked when it has links, with no rule above it", () => {
+test("a card's menu holds Bump or Unbump when it can be bumped and Notify me on one not Done, then Linked when it has links, with no rule above it; a card whose menu is empty has no \"…\"", () => {
   const items = (html) => [...html.matchAll(/<button type="button" role="menuitem"([^>]*)>.*?<span>([^<]+)<\/span><\/button>/g)].map((m) => [m[2], m[1].trim()]);
   const related = [{ key: 'w/B6', ref: 'ENG-2' }];
   assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, related })), [
-    ['Bump', 'data-card-bump="w/B5"'], ['Tag…', 'data-card-tag="w/B5"'], ['Notify me', 'data-card-bell="w/B5"'], ['Linked', 'data-linked="w/B5"']]);
-  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, bumpedAt: ago(1) })), [['Unbump', 'data-card-bump="w/B5" data-bumped'], ['Tag…', 'data-card-tag="w/B5"'], ['Notify me', 'data-card-bell="w/B5"']]);
-  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: false, related })).map(([label]) => label), ['Tag…', 'Notify me', 'Linked']);
-  assert.deepEqual(items(ui.cardMenu({ ...workCard, lane: 'done', bumpable: false })).map(([label]) => label), ['Tag…'], 'a Done card with no links has Tag… alone');
+    ['Bump', 'data-card-bump="w/B5"'], ['Notify me', 'data-card-bell="w/B5"'], ['Linked', 'data-linked="w/B5"']]);
+  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: true, bumpedAt: ago(1) })), [['Unbump', 'data-card-bump="w/B5" data-bumped'], ['Notify me', 'data-card-bell="w/B5"']]);
+  assert.deepEqual(items(ui.cardMenu({ ...workCard, bumpable: false, related })).map(([label]) => label), ['Notify me', 'Linked']);
+  assert.equal(ui.cardMenu({ ...workCard, lane: 'done', bumpable: false }), '', 'a Done card with no links has nothing to offer');
+  assert.doesNotMatch(workLines({ ...workCard, lane: 'done', bumpable: false }), /data-card-menu/);
+  assert.match(workLines({ ...workCard, lane: 'done', bumpable: false, related }), /data-card-menu="w\/B5"/);
   assert.doesNotMatch(ui.cardMenu({ ...workCard, bumpable: true, related }), /class="sep"/);
 });
 
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
-test("every work card has its \"…\", and its tags read as chips right of its ticket badge, two at most then +N", () => {
+test("a work card's tags read as chips right of its ticket badge, two at most then +N", () => {
   const head = (it) => workLines({ ...workCard, lane: 'todo', bumpable: false, ...it }).split('</div>')[1];
-  assert.match(workLines({ ...workCard, lane: 'done', bumpable: false }), /data-card-menu="w\/B5"/);
   assert.doesNotMatch(head({}), /tag-chip/);
   const chips = (html) => [...html.matchAll(/<span class="tag-chip( more)?"(?: role="button" tabindex="0" data-tag-filter="[^"]*")? title="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[3], m[2]]);
   assert.deepEqual(chips(head({ tags: ['phone'] })), [['phone', 'phone']]);
@@ -3169,25 +3170,34 @@ test("every work card has its \"…\", and its tags read as chips right of its t
   assert.match(head({ tags: ['<b>'] }), /title="&lt;b&gt;">&lt;b&gt;</);
 });
 
-test("the open card's Tags row lists every tag whole, each with a × that takes it off, then + Add tag", () => {
+// docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
+test("the shared row draws each chip with a × for its value, then its add chip, which becomes the field and its hits while a search is open, the first hit hot", () => {
+  const row = { row: 'things', key: 'w/B5', add: 'Add thing', label: 'Add a thing', chips: [{ value: '<a>', html: 'A', remove: 'Remove A' }, { value: 'b', html: 'B', remove: 'Remove B' }] };
+  const rest = ui.searchAddChip(row);
+  const chip = (value, html, remove) => `<span class="add-chip">${html}<button type="button" data-chip-remove="${value}" data-add-row="things" data-key="w/B5" aria-label="${remove}">×</button></span>`;
+  assert.equal(rest, `${chip('&lt;a&gt;', 'A', 'Remove A')} ${chip('b', 'B', 'Remove B')} <button type="button" class="add-open" data-add-open="things" data-key="w/B5">+ Add thing</button>`);
+  assert.equal(ui.searchAddChip({ ...row, chips: [] }), '<button type="button" class="add-open" data-add-open="things" data-key="w/B5">+ Add thing</button>');
+  const hits = { hits: [{ group: 'One', value: 'x', html: 'X' }, { group: 'One', value: 'y', html: 'Y', cls: 'done' }, { group: 'Two', value: 'z', html: 'Z' }], note: 'A note.' };
+  const open = ui.searchAddChip({ ...row, search: { typed: 'T-<8', hits } });
+  assert.doesNotMatch(open, /data-add-open/, "the field takes the add chip's place");
+  assert.match(open, /<span class="add-field"><input type="text" data-add-field="things" data-key="w\/B5" data-own-escape value="T-&lt;8" placeholder="Search"[^>]* aria-label="Add a thing"><button type="button" data-add-cancel aria-label="Close the search">×<\/button><\/span><div class="add-hits" role="listbox">/);
+  assert.equal(ui.addHits(hits), '<div class="add-group">One</div><button type="button" role="option" class="add-hit hot" data-add-pick="x">X</button><button type="button" role="option" class="add-hit done" data-add-pick="y">Y</button><div class="add-group">Two</div><button type="button" role="option" class="add-hit" data-add-pick="z">Z</button><p class="add-note">A note.</p>');
+});
+
+test("the open card's Tags row lists every tag whole, its name opening its banner, each with a × that takes it off, then + Add tag", () => {
   const row = ui.tagRow({ key: 'w/B5', ref: 'B5', tags: ['phone', 'a-very-long-tag-name', '<b>'] });
-  const removes = [...row.matchAll(/<span class="tag-chip whole">([^<]*)<button type="button" data-tag-remove="([^"]*)" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => [m[1], m[2], m[3]]);
+  const removes = [...row.matchAll(/<span class="add-chip"><span role="button" tabindex="0" data-tag-filter="[^"]*">([^<]*)<\/span><button type="button" data-chip-remove="([^"]*)" data-add-row="tags" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => [m[1], m[2], m[3]]);
   assert.deepEqual(removes, [['phone', 'phone', 'Remove the tag phone'], ['a-very-long-tag-name', 'a-very-long-tag-name', 'Remove the tag a-very-long-tag-name'], ['&lt;b&gt;', '&lt;b&gt;', 'Remove the tag &lt;b&gt;']]);
-  assert.match(row, /<button type="button" class="tag-add" data-tag-add="w\/B5">\+ Add tag<\/button>$/);
-  assert.equal(ui.tagRow({ key: 'w/B5', tags: [] }), '<button type="button" class="tag-add" data-tag-add="w/B5">+ Add tag</button>');
+  assert.match(row, /data-add-open="tags" data-key="w\/B5">\+ Add tag<\/button>$/);
 });
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
-test("the open card's Related to row draws each link as a chip with a × that unlinks it, then + Add link, which becomes the search field and its hits while open", () => {
+test("the open card's Related to row draws each link as a chip with a × that unlinks it, then + Add link", () => {
   const it = { key: 'w/B5', ref: 'B5', related: [{ key: 'w/B6', ref: 'ENG-2', lane: 'review' }, { key: 'w/B7', ref: '<b>', lane: 'done' }] };
   const row = ui.relatedRow(it);
-  const chips = [...row.matchAll(/<span class="tag-chip whole link-chip"><a class="card-link" href="([^"]*)">([^<]*)<span class="status link-lane (\w+)"><\/span><\/a><button type="button" data-link-remove="([^"]*)" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
+  const chips = [...row.matchAll(/<span class="add-chip"><a class="card-link" href="([^"]*)">([^<]*)<span class="status link-lane (\w+)"><\/span><\/a><button type="button" data-chip-remove="([^"]*)" data-add-row="related" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
   assert.deepEqual(chips, [['#selectedCard=w%2FB6', 'ENG-2', 'review', 'w/B6', 'Remove the link to ENG-2'], ['#selectedCard=w%2FB7', '&lt;b&gt;', 'done', 'w/B7', 'Remove the link to &lt;b&gt;']]);
-  assert.match(row, /<button type="button" class="tag-add" data-link-add="w\/B5">\+ Add link<\/button>$/);
-  assert.equal(ui.relatedRow({ key: 'w/B5', related: [] }), '<button type="button" class="tag-add" data-link-add="w/B5">+ Add link</button>');
-  const open = ui.relatedRow(it, { typed: 'T-<8', items: [] });
-  assert.doesNotMatch(open, /data-link-add/, 'the field takes the add chip\'s place');
-  assert.match(open, /<span class="link-field"><input type="text" data-link-field="w\/B5" data-own-escape value="T-&lt;8"[^>]*><button type="button" data-link-cancel aria-label="Close the search">×<\/button><\/span><div class="link-hits" role="listbox">/);
+  assert.match(row, /data-add-open="related" data-key="w\/B5">\+ Add link<\/button>$/);
 });
 
 test("the Related to search matches this board's work cards by key or title, open ones first and then Done, leaving out the card itself and the cards it links", () => {
@@ -3195,15 +3205,14 @@ test("the Related to search matches this board's work cards by key or title, ope
   const items = [card('T-801', 'Tap a link', 'progress'), card('T-822', 'Archive a tag', 'done'), card('T-803', 'Usage bars'), card('T-812', 'This card'),
     card('T-850', 'Linked already'), card('X-1', 'Mentions T-8 in its title', 'review'), { kind: 'ask', key: 'ask:1', ref: 'T-8 ask', title: 'An ask' }];
   const it = { key: 'w/T-812', ref: 'T-812', related: [{ key: 'w/T-850', ref: 'T-850' }] };
-  const hits = (typed) => [...ui.linkHits(it, items, typed).matchAll(/data-link-pick="([^"]*)"/g)].map((m) => m[1]);
+  const hits = (typed) => plain(ui.linkHits(it, items, typed).hits.map((h) => h.value));
   assert.deepEqual(hits('t-8'), ['w/T-801', 'w/T-803', 'w/X-1', 'w/T-822']);
   assert.deepEqual(hits('ARCHIVE'), ['w/T-822']);
-  const html = ui.linkHits(it, items, 't-8');
-  assert.deepEqual([...html.matchAll(/<div class="link-group">([^<]*)<\/div>/g)].map((m) => m[1]), ['Open', 'Done']);
-  assert.match(html, /<button type="button" role="option" class="link-hit hot" data-link-pick="w\/T-801"><span class="link-ref"><mark>T-8<\/mark>01<span class="status link-lane progress"><\/span><\/span><span class="link-title">Tap a link<\/span><\/button>/);
-  assert.equal((html.match(/ hot"/g) || []).length, 1, 'only the first hit, which Enter picks, is hot');
-  assert.match(ui.linkHits(it, items, ''), /<p class="tag-note">Type a key or title\.<\/p>/);
-  assert.match(ui.linkHits(it, items, 'nothing like it'), /<p class="tag-note">No card matches\.<\/p>/);
+  const found = ui.linkHits(it, items, 't-8');
+  assert.deepEqual(plain(found.hits.map((h) => h.group)), ['Open', 'Open', 'Open', 'Done']);
+  assert.equal(found.hits[0].html, '<span class="link-ref"><mark>T-8</mark>01<span class="status link-lane progress"></span></span><span class="add-name">Tap a link</span>');
+  assert.equal(ui.linkHits(it, items, '').note, 'Type a key or title.');
+  assert.equal(ui.linkHits(it, items, 'nothing like it').note, 'No card matches.');
 });
 
 test("a link's pick or × in the outbox draws on both cards at once, until the board answers; a failed one leaves the cards as the board has them", () => {
@@ -3216,32 +3225,40 @@ test("a link's pick or × in the outbox draws on both cards at once, until the b
   assert.equal(ui.tapped(items, [tap('w/A1', 'w/B1', true)])[0].sending, undefined, 'a link tap disables no button');
 });
 
-test("the Tag… picker lists the board's tags by use, ticked where the card has them, narrowed by the words typed, with a New tag row for a name no tag has", () => {
+test("the Tags search offers the board's tags holding the words typed, most used first with their counts as numbers, leaving out the card's own, then New tag for a name no tag has", () => {
   const board = [{ kind: 'work', tags: ['phone', 'perf'] }, { kind: 'work', tags: ['phone'] }, { kind: 'work', tags: ['docs', 'Phone'] }, { kind: 'ask' }];
   assert.deepEqual(plain(ui.boardTags(board)), [{ name: 'phone', count: 3 }, { name: 'docs', count: 1 }, { name: 'perf', count: 1 }]);
-  const rows = (html) => [...html.matchAll(/<button type="button" role="menuitemcheckbox" aria-checked="(true|false)" data-tag-pick="([^"]+)"/g)].map((m) => [m[2], m[1]]);
-  const it = { key: 'w/B5', tags: ['perf'] };
-  assert.deepEqual(rows(ui.tagRows(it, ui.boardTags(board), '')), [['phone', 'false'], ['docs', 'false'], ['perf', 'true']]);
-  assert.match(ui.tagRows(it, ui.boardTags(board), ''), /3 cards/);
-  assert.deepEqual(rows(ui.tagRows(it, ui.boardTags(board), 'PH')), [['phone', 'false']]);
-  assert.doesNotMatch(ui.tagRows(it, ui.boardTags(board), 'phone'), /data-tag-new/, 'a typed name a tag has, in any case, is that tag');
-  assert.match(ui.tagRows(it, ui.boardTags(board), '  dark   mode '), /<button type="button" role="menuitem" data-tag-new="dark mode">.*New tag “dark mode”/s);
-  assert.match(ui.tagRows({ key: 'w/B5', tags: [] }, [], ''), /No tags on this board yet/);
-  assert.match(ui.tagRows(it, ui.boardTags(board), 'a,b'), /takes no comma/);
+  const it = { key: 'w/B5', tags: ['Perf'] };
+  const found = (typed, tags = ui.boardTags(board)) => ui.tagHits(it, tags, typed);
+  const values = (typed) => plain(found(typed).hits.map((h) => h.value));
+  assert.deepEqual(values(''), ['phone', 'docs'], "the card's own tag, in any case, is its chip");
+  assert.equal(found('PH').hits[0].html, '<span class="add-name"><mark>ph</mark>one</span><span class="add-count">3</span>', 'a number only');
+  assert.deepEqual(values('phone'), ['phone'], 'a typed name a tag has, in any case, is that tag');
+  assert.deepEqual(values('  dark   mode '), ['dark mode']);
+  assert.match(found('dark mode').hits[0].html, /New tag “dark mode”/);
+  assert.deepEqual(values('o'), ['phone', 'docs', 'o'], 'New tag comes last');
+  const close = [{ name: 'phones', count: 5 }, { name: 'phone-ui', count: 4 }, { name: 'Phone', count: 1 }];
+  assert.deepEqual(plain(found(' phone', close).hits.map((h) => h.value)), ['Phone', 'phones', 'phone-ui'], 'the name typed, in any case, is first');
+  assert.deepEqual([values('perf'), found('perf').note], [[], 'Already on this card.']);
+  assert.equal(found('', []).note, 'No tags on this board yet: type one.');
+  assert.equal(found('', [{ name: 'perf', count: 1 }]).note, 'No more tags.');
+  assert.deepEqual([values('a,b'), found('a,b').note], [[], 'A tag takes no comma.']);
+  assert.deepEqual([values('x'.repeat(49)), found('x'.repeat(49)).note], [[], 'A tag is 48 characters at most.']);
 });
 
-test("an archived tag leaves the picker's picks for a greyed Archived group with a Restore, each other tag gets an Archive, and an archived tag no card carries is still listed", () => {
+test("the Tags search offers no archived tag: its whole name typed makes one Archived row and no New tag, whether a card carries it or not", () => {
   const board = [{ kind: 'work', tags: ['phone', 'perf'] }, { kind: 'work', tags: ['phone'] }];
   const tags = ui.boardTags(board, ['Perf', 'old']);
   assert.deepEqual(plain(tags), [{ name: 'phone', count: 2 }, { name: 'perf', count: 1, archived: true }, { name: 'old', count: 0, archived: true }]);
-  const html = ui.tagRows({ key: 'w/B5', tags: ['perf'] }, tags, '');
-  assert.deepEqual([...html.matchAll(/data-tag-pick="([^"]+)"/g)].map((m) => m[1]), ['phone'], 'only an unarchived tag is a pick');
-  assert.deepEqual([...html.matchAll(/data-tag-archive="([^"]+)"/g)].map((m) => m[1]), ['phone']);
-  assert.deepEqual([...html.matchAll(/data-tag-restore="([^"]+)"/g)].map((m) => m[1]), ['perf', 'old']);
-  assert.match(html, /<div class="tag-group">Archived<\/div>/);
-  assert.ok(html.indexOf('tag-group') > html.indexOf('data-tag-pick'), 'the Archived group follows the picks');
-  assert.doesNotMatch(ui.tagRows({ key: 'w/B5', tags: [] }, tags, 'old'), /data-tag-new/, 'a typed archived name is that tag, not a new one');
-  assert.match(ui.tagRows({ key: 'w/B5', tags: [] }, ui.boardTags([], ['old']), ''), /No tags on this board yet/, 'with only archived tags the picker offers none');
+  const found = (typed, it = { key: 'w/B5', tags: [] }) => ui.tagHits(it, tags, typed);
+  assert.deepEqual(plain(found('').hits.map((h) => h.value)), ['phone']);
+  assert.deepEqual(plain(found('per').hits.map((h) => h.value)), ['per'], 'part of an archived name is a new name');
+  for (const it of [{ key: 'w/B5', tags: [] }, { key: 'w/B5', tags: ['old'] }]) {
+    const { hits } = found('OLD', it);
+    assert.deepEqual(plain(hits.map((h) => h.value)), ['old']);
+    assert.match(hits[0].html, /<span class="add-name">.*old.*<\/span><span class="add-count">Archived<\/span>/);
+  }
+  assert.equal(ui.tagHits({ key: 'w/B5', tags: [] }, ui.boardTags([], ['old']), '').note, 'No tags on this board yet: type one.');
 });
 
 test("a tag chip on line 1 shows its whole name, and line 1 wraps rather than cutting it", () => {
@@ -3257,7 +3274,7 @@ test("a card's chip for an archived tag is greyed", () => {
   assert.match(chips, /<span class="tag-chip archived"[^>]* title="perf">/);
 });
 
-test("a Tag… pick in the outbox draws on its card at once, put on or taken off, until the board answers; a failed one leaves the card as the board has it", () => {
+test("a tag pick in the outbox draws on its card at once, put on or taken off, until the board answers; a failed one leaves the card as the board has it", () => {
   const items = [{ key: 'w/A1', tags: ['phone'] }, { key: 'w/B1' }];
   const tap = (key, tag, on, extra = {}) => ({ kind: 'card-tag', key, fields: { tag, on }, ...extra });
   const drawn = ui.tapped(items, [tap('w/A1', 'perf', true), tap('w/A1', 'PHONE', false), tap('w/B1', 'docs', true), tap('w/B1', 'x', true, { failed: true })]);

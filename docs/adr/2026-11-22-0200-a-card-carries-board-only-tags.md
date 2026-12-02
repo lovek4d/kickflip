@@ -27,3 +27,5 @@ archiving one (T-815) are their own tasks.
 - **Chips sit right of the ticket badge**, two at most, then `+N` whose title names the rest: neutral outlined pills, a
   each chip shows its whole name (nothing is cut; line 1 wraps when they don't fit), and its title repeats it. They don't filter yet.
 - **Tags stay on the board**: no ticket source (GitHub, Linear) hears of them.
+
+Superseded in its picker and Tag… menu item by [tags and Related to share one search-and-add chip](2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md): + Add tag is a search field in the Tags row, and a card whose menu would be empty has no "…".

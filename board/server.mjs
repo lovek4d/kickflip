@@ -175,7 +175,7 @@
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
 //                                a bump moves the card's queued lands first, an unbump back in ask order (worktree.mjs
 //                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
-//                                card-tag {key, tag, on} is a Tag… pick, which puts the tag on the card or takes it off
+//                                card-tag {key, tag, on} is a pick or × in the Tags row, which puts the tag on the card or takes it off
 //                                in its item file with the owner's Tagged or Untagged line and records no event; one
 //                                that changes nothing or names no valid tag → 400 {error} (cards.mjs tagItem).
 //                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets a
@@ -186,7 +186,7 @@
 //                                owner's Related to or Unrelated from line in both threads and no event; one that changes
 //                                nothing, links the card to itself or names no card on this board → 400 {error}
 //                                (cards.mjs relateItem).
-//                                tag-archive {key, tag, on} is the picker's Archive (on) or Restore of a tag, written to
+//                                tag-archive {key, tag, on} is the tag banner's Archive (on) or Restore, written to
 //                                data/tags.json with no event; one already so → 400 {error} (cards.mjs archiveTag).
 //                                card-hold {key, hold: true, for} is a Block sheet chip or its Custom time
 //                                (../hub/duration.mjs durationEnd), stored as {key, hold: true, until} or, for

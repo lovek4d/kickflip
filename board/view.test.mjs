@@ -4837,61 +4837,56 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
   assert.deepEqual(sentNoIds(b), [['card-bump', { key: 'w/T3' }], ['card-unbump', { key: 'w/T2' }]]);
 });
 
-// docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
-test("a Done card's \"…\" opens its menu, whose Tag… opens the picker of the board's tags; a tap puts a tag on or takes it off, New tag puts on the name typed, each a card-tag sent with no confirm, and the picker stays open", async () => {
-  const cards = [
-    workCard('D1', { lane: 'done', bumpable: false, tags: ['phone'] }),
-    workCard('T1', { bumpable: false, tags: ['phone', 'perf'] }),
-  ];
-  const b = boardOnDom({ board: boardOf(cards), threads: {}, confirm: true });
+// docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
+test("an open card's + Add tag turns into a search field in its Tags row, a Done card's too; a hit's tap, or Enter for the first, puts the tag on with no confirm and closes the field, and opening + Add link closes it", async () => {
+  const cards = [workCard('D1', { lane: 'done', bumpable: false, tags: ['phone'] }), workCard('T1', { bumpable: false, tags: ['phone', 'perf'] })];
+  const b = boardOnDom({ open: ['w/D1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
-  const picker = b.root.querySelector('#tagPicker');
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('details.item[data-key="w/D1"] button[data-card-menu]') });
-  const tagItem = b.root.querySelector('#cardMenu button[data-card-tag="w/D1"]');
-  assert.ok(tagItem, 'a Done card has Tag…');
-  b.page.fire(b.root, 'click', { target: tagItem });
-  assert.equal(b.root.querySelector('#cardMenu').hidden, true);
-  assert.equal(picker.hidden, false);
-  const rows = () => [...picker.querySelectorAll('button[data-tag-pick]')].map((r) => [r.dataset.tagPick, r.getAttribute('aria-checked')]);
-  assert.deepEqual(rows(), [['phone', 'true'], ['perf', 'false']]);
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-pick="perf"]') });
+  const detail = () => b.root.querySelector('details.item[data-key="w/D1"] .detail');
+  const field = (row = 'tags') => detail().querySelector(`[data-add-field="${row}"]`);
+  const add = (row = 'tags') => b.page.fire(b.root, 'click', { target: detail().querySelector(`button[data-add-open="${row}"]`) });
+  const type = (words) => { field().value = words; b.page.fire(b.root, 'input', { target: field() }); };
+  const picks = () => [...detail().querySelectorAll('[data-add-pick]')].map((h) => h.dataset.addPick);
+  assert.equal(b.root.querySelector('#tagPicker'), null, 'there is no tag popup');
+  add();
+  assert.ok(field(), 'the add chip became the field');
+  assert.deepEqual(picks(), ['perf'], "the card's own tag is its chip");
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="perf"]') });
   await b.settle();
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-pick="phone"]') });
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-tag', { key: 'w/D1', tag: 'perf', on: true }]);
+  assert.equal(field(), null, 'a pick closes the field');
+  add();
+  type(' dark  mode');
+  assert.deepEqual(picks(), ['dark mode']);
+  b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() });
   await b.settle();
-  const field = picker.querySelector('[data-tag-field]');
-  field.value = 'dark mode';
-  b.page.fire(b.root, 'input', { target: field });
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-new]') });
-  await b.settle();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-tag', { key: 'w/D1', tag: 'dark mode', on: true }]);
+  add();
+  type('a,b');
+  b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() });
+  assert.ok(field(), 'Enter with no hit does nothing');
+  add('related');
+  assert.deepEqual([field(), Boolean(field('related'))], [null, true], 'one search is open at a time');
+  b.page.fire(b.root, 'keydown', { key: 'Escape', target: field('related') });
+  assert.equal(field('related'), null);
+  assert.equal(sentNoIds(b).length, 2);
   assert.deepEqual(b.confirms, []);
-  assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/D1', tag: 'perf', on: true }], ['card-tag', { key: 'w/D1', tag: 'phone', on: false }], ['card-tag', { key: 'w/D1', tag: 'dark mode', on: true }]]);
-  assert.equal(picker.hidden, false, 'the picker stays open for more picks');
 });
 
-test("an open card's Tags row sits above its Related to: its × asks first, then takes a tag off, and + Add tag opens the Tag… picker on that card with no confirm", async () => {
+test("an open card's Tags row sits above its Related to: its × asks first, then takes a tag off", async () => {
   const cards = [workCard('T1', { bumpable: false, tags: ['phone', 'perf'], related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false })];
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
   assert.deepEqual(detail().querySelectorAll('dt').map((dt) => dt.textContent).slice(0, 2), ['Tags', 'Related to']);
   b.answers.confirm = false;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-tag-remove="perf"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
   await b.settle();
   assert.deepEqual([b.confirms, sentNoIds(b)], [['Remove the tag perf from T1?'], []], 'declining sends nothing');
   b.answers.confirm = true;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-tag-remove="perf"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="perf"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['card-tag', { key: 'w/T1', tag: 'perf', on: false }]]);
-  b.confirms.length = 0;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-tag-add="w/T1"]') });
-  const picker = b.root.querySelector('#tagPicker');
-  assert.equal(picker.hidden, false);
-  assert.match(picker.querySelector('.tag-head').textContent, /Tag T1/);
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-pick="phone"]') });
-  await b.settle();
-  assert.deepEqual(sentNoIds(b).at(-1), ['card-tag', { key: 'w/T1', tag: 'phone', on: false }]);
-  assert.deepEqual(b.confirms, []);
-  assert.equal(picker.hidden, false);
 });
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
@@ -4900,60 +4895,43 @@ test("an open card's + Add link turns into a search field in its Related to row;
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
-  const field = () => detail().querySelector('[data-link-field="w/T1"]');
+  const field = () => detail().querySelector('[data-add-field="related"]');
   b.answers.confirm = false;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-remove="w/T2"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
   await b.settle();
   assert.deepEqual([b.confirms, sentNoIds(b)], [['Unlink T1 and T2? Both cards drop the link.'], []], 'declining sends nothing');
   b.answers.confirm = true;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-remove="w/T2"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b), [['card-relate', { key: 'w/T1', other: 'w/T2', on: false }]]);
   b.confirms.length = 0;
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-add="w/T1"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
   assert.ok(field(), 'the add chip became the field');
-  assert.equal(detail().querySelector('button[data-link-add]'), null);
+  assert.equal(detail().querySelector('button[data-add-open="related"]'), null);
   field().value = 'third';
   b.page.fire(b.root, 'input', { target: field() });
-  assert.deepEqual([...detail().querySelectorAll('[data-link-pick]')].map((h) => h.dataset.linkPick), ['w/T3', 'w/D4']);
-  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-link-pick="w/D4"]') });
+  assert.deepEqual([...detail().querySelectorAll('[data-add-pick]')].map((h) => h.dataset.addPick), ['w/T3', 'w/D4']);
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="w/D4"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b).at(-1), ['card-relate', { key: 'w/T1', other: 'w/D4', on: true }]);
   assert.equal(field(), null, 'a pick closes the field');
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-add="w/T1"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
   field().value = 'third';
   b.page.fire(b.root, 'input', { target: field() });
   const enter = b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() });
   await b.settle();
   assert.equal(enter.defaultPrevented, true);
   assert.deepEqual(sentNoIds(b).at(-1), ['card-relate', { key: 'w/T1', other: 'w/T3', on: true }], 'Enter picks the first hit');
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-add="w/T1"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
   b.page.fire(b.root, 'keydown', { key: 'Escape', target: field() });
   assert.equal(field(), null, 'Esc closes the field');
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-add="w/T1"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
   b.page.fire(b.root, 'click', { target: detail().querySelector('dt') });
   assert.equal(field(), null, 'a tap away closes the field');
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-add="w/T1"]') });
-  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-link-cancel]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="related"]') });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-cancel]') });
   assert.equal(field(), null, 'its × closes the field');
   assert.equal(sentNoIds(b).length, 3);
-  assert.deepEqual(b.confirms, []);
-});
-
-test("the Tag… picker's Archive sends a tag-archive tap with no confirm, and an archived tag shows greyed in an Archived group with a Restore that sends the reverse", async () => {
-  const board = { ...boardOf([workCard('T1', { bumpable: false, tags: ['phone', 'perf'], archivedTags: ['perf'] })]), archivedTags: ['perf'] };
-  const b = boardOnDom({ board, threads: {}, confirm: true });
-  await b.settle();
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('details.item[data-key="w/T1"] button[data-card-menu]') });
-  b.page.fire(b.root, 'click', { target: b.root.querySelector('#cardMenu button[data-card-tag="w/T1"]') });
-  const picker = b.root.querySelector('#tagPicker');
-  assert.deepEqual([...picker.querySelectorAll('button[data-tag-pick]')].map((r) => r.dataset.tagPick), ['phone']);
-  assert.match(picker.querySelector('.tag-group').textContent, /Archived/);
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-archive="phone"]') });
-  await b.settle();
-  b.page.fire(b.root, 'click', { target: picker.querySelector('button[data-tag-restore="perf"]') });
-  await b.settle();
-  assert.deepEqual(sentNoIds(b), [['tag-archive', { key: 'w/T1', tag: 'phone', on: true }], ['tag-archive', { key: 'w/T1', tag: 'perf', on: false }]]);
   assert.deepEqual(b.confirms, []);
 });
 
@@ -9623,20 +9601,20 @@ function linkedOnDom(opts = {}) {
   return { ...b, menu, more, items, open, choose, banner };
 }
 
-test('a card\'s "…" opens its menu: Bump or Unbump when it can be bumped, Tag… on every card, Notify me on one not Done, Linked when it has links; a tap elsewhere or Esc closes it', async () => {
+test('a card\'s "…" opens its menu: Bump or Unbump when it can be bumped, Notify me on one not Done, Linked when it has links; a tap elsewhere or Esc closes it', async () => {
   const b = linkedOnDom();
   await b.settle();
   assert.equal(b.items(), null);
   await b.open('T-601');
-  assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded'), b.menu().dataset.key], [['Bump', 'Tag…', 'Notify me', 'Linked'], 'true', 'w/T-601']);
+  assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded'), b.menu().dataset.key], [['Bump', 'Notify me', 'Linked'], 'true', 'w/T-601']);
   await b.open('T-601');
   assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded')], [null, 'false'], 'the "…" again closes it');
   await b.open('T-612');
-  assert.deepEqual([b.items(), b.more('T-612').classList.contains('bumped')], [['Unbump', 'Tag…', 'Notify me'], true]);
+  assert.deepEqual([b.items(), b.more('T-612').classList.contains('bumped')], [['Unbump', 'Notify me'], true]);
   await b.open('T-598');
-  assert.deepEqual(b.items(), ['Tag…', 'Linked'], 'Done: not bumpable');
+  assert.deepEqual(b.items(), ['Linked'], 'Done: not bumpable');
   await b.open('T-33');
-  assert.deepEqual(b.items(), ['Tag…', 'Notify me'], 'neither bumpable nor linked: Tag… and Notify me');
+  assert.deepEqual(b.items(), ['Notify me'], 'neither bumpable nor linked: Notify me');
   b.page.fire(b.doc, 'click', { target: b.root.querySelector('#lanes') });
   await b.settle();
   assert.equal(b.items(), null);
@@ -9891,7 +9869,7 @@ test('tapping a tag chip narrows every lane to that tag under its own banner, ca
   const ev = b.page.fire(b.root, 'click', { target: b.chip('T-601', 'phone') });
   await b.settle();
   assert.equal(ev.defaultPrevented, true, 'the tap does not open the card');
-  assert.equal(b.tagBanner(), 'Tag: phone · 3 cards');
+  assert.equal(b.tagBanner(), 'Tag: phone · 3 cardsArchive');
   assert.deepEqual(b.shown(), ['w/n1', 'w/T-601', 'w/T-594', 'w/T-598']);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#tagBanner [data-tag-end]') });
   await b.settle();
@@ -9905,11 +9883,11 @@ test('a tag banner stacks with the chain and the filter, all intersecting; each 
   await b.choose('T-594', 'Linked');
   b.page.fire(b.root, 'click', { target: b.chip('T-598', 'perf') });
   await b.settle();
-  assert.deepEqual([b.banner(), b.tagBanner()], ['Linked to T-594', 'Tag: perf · 2 cards']);
+  assert.deepEqual([b.banner(), b.tagBanner()], ['Linked to T-594', 'Tag: perf · 2 cardsArchive']);
   assert.deepEqual(b.shown(), ['w/n1', 'w/T-598'], 'in the chain and tagged perf');
   b.page.fire(b.root, 'click', { target: b.chip('T-598', 'Phone') });
   await b.settle();
-  assert.equal(b.tagBanner(), 'Tag: Phone · 3 cards', 'another chip re-roots, never stacks');
+  assert.equal(b.tagBanner(), 'Tag: Phone · 3 cardsArchive', 'another chip re-roots, never stacks');
   assert.deepEqual(b.shown(), ['w/n1', 'w/T-601', 'w/T-594', 'w/T-598']);
   b.view.B.showOnly(['blocked']);
   await b.settle();
@@ -9921,6 +9899,62 @@ test('a tag banner stacks with the chain and the filter, all intersecting; each 
   await b.press('Escape');
   assert.equal(b.tagBanner(), null);
   b.view.unmount();
+});
+
+// docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
+test("the tag banner's Archive, or Restore for an archived tag, sends a tag-archive for the card whose chip was tapped, with no confirm", async () => {
+  const b = taggedOnDom({ confirm: true });
+  await b.settle();
+  const button = () => b.root.querySelector('#tagBanner button[data-tag-archive]');
+  b.page.fire(b.root, 'click', { target: b.chip('T-594', 'phone') });
+  await b.settle();
+  assert.equal(button().textContent, 'Archive');
+  b.page.fire(b.root, 'click', { target: button() });
+  await b.settle();
+  b.view.B.state.board.archivedTags = ['Perf'];
+  b.page.fire(b.root, 'click', { target: b.chip('T-598', 'perf') });
+  await b.settle();
+  assert.equal(b.tagBanner(), 'Tag: perf · 2 cardsRestore');
+  b.page.fire(b.root, 'click', { target: button() });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['tag-archive', { key: 'w/T-594', tag: 'phone', on: true }], ['tag-archive', { key: 'w/T-598', tag: 'perf', on: false }]]);
+  assert.deepEqual(b.confirms, []);
+  b.view.unmount();
+});
+
+test("a name in the open card's Tags row opens that tag's banner, whose Archive sends for that card, even a tag behind +N; its × still takes the tag off", async () => {
+  const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1', { bumpable: false, tags: ['one', 'two', 'three'] })]), threads: {}, confirm: true });
+  await b.settle();
+  const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-tag-filter="three"]') });
+  await b.settle();
+  const banner = b.root.querySelector('#tagBanner');
+  assert.match(banner.textContent, /Tag: three · 1 card\s*Archive/);
+  assert.equal(b.root.querySelector('details.item[data-key="w/T1"]').open, true);
+  b.page.fire(b.root, 'click', { target: banner.querySelector('button[data-tag-archive]') });
+  await b.settle();
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="three"]') });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['tag-archive', { key: 'w/T1', tag: 'three', on: true }], ['card-tag', { key: 'w/T1', tag: 'three', on: false }]]);
+  b.view.unmount();
+});
+
+test("an archived tag's name typed in + Add tag opens that tag's banner, whose Restore sends for the open card", async () => {
+  const b = boardOnDom({ open: ['w/T1'], board: { ...boardOf([workCard('T1', { bumpable: false })]), archivedTags: ['old'] }, threads: {}, confirm: true });
+  await b.settle();
+  const detail = () => b.root.querySelector('details.item[data-key="w/T1"] .detail');
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="tags"]') });
+  const field = detail().querySelector('[data-add-field="tags"]');
+  field.value = 'OLD';
+  b.page.fire(b.root, 'input', { target: field });
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="old"]') });
+  await b.settle();
+  const banner = b.root.querySelector('#tagBanner');
+  assert.match(banner.textContent, /Tag: old · 0 cards\s*Restore/);
+  assert.deepEqual(sentNoIds(b), [], 'the tap puts no tag on');
+  b.page.fire(b.root, 'click', { target: banner.querySelector('button[data-tag-archive]') });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b), [['tag-archive', { key: 'w/T1', tag: 'old', on: false }]]);
 });
 
 test('a link to a card the tag hides asks to reset filters: yes ends the tag and opens the card', async () => {

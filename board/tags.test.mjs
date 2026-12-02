@@ -1,5 +1,5 @@
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a card carries several tags in its item file, set with
-// item set --tag/--untag or the owner's Tag… picker (a card-tag tap), each change a line in its thread. Tags stay on
+// item set --tag/--untag or the owner's Tags row (a card-tag tap), each change a line in its thread. Tags stay on
 // the board.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

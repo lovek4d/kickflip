@@ -19,18 +19,18 @@ function scenario() {
   try {
     const related = ['T-11', 'T-222', 'T-33', 'T-4444', 'T-5', 'T-666', 'T-77'].map((ref, i) => ({ key: `w/${i}`, ref, lane: 'todo' }));
     const it = { key: 'w/x', ref: 'T-1', related, tags: ['alpha', 'beta', 'gamma', 'delta'] };
-    const tops = (dd) => [...dd.querySelectorAll('.tag-chip')].map((c) => c.offsetTop);
+    const tops = (dd) => [...dd.querySelectorAll('.add-chip')].map((c) => c.offsetTop);
     for (let w = 200; w <= 420; w += 10) {
       const grid = document.body.appendChild(document.createElement('dl'));
       grid.className = 'grid';
       grid.style.width = `${w + 120}px`;
       const draw = (search) => { grid.innerHTML = `<dt>Tags</dt><dd>${BoardUI.tagRow(it)}</dd><dt>Related to</dt><dd>${BoardUI.relatedRow(it, search)}</dd><dt>Next</dt><dd>some prose</dd>`; return grid.querySelectorAll('dd'); };
       const before = tops(draw(null)[1]);
-      const dds = draw({ typed: '', items: [] });
+      const dds = draw({ typed: '', hits: { hits: [] } });
       out.widths[w] = { before, after: tops(dds[1]) };
       if (w === 200) {
         out.wrap = { tags: getComputedStyle(dds[0]).textWrapStyle, related: getComputedStyle(dds[1]).textWrapStyle, prose: getComputedStyle(dds[2]).textWrapStyle };
-        out.hint = dds[1].querySelector('[data-link-field]').placeholder;
+        out.hint = dds[1].querySelector('[data-add-field]').placeholder;
       }
       grid.remove();
     }
