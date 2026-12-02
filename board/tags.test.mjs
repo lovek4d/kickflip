@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { site, lines, read, write, board } from './board-fixture.mjs';
 import { tapPlan, buildBoard, DONE_FIELDS } from './domain.mjs';
-import { tagName, retagged, archiveTag, readArchivedTags } from './cards.mjs';
+import { tagName, retagged, archiveTag, readArchivedTags, recordOwnerTap } from './cards.mjs';
 
 const items = () => read(site('audit', 'data', 'items.json')).items;
 const item = (id) => items().find((it) => it.id === id);
@@ -105,4 +105,14 @@ test("a built board lists its archived tags and each card its own tags that are 
   assert.deepEqual(built.items.map((i) => i.archivedTags), [['perf'], []]);
   assert.ok(DONE_FIELDS.includes('archivedTags'));
   assert.deepEqual(buildBoard({ fromWaves: false, files: [] }).archivedTags, []);
+});
+
+// docs/adr/2026-12-02-0800-a-tag-archive-tap-records-its-send-id-in-the-thread-of-the-card-it-came-from.md
+test("a tag-archive tap writes an Archived tag or Restored tag line in the thread of the card it came from, carrying its sendId", async () => {
+  card('G9', { tags: ['phone'] });
+  assert.ok(await recordOwnerTap(site('audit'), 'tag-archive', { key: 'audit/G9', tag: 'Phone', on: true, sendId: 's-arch' }));
+  assert.equal(await recordOwnerTap(site('audit'), 'tag-archive', { key: 'audit/G9', tag: 'phone', on: true, sendId: 's-again' }), false);
+  assert.ok(await recordOwnerTap(site('audit'), 'tag-archive', { key: 'audit/G9', tag: 'phone', on: false, sendId: 's-rest' }));
+  assert.deepEqual(thread('G9').filter((m) => m.command?.startsWith('tag-')).map((m) => [m.who, m.command, m.text, m.sendId]),
+    [['love', 'tag-archived', 'Archived tag Phone', 's-arch'], ['love', 'tag-restored', 'Restored tag phone', 's-rest']]);
 });

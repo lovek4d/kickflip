@@ -1452,7 +1452,12 @@ export function archiveTag(site, name, archived) {
 // block held. → the item set result, or null when there is nothing to write.
 export async function recordOwnerTap(site, kind, data, { blockEnds = true } = {}) {
   const key = String(data?.key || '');
-  if (kind === 'tag-archive') return archiveTag(site, data.tag, Boolean(data.on));
+  if (kind === 'tag-archive') {
+    const command = data.on ? 'tag-archived' : 'tag-restored';
+    const changed = await archiveTag(site, data.tag, Boolean(data.on));
+    if (changed) await appendCommand(site, key, { who: 'love', command, text: `${COMMANDS[command]} ${tagName(data.tag)}`, sendId: data.sendId });
+    return changed;
+  }
   if (kind === 'card-tag') return tagItem(site, key, { [data.on ? 'tag' : 'untag']: [String(data.tag ?? '')], who: 'love', sendId: data.sendId });
   if (kind === 'card-bell') return bellItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-relate') return relateItem(site, key, String(data.other ?? ''), Boolean(data.on), { sendId: data.sendId });
