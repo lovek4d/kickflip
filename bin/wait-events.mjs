@@ -96,7 +96,7 @@ async function ackPings(dir, lines, log) {
 function waitsOf(dir) {
   try { return JSON.parse(fs.readFileSync(path.resolve(dir, 'data', 'orchestrator-waits.json'), 'utf8')).waits || []; } catch { return []; }
 }
-const waitLine = (w) => `waits ${w.kind} ${w.ref} ${w.key}${w.bumpedAt ? ' bumped' : ''} since ${w.since}${w.picked ? `, picked up ${w.picked}` : ''}: ${w.next}`;
+const waitLine = (w) => `waits ${w.kind} ${w.ref} ${w.key}${w.bumpedAt ? ' bumped' : ''} since ${w.since}${w.picked ? `, picked up ${w.picked}` : ''}: ${w.kind === 'intake' && w.title ? `The ask, whole: ${String(w.title).trim().replace(/\n+/g, ' | ')}. Next: ` : ''}${w.next}`;
 
 // The lines for the waits on the orchestrator: a wait prints in full when it is new since the last wake that printed
 // it or its line changed (picked up, bumped, re-owed, a new next step); the rest collapse into one

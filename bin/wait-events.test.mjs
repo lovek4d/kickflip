@@ -362,6 +362,20 @@ test('a wait prints in full once, then a repeat collapses into one still-waiting
   ]);
 });
 
+test('an intake wait line carries its whole text on the one line ahead of the next step, line breaks as " | "', async (t) => {
+  const home = tempDir('intake-text-');
+  const dir = path.join(home, 'site');
+  const events = path.join(dir, 'data', 'events.jsonl');
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  write(path.join(dir, 'data', 'orchestrator-waits.json'), { waits: [{ key: 'w/T-1', ref: 'T-1', title: 'Fix it\nAlso prototype', kind: 'intake', since: '2026-11-04T10:00:00.000Z', picked: null, next: 'Act.' }] });
+  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0 });
+  write(events, JSON.stringify({ id: 'e1', kind: 'item-message', ts: new Date().toISOString() }) + '\n');
+  const w = inProcess(t, home, { pid: 900200 });
+  await w.run();
+  assert.deepEqual(w.out().split('\n').filter((l) => l.startsWith('waits')), ['waits intake T-1 w/T-1 since 2026-11-04T10:00:00.000Z: The ask, whole: Fix it | Also prototype. Next: Act.']);
+});
+
 test('a session reads gone only on a second gone reading in a row, and a reading in between resets it', () => {
   const readings = ['torn read', null, 'torn read', 'torn read', null];
   const gone = confirmed(() => readings.shift());

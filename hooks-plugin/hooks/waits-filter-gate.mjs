@@ -51,7 +51,7 @@ try {
     const bad = pipelines(String(input.tool_input?.command)).some((stages) => stages.some((w) => w.some((x) => READS_WATCHER.test(x))) && drops(stages));
     if (bad) console.log(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny',
-      permissionDecisionReason: "That filter can drop waits lines, and a dropped one is a card left waiting on you unseen. Read them whole with `rg '^waits' $O` (`| cut -c1-150` is fine); the watcher already prints a repeat once, on one `waits still waiting:` line.",
+      permissionDecisionReason: "That filter can drop waits lines, and a dropped one is a card left waiting on you unseen. Read them whole with `rg '^waits' $O`; the watcher already prints a repeat once, on one `waits still waiting:` line.",
     } }));
   }
 } catch {}

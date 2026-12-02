@@ -163,6 +163,15 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\.$/);
 });
 
+test("a New task's intake wait carries the ask's whole text in place of a title", () => {
+  const text = 'Fix the header\nIt jumps on scroll\n\nAlso prototype a pinned variant';
+  const b = buildBoard({
+    now: Date.parse('2026-11-15T07:01:00Z'), events: [ask('a1', text)], prs: {}, owner: {},
+    files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }] } }],
+  });
+  assert.equal(orchestratorWaits(b).find((w) => w.kind === 'intake').title, text);
+});
+
 test("a Quick build ask's intake wait asks for item triage with no phase, which stages it, then the staged task's checks", () => {
   const b = buildBoard({
     now: Date.parse('2026-11-15T07:01:00Z'), events: [ask('a1', 'Pin the header', { quick: true })], prs: {}, owner: {},
