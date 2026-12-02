@@ -77,7 +77,7 @@ function scriptQuestion({ name, what, without }, has) {
     ...(inRepo || inKickflip ? { suggested: { option: pick, reason: inRepo ? repoLine : kickflipLine } } : {}) };
 }
 
-const SCRIPTS_CARD = 'Choose the test, build and release scripts to set up';
+const SCRIPTS_CARD = 'chore(repo): choose the test, build and release scripts';
 const scriptsNotes = (has) => `# ${SCRIPTS_CARD}
 
 This task asks which of the board's scripts to set up, and where, and files a task for each one the owner chooses. It writes no script itself.
@@ -119,11 +119,11 @@ function cardsFor(has) {
   const cards = [{ title: SCRIPTS_CARD, notes: scriptsNotes(has) }];
   const gaps = [!has.context && 'CONTEXT.md', !has.adr && 'ADR'].filter(Boolean);
   if (gaps.length === 2) {
-    cards.push({ title: "Write the repo's CONTEXT.md glossary and first ADR", notes: `# Write CONTEXT.md and the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
+    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `# Write CONTEXT.md and the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
   } else if (!has.context) {
-    cards.push({ title: "Write the repo's CONTEXT.md glossary", notes: `# Write CONTEXT.md\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
+    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary', notes: `# Write CONTEXT.md\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
   } else if (!has.adr) {
-    cards.push({ title: 'Write the first ADR', notes: `# Write the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its CONTEXT.md; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of CONTEXT.md.\n` });
+    cards.push({ title: 'chore(repo): write the first ADR', notes: `# Write the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its CONTEXT.md; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of CONTEXT.md.\n` });
   }
   return cards;
 }
