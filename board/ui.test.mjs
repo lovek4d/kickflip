@@ -2880,6 +2880,12 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   // A stale row under a pause: the chips first, then paused and (stale) beside it, all in one grey line.
   const stale = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { ...sites[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.match(stale, /<span class="sb-status stale"><span class="it it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">paused<\/span><\/span><span class="stale-word">\(stale\)<\/span><span class="lcs"><span class="lc lc-todo">3 todo<\/span><\/span><\/span>/);
+  // A stale row with no status word and no chips draws no status line; no lone (stale).
+  const bare = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { status: null, stale: true, chips: null } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  assert.doesNotMatch(bare, /\(stale\)/);
+  const bareChips = ui.sidebar({ pause, sites: [{ ...sites[0], sub: { status: null, stale: true, chips } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  assert.doesNotMatch(bareChips, /\(stale\)/);
+  assert.match(bareChips, /3 todo/);
   // Red beats grey and orange: a fault on a board row or the Hub row stays while a pause or busy host lasts.
   const faulty = [{ route: 'a', title: 'A', board: true, icon: '', sub: { status: { shape: 'dot', colour: 'red', word: 'not listening' }, stale: false, chips } }];
   const down = ui.sidebar({ pause, sites: faulty, hub: { tone: 'down', word: '1 site down', detail: '0 of 1 site up' } });

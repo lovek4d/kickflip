@@ -26,11 +26,12 @@
   };
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}" aria-hidden="true">${svg(ICONS[key])}</span>`;
   // A site row's status line from hub/home.mjs statusLine's data: the lane chips first, on their own line (sidebar.css .lcs),
-  // then its icon and word, and (stale) beside them; a stale line reads flat grey with its pulse stilled.
+  // then its icon and word, and (stale) beside the word (a row with neither word nor chips has no line); a stale line reads flat grey with its pulse stilled.
   const siteLine = ({ status, stale, chips }) => {
     const lanes = chips === null ? '' : `<span class="lcs">${chips.length ? chips.map((c) => `<span class="lc lc-${esc(c.lane)}">${esc(c.text)}</span>`).join('') : '<span>nothing open</span>'}</span>`;
     const word = status ? iconText(stale ? 'dot' : status.shape, stale ? 'grey' : status.colour, status.word) : '';
-    return `<span class="sb-status${stale ? ' stale' : ''}">${word}${stale ? '<span class="stale-word">(stale)</span>' : ''}${lanes}</span>`;
+    if (!word && !lanes) return '';
+    return `<span class="sb-status${stale ? ' stale' : ''}">${word}${word && stale ? '<span class="stale-word">(stale)</span>' : ''}${lanes}</span>`;
   };
   // hub/home.mjs hubHealth's tones, and the paused and busy ones the Hub row reads here, in the colour priority (AGENTS.md).
   const HUB_COLOURS = { down: 'red', wait: 'orange', ok: 'green', paused: 'grey' };
