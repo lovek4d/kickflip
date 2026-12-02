@@ -338,7 +338,7 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
          "Prototype again" until the next round's pick; a pick's note is the build's guidance.
          --pr closes ordinary builders and moves the task to In Review; install builders keep running.
          A builder's hand-back of work it couldn't land (builder done with judgment calls) keeps the task
-         In Progress, reading "Orchestrator review", until the owning session lands it; it unblocks nothing.
+         In Progress, in Orchestrator review, until the owning session lands it; it unblocks nothing.
          The board server records the owner's card-done in the item file itself.
          --done moves the task to Done and its ticket to Done: it resolves each of its questions (topic
          item:<file>/<id>) that has an answer, noting "Closed with the task", and prints "resolved: <id>"

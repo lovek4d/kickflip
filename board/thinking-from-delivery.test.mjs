@@ -6,7 +6,7 @@ import { buildBoard, orchestratorWaits, ownerWordEnds, threadOf } from './domain
 const at = (minute) => `2026-11-15T10:${String(minute).padStart(2, '0')}:00.000Z`;
 // The board keeps delivery stamps from minute 1: a message sent before then counts as handed when it was sent.
 const stamps = (events = {}) => ({ since: at(1), events });
-const built = ({ items = [card()], events = [], threads = {}, owner = {}, delivered = stamps(), actedOn = {} }) => buildBoard({ now: Date.parse(at(59)), owner, events, threads, working: {}, delivered, actedOn,
+const built = ({ items = [card()], events = [], threads = {}, owner = {}, delivered = stamps(), actedOn = {}, watcher = null }) => buildBoard({ now: Date.parse(at(59)), owner, events, threads, working: {}, delivered, actedOn, watcher,
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items } }] });
 const card = (item = {}) => ({ id: 'A1', title: 'One', created: at(0), phase: 'discussing', lane: 'todo', waits_on_owner: { on: 'implement', at: at(0), phase: 'discussing', lane: 'todo' }, ...item });
 const said = (minute, id = `m${minute}`) => ({ id, ts: at(minute), kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' }, reply: null });
@@ -47,9 +47,12 @@ test("a card reads thinking from when any of its events reaches the orchestrator
   const owner = { items: [question] };
   assert.deepEqual(((it) => [it.working, it.workingSince])(cardOf({ events: [answer], owner, delivered: stamps({ e1: at(6) }) })), [true, at(6)]);
   assert.equal(cardOf({ events: [answer], owner }).working, false, 'not handed over yet');
-  // Its next write ends it: a thread line, or a command such as item notes or item set (acted-on.json).
+  // Its next line acts on the answer and ends it.
   assert.equal(cardOf({ events: [answer], owner, threads: { 'w/A1': [line(8)] }, delivered: stamps({ e1: at(6) }) }).working, false);
-  assert.equal(cardOf({ events: [answer], owner, actedOn: { 'w/A1': at(8) }, delivered: stamps({ e1: at(6) }) }).working, false);
+  // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a command such as item notes
+  // (acted-on.json) leaves the answer's wait open, which the turn holds until the watcher listens again.
+  assert.equal(cardOf({ events: [answer], owner, actedOn: { 'w/A1': at(8) }, delivered: stamps({ e1: at(6) }), watcher: { pid: 1, since: at(5), exited_at: at(6) } }).working, true);
+  assert.equal(cardOf({ events: [answer], owner, actedOn: { 'w/A1': at(8) }, delivered: stamps({ e1: at(6) }), watcher: { pid: 1, since: at(10) } }).working, false);
   // A write before the handover doesn't.
   assert.equal(cardOf({ events: [answer], owner, threads: { 'w/A1': [line(5)] }, delivered: stamps({ e1: at(6) }) }).working, true);
   // A card event that is no owner message, such as an unblock, thinks too, from its handover.
@@ -69,17 +72,15 @@ test("an owner message's thread view keeps its handover time while it is thinkin
   assert.deepEqual(threadOf('w/A1', { events: [said(5)], delivered: stamps({ m5: at(7) }), listening: false }).map((m) => m.state), ['waiting'], 'a session not listening');
 });
 
-test("a card stops reading thinking when the orchestrator's next handover brings no write on it", () => {
+// docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md
+test("a card stops reading thinking when its turn ends without a write on it", () => {
   const unblocked = { id: 'u1', ts: at(3), kind: 'card-unblocked', data: { key: 'w/A1' } };
-  const other = { id: 'o1', ts: at(4), kind: 'item-message', data: { key: 'w/B1', text: 'Elsewhere' }, reply: null };
   const second = { id: 'u2', ts: at(5), kind: 'card-unblocked', data: { key: 'w/A1' } };
-  // Nothing handed over since: the orchestrator is still on it.
-  assert.equal(cardOf({ events: [unblocked], delivered: stamps({ u1: at(9) }) }).working, true);
-  // A later handover, of another card's event, without a write on this card: it moved on.
-  assert.equal(cardOf({ events: [unblocked, other], delivered: stamps({ u1: at(9), o1: at(12) }) }).working, false);
-  // Handed in the same batch: still on it.
-  assert.equal(cardOf({ events: [unblocked, other], delivered: stamps({ u1: at(9), o1: at(9) }) }).working, true);
-  // A new event on the card in the latest handover starts it again, from that handover.
-  const again = cardOf({ events: [unblocked, other, second], delivered: stamps({ u1: at(9), o1: at(12), u2: at(15) }) });
+  // Handed over at 9 in the turn the watcher's exit began (it started listening at 8): the orchestrator is on it.
+  assert.equal(cardOf({ events: [unblocked], delivered: stamps({ u1: at(9) }), watcher: { pid: 1, since: at(8), exited_at: at(9) } }).working, true);
+  // The watcher listening again at 12 ends the turn: it moved on.
+  assert.equal(cardOf({ events: [unblocked], delivered: stamps({ u1: at(9) }), watcher: { pid: 1, since: at(12) } }).working, false);
+  // A new event on the card in the next turn starts it again, from that handover.
+  const again = cardOf({ events: [unblocked, second], delivered: stamps({ u1: at(9), u2: at(15) }), watcher: { pid: 1, since: at(12), exited_at: at(15) } });
   assert.deepEqual([again.working, again.workingSince], [true, at(15)]);
 });

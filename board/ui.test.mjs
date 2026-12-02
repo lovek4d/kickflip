@@ -1770,17 +1770,17 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
 });
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
-test("a card idle on the orchestrator reads waiting for orchestrator with how long, then orchestrator review with its dot once picked up, in its lane's colour", () => {
+test("a card idle on the orchestrator reads waiting for orchestrator with how long in its lane's colour, picked up in an earlier turn or not", () => {
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
   const status = (it) => /<div class="line3 sub agent ([\w -]+)">(.*?)<\/div>/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
   const waiting = { kind: 'calls', since: minutes(14), picked: null, next: 'x' };
   assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [waiting] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
-  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [{ ...waiting, picked: minutes(3) }] }),
-    ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>orchestrator review (3m)']);
+  // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a pickup no turn holds
+  // any more reads no orchestrator review.
+  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [{ ...waiting, picked: minutes(3) }] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   // The browser never reads the usage pause: the orchestrator's marks read the same under it.
   ui.usagePause = () => ({ state: 'paused' });
-  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [{ ...waiting, picked: minutes(3) }] }),
-    ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>orchestrator review (3m)']);
+  assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [waiting] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   assert.doesNotMatch(ui.threadMessages([{ ts: '2020-01-01T10:00:00Z', who: 'love', kind: 'item-message', text: 'x', eventId: 'e1', state: 'working' }]), /paused/);
   ui.usagePause = null;
   assert.deepEqual(status({ lane: 'todo', refusal: 'Couldn’t start', waits: [{ ...waiting, kind: 'refused' }] }), ['in-todo waiting-gray', 'waiting for orchestrator (14m)']);
@@ -1796,7 +1796,7 @@ test("a card idle on the orchestrator reads waiting for orchestrator with how lo
 });
 
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
-test('a card waiting on the orchestrator reads thinking, counting from when its event reached the orchestrator, until the orchestrator writes on it', () => {
+test("a card waiting on the orchestrator reads thinking, counting from its pickup in the session's turn, and waiting otherwise", () => {
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
   const html = (it) => workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'todo', ...it });
   const reply = { kind: 'reply', since: minutes(14), picked: minutes(3), next: 'x' };
@@ -1804,8 +1804,9 @@ test('a card waiting on the orchestrator reads thinking, counting from when its 
     /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking… \(3m\)<\/span><\/div>/);
   // Not handed over yet: waiting for orchestrator, grey.
   assert.match(html({ waits: [{ ...reply, picked: null }] }), /waiting-gray">waiting for orchestrator \(14m\)/);
-  // Handed over and written on, the wait still open: orchestrator review.
-  assert.match(html({ waits: [reply] }), /orchestrator review \(3m\)/);
+  // Picked up in an earlier turn, the wait still open: waiting for orchestrator, never orchestrator review.
+  assert.match(html({ waits: [reply] }), /waiting-gray">waiting for orchestrator \(14m\)/);
+  assert.doesNotMatch(html({ waits: [reply] }), /orchestrator review/i);
   // A card with no wait reads thinking with its count too.
   assert.match(html({ working: true, workingSince: minutes(3) }), /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…">.*thinking… \(3m\)/);
 });
@@ -1817,7 +1818,7 @@ test("a run's line, dot and bar take its card's lane colour: grey in Todo, orang
   const rebase = { ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', builder: { progress: 'Rebasing onto main', words: 'Rebasing onto main', phase: null, at } };
   assert.equal(lineClass(rebase), 'in-review');
   assert.doesNotMatch(workLines(rebase), /phase-bars/);
-  assert.equal(lineClass({ lane: 'review', waitsOn: 'checking', waits: [{ kind: 'calls', since: at, picked: at, next: 'x' }] }), 'in-review');
+  assert.equal(lineClass({ lane: 'review', waitsOn: 'checking', waits: [{ kind: 'calls', since: at, picked: at, next: 'x' }] }), 'in-review waiting-gray');
 });
 
 test("a builder line shows the progress and its age, not who is building", () => {
@@ -2032,7 +2033,9 @@ test('a work card reads its title, then its next step or builder, its chips, and
   const fromAsk = { kind: 'work', key: 'w/T-3', id: 'T-3', ref: 'T-3', title: 'Fix it', linear: [], pr: null, prs: [], deps: [], blockedBy: [], working: true };
   assert.deepEqual(lines(workLines(fromAsk)), ['T-3 Fix it', 'thinking…']);
   assert.deepEqual(lines(workLines(fromAsk, { unread: 2 })), ['T-3 Fix it', 'thinking…', '2 new messages']);
-  assert.deepEqual(lines(workLines({ ...internal, waitsOn: 'checking', working: true, next: 'Verify it' })), ['INT-3 Five', 'Orchestrator review']);
+  // A checked card with no wait (stalled, or its call put to the owner) says no orchestrator is on it, unless the turn holds it.
+  assert.deepEqual(lines(workLines({ ...internal, waitsOn: 'checking', next: 'Verify it' })), ['INT-3 Five', 'Next: Verify it']);
+  assert.deepEqual(lines(workLines({ ...internal, waitsOn: 'checking', working: true, next: 'Verify it' })), ['INT-3 Five', 'thinking…']);
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a verified card reads its land step, over
   // the orchestrator's wait: a hold in grey, a fault in red.
   const landing = (step, words) => workLines({ ...internal, lane: 'progress', waitsOn: 'checking', land: { step, words }, waits: [{ kind: 'checking', since: ago(5), picked: ago(4), next: 'x' }] });

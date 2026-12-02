@@ -1354,15 +1354,21 @@ const isStatusLine = (m) => Boolean(m.request) || [MOVE, HUB, 'status', 'ask-lin
 // Where a thread entry the orchestrator owes a response to stands, for every kind the owner sends (a reply, an ask, a
 // submitted set of answers, a request line, a tap's status line): replied once its reply is in; answered once cleared
 // (acted on, linked, the card closed) or once the orchestrator wrote (answeredAt) after it was handed over; working
-// (thinking…, since picked) once picked up while the orchestrator listens; else waiting. public/ui-threads.js PICK_UP
-// draws it.
-export function pendingState({ replied = false, cleared = false, handed = '', answeredAt = '', picked = '', listening = true }) {
+// (thinking…, since picked) once picked up in the session's current turn (turn, turnOf) while the orchestrator listens;
+// else waiting. public/ui-threads.js PICK_UP draws it.
+export function pendingState({ replied = false, cleared = false, handed = '', answeredAt = '', picked = '', listening = true, turn = '' }) {
   if (replied) return { state: 'replied' };
   if (cleared || (handed && String(answeredAt) > String(handed))) return { state: 'answered' };
-  return listening && picked ? { state: 'working', since: picked } : { state: 'waiting' };
+  return listening && inTurn(turn, picked) ? { state: 'working', since: picked } : { state: 'waiting' };
 }
+// docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md
+// The session's current turn, from data/watcher.json {since, exited_at}: from when its watcher last started listening,
+// once that watcher has exited on an event and the session works what woke it; null while the watcher listens, which is
+// between turns. A board with no watcher record has no bound (''). Only a pickup in the turn reads thinking (inTurn).
+export const turnOf = (watcher) => (!watcher ? '' : watcher.exited_at ? String(watcher.since) : null);
+const inTurn = (turn, t) => turn !== null && Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true } : {});
-export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, turn = '', actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOf).
   const waits = waitsOf(lines);
   lines = waits.lines;
@@ -1433,9 +1439,9 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: a Slack message is answered only by its
     // reply, which posts to its Slack thread, its no-reply mark (noReply, the card's no_reply) or the card's close.
     Object.assign(m, pendingState(m.via === 'slack'
-      ? { replied: Boolean(m.reply), cleared: Boolean(routeRecord(noReply, m.eventId)) || String(clearedAt || '') > String(m.ts), picked: mark, listening }
+      ? { replied: Boolean(m.reply), cleared: Boolean(routeRecord(noReply, m.eventId)) || String(clearedAt || '') > String(m.ts), picked: mark, listening, turn }
       : { replied: Boolean(m.reply), cleared: linked || acted.has(m.eventId) || String(clearedAt || '') > String(m.ts),
-        handed: m.handed, answeredAt: lastClaude, picked: mark, listening }));
+        handed: m.handed, answeredAt: lastClaude, picked: mark, listening, turn }));
   }
   return foldSubmits(msgs);
 }
@@ -1478,6 +1484,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 export function buildBoard(snapshot) {
   const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {} } = snapshot;
   const now = snapshot.now ?? Date.now();
+  const turn = turnOf(snapshot.watcher);
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
   const archivedTags = new Set((snapshot.archivedTags || []).map((t) => t.toLowerCase()));
   const index = threadIndex(events, owner);
@@ -1528,7 +1535,8 @@ export function buildBoard(snapshot) {
       const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
       const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };
       const msgs = threadOf(key, thread);
-      threadViews[key] = threadOf(key, { ...thread, agents: routeRecord(records, it.id) || {} });
+      // The thread the page shows reads thinking only in the session's turn; msgs, which date each wait's pickup, don't.
+      threadViews[key] = threadOf(key, { ...thread, agents: routeRecord(records, it.id) || {}, turn });
       for (const m of msgs) for (const [id, state] of stateEntries(m)) threadStates.set(id, state);
       claudeAt.set(key, claudeAtOf(msgs));
       items.push(workItem({
@@ -1726,23 +1734,34 @@ export function buildBoard(snapshot) {
   };
   const workingOn = events.filter((e) => routeRecord(working, e.id) && unanswered(e))
     .map((e) => ({ id: e.id, kind: e.kind, key: cardOf(e), data: e.data, since: routeRecord(working, e.id) }));
-  // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md: a card also
-  // thinks from the latest handover of any of its events (data/delivered.json) after the orchestrator's last write on it,
-  // a thread line or a command (actedOn), until its next one or until any later handover: the orchestrator's next wake
-  // without a write on the card means it moved on. A Done card thinks no more, and an event that asks for no write
-  // (WRITES_NOTHING) makes none think.
+  // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md: a card is
+  // picked up from the latest handover of any of its events (data/delivered.json) after the orchestrator's last write on
+  // it, a thread line or a command (actedOn), until its next one or until any later handover. That pickup dates its
+  // waits' picked, which paces their wakes (waitsStep). An event that asks for no write (WRITES_NOTHING) picks up none,
+  // and a Done card is picked up no more.
+  // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a card with no wait reads
+  // thinking from such a handover in the session's current turn (thinkingFrom) until its next write or the turn's end.
+  // handovers holds every handover of a card's events, its delivery or working mark, which picks its waits up in a turn.
   const lastWrite = (card) => [claudeAt.get(card), routeRecord(actedOn, card), closedAt(card)].filter(Boolean).map(String).sort().pop() || '';
   const lastHandover = Object.values(delivered.events || {}).map(String).sort().pop() || '';
+  const earliest = (map, card, at) => { if (!map.has(card) || String(at) < map.get(card)) map.set(card, String(at)); };
+  const pickupFrom = new Map();
   const thinkingFrom = new Map();
+  const handovers = new Map();
   for (const e of events) {
-    const at = !WRITES_NOTHING.includes(e.kind) && routeRecord(delivered.events || {}, e.id);
-    const card = at && cardOf(e);
-    if (!card || !byKey.has(card) || byKey.get(card).lane === 'done' || String(at) <= lastWrite(card) || String(at) < lastHandover) continue;
-    if (!thinkingFrom.has(card) || String(at) < thinkingFrom.get(card)) thinkingFrom.set(card, String(at));
+    if (WRITES_NOTHING.includes(e.kind)) continue;
+    const at = routeRecord(delivered.events || {}, e.id);
+    const card = cardOf(e);
+    if (!card || !byKey.has(card)) continue;
+    handovers.set(card, [...(handovers.get(card) || []), ...[at, routeRecord(working, e.id)].filter(Boolean).map(String)]);
+    if (!at || byKey.get(card).lane === 'done' || String(at) <= lastWrite(card)) continue;
+    if (String(at) >= lastHandover) earliest(pickupFrom, card, at);
+    if (inTurn(turn, at)) earliest(thinkingFrom, card, at);
   }
+  const pickupSince = new Map();
+  const writesOn = new Map();
   for (const it of items) {
-    it.workingSince = [...workingOn.filter((w) => w.key === it.key).map((w) => String(w.since)), thinkingFrom.get(it.key)].filter(Boolean).sort()[0] || null;
-    it.working = Boolean(it.workingSince);
+    pickupSince.set(it.key, [...workingOn.filter((w) => w.key === it.key).map((w) => String(w.since)), pickupFrom.get(it.key)].filter(Boolean).sort()[0] || null);
     if (it.kind === 'work' && it.lane === 'progress' && !it.builder && !it.next && it.waitsOn !== 'checking') it.next = NO_NEXT;
     // Todo sorts strictly by created, which the start-up backfill (migrations.mjs migrateCreated) sets: a Todo card without it has no sortAt.
     it.pullAt = snapshot.pullOrder === 'newest' ? it.readyAt ?? null : null;
@@ -1753,16 +1772,30 @@ export function buildBoard(snapshot) {
     const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).sort().pop();
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: it.workingSince })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
     // card's: its status line keeps saying what the PR is doing, and its PR badge counts them (queuedComments).
     it.waits = [...waits.filter((w) => w.kind !== PR_COMMENT), ...waits.filter((w) => w.kind === PR_COMMENT)];
+    writesOn.set(it.key, it.waitFacts.writes);
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved);
   screenWaits(items, snapshot.screening || {});
+  // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a wait is held from its first
+  // pickup in the session's current turn after it opened: its own pickup, a handover of one of its card's events, or the
+  // session's write on the card. A card with a wait reads thinking while one is held, from the first; one with none, from
+  // a handover in the turn until its next write (thinkingFrom) or a working mark there on an event not yet answered. A
+  // New task's ask reads the same.
+  for (const it of items) {
+    const pickups = [...(writesOn.get(it.key) || []), routeRecord(actedOn, it.key), ...(handovers.get(it.key) || [])];
+    for (const w of it.waits || []) w.held = [w.picked, ...pickups].filter((t) => inTurn(turn, t) && String(t) >= w.since).map(String).sort()[0] || null;
+    it.workingSince = it.waits?.length ? it.waits.map((w) => w.held).filter(Boolean).sort()[0] || null
+      : [...workingOn.filter((w) => w.key === it.key && inTurn(turn, w.since)).map((w) => String(w.since)), thinkingFrom.get(it.key)].filter(Boolean).sort()[0] || null;
+    it.working = Boolean(it.workingSince);
+    if (it.ask?.state === 'working' && !inTurn(turn, it.ask.since)) it.ask = ASK_WAITS(it.ask);
+  }
   for (const it of items) if (it.kind === 'work') markWaitStarts(threadViews[it.key], it.waits);
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
@@ -1785,7 +1818,7 @@ export function buildBoard(snapshot) {
     .sort((a, b) => b.at.localeCompare(a.at));
   merges.sort((a, b) => b.at.localeCompare(a.at));
   // unfiled: the asks with no card yet, for the board server to file (asks.mjs fileAsks).
-  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, itemFiles, items, moved: Object.fromEntries(moved), answers, merges, unfiled, boardAsks: newBoardAsks(events, working), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
+  return withHub({ kind, main, remote: remote && { host: remote.host, name: `${remote.host}/${remote.path}` }, itemFiles, items, moved: Object.fromEntries(moved), answers, merges, unfiled, boardAsks: newBoardAsks(events, working, turn), owner: questions, ownerTopics: topicList, reviews, needs, working: workingOn.length, workingOn, checks: checksOf(snapshot, now), threadViews, archivedTags: snapshot.archivedTags || [], offBoard: snapshot.offBoard || {} }, snapshot);
 }
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
@@ -2137,15 +2170,15 @@ function intakeWaits(items, events, working, moved) {
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
 // A tap's status line (a command line the board wrote, with no event of its own) whose ts is an open wait's since, the
 // board stamping both with one moment (questions.mjs stage), reads that wait's footer state as a message does: waiting until
-// the orchestrator picks it up, then working. A line starting no wait keeps no state.
+// the orchestrator's current turn holds it (held), then working. A line starting no wait keeps no state.
 function markWaitStarts(thread, waits) {
   for (const m of thread) {
     const w = m.command && !m.state && waits.find((x) => x.since === String(m.ts));
-    if (w) Object.assign(m, pendingState({ picked: w.picked }));
+    if (w) Object.assign(m, pendingState({ picked: w.held }));
   }
   // A builder's unverified judgment calls read the orchestrator's calls wait the same way.
   const calls = waits.find((x) => x.kind === 'calls');
-  if (calls) for (const m of thread) if (m.kind === 'calls' && !m.verified) Object.assign(m, pendingState({ picked: calls.picked }));
+  if (calls) for (const m of thread) if (m.kind === 'calls' && !m.verified) Object.assign(m, pendingState({ picked: calls.held }));
 }
 // The wait a card shows: its first, but for a PR comment's, which its status line never says.
 export const shownWait = (it) => it.waits?.[0]?.kind === PR_COMMENT ? null : it.waits?.[0] || null;
@@ -2474,9 +2507,10 @@ export function strictlyIdle(built, { pulled = [] } = {}) {
 // (checking); a builder silent past the stale limit, or stopped (stale); a review past seven days, from when it crossed
 // them (stale); a grill or prototype asked for with no planner of that kind running; a refusal by the pull; or a started
 // card with no live builder and nothing else placing it (unowned). since is when it began to wait, and picked when the
-// session first wrote on the card after that (waitFactsOf), or the watcher marked one of its events working, which the
-// card reads as Orchestrator review. → [{kind, since, picked, next, daily?}], next saying what it waits for, and daily on a
-// stale review, which re-wakes once a day after pickup (waitsStep).
+// session first wrote on the card after that (waitFactsOf), or the watcher marked one of its events working, which paces
+// its wakes (waitsStep) and never clears; buildBoard adds held, its pickup in the session's current turn, which the card
+// reads as thinking. → [{kind, since, picked, next, daily?}], next saying what it waits for, and daily on a stale
+// review, which re-wakes once a day after pickup (waitsStep).
 const STALL_NEXT = "item stall it with the reason when it can't go on";
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: the board restarts the card's builder in place itself.
 const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its builder in place within minutes; if it hasn't, read why in audit ${key}, fix what refused it, or set its Next`;
@@ -2640,10 +2674,11 @@ export const boardAskWaits = (events, working = {}) => boardAsksOf(events).filte
   next: `Answer ${askingBoard(a.from)}'s question: ${a.text}: answer ${a.id} --text "<the answer, with links>" from what this board knows`,
 }));
 // The New strip's entries for the unanswered questions (ui-cards.js newEntries): who asked, linking the asking card
-// when there is one, and waiting, or working once the watcher picked the event up, as a New task's ask reads.
-function newBoardAsks(events, working) {
+// when there is one, and waiting, or working once the watcher picked the event up in the session's current turn, as a
+// New task's ask reads.
+function newBoardAsks(events, working, turn = '') {
   return boardAsksOf(events).filter((a) => !a.answer).map((a) => {
-    const since = routeRecord(working, a.id);
+    const since = inTurn(turn, routeRecord(working, a.id)) && routeRecord(working, a.id);
     const link = `${a.from.hub ? `https://${a.from.host}` : ''}/${a.from.route}/${a.from.key ? `#selectedCard=${encodeURIComponent(a.from.key)}` : ''}`;
     return { id: a.id, sent: a.at, text: a.text, from: { words: askedFrom(a.from), link }, ...(since ? { state: 'working', since } : { state: 'waiting' }) };
   });
