@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from './mini-dom.mjs';
+import { applyRules } from '../hub/rules.mjs';
 
 function mounted(rules, save) {
   const listeners = [];
@@ -31,11 +32,13 @@ function mounted(rules, save) {
 test('a rule saves when focus leaves its box, an added rule when focus leaves the add box, a removal at once; Escape, an emptied and an unchanged edit save nothing, and a refusal keeps what was typed', async () => {
   const saved = [];
   let refuse = '';
-  let rules = [{ id: 'r1', text: 'Ask first', by: 'owner' }, { id: 'r2', text: 'Screenshots', by: 'claude' }];
+  let rules = [{ id: 'r1', text: 'Ask first', by: 'owner', at: '2026-10-20T00:00:00Z' }, { id: 'r2', text: 'Screenshots', by: 'claude', at: '2026-10-21T00:00:00Z' }];
+  let changes = null;
+  // The fake host: the page's own payload goes through the hub's applyRules.
   const p = mounted(rules, async (body) => {
     saved.push(JSON.parse(JSON.stringify(body)));
     if (refuse) throw new Error(refuse);
-    rules = body.rules.map((r, i) => ({ id: r.id || `n${i}`, text: r.text, by: 'owner' }));
+    ({ rules, changes } = applyRules(rules, body.rules, body.base));
     return { rules, message: 'Saved.' };
   });
   const rule = (id) => p.$(`.rule[data-key="${id}"]`);
@@ -82,5 +85,7 @@ test('a rule saves when focus leaves its box, an added rule when focus leaves th
 
   await p.fire(rule('r2').querySelector('[data-act="remove"]'), 'click');
   assert.deepEqual(saved.at(-1).rules.map((r) => r.text), ['Ask twice', 'Run the tests']);
+  assert.deepEqual(changes.removed, ['Screenshots']);
+  assert.deepEqual(Array.from(rules, (r) => r.text), ['Ask twice', 'Run the tests']);
   assert.equal(rule('r2'), null);
 });

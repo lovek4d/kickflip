@@ -9,9 +9,11 @@
   const one = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 
   const rows = (rules) => (rules || []).map((r) => ({ key: r.id, id: r.id, text: r.text, by: r.by }));
-  const payload = (list) => ({
-    rules: list.map((r) => (r.id ? { id: r.id, text: r.text } : { text: r.text })),
-    base: list.filter((r) => r.id).map((r) => r.id),
+  // next is the list to save; loaded is the list the owner was looking at, whose ids are the base: a rule in the base
+  // and not in next was removed, where one in neither is added elsewhere and kept by the server.
+  const payload = (next, loaded) => ({
+    rules: next.map((r) => (r.id ? { id: r.id, text: r.text } : { text: r.text })),
+    base: loaded.filter((r) => r.id).map((r) => r.id),
   });
 
   // editing: the key of the row open for editing, its box holding text when the save of it failed. buttons: the page's
@@ -72,7 +74,7 @@
     async function save(next) {
       status.textContent = 'Saving…';
       try {
-        const r = await opts.save(payload(next));
+        const r = await opts.save(payload(next, list));
         list = rows(r.rules);
         status.textContent = r.message || 'Saved.';
         return true;

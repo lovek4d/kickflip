@@ -2721,7 +2721,7 @@ test('the rules editor sends the whole list with the ids it loaded, tags Claude\
   assert.doesNotMatch(ed.render(list, { editing: 'r1' }), /<button[^>]*data-act="(done|cancel)"/);
   list[0].text = 'Ask before main';
   list.push({ key: undefined, id: null, text: 'New', by: 'owner' });
-  assert.deepEqual(plain(ed.payload(list)), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots <b>' }, { text: 'New' }], base: ['r1', 'r2'] });
+  assert.deepEqual(plain(ed.payload(list, list.filter((r) => r.id))), { rules: [{ id: 'r1', text: 'Ask before main' }, { id: 'r2', text: 'Screenshots <b>' }, { text: 'New' }], base: ['r1', 'r2'] });
 
   const shared = definedIn(colorsCss);
   assert.deepEqual([...usedIn(ed.CSS)].filter((v) => !shared.has(v)), []);
