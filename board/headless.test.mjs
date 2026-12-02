@@ -247,21 +247,22 @@ test("a headless planner's brief names its card and its notes so far, spells its
   }
   assert.match(proto, /write no output code in .*?\/r\/shop itself/);
   assert.ok(grill.includes('write no output code there'));
-  // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a grill ends on the card's Implement ask, never a
-  // question offering Implement.
-  assert.ok(grill.includes(`End the round on the task's Implement ask, never a question: as your last step, once your questions are added, run \`${b} thread w/A1 --implement --text "<what to answer first, then tap Implement>"\``));
-  assert.ok(grill.includes("the board returns the task to discussing with Implement as its next action, and only the owner's Implement tap stages it"));
+  // docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a grill ends with no Implement
+  // ask, and no question offers Implement.
+  assert.ok(grill.includes('End the round with no Implement ask: never run thread --implement.'));
+  assert.ok(grill.includes("owing the orchestrator's review of the answers, which offers Implement or asks more, and only the owner's Implement tap stages it"));
+  assert.ok(!grill.includes('--implement --text'));
   assert.ok(grill.includes('No question offers Implement'));
   for (const brief of [grill, proto]) assert.ok(!brief.includes('next_gate') && !brief.includes('What next, given these answers?') && !brief.includes('Keep discussing'));
   assert.ok(!grill.includes('prototype_gate') && !grill.includes('Prototype round first?'));
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a kept yes moves the card to prototyping with no
-  // Implement ask; a kept no or ran ends on the ask as any grill does.
+  // Implement ask; a kept no or ran ends with no ask as any grill does.
   const yes = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype: 'yes' });
   assert.ok(yes.includes("The task keeps the owner's answer to its prototype question, yes, so end with no Implement ask: once every question you ask is answered, or as you finish when you ask none, the board moves the task to prototyping."));
   assert.ok(!yes.includes('--implement'));
   for (const prototype of ['no', 'ran']) {
     const kept = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop', prototype });
-    assert.ok(kept.includes("End the round on the task's Implement ask"), prototype);
+    assert.ok(kept.includes('End the round with no Implement ask: never run'), prototype);
   }
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: the grill never asks about a ticket, and says so.
   assert.ok(!grill.includes('ticket_gate') && !grill.includes('Create a ticket') && !proto.includes('ticket_gate'));

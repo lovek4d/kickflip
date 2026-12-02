@@ -90,7 +90,7 @@ test("a remaining question the orchestrator resolves counts as answered: the gri
   await settleAnswers(no.site, [no.answer('q-gate', 'no')]);
   await resolveQuestion(no.site, 'q-other', 'Settled by your note');
   assert.equal(no.card(), 'discussing');
-  assert.equal(no.read().waits_on_owner.on, 'implement');
+  assert.equal(no.read().waits_on_owner, undefined);
 
   const prototyping = world('prototyping');
   await addQuestions(prototyping.site, other);
@@ -98,15 +98,15 @@ test("a remaining question the orchestrator resolves counts as answered: the gri
   assert.equal(prototyping.card(), 'prototyping', 'a task not grilling keeps its phase');
 });
 
-// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no is not Implement; the card waits on the owner's tap.
-test("no returns the card to discussing on its Implement ask once its other questions are answered, in either order, unstaged", async () => {
+// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no is not Implement; the card goes back to discussing owing the orchestrator's review.
+test("no returns the card to discussing owing the review once its other questions are answered, in either order, unstaged", async () => {
   const first = world();
   await addQuestions(first.site, [other, gate]);
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-gate', 'no')]), { prototype: [] });
   assert.equal(first.card(), 'grilling', 'q-other is still open');
   assert.deepEqual(await settleAnswers(first.site, [first.answer('q-other', 'a')]), { prototype: [] });
   assert.equal(first.card(), 'discussing');
-  assert.deepEqual([first.read().waits_on_owner.on, first.read().waits_on_owner.phase], ['implement', 'discussing']);
+  assert.equal(first.read().waits_on_owner, undefined);
   assert.equal(first.read().staged_at, undefined);
   assert.deepEqual(first.read().gates, { prototype: 'no' });
 
@@ -116,16 +116,18 @@ test("no returns the card to discussing on its Implement ask once its other ques
   assert.equal(last.card(), 'grilling');
   await settleAnswers(last.site, [last.answer('q-gate', 'no')]);
   assert.equal(last.card(), 'discussing');
-  assert.equal(last.read().waits_on_owner.on, 'implement');
+  assert.equal(last.read().waits_on_owner, undefined);
+  assert.deepEqual(last.read().gates, { prototype: 'no' });
   assert.ok(!last.thread().some((l) => l.command === 'staged'));
 });
 
-test('a gate asked alone, answered no, returns the card to discussing on its Implement ask; yes leaves a card no longer grilling alone', async () => {
+test('a gate asked alone, answered no, returns the card to discussing owing the review; yes leaves a card no longer grilling alone', async () => {
   const alone = world();
   await addQuestions(alone.site, gate);
   await settleAnswers(alone.site, [alone.answer('q-gate', 'no')]);
   assert.equal(alone.card(), 'discussing');
-  assert.equal(alone.read().waits_on_owner.on, 'implement');
+  assert.equal(alone.read().waits_on_owner, undefined);
+  assert.deepEqual(alone.read().gates, { prototype: 'no' });
 
   const moved = world('prototyping');
   await addQuestions(moved.site, [other, gate]);
@@ -138,7 +140,7 @@ test('a Send that leaves an unstarted grilling card with nothing open sends it t
   await addQuestions(noted.site, other);
   await settleAnswers(noted.site, [noted.answer('q-other', null, 'Neither, follow quiet hours')]);
   assert.equal(noted.card(), 'discussing', 'a note-only answer leaves the card discussing, never staged');
-  assert.equal(noted.read().waits_on_owner.on, 'implement');
+  assert.equal(noted.read().waits_on_owner, undefined);
 
   // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a prototype round's answer goes back to the conversation.
   const talked = world('prototyping');

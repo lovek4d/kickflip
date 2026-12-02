@@ -38,3 +38,5 @@ and [an Implement option is only a last-wave closing question](2026-11-17-2100-a
 - An owner message on a grilling card clears its Implement ask, as it clears any mark; once answered, that card still
   goes to discussing with the ask marked again.
 - The prototype planner posts no Implement ask: a take pick owes a final visual, which ends on the card's Implement.
+
+Amended by docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a last answer marks no Implement ask.

@@ -119,11 +119,11 @@ export const migrateGates = (site) => ticketWrite(site, async () => {
 
 // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md
 // No question offers Implement. Each next_gate question an older grill closed on ("What next, given these answers?")
-// still unresolved resolves with a note in its card's thread, the card marked waiting on its Implement where it still
-// owes one, so once nothing else is open it returns to discussing on that ask (moveOnAnswered); one a grill the owner
+// still unresolved resolves with a note, the card marked waiting on nothing: once nothing else is open it returns to
+// discussing for the orchestrator's review, which offers Implement (moveOnAnswered); one a grill the owner
 // sent it to holds waits for that grill. A staged one is dropped, and gates.next, an older Keep discussing, goes from
 // every card. Run by the board server as it starts. → one line per item file changed.
-const CLOSED_NEXT = "Implement is only the task's tap now, so this closing question closes: tap Implement when the plan reads right.";
+const CLOSED_NEXT = "Implement is only the task's tap now, so this closing question closes: the orchestrator offers it once it has read the answers.";
 const CLOSED_NEXT_HAD = "Implement is only the task's tap now, so this closing question closes; the task has had its Implement.";
 export async function dropNextGates(site) {
   const staged = await readJSON(stagedFile(site), {});
@@ -135,7 +135,7 @@ export async function dropNextGates(site) {
     const key = cardOfTopic(q.topic);
     const card = key && await loadItem(site, key).catch(() => null);
     const owes = Boolean(card) && owesImplement(card.item);
-    await resolveQuestion(site, q.id, owes ? CLOSED_NEXT : CLOSED_NEXT_HAD, owes ? { waitsOn: 'implement' } : {});
+    await resolveQuestion(site, q.id, owes ? CLOSED_NEXT : CLOSED_NEXT_HAD);
     const slug = key ? parseKey(key).file : q.topic;
     resolved.set(slug, (resolved.get(slug) || 0) + 1);
   }

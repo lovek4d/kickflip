@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState, ownerWaitOf } from './domain.mjs';
+import { HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs';
@@ -526,9 +526,8 @@ export async function settleAnswers(site, answers) {
     const card = await loadItem(site, key).catch(() => null);
     if (!card) continue;
     await keepGate(site, key, flag, a.choice, said);
-    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Implement; it puts the card's
-    // Implement ask on it, which carries it back to discussing once nothing is open (moveOnAnswered).
-    if (a.choice === 'no' && owesImplement(card.item)) await markWaiting(site, key, 'implement');
+    // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: a no is not Implement; the card goes back to
+    // discussing once nothing is open (moveOnAnswered), owing the orchestrator's review.
     if (GATES[flag].keeps[a.choice].prototype === 'yes' && card.item.phase === 'grilling' && await hasOpenQuestion(site, key)) {
       await appendStatus(site, key, 'prototype-after');
     }
@@ -555,8 +554,7 @@ export async function settleAnswers(site, answers) {
 // A card moves on once none of its questions is open: a grilling card whose gates.prototype is yes to prototyping, with
 // a thread line, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md); a
 // prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md);
-// a grilling card back to discussing, its Implement ask marked there so the card owes the owner's tap, whether or not
-// its grill posted the ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
+// a grilling card back to discussing, its answers waiting on the orchestrator's review with no Implement ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
 // take pick leaves the card discussing and owing the final visual's brief
 // (docs/adr/2026-11-17-1800-a-take-pick-owes-a-final-visual-brief.md). The move to prototyping owes the orchestrator's prototype brief.
 // → 'prototyping', 'discussing' or null when the card stays.
@@ -589,15 +587,10 @@ export async function moveOnAnswered(site, key, take) {
     return 'discussing';
   }
   if (item.phase !== 'grilling') return null;
+  // The answers wait on the orchestrator's review, which offers Implement or asks more.
   await discuss(site, key);
-  await markWaiting(site, key, 'implement');
   return 'discussing';
 }
-
-// docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md
-// Whether raw item is a grilling card its grill's Implement ask waits on: the planner's thread --implement, a mark set
-// while it grills.
-export const asksImplement = (item) => item.phase === 'grilling' && ownerWaitOf(item) === 'implement';
 
 // docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md
 // Runs one card's follow-up to an owner Send, which is already recorded: any failure becomes a fault line on the card.

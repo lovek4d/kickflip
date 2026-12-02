@@ -1,6 +1,7 @@
 // docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md: no question offers Implement. A grill ends its round
-// with the card's Implement ask (thread --implement), which the card carries back to discussing once every question is
-// answered; only the owner's tap stages it.
+// with no Implement ask; the card goes back to discussing once every question is answered, owing the orchestrator's
+// review, which offers Implement (docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md);
+// only the owner's tap stages it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,66 +52,61 @@ test('question add refuses next_gate as an unknown field, and an Implement optio
   await addQuestions(site, asks([{ id: 'a', label: 'Implementation notes first' }]));
 });
 
-test("a grill's Implement ask carries the card back to discussing once every question is answered, waiting on the tap, unstaged", async () => {
+test("a grill's card goes back to discussing once every question is answered, owing no tap until the orchestrator offers Implement, unstaged", async () => {
   const w = world();
   await addQuestions(w.site, [other(), other('q-two')]);
-  await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
   assert.equal(w.read().phase, 'grilling');
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-two', 'a')]), { prototype: [] });
   assert.equal(w.read().phase, 'discussing');
+  assert.equal(w.read().waits_on_owner, undefined);
+  await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
   assert.deepEqual([w.read().waits_on_owner.on, w.read().waits_on_owner.phase], ['implement', 'discussing']);
   await stageImplement(w.site, 't/A1', { text: '' });
   assert.equal(w.read().phase, 'staging');
   assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test("a grilling card's last answer leaves it discussing with Implement waiting, never staged, with or without its grill's ask", async () => {
+test("a grilling card's last answer leaves it discussing with no Implement ask, its answers waiting on the orchestrator; thread --implement then lights Implement", async () => {
   const w = world();
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
   assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
+  assert.equal(w.read().waits_on_owner, undefined);
   assert.equal(w.thread().some((l) => l.line === 'staged'), false);
+  await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
+  assert.equal(w.read().waits_on_owner.on, 'implement');
 });
 
-test('a grill that asks nothing and ends on its Implement ask moves the card to discussing, waiting on the tap, with no fault line; one with neither still faults', async () => {
+test('a grill that asks nothing and ends still faults, its card staying in grilling for the orchestrator', async () => {
   const w = world();
   w.grill();
-  await appendMessage(w.site, 't/A1', { text: ASK, implement: true });
-  await stopPlanner(w.site, 't/A1', { note: 'Nothing left to ask' });
-  assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
-  assert.equal(w.thread().some((l) => l.line === 'planner-unasked'), false);
-  const bare = world();
-  bare.grill();
-  await stopPlanner(bare.site, 't/A1', { note: 'Asked nothing' });
-  assert.equal(bare.read().phase, 'grilling');
-  assert.ok(bare.thread().some((l) => l.line === 'planner-unasked'));
+  await stopPlanner(w.site, 't/A1', { note: 'Asked nothing' });
+  assert.equal(w.read().phase, 'grilling');
+  assert.ok(w.thread().some((l) => l.line === 'planner-unasked'));
 });
 
-test("an open old prototype question's no is not Implement: the card returns to discussing on its Implement ask, unstaged", async () => {
+test("an open old prototype question's no is not Implement: the card returns to discussing owing the orchestrator's review, unstaged", async () => {
   const w = world();
   w.published(oldGate());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-gate', 'no')]), { prototype: [] });
   assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
+  assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test("the boot migration resolves an open next question with a note, and its card falls back to its Implement ask in discussing; gates.next goes", async () => {
+test("the boot migration resolves an open next question with a note, and its card falls back to discussing owing the orchestrator's review; gates.next goes", async () => {
   const w = world({ gates: { next: 'discuss', prototype: 'no' } });
   w.published(oldNext());
   const lines = await dropNextGates(w.site);
   assert.deepEqual(lines, ['t: 1 closing questions resolved, Implement is only the tap', 't: 1 tasks dropped their Keep discussing']);
-  assert.match(w.resolved('q-next'), /tap Implement/);
+  assert.match(w.resolved('q-next'), /orchestrator offers it/);
   assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
+  assert.equal(w.read().waits_on_owner, undefined);
   assert.deepEqual(w.read().gates, { prototype: 'no' });
-  assert.ok(w.thread().some((l) => /tap Implement/.test(l.text)), 'the note is in the thread');
   assert.deepEqual(await dropNextGates(w.site), [], 'a second pass changes nothing');
 });
 
-test('the boot migration leaves a card with another open question grilling, its Implement ask carried once that is answered', async () => {
+test('the boot migration leaves a card with another open question grilling, discussing with no Implement ask once that is answered', async () => {
   const w = world();
   w.published(oldNext(), other());
   await dropNextGates(w.site);
@@ -118,7 +114,7 @@ test('the boot migration leaves a card with another open question grilling, its 
   assert.equal(w.read().phase, 'grilling');
   await settleAnswers(w.site, [w.answer('q-other', 'a')]);
   assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
+  assert.equal(w.read().waits_on_owner, undefined);
 });
 
 test('the boot migration resolves a next question on a card that has had Implement without marking it, and drops a staged one', async () => {

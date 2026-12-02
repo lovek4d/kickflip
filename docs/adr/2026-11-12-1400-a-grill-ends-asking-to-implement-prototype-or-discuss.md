@@ -14,3 +14,5 @@ Supersedes the question of [every grill ends with a prototype question](2026-11-
 - **No ticket question.** The grill brief says never to ask whether to make a ticket: [tickets are made at ready](2026-11-10-1600-tickets-are-made-at-ready.md).
 
 The brief's wording is in board/headless.mjs (`plannerBrief`), the gate in board/store.mjs (`GATES`), and SKILL.md teaches the same.
+
+Amended by docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a last answer marks no Implement ask.

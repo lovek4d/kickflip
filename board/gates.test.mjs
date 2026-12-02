@@ -50,12 +50,12 @@ test("the owner's answer to the prototype question becomes the card's gates.prot
   assert.equal((await briefFacts(world().site, 't/A1')).prototype, null);
 });
 
-test('a decided no sends a regrill to discussing once its own questions are answered, Implement waiting, with no prototype question', async () => {
+test('a decided no sends a regrill to discussing once its own questions are answered, no Implement ask, with no prototype question', async () => {
   const w = world({ gates: { prototype: 'no' } });
   await addQuestions(w.site, other());
   assert.deepEqual(await settleAnswers(w.site, [w.answer('q-other', 'a')]), { prototype: [] });
   assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner.on, 'implement');
+  assert.equal(w.read().waits_on_owner, undefined);
 });
 
 test('a yes is spent once its round runs: the move to prototyping marks it ran, and a later regrill goes to discussing', async () => {
