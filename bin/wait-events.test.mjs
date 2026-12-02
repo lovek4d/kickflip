@@ -178,9 +178,11 @@ test("a watcher whose session dies exits without taking the next event, so the r
   assert.equal(orphan.out(), '');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.watch-cursor-s1.json'), 'utf8')), { 'data/events.jsonl': 0 });
   assert.ok(watcherRecord().exited_at, 'the board reads the watcher as exited');
+  assert.equal(watcherRecord().woke_at, undefined, 'a watcher that gave up woke on no event');
   const resumed = inProcess(t, home, { pid: 900002 });
   assert.equal(await resumed.run(), 0);
   assert.match(resumed.out(), /^event data\/events.jsonl .*"kind":"ask"/);
+  assert.ok(watcherRecord().woke_at <= watcherRecord().exited_at, 'a wake on an event records woke_at before its exit');
 });
 
 test("a watcher keeps waiting while ps can't answer whether its session runs, and takes the next event", async (t) => {

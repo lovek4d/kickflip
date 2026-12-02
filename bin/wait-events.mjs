@@ -39,7 +39,7 @@
 //   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them. The cursor moves past them
 //   at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
 //   site-removed              the route left the manifest: stop, don't relaunch
-// On start it writes <site dir>/data/watcher.json {pid, since}, and adds exited_at when it exits; a board reads it
+// On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
 // It first stops the watcher that file records for the same route and session (../hub/boards.mjs stopPreviousWatcher),
 // and exits printing nothing, its events left for the next watcher, once the session that launched it has died
@@ -245,6 +245,9 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
           if (!recordOnly(line) && typeof e?.id === 'string') delivered.push(e.id);
         }
       }
+      // The wake starts the session's turn: woke_at, written before the working and delivery stamps below, bounds it
+      // (board/domain.mjs turnOf).
+      try { writeAtomic(watcherFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(watcherFile, 'utf8')), woke_at: new Date().toISOString() })); } catch {}
       // The session takes each one it is handed in full, so its page reads "Working on it" from now
       // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md).
       if (board) await markWorking(s.dir, started).catch((e) => log(`working marks not written (${e.message})`));

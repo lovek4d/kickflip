@@ -1362,11 +1362,14 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
   return listening && inTurn(turn, picked) ? { state: 'working', since: picked } : { state: 'waiting' };
 }
 // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md
-// The session's current turn, from data/watcher.json {since, exited_at}: from when its watcher last started listening,
-// once that watcher has exited on an event and the session works what woke it; null while the watcher listens, which is
-// between turns. A board with no watcher record has no bound (''). Only a pickup in the turn reads thinking (inTurn).
-export const turnOf = (watcher) => (!watcher ? '' : watcher.exited_at ? String(watcher.since) : null);
-const inTurn = (turn, t) => turn !== null && Boolean(t) && String(t) >= turn;
+// The session's current turn, from data/watcher.json {since, woke_at, exited_at}: while its watcher listens, from the
+// watcher's start; once the watcher has exited, from its wake (woke_at, written before the wake's delivery stamps), or from
+// its exit when no event woke it. A pickup of a card in it reads thinking: the wake's handover, an inbox read or the
+// session's write on the card, so a card worked mid-watch reads waiting again at the next wake unless that wake or a later
+// write picks it up (docs/adr/2026-12-02-1000-a-card-reads-thinking-when-worked-while-the-watcher-listens.md). A board
+// with no watcher record has no bound (''). withHub ends it when the session is idle.
+export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
+const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true } : {});
 export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, turn = '', actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOf).
