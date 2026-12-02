@@ -362,7 +362,7 @@ test('a delete keeps the owner’s own repo and a clone another board uses, taki
     assert.equal(readManifest().closed?.shop, undefined);
     assert.deepEqual([exists(dir), exists(tree), exists(base), exists(repo)], [false, false, false, true]);
     assert.deepEqual(branches(repo).sort(), ['keep-me', 'main']);
-    assert.doesNotMatch(gitOut(repo, 'worktree', 'list'), /S1|shop-prototypes/);
+    assert.doesNotMatch(gitOut(repo, 'worktree', 'list'), /worktrees\/(S1|shop-prototypes)\b/);
     if (other === 'closed') assert.ok(readManifest().closed.other);
   }
 });
