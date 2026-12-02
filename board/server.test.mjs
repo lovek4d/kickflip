@@ -957,7 +957,8 @@ test("a resend of anything the board recorded under its sendId answers 200 and w
     await ok200(post(implement));
     assert.deepEqual(staged().map((m) => m.sendId), ['vt4-implement']);
     assert.deepEqual([await sent('vt4-implement', 't/VT4'), await sent('vt4-implement')], [true, false], "a thread line is looked up in the card's thread");
-  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
+  // The cleared owner file closes this test's live notification; heard here, that close is sent before the next test's device exists.
+  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); await heard(ownerFile); }
 });
 
 test("a Tap Implement push already sent is closed on the owner's devices once its card is staged", async (t) => {
