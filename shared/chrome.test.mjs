@@ -90,3 +90,17 @@ test('a Chrome stopped right after its launch leaves no code-sign clone of Chrom
   }
   assert.deepEqual(left, []);
 });
+
+// A process that starts and stops a Chrome holds no timer afterwards: stop's quit wait leaves none to keep it open.
+test('a process that stops its Chrome holds no timer once stop returns', { skip }, async () => {
+  const dir = fs.realpathSync(tempDir('chrome-exit-'));
+  const code = `import { startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
+    const chrome = await startChrome(${JSON.stringify(dir)}); await chrome.stop();
+    console.log(process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length);`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  child.stdout.on('data', (chunk) => { out += chunk; });
+  await new Promise((resolve) => child.once('exit', resolve));
+  assert.equal(out.trim(), '0', 'timers alive after stop');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

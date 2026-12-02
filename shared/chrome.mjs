@@ -41,7 +41,10 @@ async function quit(portFile, exited) {
     await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
     ws.send(JSON.stringify({ id: 1, method: 'Browser.close' }));
   } catch { return; }
-  await Promise.race([exited, sleep(QUIT_WAIT_MS)]);
+  // The timer is cleared once Chrome has exited, so it does not keep the caller's process alive.
+  const timer = new AbortController();
+  await Promise.race([exited, sleep(QUIT_WAIT_MS, undefined, { signal: timer.signal }).catch(() => {})]);
+  timer.abort();
   try { ws.close(); } catch { /* closed with Chrome */ }
 }
 

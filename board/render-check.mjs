@@ -113,7 +113,10 @@ async function serveBase(site) {
   const exited = new Promise((resolve) => child.once('exit', resolve));
   const stop = async () => {
     try { process.kill(-child.pid, 'SIGTERM'); } catch { return; }
-    if (await Promise.race([exited.then(() => true), sleep(4000).then(() => false)])) return;
+    const timer = new AbortController();
+    const quit = await Promise.race([exited.then(() => true), sleep(4000, undefined, { signal: timer.signal }).then(() => false, () => false)]);
+    timer.abort();
+    if (quit) return;
     try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ }
     await exited;
   };
