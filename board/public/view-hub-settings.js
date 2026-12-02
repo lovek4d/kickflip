@@ -171,7 +171,7 @@
       const pickers = HubKit.durationPickers(B);
 
       // The per-device OLED key app.html's head script reads before paint; colors.css reads the data-oled it sets.
-      const oled = () => { try { return localStorage.getItem('hub:oled') === '1'; } catch { return false; } };
+      const oled = () => { try { return localStorage.getItem('hub:oled') !== '0'; } catch { return true; } };
       function paint() {
         if (!last) return;
         const { row, tile, deviceRow } = HubUI;
@@ -415,7 +415,7 @@
       B.on(root, 'change', async (e) => {
         const on = e.target;
         if (on.id === 'oledOn') {
-          try { if (on.checked) localStorage.setItem('hub:oled', '1'); else localStorage.removeItem('hub:oled'); } catch {}
+          try { localStorage.setItem('hub:oled', on.checked ? '1' : '0'); } catch {}
           if (on.checked) document.documentElement.dataset.oled = ''; else delete document.documentElement.dataset.oled;
           paint();
           return;

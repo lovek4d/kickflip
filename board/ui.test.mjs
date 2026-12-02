@@ -73,7 +73,11 @@ test('every page that links colors.css applies the per-device OLED key before pa
     const html = fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8');
     const at = html.search(/<script>[^<]*hub:oled[^<]*<\/script>/);
     assert.ok(at >= 0 && at < html.indexOf('colors.css'), f);
+    assert.match(html, /getItem\('hub:oled'\) !== '0'/, `${f}: an unset key reads on`);
   }
+  const settings = fs.readFileSync(new URL('./public/view-hub-settings.js', import.meta.url), 'utf8');
+  assert.match(settings, /getItem\('hub:oled'\) !== '0'/);
+  assert.match(settings, /setItem\('hub:oled', on\.checked \? '1' : '0'\)/);
 });
 
 test("every hub.css selector is under .hub-view, so the hub's short class names never reach a board's elements", () => {
