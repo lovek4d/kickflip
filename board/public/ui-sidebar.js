@@ -178,35 +178,66 @@
   // Host load (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
   // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub row's
   // status words open, from /_hub/machine.json (hub/machine-load.mjs machineLoad), or null while it loads: the load now
-  // and its hour's average and line against the cores, then each group folded to its count and total CPU, each orphan
-  // with Stop and its confirm in the row. open: the keys of the groups shown open, none as the sheet opens.
+  // and its average and line over the window (docs/adr/2026-12-02-0436-one-press-and-hold-module.md) against the cores,
+  // then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run (hold.js).
+  // open: the keys of the groups shown open, none as the sheet opens. hours: the window the owner tapped to, one of
+  // LOAD_WINDOWS, drawn as the longest the samples reach when they reach less.
   const ageWords = (s) => (s >= 86400 ? `${Math.floor(s / 86400)}d` : s >= 3600 ? `${Math.floor(s / 3600)}h` : s >= 60 ? `${Math.floor(s / 60)}m` : `${s}s`);
   const tenth = (n) => Math.round(n * 10) / 10;
-  function loadLine({ samples, cores }) {
+  const HOUR = 3600_000;
+  const LOAD_WINDOWS = [1, 3, 6, 12, 24];
+  // The line's points across its width, each the average of the samples in its slice of the window.
+  const LINE_POINTS = 60;
+  // The windows the samples reach, shortest first: each one they fill, then the first they don't. The hub keeps a
+  // sample a minute, so a window the samples start within a minute of counts as full.
+  function loadWindows(samples, now) {
+    const span = samples.length ? now - Date.parse(samples[0].at) : 0;
+    const short = LOAD_WINDOWS.findIndex((h) => span < h * HOUR - 60_000);
+    return short < 0 ? LOAD_WINDOWS : LOAD_WINDOWS.slice(0, short + 1);
+  }
+  function loadLine(samples, { cores, hours, now }) {
     const h = 36;
-    const top = Math.max(cores, ...samples.map((s) => s.load)) * 1.1;
+    const slice = (hours * HOUR) / LINE_POINTS;
+    const slices = new Map();
+    for (const s of samples) {
+      // A sample stamped after now, as a page clock behind the hub's reads it, is now's.
+      const i = LINE_POINTS - 1 - Math.max(0, Math.floor((now - Date.parse(s.at)) / slice));
+      slices.set(i, [...(slices.get(i) || []), s.load]);
+    }
+    const points = [...slices].sort((a, b) => a[0] - b[0]).map(([i, loads]) => [i, loads.reduce((n, l) => n + l, 0) / loads.length]);
+    const top = Math.max(cores, ...points.map(([, load]) => load)) * 1.1;
     const y = (n) => tenth(h - (n / top) * h);
-    const x = (i) => (samples.length > 1 ? tenth((i * 120) / (samples.length - 1)) : 120);
+    const x = (i) => tenth((i * 120) / (LINE_POINTS - 1));
     return `<svg class="ls-spark" viewBox="0 0 120 ${h}" preserveAspectRatio="none" aria-hidden="true">`
       + `<line x1="0" x2="120" y1="${y(cores)}" y2="${y(cores)}" stroke="var(--line)" stroke-dasharray="3 3"/>`
-      + `<polyline fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="${samples.map((s, i) => `${x(i)},${y(s.load)}`).join(' ')}"/></svg>`;
+      + `<polyline fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="${points.map(([i, load]) => `${x(i)},${y(load)}`).join(' ')}"/></svg>`;
+  }
+  // The load over the window: its average, its line, and the axis whose left label is the window, a tap to the next.
+  function loadWindow(data, { hours, now }) {
+    const reach = loadWindows(data.samples, now);
+    const shown = Math.min(hours, reach.at(-1));
+    const next = reach[(reach.indexOf(shown) + 1) % reach.length];
+    const samples = data.samples.filter((s) => now - Date.parse(s.at) < shown * HOUR);
+    if (!samples.length) return '<div><span>No samples yet</span></div>';
+    const average = samples.reduce((n, s) => n + s.load, 0) / samples.length;
+    return `<div><b class="ls-avg">${tenth(average)}</b><span> average</span></div><div class="ls-sparkbox">${loadLine(samples, { cores: data.cores, hours: shown, now })}`
+      + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="Load over the last ${shown}hr; tap for the next window">${shown}hr ago</button><i>now</i></span></div>`;
   }
   // The age of a process, worded from its start; the sheet's open page counts it on (recountAges).
   const ageSpan = (startedAt, now) => `<span class="ls-age" data-started="${esc(startedAt)}">${ageWords(Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000)))}</span>`;
   const recountAges = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-started]')) el.textContent = ageWords(Math.max(0, Math.floor((now - Date.parse(el.dataset.started)) / 1000)));
   };
-  function loadSheet(data, { open = new Set(), now = Date.now() } = {}) {
+  // The sheet's top, which the open sheet redraws alone on its tick and on a window tap (sidebar.js).
+  const loadTop = (data, { hours = 1, now = Date.now() } = {}) => `<div class="ls-load${data.busy ? ' ls-busy' : ''}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
+    + `${loadWindow(data, { hours, now })}</div>`;
+  function loadSheet(data, { open = new Set(), now = Date.now(), hours = 1 } = {}) {
     const head = `<div class="sheet-head"><h2 id="loadSheetTitle">Host load</h2><button type="button" data-load-close aria-label="Close sheet">✕</button></div>`;
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
-    const load = `<div class="ls-load${data.busy ? ' ls-busy' : ''}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
-      + (data.samples.length
-        ? `<div><b class="ls-avg">${tenth(data.average)}</b><span> hour average</span></div><div class="ls-sparkbox">${loadLine(data)}<span class="ls-axis"><i>60 min ago</i><i>now</i></span></div>`
-        : '<div><span>No samples yet</span></div>')
-      + '</div>';
-    const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${ageSpan(r.startedAt, now)}${r.owner ? ` · ${esc(r.owner)}` : ''}</span></span>`
-      + `<span class="ls-cpu${r.cpu >= 100 ? ' hot' : ''}">${Math.round(r.cpu)}%</span>${orphan ? `<button type="button" class="ls-stop" data-stop="${r.pid}">Stop</button>` : ''}</div>`
-      + (orphan ? `<div class="ls-confirm" hidden><span>Stop <code>${esc(r.cmd)}</code> (pid ${r.pid})? It ends the process and anything it's doing.</span><button type="button" data-keep>Keep</button><button type="button" class="danger" data-stop-yes="${r.pid}">Stop it</button><p class="ls-refused" role="alert" hidden></p></div>` : '')
+    const load = loadTop(data, { hours, now });
+    const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${ageSpan(r.startedAt, now)}${r.owner ? ` · ${esc(r.owner)}` : ''}${orphan ? ` · pid ${r.pid}` : ''}</span></span>`
+      + `<span class="ls-cpu${r.cpu >= 100 ? ' hot' : ''}">${Math.round(r.cpu)}%</span>`
+      + (orphan ? `<button type="button" class="ls-stop" data-stop="${r.pid}" aria-label="Hold to stop ${esc(r.cmd)} (pid ${r.pid})"><span class="hold-fill" aria-hidden="true"></span><span>Stop</span></button></div><p class="ls-refused" role="alert" hidden></p>` : '</div>')
       + '</div>';
     const groups = data.groups === null ? '<p class="ls-note">ps gave no answer in time, as happens on a busy host. Try again in a moment.</p>'
       : !data.groups.length ? '<p class="ls-note">Nothing is loading the host.</p>'
@@ -366,5 +397,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, recountAges, START_STEPS, startSteps, startCaption, startBanner, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, recountAges, START_STEPS, startSteps, startCaption, startBanner, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
 })();

@@ -526,12 +526,11 @@ BoardView.part((B) => {
     post(f, slashOf(f.querySelector('textarea').value).flag, ev.submitter);
   });
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
-  // A script offer's Run sends only after a hold of HOLD_MS, its bar filling meanwhile; letting go sooner sends nothing.
-  // From the keyboard, which can't hold, Run asks a confirm instead. Run names the script's id and the sha of the text the
-  // page drew; Decline confirms first. Neither goes through the outbox, so a reload never sends one again; each shows its
-  // line in the thread while it sends (postTap), its button disabled meanwhile.
-  const HOLD_MS = 900;
-  let holding = null;
+  // A script offer's Run is held (hold.js, docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
+  // the hold, its bar filling meanwhile; letting go sooner sends nothing and toasts "Hold to run". A click assistive tech
+  // makes asks a confirm instead. Run names the script's id and the sha of the text the page drew; Decline confirms
+  // first. Neither goes through the outbox, so a reload never sends one again; each shows its line in the thread while it
+  // sends (postTap), its button disabled meanwhile.
   const SCRIPT_WORDS = { 'script-run': 'Ran the script', 'script-decline': 'Declined the script' };
   const scriptTap = async (button, kind, data) => {
     const key = button.closest('[data-thread]')?.dataset.thread;
@@ -539,27 +538,11 @@ BoardView.part((B) => {
     try { await BoardUI.waitOn(button, postTap(key, SCRIPT_WORDS[kind], B.send(kind, { key, ...data })), { quiet: true }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
   };
   const runOf = (b) => scriptTap(b, 'script-run', { id: b.dataset.scriptRun, sha: b.dataset.sha });
-  const letGo = () => {
-    if (!holding) return;
-    clearTimeout(holding.timer);
-    holding.button.classList.remove('holding');
-    holding = null;
-  };
-  B.on(B.root, 'pointerdown', (ev) => {
-    const b = ev.target.closest('[data-thread] button[data-script-run]');
-    if (!b || ev.button !== 0) return;
-    ev.preventDefault();
-    letGo();
-    b.style.setProperty('--hold-ms', `${HOLD_MS}ms`);
-    b.classList.add('holding');
-    holding = { button: b, timer: setTimeout(() => { const held = holding.button; letGo(); runOf(held); }, HOLD_MS) };
-  });
-  for (const type of ['pointerup', 'pointercancel']) B.on(document, type, letGo);
-  B.on(B.root, 'pointerout', (ev) => { if (holding && ev.target.closest('button[data-script-run]') === holding.button && !holding.button.contains(ev.relatedTarget)) letGo(); });
-  B.on(B.root, 'contextmenu', (ev) => { if (ev.target.closest('button[data-script-run]')) ev.preventDefault(); });
+  B.own(BoardHold.attach(B.root, {
+    selector: '[data-thread] button[data-script-run]', words: 'Hold to run', toast: B.toast, fire: runOf,
+    ask: async () => await B.confirm('Run this script on the host? It can’t be undone.') && B.alive(),
+  }));
   B.on(B.root, 'click', async (ev) => {
-    const run = ev.target.closest('[data-thread] button[data-script-run]');
-    if (run && ev.detail === 0 && await B.confirm('Run this script on the host? It can’t be undone.') && B.alive()) runOf(run);
     const decline = ev.target.closest('[data-thread] button[data-script-decline]');
     if (decline && await B.confirm('Decline this script? Nothing runs.') && B.alive()) scriptTap(decline, 'script-decline', { id: decline.dataset.scriptDecline });
   });

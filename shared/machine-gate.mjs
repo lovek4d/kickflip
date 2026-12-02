@@ -23,7 +23,8 @@ export const RELEASE_SWAPPING = 50;
 export const HOLD_STALL = 10;
 export const RELEASE_STALL = 5;
 const READING_EVERY = 10 * 60_000;
-const SAMPLES_FOR = 60 * 60_000;
+// How far back the load samples reach: the Host load sheet draws windows up to 24hr (board/public/ui-sidebar.js loadSheet).
+const SAMPLES_FOR = 24 * 60 * 60_000;
 // Linux counts pswpout in pages, and Node has no call for the page size; x86-64 and most arm64 kernels use 4 KB.
 const LINUX_PAGE = 4096;
 const MB = 1024 ** 2;
@@ -148,13 +149,13 @@ export function readMachineState(home = os.homedir()) {
   return kept?.state === 'busy' ? { state: 'busy', reason: kept.reason, since: kept.since } : MACHINE_NORMAL;
 }
 
-// The 1-minute load the hub's tick sampled once a minute over the last hour, oldest first: [{at, load}], [] without a file
+// The 1-minute load the hub's tick sampled once a minute over the last 24 hours, oldest first: [{at, load}], [] without a file
 // (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md).
 export const readMachineSamples = (home = os.homedir()) => readFile(home)?.samples ?? [];
 
 const memoryWords = (r) => `Memory pressure is ${r.pressure ?? 'unread'}, ${r.swapping == null ? 'swapping is unread' : `${r.swapping} MB a minute swapped out`}${r.stall == null ? '' : `, memory stalls ${r.stall}%`}`;
 
-// The hub's tick: reads the host, keeps the state file with its first reading of each minute over the last hour as
+// The hub's tick: reads the host, keeps the state file with its first reading of each minute over the last 24 hours as
 // samples, and puts each change and one reading every 10 minutes in the hub's audit log (shared/audit.mjs), so the
 // thresholds can be checked against what this host reads. While memory holds it busy it reads holder() once every
 // READING_EVERY and names it in the reason.

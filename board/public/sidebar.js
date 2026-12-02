@@ -273,30 +273,68 @@
       if (refused) drawn?.insertAdjacentHTML('beforeend', `<span class="sb-start-refused" role="alert">${esc(refused)}</span>`);
       else refresh().catch(() => {});
     }
-    // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md):
-    // it reads /_hub/machine.json as it opens, every group shut, and again after a Stop, keeping the groups open that
-    // were. A fold opens or shuts its group; Stop asks in its
-    // row, Keep backs out, and Stop it waits (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row.
+    // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
+    // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it reads /_hub/machine.json as it opens, every group shut,
+    // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again and
+    // redraws its top alone (ui-sidebar.js loadTop), so a hold or a refusal in the rows stays put. A fold opens or
+    // shuts its group; the window's label redraws the top at the window it names. Stop is held (hold.js): held, it waits
+    // (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the re-read drops the stopped row; let go
+    // sooner, it toasts "Hold to stop".
     function openLoad() {
       if (document.getElementById('loadSheet')) return;
+      const TOP_MS = 15000;
       const previous = document.activeElement;
       const el = document.createElement('dialog');
       el.setAttribute('id', 'loadSheet');
       el.setAttribute('class', 'sheet');
       el.setAttribute('aria-labelledby', 'loadSheetTitle');
       el.innerHTML = loadSheet(null);
-      async function read() {
+      let data = null;
+      let hours = 1;
+      let reading = false;
+      // The toasts sit in the sheet: a page's own would show under the modal.
+      let toasts = null;
+      const toast = (text) => { (toasts ||= BoardToasts.create(el)).toast(text); };
+      const drawTop = () => {
+        const hadFocus = el.querySelector('.ls-window') === document.activeElement;
+        el.querySelector('.ls-load').outerHTML = BoardUI.loadTop(data, { hours });
+        if (hadFocus) el.querySelector('.ls-window')?.focus();
+      };
+      // A tick's read skips while another read is out; a full read never does.
+      async function read({ top = false } = {}) {
+        if (top && reading) return;
+        reading = true;
         try {
           const response = await fetch('/_hub/machine.json', { headers: { accept: 'application/json' } });
           if (!response.ok) throw new Error(`The hub answered ${response.status}.`);
-          const data = await response.json();
-          el.innerHTML = loadSheet(data, { open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
+          data = await response.json();
+          if (top && el.querySelector('.ls-load')) drawTop();
+          else el.innerHTML = loadSheet(data, { hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
         } catch (e) {
           const note = el.querySelector('.ls-note');
           if (note) note.textContent = `Couldn't read the host: ${e.message}`;
+        } finally {
+          reading = false;
         }
       }
-      el.addEventListener('click', async (e) => {
+      async function stop(button) {
+        const refused = button.closest('.ls-item').querySelector('.ls-refused');
+        refused.hidden = true;
+        try {
+          const request = fetch('/_hub/machine/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: Number(button.dataset.stop) }) });
+          const response = await BoardUI.waitOn(button, request);
+          if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `The hub answered ${response.status}.`);
+          await read();
+        } catch (err) {
+          refused.textContent = err.message;
+          refused.hidden = false;
+        }
+      }
+      const offHold = BoardHold.attach(el, {
+        selector: '[data-stop]', words: 'Hold to stop', toast, fire: stop,
+        ask: async (button) => confirm(`Stop ${button.closest('.ls-item').querySelector('.ls-cmd').textContent} (pid ${button.dataset.stop})? It ends the process and anything it's doing.`),
+      });
+      el.addEventListener('click', (e) => {
         if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-load-close]')) { el.close(); return; }
         const fold = e.target.closest('[data-fold]');
         if (fold) {
@@ -305,24 +343,15 @@
           fold.setAttribute('aria-expanded', String(!inner.hidden));
           return;
         }
-        const item = e.target.closest('.ls-item');
-        if (e.target.closest('[data-stop]')) { item.querySelector('.ls-confirm').hidden = false; item.querySelector('.ls-stop').hidden = true; return; }
-        if (e.target.closest('[data-keep]')) { item.querySelector('.ls-confirm').hidden = true; item.querySelector('.ls-stop').hidden = false; return; }
-        const yes = e.target.closest('[data-stop-yes]');
-        if (!yes) return;
-        const refused = item.querySelector('.ls-refused');
-        refused.hidden = true;
-        try {
-          const request = fetch('/_hub/machine/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pid: Number(yes.dataset.stopYes) }) });
-          const response = await BoardUI.waitOn(yes, request, { group: item.querySelectorAll('.ls-confirm button') });
-          if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || `The hub answered ${response.status}.`);
-          await read();
-        } catch (err) {
-          refused.textContent = err.message;
-          refused.hidden = false;
+        const next = e.target.closest('[data-window]');
+        if (next) {
+          hours = Number(next.dataset.window);
+          drawTop();
         }
       });
       el.addEventListener('close', () => {
+        offHold();
+        toasts?.destroy();
         el.remove();
         if (previous?.isConnected) previous.focus({ preventScroll: true });
       });
@@ -330,7 +359,8 @@
       BoardUI.swipeToDismiss(el);
       el.showModal();
       const ticker = setInterval(() => BoardUI.recountAges(el), 1000); // poll: load-sheet-ages
-      el.addEventListener('close', () => clearInterval(ticker));
+      const topTicker = setInterval(() => read({ top: true }), TOP_MS); // poll: load-sheet-top
+      el.addEventListener('close', () => { clearInterval(ticker); clearInterval(topTicker); });
       read();
     }
     // A failed start's sheet (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). Dismiss deletes its Starting

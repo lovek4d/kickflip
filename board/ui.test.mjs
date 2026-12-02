@@ -3674,7 +3674,7 @@ test('a host busy for more than 30 minutes adds a banner at the sidebar top that
 
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
-test("the Hub row's status opens host load at any load: the load now and over the hour, then every group collapsed and Stop on orphans alone", () => {
+test("the Hub row's status opens host load at any load: the load now and over its window, then every group collapsed and a held Stop on orphans alone", () => {
   const machine = { state: 'busy', busy: true, banner: true, reason: 'load high', since: new Date(NOW - 42 * 60_000).toISOString() };
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
   assert.match(busy, /<button type="button" class="sb-load" data-load-sheet aria-label="busy \(42m\), host load" aria-haspopup="dialog">/);
@@ -3690,8 +3690,8 @@ test("the Hub row's status opens host load at any load: the load now and over th
   const H = 3600;
   const since = (s) => new Date(NOW - s * 1000).toISOString();
   const data = {
-    load: 58.04, cores: 10, average: 46.25,
-    samples: [{ at: '2026-11-12T01:00:00Z', load: 31 }, { at: '2026-11-12T01:01:00Z', load: 63 }, { at: '2026-11-12T01:02:00Z', load: 58 }],
+    load: 58.04, cores: 10,
+    samples: [{ at: ago(2 / 60), load: 31 }, { at: ago(1 / 60), load: 63 }, { at: ago(0), load: 58 }],
     groups: [
       { key: 'orphan', title: 'Looks orphaned', rows: [{ pid: 4127, cmd: 'node --test board/server.test.mjs', startedAt: since(5 * 24 * H), cpu: 212, owner: 'no board or session' }, { pid: 5530, cmd: 'node board/server.mjs --port 4431', startedAt: since(3 * 24 * H), cpu: 38.4, owner: 'no board or session' }] },
       { key: 'suite', title: 'Test suites', rows: [{ pid: 122, cmd: 'node --test hub/hub.test.mjs', startedAt: since(720), cpu: 96, owner: 'T-171 build' }] },
@@ -3700,8 +3700,10 @@ test("the Hub row's status opens host load at any load: the load now and over th
     ],
   };
   const sheet = ui.loadSheet(data, { now: NOW });
-  assert.match(text(sheet), /^Host load ✕ 58 now, 10 cores 46\.3 hour average 60 min ago now /);
-  assert.match(sheet, /<polyline [^>]*points="0,[\d.]+ 60,[\d.]+ 120,[\d.]+"/);
+  assert.match(text(sheet), /^Host load ✕ 58 now, 10 cores 50\.7 average 1hr ago now /);
+  assert.match(sheet, /<button type="button" class="ls-window" data-window="1" aria-label="Load over the last 1hr; tap for the next window">1hr ago<\/button>/,
+    'two minutes of samples fill no window past the first, so a tap stays on 1hr');
+  assert.match(sheet, /<polyline [^>]*points="115\.9,[\d.]+ 118,[\d.]+ 120,[\d.]+"/, 'a sample sits where its minute falls in the window');
   const folds = [...sheet.matchAll(/<button type="button" class="ls-fold" data-fold="(\w+)" aria-expanded="(true|false)">(.*?)<\/button>/g)].map((m) => [m[1], m[2], text(m[3])]);
   assert.deepEqual(folds, [
     ['orphan', 'false', '› Looks orphaned 2 · 250%'], ['suite', 'false', '› Test suites 1 · 96%'], ['session', 'false', '› Claude sessions 1 · 3%'], ['other', 'false', '› Other 1 · 18%'],
@@ -3711,12 +3713,14 @@ test("the Hub row's status opens host load at any load: the load now and over th
   const reread = ui.loadSheet(data, { now: NOW, open: new Set(['orphan', 'other']) });
   assert.equal([...reread.matchAll(/<div class="ls-inner"( hidden)?>/g)].map((m) => Boolean(m[1])).join(), 'false,true,true,false');
   assert.match(reread, /data-fold="orphan" aria-expanded="true"/);
-  assert.match(text(sheet), /node --test board\/server\.test\.mjs 5d · no board or session 212% Stop Stop node --test board\/server\.test\.mjs \(pid 4127\)\? It ends the process and anything it's doing\. Keep Stop it/);
+  assert.match(text(sheet), /node --test board\/server\.test\.mjs 5d · no board or session · pid 4127 212% Stop node board\/server\.mjs --port 4431 3d · no board or session · pid 5530 38% Stop /, 'an orphan names its pid, with no confirm row');
+  assert.match(sheet, /<button type="button" class="ls-stop" data-stop="4127" aria-label="Hold to stop node --test board\/server\.test\.mjs \(pid 4127\)"><span class="hold-fill" aria-hidden="true"><\/span><span>Stop<\/span><\/button>/);
   assert.match(text(sheet), /node --test hub\/hub\.test\.mjs 12m · T-171 build 96%/);
   assert.match(text(sheet), /Hub Orchestrator 9h · orchestrator 3%/);
   assert.match(text(sheet), /mds_stores 40s 18%/);
   assert.deepEqual([...sheet.matchAll(/data-stop="(\d+)"/g)].map((m) => m[1]), ['4127', '5530'], 'Stop on orphans alone');
-  assert.equal([...sheet.matchAll(/<div class="ls-confirm" hidden>/g)].length, 2);
+  assert.doesNotMatch(sheet, /ls-confirm|Hold Stop/, 'no confirm row and no helper line');
+  assert.equal([...sheet.matchAll(/<p class="ls-refused" role="alert" hidden><\/p>/g)].length, 2, 'a refusal shows in its orphan row');
   assert.match(sheet, /class="ls-cpu hot">212%/);
 
   assert.doesNotMatch(sheet, /ls-busy/, 'green while the hub does not read busy');
@@ -3725,12 +3729,47 @@ test("the Hub row's status opens host load at any load: the load now and over th
 
   assert.match(text(ui.loadSheet({ ...data, groups: [] })), /Nothing is loading the host\.$/);
   assert.match(text(ui.loadSheet({ ...data, groups: null })), /ps gave no answer in time, as happens on a busy host\. Try again in a moment\.$/);
-  assert.match(text(ui.loadSheet({ ...data, average: null, samples: [] })), /58 now, 10 cores No samples yet/);
+  assert.match(text(ui.loadSheet({ ...data, samples: [] })), /58 now, 10 cores No samples yet/);
   // The ages are words of each row's start, which the page counts on after the sheet drew.
   assert.match(sheet, new RegExp(`<span class="ls-age" data-started="${since(720)}">12m</span>`));
   const el = { dataset: { started: since(720) }, textContent: '12m' };
   ui.recountAges({ querySelectorAll: () => [el] }, NOW + 5 * 60_000);
   assert.equal(el.textContent, '17m', 'a later page tick words it again');
+});
+
+test('the load window is its axis label: a tap goes 1hr, 3hr, 6hr, 12hr, 24hr ago and back, stopping at the first window the samples do not fill', () => {
+  // One sample a minute, oldest first, over the last `hours`.
+  const minutes = (hours, load = (i) => i % 7) => {
+    const n = Math.round(hours * 60);
+    return Array.from({ length: n }, (_, i) => ({ at: new Date(NOW - (n - 1 - i) * 60000).toISOString(), load: load(i) }));
+  };
+  const sheet = (samples, hours) => ui.loadSheet({ load: 2, cores: 10, samples, groups: [] }, { now: NOW, hours });
+  const label = (html) => html.match(/<button type="button" class="ls-window" data-window="(\d+)"[^>]*>([^<]*)<\/button>/).slice(1).join(' → ');
+
+  assert.deepEqual(plain(ui.loadWindows(minutes(24), NOW)), [1, 3, 6, 12, 24]);
+  assert.deepEqual(plain(ui.loadWindows(minutes(5), NOW)), [1, 3, 6], 'five hours of samples reach 6hr at longest');
+  assert.deepEqual(plain(ui.loadWindows(minutes(0.5), NOW)), [1]);
+  assert.deepEqual(plain(ui.loadWindows([], NOW)), [1]);
+
+  const day = minutes(24);
+  assert.deepEqual([1, 3, 6, 12, 24].map((h) => label(sheet(day, h))), ['3 → 1hr ago', '6 → 3hr ago', '12 → 6hr ago', '24 → 12hr ago', '1 → 24hr ago']);
+  const five = minutes(5);
+  assert.deepEqual([1, 3, 6].map((h) => label(sheet(five, h))), ['3 → 1hr ago', '6 → 3hr ago', '1 → 6hr ago']);
+  assert.equal(label(sheet(five, 24)), '1 → 6hr ago', 'a window past the samples draws the longest they reach');
+  assert.equal(label(sheet(minutes(0.5), 1)), '1 → 1hr ago');
+
+  // The average follows the window: the last hour at 4, the hours before it at 0.
+  const recent = minutes(5, (i) => (i >= 240 ? 4 : 0));
+  assert.match(text(sheet(recent, 1)), / 4 average 1hr ago now/);
+  assert.match(text(sheet(recent, 3)), / 1\.3 average 3hr ago now/);
+  assert.match(text(sheet(recent, 6)), / 0\.8 average 6hr ago now/);
+  // However many samples the window holds, the line has at most 60 points, the window's start at its left edge and now at its right.
+  const xs = (html) => html.match(/points="([^"]*)"/)[1].split(' ').map((p) => Number(p.split(',')[0]));
+  assert.equal(xs(sheet(day, 24)).length, 60);
+  assert.equal(xs(sheet(day, 1)).length, 60);
+  assert.deepEqual([xs(sheet(day, 24))[0], xs(sheet(day, 24)).at(-1)], [0, 120]);
+  assert.equal(xs(sheet(five, 6))[0], 20.3, 'five hours in the 6hr window start a sixth of the way in');
+  assert.doesNotMatch(sheet(day, 1), /min ago|day|hour/, 'only the hr words');
 });
 
 test('a card whose planner is queued for the usage reset ends its alert row with a grey bold paused', () => {

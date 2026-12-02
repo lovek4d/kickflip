@@ -645,8 +645,9 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .script-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .script-actions button { padding: 9px 14px; }
 .script-run { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.script-hold { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255, 255, 255, .4); pointer-events: none; }
-.script-run.holding .script-hold { width: 100%; transition: width var(--hold-ms, 900ms) linear; }
+/* A press-and-hold button's fill (hold.js): it grows across the button over --hold-ms while the button is held. */
+.hold-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255, 255, 255, .4); pointer-events: none; }
+.holding .hold-fill { width: 100%; transition: width var(--hold-ms, 900ms) linear; }
 .script-note { margin-top: 6px; }
 .script-status { margin-top: 6px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .script-status.ok { color: var(--color-success); }

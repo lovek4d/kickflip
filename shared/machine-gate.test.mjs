@@ -154,7 +154,7 @@ test('a holder that gives no answer leaves the reason bare and is not read again
 });
 
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
-test('the hub tick keeps one load sample a minute for the last hour', async (t) => {
+test('the hub tick keeps one load sample a minute for the last 24 hours', async (t) => {
   const home = fixture(t);
   const start = Date.parse('2026-11-06T01:00:10Z');
   const at = (seconds) => new Date(start + seconds * 1000);
@@ -163,8 +163,12 @@ test('the hub tick keeps one load sample a minute for the last hour', async (t) 
   const samples = () => readMachineSamples(home);
   assert.deepEqual(samples().map((x) => [x.at.slice(11, 19), x.load]), [['01:00:10', 0], ['01:01:10', 6], ['01:02:10', 12]]);
   for (let m = 3; m <= 75; m++) await checkMachine({ home, reading: reading(m), now: at(m * 60) });
-  assert.equal(samples().length, 60, 'the last hour alone');
+  assert.equal(samples().length, 76, 'an hour and a quarter, all kept');
+  assert.equal(samples()[0].load, 0);
+  const DAY = 24 * 60;
+  for (let m = 76; m <= DAY + 15; m++) await checkMachine({ home, reading: reading(m), now: at(m * 60) });
+  assert.equal(samples().length, DAY, 'the last 24 hours alone');
   assert.equal(samples()[0].load, 16);
-  assert.equal(samples().at(-1).load, 75);
+  assert.equal(samples().at(-1).load, DAY + 15);
   assert.deepEqual(readMachineSamples(fixture(t)), [], 'no file has no samples');
 });

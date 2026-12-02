@@ -1,8 +1,8 @@
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
 // What is loading this Mac, for the sheet the Hub row's status words open (ui-sidebar.js loadSheet): the load now and over
-// the last hour (the samples the hub's tick keeps, shared/machine-gate.mjs), and this Mac's processes from one ps call,
-// sorted into groups. All of it is mechanical; no model reads any of it.
+// the last 24 hours (the samples the hub's tick keeps, shared/machine-gate.mjs, which the page averages over its window),
+// and this Mac's processes from one ps call, sorted into groups. All of it is mechanical; no model reads any of it.
 // - builder: a board's open builder or planner record's process (board/runs.mjs openBoardBuilders).
 // - session: a running Claude Code session's process (~/.claude/sessions, live.mjs), named by the board it owns.
 // - orphan: a process of this user's left to launchd (parent pid 1) that isn't the hub: a node process older than a
@@ -133,15 +133,13 @@ async function groupsNow({ ps = () => runPs(PS_COLUMNS), builders, sessions, kee
 
 const startedAtRows = (groups, now) => groups && groups.map((g) => ({ ...g, rows: g.rows.map(({ age, ...row }) => ({ ...row, startedAt: new Date(now - age * 1000).toISOString() })) }));
 
-// What /_hub/machine.json serves: {load, cores, busy (the state the hub's tick kept), average (of the samples, null without any), samples: [{at, load}],
+// What /_hub/machine.json serves: {load, cores, busy (the state the hub's tick kept), samples: [{at, load}],
 // groups (loadGroups', or null when ps gave no answer), each row with startedAt (an ISO time, in place of its age, which the page words and counts on)}.
 export async function machineLoad({ reading = readMachine, samples = readMachineSamples, state = readMachineState, now: clock = Date.now, ...deps }) {
   const now = reading();
-  const kept = samples();
   return {
     load: now.load, cores: now.cores, busy: state().state === 'busy',
-    average: kept.length ? kept.reduce((n, s) => n + s.load, 0) / kept.length : null,
-    samples: kept,
+    samples: samples(),
     groups: startedAtRows(await groupsNow(deps), clock()),
   };
 }

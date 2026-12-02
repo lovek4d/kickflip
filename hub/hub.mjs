@@ -64,7 +64,7 @@
 //                     one is out
 //   /_hub/wake       POST {route} from a board page's tap while the board is asleep: the session check resumes its
 //                     session now, as for an event that landed → {route, listen} (boards.mjs listenState)
-//   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, average,
+//   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, busy,
 //                     samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
 //                     503 {error} when ps gave no answer (stopOrphan)
