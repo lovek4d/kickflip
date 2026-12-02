@@ -175,7 +175,7 @@
       + `<div class="sheet-actions fs-actions"><button type="button" data-failed-dismiss>Dismiss</button>${s.branch && !s.joined ? '<button type="button" class="primary" data-failed-retry>Retry</button>' : ''}</div></div>`;
   }
 
-  // What's loading the host (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
+  // Host load (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
   // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub row's
   // status words open, from /_hub/machine.json (hub/machine-load.mjs machineLoad), or null while it loads: the load now
   // and its hour's average and line against the cores, then each group folded to its count and total CPU, each orphan
@@ -197,7 +197,7 @@
     for (const el of root.querySelectorAll('[data-started]')) el.textContent = ageWords(Math.max(0, Math.floor((now - Date.parse(el.dataset.started)) / 1000)));
   };
   function loadSheet(data, { open = new Set(), now = Date.now() } = {}) {
-    const head = `<div class="sheet-head"><h2 id="loadSheetTitle">What's loading the host</h2><button type="button" data-load-close aria-label="Close sheet">✕</button></div>`;
+    const head = `<div class="sheet-head"><h2 id="loadSheetTitle">Host load</h2><button type="button" data-load-close aria-label="Close sheet">✕</button></div>`;
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
     const load = `<div class="ls-load${data.busy ? ' ls-busy' : ''}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
       + (data.samples.length
@@ -346,9 +346,9 @@
     const hold = esc(`Notifications ${lower(n.text)}`);
     const moon = n.state === 'held' ? `<span class="sb-moon" role="img" aria-label="${hold}" title="${hold}">${svg(ICONS.moon, 13)}</span>` : '';
     const subs = {
-      // The status word, whatever it says, is a button that opens what's loading the host (loadSheet; sidebar.js), as the footer's version is a
+      // The status word, whatever it says, is a button that opens host load (loadSheet; sidebar.js), as the footer's version is a
       // button beside its link; the detail beside it is plain text, and a tap there or on the rest of the row opens the hub page.
-      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([hub.word, hub.detail].filter(Boolean).join(' '))}, what's loading the host" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}</span>` : '')
+      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([hub.word, hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}</span>` : '')
         + (notify ? `<span class="sb-status">${notify}</span>` : ''),
     };
     const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;

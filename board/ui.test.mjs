@@ -3674,19 +3674,19 @@ test('a host busy for more than 30 minutes adds a banner at the sidebar top that
 
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
-test("the Hub row's status opens what's loading the host at any load: the load now and over the hour, then every group collapsed and Stop on orphans alone", () => {
+test("the Hub row's status opens host load at any load: the load now and over the hour, then every group collapsed and Stop on orphans alone", () => {
   const machine = { state: 'busy', busy: true, banner: true, reason: 'load high', since: new Date(NOW - 42 * 60_000).toISOString() };
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(busy, /<button type="button" class="sb-load" data-load-sheet aria-label="busy \(42m\), what's loading the host" aria-haspopup="dialog">/);
+  assert.match(busy, /<button type="button" class="sb-load" data-load-sheet aria-label="busy \(42m\), host load" aria-haspopup="dialog">/);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(calm, /<button type="button" class="sb-load" data-load-sheet aria-label="healthy, what's loading the host" aria-haspopup="dialog">/, 'healthy opens it too');
+  assert.match(calm, /<button type="button" class="sb-load" data-load-sheet aria-label="healthy, host load" aria-haspopup="dialog">/, 'healthy opens it too');
   const paused = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
-  assert.match(paused, /<button type="button" class="sb-load" data-load-sheet [^>]*aria-label="paused [^"]*, what's loading the host"/, 'and paused');
+  assert.match(paused, /<button type="button" class="sb-load" data-load-sheet [^>]*aria-label="paused [^"]*, host load"/, 'and paused');
   const detailed = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '3 of 3 sites up' } });
   assert.equal(detailed.match(/data-load-sheet/g).length, 1, 'the word is the only control on the row');
   assert.match(detailed, /<button [^>]*data-load-sheet[^>]*>(?:(?!<\/button>).)*healthy<\/span><\/span><\/button><span>3 of 3 sites up<\/span>/, 'the detail sits outside the button, as plain text');
 
-  assert.match(text(ui.loadSheet(null)), /What's loading the host ✕ Reading the host…/);
+  assert.match(text(ui.loadSheet(null)), /Host load ✕ Reading the host…/);
   const H = 3600;
   const since = (s) => new Date(NOW - s * 1000).toISOString();
   const data = {
@@ -3700,7 +3700,7 @@ test("the Hub row's status opens what's loading the host at any load: the load n
     ],
   };
   const sheet = ui.loadSheet(data, { now: NOW });
-  assert.match(text(sheet), /^What's loading the host ✕ 58 now, 10 cores 46\.3 hour average 60 min ago now /);
+  assert.match(text(sheet), /^Host load ✕ 58 now, 10 cores 46\.3 hour average 60 min ago now /);
   assert.match(sheet, /<polyline [^>]*points="0,[\d.]+ 60,[\d.]+ 120,[\d.]+"/);
   const folds = [...sheet.matchAll(/<button type="button" class="ls-fold" data-fold="(\w+)" aria-expanded="(true|false)">(.*?)<\/button>/g)].map((m) => [m[1], m[2], text(m[3])]);
   assert.deepEqual(folds, [

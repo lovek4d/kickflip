@@ -272,7 +272,7 @@
       if (refused) drawn?.insertAdjacentHTML('beforeend', `<span class="sb-start-refused" role="alert">${esc(refused)}</span>`);
       else refresh().catch(() => {});
     }
-    // What's loading the host (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md):
+    // Host load (ui-sidebar.js loadSheet; docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md):
     // it reads /_hub/machine.json as it opens, every group shut, and again after a Stop, keeping the groups open that
     // were. A fold opens or shuts its group; Stop asks in its
     // row, Keep backs out, and Stop it waits (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row.
