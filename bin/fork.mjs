@@ -1,7 +1,7 @@
 // `kickflip init --fork` (docs/adr/2026-11-28-2211-init-fork-forks-kickflip-links-it-and-makes-a-kickflip-hub-board.md): kickflip
 // forked under the gh login, or that login's fork kept as it is, cloned to the clone home as repos/<login>/kickflip
 // with an `upstream` remote on lovek4d/kickflip, npm linked over the global install, init run again from the
-// checkout, and the checkout joined as a plain background board named Kickflip Hub. A login that owns upstream clones
+// checkout, and the checkout joined as a plain background board titled kickflip. A login that owns upstream clones
 // upstream and forks nothing. A fork's checkout cuts no releases (releaseRefusal).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,7 @@ import { reposDir } from '../shared/repos.mjs';
 import { githubFromOrigin, repoPath } from '../hub/repos.mjs';
 
 export const UPSTREAM = 'lovek4d/kickflip';
-export const KICKFLIP_HUB = 'Kickflip Hub';
+export const KICKFLIP_HUB = 'kickflip';
 const AGAIN = 'kickflip init --fork again';
 const sameRepo = (a, b) => a.toLowerCase() === b.toLowerCase();
 
@@ -108,13 +108,13 @@ export function initFork({ run = runIn, base = reposDir(), prefix, node, boardOn
   const route = boardOn(dir);
   if (route) return log(`${dir} is already the board /${route}`);
   const joined = run(node, [cli, 'join', '--name', KICKFLIP_HUB], { cwd: dir, stdio: 'inherit' });
-  if (joined.status !== 0) throw new Error(`kickflip join in ${dir} failed; run it there with --name "${KICKFLIP_HUB}" once the above is fixed`);
+  if (joined.status !== 0) throw new Error(`kickflip join in ${dir} failed; run it there with --name ${KICKFLIP_HUB} once the above is fixed`);
 }
 
 const PACKAGE = '@lovek4d/kickflip';
 
 // init --base on a fork: the npm link comes off, the npm package goes on globally, and init --base runs from it (which
-// records base). The checkout and its Kickflip Hub board stay.
+// records base). The checkout and its kickflip board stay.
 export function switchToBase({ run = runIn, node, log = console.log } = {}) {
   const unlinked = run('npm', ['uninstall', '-g', PACKAGE]);
   if (unlinked.status !== 0) throw new Error(`could not remove the npm link: ${unlinked.error}; run kickflip init --base again`);

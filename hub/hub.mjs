@@ -55,6 +55,9 @@
 //   /_hub/reopen-board POST {route} restores that entry and resumes its recorded session (close-board.mjs)
 //   /_hub/delete-board POST {route} deletes a closed board for good: its entry, folder, worktrees, branches and a clone
 //                     only it used (close-board.mjs deleteClosedBoard)
+//   /_hub/rename-board POST {route, to, title?} renames a board with its route, or with to its route, its title alone →
+//                     {route, title, session?, left?}, or {error} (rename-board.mjs). A path under a route a board was
+//                     renamed from is redirected to its new one (routes.mjs currentRoute)
 //   /_hub/restart-board POST {route} stops the board's session, restarts its server and, once that answers, resumes
 //                     the session → {route, title, session}, or {error} (restart-board.mjs)
 //   /_hub/check-update POST from the version in the hub page's footer: runs upgrade.mjs check() now and answers its result
@@ -258,7 +261,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { routeRecord } from './routes.mjs';
+import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, setAlert, readAlerts, deliver } from './push.mjs';
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTasksInProgress, setTasksInProgress, readServes, setServes, readPullOrder, setPullOrder, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
@@ -287,6 +290,7 @@ import { boardRepo, changeBoardRepo } from './board-repo.mjs';
 import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } from './new-board.mjs';
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
 import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
+import { renameBoard } from './rename-board.mjs';
 import { restartBoard, restartable } from './restart-board.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, appFile, colorsVersion, destOf, fileVersion, pageOf, shellHtml } from './shell.mjs';
@@ -359,9 +363,9 @@ export function browserOf(ua = '') {
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
 // The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, serves and pulls
 // (board.mjs build, a board server's Serve and Main refresh), the permission hooks' prompts, the CLI's poll, status and
-// board restart, push.mjs's needs, and board.mjs's sends to the owner's other hubs. A prompt's answer is the owner's.
+// board rename and restart, push.mjs's needs, and board.mjs's sends to the owner's other hubs. A prompt's answer is the owner's.
 const AGENT_PATHS = [
-  ['POST', /^\/_hub\/(build|kill|pull|poll|restart-board|prompts|permission-denied)$/],
+  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|prompts|permission-denied)$/],
   ['GET', /^\/_hub\/prompts\/[\w-]+\/wait$/],
   ['DELETE', /^\/_hub\/prompts\/[\w-]+$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
@@ -615,6 +619,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let hubRestarting = false;
   // Routes whose Restart (restart-board.mjs) is running; the session wake waits them out.
   const restarting = new Set();
+  // Routes being renamed (rename-board.mjs), whose boards no try run starts for meanwhile.
+  const renaming = new Set();
+  const tryManifest = () => {
+    const manifest = loadManifest();
+    return { ...manifest, sites: Object.fromEntries(Object.entries(manifest.sites || {}).filter(([route]) => !renaming.has(route))) };
+  };
   const SERVER_WAIT = 30_000;
   // Whether the route's server, started from its entry as it reads now, answers within SERVER_WAIT. Each check runs a
   // reconcile pass first, so the restart stops, starts and probes the server itself rather than on the hub's timer.
@@ -634,6 +644,18 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   let reconciled = Promise.resolve();
   function reconcile() {
     reconciled = reconciled.then(reconcilePass, reconcilePass);
+    return track(reconciled);
+  }
+  // Stops route's server and, once it is gone, runs fn before any reconcile pass can start one. → fn's answer
+  function whileStopped(route, fn) {
+    const run = async () => {
+      const p = procs.get(route);
+      stop(route);
+      while (p?.child) await new Promise((resolve) => setTimeout(resolve, 50));
+      await p?.draining;
+      return fn();
+    };
+    reconciled = reconciled.then(run, run);
     return track(reconciled);
   }
   async function reconcilePass() {
@@ -798,14 +820,14 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         try { await fetchTryBranches({ manifest: loadManifest(), log, routes: result.merged }); }
         catch (e) { log('merge fetch failed:', e.message); }
         log(`merged on ${result.merged.join(', ')}: fetched and refreshing Main`);
-        tryTick({ manifest: loadManifest(), routes: result.merged }).catch((e) => log('merge refresh failed:', e.message));
+        tryTick({ manifest: tryManifest(), routes: result.merged }).catch((e) => log('merge refresh failed:', e.message));
       }
       try { await fetchTryBranches({ manifest: loadManifest(), log }); }
       catch (e) { log('fetch failed:', e.message); }
       // docs/adr/2026-11-03-1914-a-local-boards-main-pulls-from-origin-on-its-own.md
       try {
         const pulled = await pullMains({ manifest: loadManifest() });
-        if (pulled.length) tryTick({ manifest: loadManifest(), routes: pulled }).catch((e) => log('pull refresh failed:', e.message));
+        if (pulled.length) tryTick({ manifest: tryManifest(), routes: pulled }).catch((e) => log('pull refresh failed:', e.message));
       } catch (e) { log('pull failed:', e.message); }
       // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
       try { result.failed.push(...(await checkIncoming({ manifest: loadManifest() })).failed); }
@@ -986,7 +1008,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // The tick, on the 15 s clock. Its poll runs only on the hub's own clocks (ticks); without them, polls run when asked.
   function tick() {
     return track(Promise.allSettled([
-      tryTick({ manifest: loadManifest() }).catch((e) => log('try tick failed:', e.message)),
+      tryTick({ manifest: tryManifest() }).catch((e) => log('try tick failed:', e.message)),
       runRoutes(),
       checkUsageGate().catch((e) => log('usage gate failed:', e.message)),
       checkHost(),
@@ -1404,6 +1426,26 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (route) log(`restart /${route} failed: ${e.message}`);
         return sendJSON(e.status || 400, { error: e.message });
       } finally { restarting.delete(route); stream.refresh(); }
+    }
+    if (p === '/_hub/rename-board' && req.method === 'POST') {
+      let route;
+      try {
+        const input = await readJSONBody(req);
+        if (restarting.has(input.route)) return sendJSON(409, { error: 'That board is already restarting.' });
+        route = input.route;
+        restarting.add(route);
+        if (typeof input.to === 'string' && input.to !== route) renaming.add(route);
+        await sessionCheck.running;
+        const result = await renameBoard(route, input.to, { title: input.title, whileStopped, serverUp: serverAnswers,
+          // A tick already running may hold the board; the next one stops its runs.
+          stopTries: async () => { await tryTick({ manifest: tryManifest() }); await tryTick({ manifest: tryManifest() }); } });
+        log(`renamed /${route} to /${result.route}: ${result.title}`);
+        for (const line of result.left || []) log(`renamed /${route}: left ${line}`);
+        return sendJSON(200, result);
+      } catch (e) {
+        if (route) log(`rename /${route} failed: ${e.message}`);
+        return sendJSON(e.status || 400, { error: e.message });
+      } finally { restarting.delete(route); renaming.delete(route); stream.refresh(); }
     }
     if (p === '/_hub/restart-hub' && req.method === 'POST') {
       try {
@@ -2009,7 +2051,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (PEER_PATH.test(p)) return 'peer';
     if (p === '/' || p.startsWith('/_hub/')) return 'owner';
     const served = servedSites(loadManifest());
-    const site = routeRecord(served, p.split('/')[1]);
+    const site = routeRecord(served, currentRoute(p.split('/')[1]));
     if (!site || !isBoardSite(site)) return 'owner';
     return pageOf({ method: req.method, pathname: p, search: url.search, dest: destOf(req.headers), sites: new Set(Object.keys(served)) }) === 'shell' ? 'owner' : 'board';
   }
@@ -2071,6 +2113,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
     const route = url.pathname.split('/')[1];
     const site = routeRecord(served, route);
+    const now = site ? route : currentRoute(route);
+    // 307 keeps the method and body, and no browser keeps it, as the old name may go back to the board.
+    if (now !== route) { res.writeHead(307, { location: `/${now}${req.url.slice(route.length + 1) || '/'}`, 'cache-control': 'no-store' }).end(); return; }
     if (!site) { res.writeHead(404, { 'content-type': 'text/html; charset=utf-8', 'x-kickflip-down': 'removed' }); res.end(`${head('No Site')}<a class="back" href="/_hub/">‹ Hub</a><h1>No site at /${esc(route)}</h1></main></body></html>`); return; }
     if (url.pathname === '/' + route) { res.writeHead(302, { location: '/' + route + '/' + url.search }).end(); return; }
 
@@ -2113,11 +2158,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (verdict !== 'owner') { refuseUpgrade(socket, verdict); return; }
     if (!signedIn(req)) { refuseUpgrade(socket, 'signed-out'); return; }
     const route = requestURL(req).pathname.split('/')[1];
-    const site = routeRecord(servedSites(loadManifest()), route);
+    const now = currentRoute(route);
+    const site = routeRecord(servedSites(loadManifest()), now);
     if (!site?.port) { socket.destroy(); return; }
     const prefix = `/${route}`;
     const cookie = isBoardSite(site) ? req.headers.cookie : withoutOwnerCookie(req.headers.cookie);
-    pipeUpgrade({ req, socket, head, port: site.port, path: req.url.slice(prefix.length) || '/', replace: ['x-forwarded-prefix', 'cookie'], extra: [`X-Forwarded-Prefix: ${prefix}`, ...(cookie ? [`Cookie: ${cookie}`] : [])] });
+    pipeUpgrade({ req, socket, head, port: site.port, path: req.url.slice(prefix.length) || '/', replace: ['x-forwarded-prefix', 'cookie'], extra: [`X-Forwarded-Prefix: /${now}`, ...(cookie ? [`Cookie: ${cookie}`] : [])] });
   });
 
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(askedPort, '127.0.0.1', resolve); });

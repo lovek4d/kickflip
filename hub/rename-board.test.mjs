@@ -1,0 +1,207 @@
+import { home, web, write, inProcessHub, serverSignals } from './hub-fixture.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { freePorts } from '../shared/test-helpers.mjs';
+import { currentRoute, routeTaken } from './routes.mjs';
+import { deleteClosedBoard } from './close-board.mjs';
+import { renameBoard } from './rename-board.mjs';
+import { answerBoardAsk } from '../board/asks.mjs';
+import { blockerList, siteDir } from '../board/cards.mjs';
+
+const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
+const boardServer = path.join(HUB_DIR, '..', 'board', 'server.mjs');
+const id = '12345678-1234-1234-1234-123456789abc';
+const site = (route) => path.join(web, 'sites', route);
+const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const manifest = () => read(path.join(web, 'manifest.json'));
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
+
+function board(route, { port = 4321, args = [], items = [], title = route, ...extra } = {}) {
+  write(path.join(site(route), 'board.json'), { title, items: 'data/cards.json' });
+  write(path.join(site(route), 'data', 'cards.json'), { items });
+  return { dir: site(route), port, title, cmd: [process.execPath, ...args, boardServer, site(route)], ...extra };
+}
+function reset() {
+  fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+}
+const save = (sites, extra = {}) => write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites, ...extra });
+// The hub's hooks, for a board that runs no server or tries.
+const hooks = { live: () => new Map(), stopTries: async () => {}, whileStopped: async (route, fn) => fn(), serverUp: async () => true };
+
+// A stand-in session's process: it holds a socket to the test's server on port, and ends as that closes.
+const sessionCode = (port) => `require('node:net').connect(${port}, '127.0.0.1').on('close', () => process.exit()).on('error', () => {}).resume()`;
+
+// A claude that starts a process for a resumed session, as the hub's resume expects, and logs its arguments.
+function fakeClaude(port) {
+  const file = path.join(home, 'bin', 'claude');
+  const sessions = path.join(home, '.claude', 'sessions');
+  write(file, `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const argv = process.argv.slice(2);
+const sessions = ${JSON.stringify(sessions)};
+fs.appendFileSync(${JSON.stringify(path.join(home, 'calls.jsonl'))}, JSON.stringify(argv) + '\\n');
+if (argv[0] === 'stop') {
+  for (const f of fs.readdirSync(sessions)) {
+    const r = JSON.parse(fs.readFileSync(path.join(sessions, f), 'utf8'));
+    if (r.jobId === argv[1]) { try { process.kill(r.pid); } catch {} fs.unlinkSync(path.join(sessions, f)); }
+  }
+} else if (argv[0] === 'agents') console.log(JSON.stringify([{ sessionId: ${JSON.stringify(id)}, kind: 'background' }]));
+else if (argv[0] === '--resume') {
+  const c = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(sessionCode(port))}], { detached: true, stdio: 'ignore' });
+  c.unref();
+  fs.writeFileSync(path.join(sessions, c.pid + '.json'), JSON.stringify({ pid: c.pid, sessionId: argv[1], jobId: argv[1].slice(0, 8), kind: 'bg' }));
+  console.log('backgrounded · ' + argv[1].slice(0, 8) + ' · Shop');
+}
+`);
+  fs.chmodSync(file, 0o755);
+  return file;
+}
+
+test('a rename moves a running board to its new route, and the old one leads there', async (t) => {
+  reset();
+  const [shopPort, otherPort] = await freePorts(2);
+  const repo = path.join(home, 'repo');
+  execFileSync('git', ['init', '--quiet', '-b', 'main', repo]);
+  git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '--allow-empty', '-m', 'start');
+  const tree = path.join(web, 'worktrees', 'shop', 'T-1');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'b1', tree);
+  const claude = process.env.KICKFLIP_CLAUDE;
+  const sockets = new Set();
+  const holder = net.createServer((socket) => { sockets.add(socket); socket.on('error', () => {}); });
+  await new Promise((resolve) => holder.listen(0, '127.0.0.1', resolve));
+  const { port } = holder.address();
+  process.env.KICKFLIP_CLAUDE = fakeClaude(port);
+  const sleeper = spawn(process.execPath, ['-e', sessionCode(port)], { stdio: 'ignore' });
+  t.after(() => {
+    process.env.KICKFLIP_CLAUDE = claude;
+    sleeper.kill();
+    for (const socket of sockets) socket.destroy();
+    holder.close();
+    for (const f of fs.readdirSync(path.join(home, '.claude', 'sessions'))) {
+      try { process.kill(read(path.join(home, '.claude', 'sessions', f)).pid); } catch {}
+    }
+  });
+  write(path.join(home, '.claude', 'sessions', `${sleeper.pid}.json`), { pid: sleeper.pid, sessionId: id, jobId: id.slice(0, 8), kind: 'bg' });
+  const signal = await serverSignals(t);
+  save({
+    shop: board('shop', { port: shopPort, args: signal.args, title: 'The Shop', items: [{ id: 'T-1', title: 'A', lane: 'done' }], owner: { session: id, repo, label: 'Shop' } }),
+    other: board('other', { port: otherPort, args: signal.args, title: 'Other', items: [{ id: 'T-9', title: 'B', deps: ['shop:cards/T-1', 'w/x'], deps_ended: { 'shop:cards/T-1': { how: 'done' } } }] }),
+  });
+  write(path.join(site('shop'), 'data', 'agents', 'T-1.json'), { state: 'done', worktree: { path: tree, branch: 'b1', repo } });
+  write(path.join(web, 'fresh-state.json'), { shop: { session: 's' }, other: { session: 'o' } });
+  write(path.join(web, 'push', 'queue.json'), { items: [{ url: '/shop/#x', body: 'see /shop/' }] });
+  write(path.join(web, 'suite-state.json'), { last: { runs: [{ route: 'shop', href: '/shop/#c' }] } });
+  write(path.join(web, 'land.turn'), { last: site('shop') });
+
+  const hub = await inProcessHub(t, { backoff: () => 0 });
+  await signal.up();
+  await signal.up();
+  await hub.reconcile();
+  const rename = (body, headers = {}) => fetch(`${hub.base}/_hub/rename-board`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  assert.equal((await rename({ route: 'shop', to: 'store' }, { 'x-forwarded-for': '100.70.1.4' })).status, 403);
+  assert.equal((await rename({ route: 'shop', to: 'other' })).status, 409);
+
+  const r = await rename({ route: 'shop', to: 'store', title: 'kickflip' });
+  assert.deepEqual([r.status, await r.json()], [200, { route: 'store', title: 'kickflip', session: id, left: [] }]);
+  const sites = manifest().sites;
+  assert.deepEqual(Object.keys(sites), ['store', 'other']);
+  assert.deepEqual([sites.store.dir, sites.store.cmd.at(-1), sites.store.title, sites.store.owner.session], [site('store'), site('store'), 'kickflip', id]);
+  assert.equal(read(path.join(site('store'), 'board.json')).title, 'kickflip');
+  const moved = path.join(web, 'worktrees', 'store', 'T-1');
+  assert.equal(git(moved, 'rev-parse', '--abbrev-ref', 'HEAD'), 'b1');
+  assert.ok(git(repo, 'worktree', 'list', '--porcelain').includes(`worktree ${moved}\n`));
+  assert.equal(read(path.join(site('store'), 'data', 'agents', 'T-1.json')).worktree.path, moved);
+  assert.deepEqual(read(path.join(site('other'), 'data', 'cards.json')).items[0].deps, ['store:cards/T-1', 'w/x']);
+  assert.deepEqual(Object.keys(read(path.join(site('other'), 'data', 'cards.json')).items[0].deps_ended), ['store:cards/T-1']);
+  assert.deepEqual(Object.keys(read(path.join(web, 'fresh-state.json'))), ['store', 'other']);
+  assert.deepEqual(read(path.join(web, 'push', 'queue.json')).items, [{ url: '/store/#x', body: 'see /shop/' }]);
+  assert.deepEqual(read(path.join(web, 'suite-state.json')).last.runs, [{ route: 'store', href: '/store/#c' }]);
+  assert.equal(read(path.join(web, 'land.turn')).last, site('store'));
+  const resumed = fs.readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((a) => a[0] === '--resume');
+  assert.ok(resumed.some((a) => a.includes('/kickflip board') && a.includes('kickflip')), resumed.join(' '));
+
+  assert.ok((await fetch(`${hub.base}/store/_claude/health`)).ok);
+  const old = await fetch(`${hub.base}/shop/api/board?x=1`, { redirect: 'manual' });
+  assert.deepEqual([old.status, old.headers.get('location')], [307, '/store/api/board?x=1']);
+  const post = await fetch(`${hub.base}/shop/api/reply`, { method: 'POST', redirect: 'manual', body: '{}' });
+  assert.deepEqual([post.status, post.headers.get('location')], [307, '/store/api/reply']);
+  assert.equal((await fetch(`${hub.base}/shop`, { redirect: 'manual' })).headers.get('location'), '/store/');
+  assert.equal((await fetch(`${hub.base}/nothing/`, { redirect: 'manual' })).status, 404);
+
+  assert.equal(await siteDir('shop'), site('store'));
+  assert.equal(fs.realpathSync(site('shop')), fs.realpathSync(site('store')));
+  write(path.join(site('other'), 'data', 'events.jsonl'), JSON.stringify({ id: 'q1', ts: new Date().toISOString(), kind: 'board-ask', data: { text: 'Why?', from: { route: 'shop', title: 'The Shop' } } }) + '\n');
+  assert.equal((await answerBoardAsk(site('other'), 'q1', 'Because')).route, 'shop');
+  assert.match(fs.readFileSync(path.join(site('store'), 'data', 'events.jsonl'), 'utf8'), /"board-answer".*Because/);
+  const cli = (...args) => promisify(execFile)(process.execPath, [path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), ...args], { env: { ...process.env, KICKFLIP_HUB_PORT: String(hub.port) } });
+  assert.match((await cli('rename', 'store', 'store', '--title', 'Store')).stdout, /Store/);
+  assert.equal(manifest().sites.store.title, 'Store');
+  await assert.rejects(cli('rename', 'store', 'other'), { code: 2, stderr: /\/other is taken; pick another name\./ });
+  await assert.rejects(cli('board', 'Shop', '--session', id), { code: 2, stderr: /\/shop is \/store now; use --name "store"/ });
+  assert.deepEqual((await blockerList(site('other'), 'cards', 'shop:cards/T-1')).list, ['store:cards/T-1']);
+});
+
+test('a rename waits for builders and lands, changing nothing, and refuses a shared session, a taken route and a folder in the way', async () => {
+  reset();
+  const owner = { session: id, repo: home };
+  save({ shop: board('shop', { items: [{ id: 'T-1', title: 'A' }] }), a: board('a', { owner }), b: board('b', { owner }) });
+  write(path.join(site('shop'), 'data', 'agents', 'T-1.json'), { started: new Date().toISOString() });
+  const before = fs.readFileSync(path.join(web, 'manifest.json'), 'utf8');
+  await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: 'shop can’t be renamed now: a builder is open.' });
+  fs.rmSync(path.join(site('shop'), 'data', 'agents'), { recursive: true });
+  write(path.join(web, 'land.queue', `1-${Date.now()}-${process.pid}`), { card: 'T-1' });
+  await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: 'shop can’t be renamed now: a land is queued or landing.' });
+  fs.rmSync(path.join(web, 'land.queue'), { recursive: true });
+  await assert.rejects(renameBoard('a', 'store', hooks), { status: 409, message: 'This session is also recorded by b (/b); rename refused.' });
+  await assert.rejects(renameBoard('shop', 'a', hooks), { status: 409, message: '/a is taken; pick another name.' });
+  await assert.rejects(renameBoard('shop', 'No Way', hooks), { status: 400 });
+  await assert.rejects(renameBoard('none', 'store', hooks), { status: 404 });
+  write(path.join(web, 'worktrees', 'shop', 'x'), 'y');
+  write(path.join(web, 'worktrees', 'store', 'x'), 'y');
+  await assert.rejects(renameBoard('shop', 'store', hooks), { status: 409, message: `${path.join(web, 'worktrees', 'store')} already exists; rename refused.` });
+  assert.equal(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'), before);
+  assert.ok(fs.lstatSync(site('shop')).isDirectory());
+});
+
+test('a builder opened while the server stopped refuses the rename, with nothing moved', async () => {
+  reset();
+  save({ shop: board('shop', { items: [{ id: 'T-1', title: 'A' }] }) });
+  const whileStopped = async (route, fn) => {
+    write(path.join(site('shop'), 'data', 'agents', 'T-1.json'), { started: new Date().toISOString() });
+    return fn();
+  };
+  await assert.rejects(renameBoard('shop', 'store', { ...hooks, whileStopped }), { message: /a builder is open/ });
+  assert.deepEqual([Object.keys(manifest().sites), fs.existsSync(site('store'))], [['shop'], false]);
+});
+
+test('a rename to the route the board has changes its title alone', async () => {
+  reset();
+  save({ shop: board('shop', { title: 'Shop' }) });
+  assert.deepEqual(await renameBoard('shop', 'shop', { title: ' The  Shop ', ...hooks }), { route: 'shop', title: 'The Shop' });
+  assert.deepEqual([manifest().sites.shop.title, read(path.join(site('shop'), 'board.json')).title], ['The Shop', 'The Shop']);
+  await assert.rejects(renameBoard('shop', 'shop', hooks), { status: 400 });
+});
+
+test('earlier names follow a second rename, a board takes back a name it had, and deleting it frees them', async () => {
+  reset();
+  save({ a: board('a') });
+  await renameBoard('a', 'b', hooks);
+  await renameBoard('b', 'c', hooks);
+  assert.deepEqual([currentRoute('a'), currentRoute('b'), currentRoute('c'), currentRoute('d')], ['c', 'c', 'c', 'd']);
+  assert.ok(routeTaken(manifest(), 'a') && !routeTaken(manifest(), 'd'));
+  await renameBoard('c', 'a', hooks);
+  assert.deepEqual([currentRoute('a'), currentRoute('b'), currentRoute('c')], ['a', 'a', 'a']);
+  assert.ok(fs.lstatSync(site('a')).isDirectory());
+  const { sites } = manifest();
+  save({}, { closed: { a: { site: sites.a, title: 'a' } } });
+  await deleteClosedBoard('a');
+  assert.deepEqual(fs.readdirSync(path.join(web, 'sites')), []);
+});

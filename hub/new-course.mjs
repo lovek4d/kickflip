@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readManifest, withManifestLock, writeManifest } from './boards.mjs';
-import { ROUTE_RE, routeFromName, routeRecord } from './routes.mjs';
+import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
 import { liveSessions } from './live.mjs';
 import { resumeSession, startSession } from './sessions.mjs';
 import { repoName, repoService } from './repos.mjs';
@@ -49,7 +49,6 @@ function details(input) {
   return { route, title, learn: input.learn.trim(), source: sourceOf(input) };
 }
 
-const taken = (manifest, route) => [manifest.sites, manifest.starting, manifest.closed].some((records) => routeRecord(records, route));
 // The session runs the join through its shell, so each value stays one quoted word.
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 
@@ -75,7 +74,7 @@ export async function requestCourse(input, { run, live, repos = repoService(), c
   const dir = path.join(pagesHome(), route);
   await withManifestLock(async () => {
     const manifest = readManifest();
-    if (taken(manifest, route)) refuse('That name is taken: a board or page already has its route. Pick another name.', 409);
+    if (routeTaken(manifest, route)) refuse('That name is taken: a board or page already has its route. Pick another name.', 409);
     const phase = repo && !repos.cloned(repo) ? 'cloning' : 'starting';
     manifest.starting = { ...manifest.starting, [route]: { kind: 'course', title, learn, repo: dir, ...(source ? { source } : {}), phase, asked_at: new Date().toISOString() } };
     await writeManifest(manifest);

@@ -81,6 +81,10 @@
 //               --name must match the board title exactly.
 //   kickflip reopen <route>
 //               restores the closed board's manifest entry and resumes its recorded session
+//   kickflip rename <old> <new> [--title "<title>"]
+//               renames a board: its route, its folder, its worktrees and, with --title, its title; the same route twice
+//               changes the title alone. The hub does it (../hub/rename-board.mjs), so it must be running. Refused while
+//               a builder of the board is open or a land is queued or landing. /<old>/ leads to the new route.
 //   kickflip export <route> [--out <file>]
 //               writes one .tgz (default ./kickflip-<route>.tgz, never over an existing file) holding the board's
 //               folder, without its watcher cursors and watcher record; its manifest entry with only EXPORT_KEYS below,
@@ -146,7 +150,7 @@
 //               --fork (./fork.mjs) forks lovek4d/kickflip under gh's login, or keeps that login's fork (upstream's
 //               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,
 //               npm links it over the global install, runs init from it, then joins it as the background board
-//               Kickflip Hub. A rerun keeps the fork, the checkout and the board.
+//               kickflip. A rerun keeps the fork, the checkout and the board.
 //               With neither --fork nor --base and no choice recorded, init asks in its terminal whether to fork or use the base
 //               npm package (--base installs as before); with gh signed out it says so and installs base, recording nothing. The choice is saved as
 //               `install` in settings.json and doctor shows it. --base on a fork unlinks it, installs the npm package globally and
@@ -229,7 +233,7 @@ import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
-import { joinName, routeFromName, routeRecord, validRoute } from '../hub/routes.mjs';
+import { currentRoute, joinName, routeFromName, routeRecord, routeTaken, validRoute } from '../hub/routes.mjs';
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
@@ -384,6 +388,8 @@ function named(existing = (route) => undefined) {
   const name = args.name.trim().replace(/\s+/g, ' ');
   const route = routeFromName(name);
   if (!validRoute(route)) fail(`--name "${name}" needs a letter or digit for its route`, 2);
+  const now = currentRoute(route);
+  if (now !== route) fail(`/${route} is /${now} now; use --name "${now}"`, 2);
   return { route, title: (name === route && existing(route)?.title) || name };
 }
 // board and page take the name as their one word, which join reads as --name.
@@ -424,11 +430,10 @@ async function ask(question, stopped = 'stopped at the prompt; nothing changed')
   // Ctrl-D or Ctrl-C at the prompt stops the command with stopped, by default join's: it has changed nothing yet.
   try { return (await rl.question(question)).trim(); } catch (e) { if (e.code === 'ABORT_ERR') fail(stopped); throw e; } finally { rl.close(); }
 }
-const taken = (m, route) => Boolean(routeRecord(m.sites, route) || routeRecord(m.starting, route) || routeRecord(m.closed, route));
 // What's wrong with a typed board name, or null.
 function nameProblem(name) {
   if (!/^[A-Za-z0-9 ]+$/.test(name) || !validRoute(routeFromName(name))) return 'A board name takes letters, digits and spaces, up to 41 characters of route.';
-  return taken(readManifest(), routeFromName(name)) ? `/${routeFromName(name)} is taken; pick another name.` : null;
+  return routeTaken(readManifest(), routeFromName(name)) ? `/${routeFromName(name)} is taken; pick another name.` : null;
 }
 
 // Bare `kickflip join` (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): adds the git repo the
@@ -461,7 +466,7 @@ async function joinFolder() {
   try { trustFolder(folder); } catch (e) { fail(`Couldn't trust this folder for Claude Code: ${e.message}`); }
   await withLock(async () => {
     const m = readManifest();
-    if (taken(m, route)) fail(`/${route} is taken; pick another name`, 2);
+    if (routeTaken(m, route)) fail(`/${route} is taken; pick another name`, 2);
     const dir = path.join(HOME, 'sites', route);
     const now = new Date().toISOString();
     const site = {
@@ -838,6 +843,16 @@ const commands = {
     const { reopenBoard } = await import('../hub/close-board.mjs');
     try { out(await sessionCall(() => reopenBoard(args._[0]))); }
     catch (e) { if (e.status) fail(e.message, 2); throw e; }
+  },
+
+  async rename() {
+    const [route, to] = args._;
+    if (!route || !to) fail('rename needs a board\'s route and its new one: kickflip rename <old> <new> [--title "<title>"]', 2);
+    if (!(await hubStatus())) fail('the hub is not running, and it stops and starts the board\'s server; start it, then run kickflip rename again');
+    const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/rename-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: args.title }), signal: AbortSignal.timeout(5 * 60_000) });
+    const body = await r.json();
+    if (!r.ok) fail(body.error, r.status < 500 ? 2 : 1);
+    out(body);
   },
 
   async export() {

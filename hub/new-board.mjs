@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ticketSource } from '../board/tickets.mjs';
 import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
-import { ROUTE_RE, routeFromName, routeRecord } from './routes.mjs';
+import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
 import { startHealth, startSession, startSignals, stopSession } from './sessions.mjs';
 import { liveSessions } from './live.mjs';
@@ -46,12 +46,11 @@ export function repoInput(input) {
 }
 
 // A board working in its folder in place, as `kickflip join` and a New board on a folder make: a New board's clone
-// there would be reset to origin on every poll, under that board's work. The Kickflip Hub board on the checkout
+// there would be reset to origin on every poll, under that board's work. The kickflip board on the checkout
 // `kickflip init --fork` makes in the clone home is one (../bin/fork.mjs).
 const worksInPlace = (manifest, route) => routeRecord(manifest.sites, route)?.local === true || routeRecord(manifest.starting, route)?.folder === true
   || routeRecord(manifest.closed, route)?.site?.local === true;
 
-const taken = (manifest, route) => Object.hasOwn(manifest.sites || {}, route) || Object.hasOwn(manifest.starting || {}, route) || Object.hasOwn(manifest.closed || {}, route);
 const TAKEN = 'That board route already exists. Reopen it from Closed boards if it is closed.';
 
 // The new session runs these join flags through its shell, so each value must stay one quoted word. The board's name,
@@ -147,7 +146,7 @@ async function onFolder({ route, folder, gitInit, branch, tickets }) {
   const chosen = found.git ? branch ?? found.branch : 'main';
   if (!found.branches.includes(chosen)) refuse(`That folder has no branch ${chosen}.`);
   if (tickets?.source === 'github' && !found.github) refuse('GitHub issues need a repo on GitHub; pick None or Linear.');
-  if (taken(readManifest(), route)) refuse(TAKEN);
+  if (routeTaken(readManifest(), route)) refuse(TAKEN);
   if (!found.git) await makeRepo(found.path);
   return { folder: true, repo: found.path, github: found.github, remote: found.remote, branch: chosen };
 }
@@ -166,13 +165,13 @@ export async function requestBoard(input, { run, live, repos = repoService(), ch
   const repo = board.folder ? board.repo : repos.path(board.github || board.remote);
   const client = newProject === undefined ? null : linear || savedClient();
   if (client) {
-    if (taken(readManifest(), route)) refuse(TAKEN);
+    if (routeTaken(readManifest(), route)) refuse(TAKEN);
     try { tickets = { ...tickets, project: (await client.createProject(tickets.team, newProject)).id }; }
     catch (e) { refuse(e.message, e.status || 502); }
   }
   await withManifestLock(async () => {
     const manifest = readManifest();
-    if (taken(manifest, route)) refuse(TAKEN);
+    if (routeTaken(manifest, route)) refuse(TAKEN);
     const other = boardOnFolder(repo, manifest);
     if (other && (board.folder || worksInPlace(manifest, other))) refuse(`Already /${other}’s repo.`, 409);
     manifest.starting = { ...manifest.starting, [route]: startingRecord({ ...board, repo, tickets }, repos) };

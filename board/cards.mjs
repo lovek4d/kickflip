@@ -15,7 +15,7 @@ import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/board
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
-import { routeRecord } from '../hub/routes.mjs';
+import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { resolveTicket, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from './tickets.mjs';
 import { citeFault, renderCites } from './cites.mjs';
 import { validateBranch } from '../hub/repos.mjs';
@@ -36,9 +36,10 @@ import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } fro
 import { pageServed, publishStaged, cardOfTopic, noteStamp, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
+// A route a board was renamed from is its current one's folder.
 export async function siteDir(route) {
   if (!/^[\w-]+$/.test(route || '')) fail(`--site takes a route such as ios-orchestrator, not "${route}"`);
-  const dir = path.join(sitesDir(), route);
+  const dir = path.join(sitesDir(), currentRoute(route));
   if (!(await fs.stat(dir).then((s) => s.isDirectory(), () => false))) fail(`no site at ${dir}`);
   return dir;
 }
@@ -1620,6 +1621,7 @@ export async function blockerList(site, slug, deps, item = null) {
   for (const word of words) {
     const dep = parseDep(word, slug, word.startsWith('#') ? await repo() : null);
     if (!dep) fail(`--blocked-by takes <id>, <file>/<id>, <route>:<file>/<id>, #<n> or owner/repo#<n>, not "${word}"`);
+    if (dep.kind === 'task') dep.name = `${dep.route = currentRoute(dep.route)}:${dep.key}`;
     if (dep.kind === 'card') { list.push(...await depList(site, slug, word)); continue; }
     if (!list.includes(dep.name)) list.push(dep.name);
     if (item?.deps_ended?.[dep.name]) ended[dep.name] = item.deps_ended[dep.name];

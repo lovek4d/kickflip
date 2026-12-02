@@ -6,7 +6,7 @@ import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
-import { routeRecord } from '../hub/routes.mjs';
+import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, eventId as newEventId, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
 import { readOutbox } from '../hub/peers.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
@@ -586,7 +586,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
 function targetBoard(site, route, command, named = `--to ${route}`) {
   if (typeof route !== 'string' || !route.trim()) fail(`${command} needs --to <route>, the board to move it to`);
   const boards = listBoards();
-  const target = boards.find((b) => b.route === route)
+  const target = boards.find((b) => b.route === currentRoute(route))
     || fail(`${named}: no board at /${route} in the hub's manifest; the boards are ${boards.map((b) => b.route).join(', ') || 'none'}`);
   if (samePath(target.dir, site)) fail(`${named}: that is this board`);
   return target;
@@ -657,7 +657,7 @@ export async function takePeerAsk(body) {
   const { route, from } = body;
   if (![from?.hub, from?.host, from?.route].every((v) => typeof v === 'string' && v)) fail('an ask from another hub names its hub, host and route');
   const boards = listBoards();
-  const target = boards.find((b) => b.route === route) || fail(`no board at /${route}; the boards are ${boards.map((b) => b.route).join(', ') || 'none'}`);
+  const target = boards.find((b) => b.route === currentRoute(route)) || fail(`no board at /${route}; the boards are ${boards.map((b) => b.route).join(', ') || 'none'}`);
   const asker = { hub: from.hub, host: from.host, route: from.route, title: String(from.title || from.route), ...(from.key ? { key: String(from.key), ref: String(from.ref || from.key) } : {}), ...(from.id ? { id: String(from.id) } : {}) };
   const filed = asker.id && boardAsksOf(await readLog(path.join(target.dir, 'data', 'events.jsonl'))).find((a) => a.from.hub === asker.hub && a.from.id === asker.id);
   return { id: filed ? filed.id : await appendEvent(target, 'board-ask', { text: words, from: asker }), listening: isListening(target) };
@@ -679,7 +679,7 @@ export async function answerBoardAsk(site, id, answer) {
   let queued;
   if (ask.from.hub) ({ queued } = await viaHub('answer', { hub: ask.from.hub, id: ask.from.id || id, route: ask.from.route, text: words, from: here }));
   else {
-    const asker = listBoards().find((b) => b.route === ask.from.route)
+    const asker = listBoards().find((b) => b.route === currentRoute(ask.from.route))
       || fail(`/${ask.from.route}, which asked question ${id}, is no longer in the hub's manifest`);
     await deliverAnswer(asker, { id, key: ask.from.key, question: ask.text, text: words, from: here });
   }
@@ -700,7 +700,7 @@ export async function takePeerAnswer(body) {
   const words = messageText(body?.text);
   const { id, route, from } = body;
   if (![id, from?.hub, from?.route].every((v) => typeof v === 'string' && v)) fail('an answer from another hub names its question, hub and route');
-  const asker = listBoards().find((b) => b.route === route) || fail(`no board at /${route}, which asked question ${id}`);
+  const asker = listBoards().find((b) => b.route === currentRoute(route)) || fail(`no board at /${route}, which asked question ${id}`);
   const to = `${from.hub}/${from.route}`;
   const asked = (await readLines(boardAsksFile(asker.dir))).find((a) => a.id === id && a.to === to)
     || fail(`/${route} asked ${to} no question ${id}`);
@@ -734,7 +734,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
     const answers = new Map((await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
     const boards = listBoards();
     const route = path.basename(site);
-    const outbox = new Map((await readOutbox()).filter((s) => s.what === 'ask' && s.body.from?.route === route).map((s) => [s.body.from.id, s]));
+    const outbox = new Map((await readOutbox()).filter((s) => s.what === 'ask' && currentRoute(s.body.from?.route) === route).map((s) => [s.body.from.id, s]));
     const refused = (a) => outbox.get(a.id)?.refused;
     const state = (a) => {
       if (answers.has(a.id)) return `answered: ${answers.get(a.id)}`;
@@ -742,7 +742,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
       if (unsent) return unsent.refused ? `not sent: ${unsent.refused}` : `queued: ${unsent.queued}`;
       // Another hub's board is read only when it's asked, so its orchestrator reads as awaited.
       if (PEER_ROUTE.test(a.to)) return `waiting on ${a.to}'s orchestrator`;
-      const board = boards.find((b) => b.route === a.to);
+      const board = boards.find((b) => b.route === currentRoute(a.to));
       return board && isListening(board) ? `waiting on /${a.to}'s orchestrator` : `queued: /${a.to}'s orchestrator isn't listening`;
     };
     const lines = asks.flatMap((a) => [`${a.id} ${named(a.to)}: ${a.text}`, `  ${state(a)}`]);

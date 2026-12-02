@@ -106,7 +106,7 @@ test("a <login>/kickflip that isn't a fork of kickflip, a checkout cloned from e
   assert.throws(() => forkCheckout({ ...signedOut, run }), { message: 'kickflip init --fork needs gh signed in: not logged in; run gh auth login, then kickflip init --fork again' });
 });
 
-test('init --fork npm links the checkout over the global install, runs init from it, then joins it as Kickflip Hub', () => {
+test('init --fork npm links the checkout over the global install, runs init from it, then joins it as kickflip', () => {
   const w = world('erin', { 'erin/kickflip': { parent: UPSTREAM } });
   const prefix = path.join(w.home, 'prefix');
   initFork({ ...w, prefix, node: '/usr/bin/node', boardOn: () => null, record: () => w.calls.push({ command: 'record' }) });
@@ -119,7 +119,7 @@ test('init --fork npm links the checkout over the global install, runs init from
     { command: '/usr/bin/node', argv: [cli, 'init'] },
     { command: '/usr/bin/node', argv: [cli, 'join', '--name', KICKFLIP_HUB], cwd: dir },
   ]);
-  assert.equal(KICKFLIP_HUB, 'Kickflip Hub');
+  assert.equal(KICKFLIP_HUB, 'kickflip');
 
   w.calls.length = 0;
   const lines = [];

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
-import { routeRecord, validRoute } from './routes.mjs';
+import { currentRoute, routeRecord, validRoute } from './routes.mjs';
 import { stopSession, withSessionLock } from './sessions.mjs';
 import { liveSessions } from './live.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
@@ -167,6 +167,8 @@ export async function deleteClosedBoard(route) {
     }
     for (const b of branches) run(b.repo, 'branch', '--quiet', '-D', b.branch);
     await fs.promises.rm(dir, { recursive: true, force: true });
+    // The names it had before a rename (rename-board.mjs) are free again.
+    for (const name of await fs.promises.readdir(sitesDir())) if (name !== route && currentRoute(name) === route) await fs.promises.unlink(path.join(sitesDir(), name));
     const clone = entry.site.owner?.repo;
     const others = [...Object.entries(manifest.sites || {}), ...Object.entries(manifest.closed || {}).map(([r, e]) => [r, e?.site]), ...Object.entries(manifest.starting || {}).map(([r, s]) => [r, { owner: { repo: s?.repo } }])]
       .filter(([other]) => other !== route).map(([, site]) => site?.owner?.repo && real(site.owner.repo)).filter(Boolean);
