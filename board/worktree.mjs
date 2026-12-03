@@ -937,7 +937,7 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 }
 
 // Runs the worktree's tests (runTests, else the full suite) in its turn (turn: a land's landTurn, else at once), and
-// there once the host eases (untilHostEases), at once for a bumped card's land
+// there once the host eases (untilHostEases), at once for a bumped card's run
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), refusing on a failure with each failing
 // test, or on a run cut off at its time limit with the files still running, and outcome, what the refusal left undone.
 // report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).

@@ -756,6 +756,19 @@ test("a bumped card's builder start passes a busy host, and an unbump puts the h
   assert.equal(r.code, 0, r.err);
 });
 
+// docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md: without the bump the run would wait out the test.
+test("a bumped task's builder test run doesn't wait for a busy host", async () => {
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(boardWorktree(), 'one.test.mjs', "import test from 'node:test';\ntest('one', () => {});\n", 'test: one\n\nRefs: A1');
+  assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
+  write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  const r = await onOrch('test', '--dir', boardWorktree(), '--base', 'main');
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.out, /host is busy/);
+  assert.match(r.out, /^tests passed: 1$/m);
+});
+
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test('builder start on a record its dispatch already opened is not held, while a fresh start still is', async () => {
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build')).code, 0);

@@ -1168,6 +1168,56 @@ test("the owner's Grill and Prototype taps and a card arriving in Todo launch no
   assert.equal(b.runs.length, 3);
 });
 
+// docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md
+const hostBusy = (home) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
+const bumpedBefore = (data, ...ids) => fs.writeFileSync(path.join(data, 'events.jsonl'), ids.map((id) => `${JSON.stringify({ id: `cb-${id}`, ts: new Date().toISOString(), kind: 'card-bump', data: { key: `t/${id}` } })}\n`).join(''));
+
+test('on a busy host the pull starts a bumped ready task and leaves the unbumped one ready', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: unbumped', phase: 'ready', size: 'large' }, { id: 'R2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
+  bumpedBefore(b.data, 'R2');
+  hostBusy(b.home);
+  await b.start();
+  assert.equal(b.runs.length, 1);
+  assert.match(b.runs[0].prompt, /builder start t\/R2 --kind build/);
+  assert.deepEqual([b.item('R2').lane, b.record('R2').dispatched], ['progress', 'hub']);
+  assert.deepEqual([b.item('R1').lane, b.item('R1').phase, b.thread('R1')], ['todo', 'ready', []]);
+});
+
+test('on a busy host an Implement tap starts a bumped task and refuses an unbumped one', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'S1', title: 'feat: unbumped', phase: 'staging', size: 'large' }, { id: 'S2', title: 'feat: bumped', phase: 'staging', size: 'large' }]);
+  bumpedBefore(b.data, 'S2');
+  hostBusy(b.home);
+  const { send } = await b.start();
+  await send('card-build', { key: 't/S1' });
+  assert.equal(b.runs.length, 0);
+  assert.equal(b.thread('S1').at(-1).line, 'build-refused');
+  assert.match(b.thread('S1').at(-1).text, /Work is held: the host is busy/);
+  await send('card-build', { key: 't/S2' });
+  assert.equal(b.runs.length, 1);
+  assert.deepEqual([b.item('S2').lane, b.record('S2').dispatched], ['progress', 'tap']);
+});
+
+test('a pause holds a bumped task\'s Implement tap, busy host or not', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'staging', size: 'large' }]);
+  fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't', paused_until: 'forever' }));
+  bumpedBefore(b.data, 'U1');
+  hostBusy(b.home);
+  const { send } = await b.start();
+  await send('card-build', { key: 't/U1' });
+  assert.equal(b.runs.length, 0);
+  assert.match(b.thread('U1').at(-1).text, /Work is paused/);
+});
+
+test('a bumped ready task waits for a slot on a busy host when In Progress is at the cap', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
+  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 1 }));
+  bumpedBefore(b.data, 'C2');
+  hostBusy(b.home);
+  await b.start();
+  assert.equal(b.runs.length, 0);
+  assert.deepEqual([b.item('C2').phase, b.thread('C2')], ['ready', []]);
+});
+
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
 const usageAt = (home, used) => {
   const file = path.join(home, '.claude', 'kickflip', 'usage.json');

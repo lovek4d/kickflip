@@ -224,7 +224,8 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   const body = github ? await keptPRBody(site, key) : null;
   if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
   const report = await testReport(site, key, { phase: 'landing' });
-  await passTests(dir, { runTests: repoRun({ home: scriptsOf(site), base: `refs/remotes/origin/${base}` }), outcome: 'nothing was pushed', report, turn: (fn) => landTurn(fn, { report }) });
+  const bumped = Boolean(await landFirst(site, key));
+  await passTests(dir, { runTests: repoRun({ home: scriptsOf(site), base: `refs/remotes/origin/${base}` }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found
   // open on GitHub has its branch fetched first.

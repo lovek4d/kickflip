@@ -874,7 +874,8 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
                                                          saving the TAP output under ~/.claude/kickflip/logs. With
                                                          --site, for the task whose open build keeps that worktree, it
                                                          writes the task's live status: its start and result in the
-                                                         status log, its progress every 2 minutes on the live status only
+                                                         status log, its progress every 2 minutes on the live status only.
+                                                         It waits while the host is busy, unless that task is bumped.
   item bump <file>/<id>                                  the task's bump, as the owner's Bump sends it (card-bump;
   item unbump <file>/<id>                                card-unbump). A bumped task's land goes ahead in the land queue
                                                          of every land not bumped, the earliest bump first, without
@@ -1562,7 +1563,8 @@ const COMMANDS = {
   // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a builder runs only
   // its own tests; the land runs the tests the change affects, once, after its rebase. A repo with a test script runs it
   // whole here too, handed the base, so its failures show in the build
-  // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md).
+  // (docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md). A bumped card's run doesn't wait for a busy
+  // host (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
   test: [[], ['dir', 'base'], async (site, args, f) => {
     const say = (line) => console.log(line);
     const dir = path.resolve(f.dir ?? '.');
@@ -1575,7 +1577,8 @@ const COMMANDS = {
     const card = site ? await store.cardOfWorktree(site, dir) : null;
     const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
     const runTests = scripted ? repoRun({ home, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
-    await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report });
+    const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
+    await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item bump'), key, true)],
   'item unbump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item unbump'), key, false)],

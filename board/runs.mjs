@@ -46,7 +46,7 @@ import { beside, besideAgent, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, b
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
-import { builderPick, heldFor, holdsWork, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, heldFor, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { runLimit, runHeld } from '../hub/usage.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -1254,12 +1254,14 @@ export const onlyRebased = (item, approved, head) => {
 };
 
 // The refusals of a build's start that the owner can act on, worded for the card; startBuilder still makes every check.
+// A busy host refuses no bumped card's tap or pull (heldOn), which a pause still does
+// (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
 // A card the owner blocked that hasn't started is no refusal: the tap leaves the block (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md),
 // and nor is a blocked one: the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
 // → {held: the owner's block as stored, or null, blockers: the names of its unfinished deps and its blocked-until condition (blockerNames)}.
 async function tapRefusals(site, key) {
   const gate = readUsageGate({ dir: site });
-  if (holdsWork(gate)) fail(pauseReason(gate));
+  if (await heldOn(gate, site, key, 'claude')) fail(pauseReason(gate));
   const { item } = await loadItem(site, key);
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
   if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Implement.");

@@ -36,6 +36,23 @@ test('on a GitHub board, builder done sends the build for review: it pushes the 
   assert.equal(fs.existsSync(worktree()), true);
 });
 
+// docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md: without the bump the finish would wait out the test.
+test("a bumped task's finish on a GitHub board runs its tests and opens the draft PR on a busy host", async () => {
+  const ghDir = path.join(home, 'gh');
+  remoteBoard(() => ({ github: 'owner/project' }));
+  const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}` };
+  const b = (...args) => boardWith(['--site', 'orch', ...args], env);
+  launched('orch', 'w/A1');
+  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  assert.equal((await b('item', 'bump', 'w/A1')).code, 0);
+  write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.', '--title', 'feat(board): the work');
+  assert.equal(r.code, 0, r.err);
+  assert.doesNotMatch(r.out, /host is busy/);
+  assert.ok(r.out.includes('\nA1: draft PR #100 opened\n'), r.out);
+});
+
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 test("builder done --body-file is the draft PR's body, apart from --text, the thread's line; on a card whose PR is open it replaces that PR's body", async () => {
   const ghDir = path.join(home, 'gh');
