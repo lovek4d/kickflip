@@ -3909,6 +3909,26 @@ async function askTap(b, text, intent) {
   await b.settle();
   return button;
 }
+// docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md
+test("a New task sent with a request reads that request in its New strip row from the tap, as one sent without reads none", async () => {
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([]), threads: {}, send: sends.send });
+  await b.settle();
+  const form = b.root.querySelector('#askForm');
+  const tap = async (text, sel) => {
+    b.page.fire(b.root.querySelector('#compose'), 'click');
+    b.root.querySelector('#askText').value = text;
+    b.page.fire(b.root, 'click', { target: form.querySelector(sel) });
+    await b.settle();
+    b.page.runTimers(180);
+    await b.settle();
+  };
+  await tap('Ask me about the footer', '[data-grill]');
+  await tap('Check the plan', '[data-review]');
+  await askTap(b, 'Fix the header', 'quick');
+  assert.deepEqual(askOut(b), [['Ask me about the footer', 'Grill requested · sending…'], ['Check the plan', 'Review requested · sending…'], ['Fix the header', 'sending…']]);
+  b.view.unmount();
+});
 const recorded = (id, at, text, sendId) => { const it = newAsk(id, at, 'waiting', text); return { ...it, ask: { ...it.ask, askedAt: at, sendId } }; };
 test("Implement or Discuss in the New task box closes it at once, its button never waiting, and the task joins the end of the New strip reading <time> · sending…; tasks go one at a time in order under send ids, and the board's own row, matched by its send id, takes each one's place reading <time> · waiting…", async () => {
   const sends = heldSends();
@@ -8205,17 +8225,39 @@ test("a set sent from the sheet shows at once in its card's thread as one messag
 });
 
 // docs/adr/2026-11-16-1100-a-questions-requests-go-out-through-the-answer-outbox.md
-test("a request sent from the sheet shows at once in its card's thread as that request, sending…, and one that fails reads not sent there with Retry and X", async () => {
-  const gate = { promise: Promise.resolve(), down: true };
+// docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md
+test("a request sent from the sheet shows at once in its card's thread in the board's words, its question, pick and note, the same from sending… to waiting…, and one that fails reads not sent there with Retry and X", async () => {
+  let release;
+  const gate = { promise: new Promise((r) => { release = r; }) };
   const s = sheetOnDom({ gate });
   await s.settle();
   const msgs = () => s.root.querySelector('[data-thread="w/A1"] .msgs');
+  const line = (word) => msgs().querySelectorAll('.msg').find((m) => m.querySelector('.msg-foot')?.textContent.includes(word));
+  // The body's lines break with <br>, which textContent drops.
+  const body = (word) => line(word).querySelector('.body').innerHTML.replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').trim();
+  s.page.win.BoardUI.setDraft('qb', { choice: 'B', note: 'on a phone' });
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
-  s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('section.q[data-q="qb"] [data-visual]') });
+  s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('section.q[data-q="qb"] [data-proto]') });
   await s.settle();
-  const line = () => msgs().querySelectorAll('.msg').find((m) => m.textContent.includes('Visual requested'));
-  assert.match(line().textContent, /^Visual requested · \S.* · not sent$/);
-  assert.ok(line().querySelector('[data-resend]') && line().querySelector('[data-unsend]'), 'Retry and X in the thread');
+  assert.equal(body('Prototype requested'), 'Question 2 · Question qb?\n→ B. No\n→ on a phone', 'its question at once');
+  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·sending…$/);
+  // The board's own line, in domain.mjs threadOf's words (request-intents.test.mjs), takes its place by its send id.
+  const [kind, data] = s.sent.at(-1);
+  s.server.threads['w/A1'].push({ ts: '2026-11-14T11:00:00.000Z', who: 'love', via: 'site', kind, text: 'Question 2 · Question qb?\n→ B. No\n→ on a phone', files: [],
+    eventId: 'e-p', status: 'Prototype requested', state: 'waiting', sendId: data.sendId });
+  release();
+  await s.settle();
+  assert.equal(body('Prototype requested'), 'Question 2 · Question qb?\n→ B. No\n→ on a phone', 'the same words once the board has it');
+  assert.equal(line('Prototype requested').dataset.event, 'e-p', "the board's line");
+  assert.match(line('Prototype requested').querySelector('.msg-foot').textContent, /Prototype requested·waiting…$/);
+
+  gate.down = true;
+  s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
+  s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('section.q[data-q="qa"] [data-visual]') });
+  await s.settle();
+  assert.equal(body('Visual requested'), 'Question 1 · Question qa?', 'with no pick or note, the question alone');
+  assert.match(line('Visual requested').querySelector('.msg-foot').textContent, /Visual requested·not sent/);
+  assert.ok(line('Visual requested').querySelector('[data-resend]') && line('Visual requested').querySelector('[data-unsend]'), 'Retry and X in the thread');
   s.view.unmount();
 });
 

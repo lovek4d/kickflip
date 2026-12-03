@@ -27,13 +27,13 @@ const WRITERS = [
 const NO_EVENT = ['card-build', 'card-merge', 'wave-move', 'owner-answers', 'reviewers'];
 
 // Every kind the code writes: appendEvent and its callers, the hub's sendToBoards, and each page's send, with the
-// thread's request map (Grill, Prototype, Visual).
+// page's request table (ui.js REQUESTS).
 function writtenKinds() {
   const kinds = new Set();
   for (const file of ['board', 'hub', 'bin', 'shared'].flatMap((d) => sources(path.join(root, d)))) {
     const s = fs.readFileSync(file, 'utf8');
     for (const re of WRITERS) for (const m of s.matchAll(re)) for (const k of m.slice(1).filter(Boolean)) kinds.add(k);
-    for (const m of s.matchAll(/REQUEST_EVENT = \{([^}]*)\}/g)) for (const v of m[1].matchAll(/: '([a-z-]+)'/g)) kinds.add(v[1]);
+    for (const m of s.matchAll(/const REQUESTS = \[([^\]]*)\]/g)) for (const v of m[1].matchAll(/event: '([a-z-]+)'/g)) kinds.add(v[1]);
   }
   for (const k of NO_EVENT) kinds.delete(k);
   return kinds;

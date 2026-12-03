@@ -57,8 +57,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?, failed?},
   // answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's
   // thread, in the board's words (domain.mjs threadOf, foldSubmits). A question's prototype, grill or visual request
-  // goes through it too, as {sendId, id, topic, key?, ts, request: {kind, said, data}, failed?}: it sends its kind with
-  // data and its footer reads said.
+  // goes through it too, as {sendId, id, topic, key?, ts, text, request: {kind, said, data}, failed?}: it sends its kind
+  // with data, its footer reads said, and text is its line in the card's thread, in the board's words.
   const queued = () => store.get(ANSWER_OUTBOX, []);
   const setQueued = (list) => { store.set(ANSWER_OUTBOX, list); BoardUI.outboxChanged(); };
   const entryOf = (id) => queued().find((m) => idsOf(m).includes(id));
@@ -312,14 +312,18 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // choice, sendId}` for that question in the outbox, its note box the note and its pick so far the choice. The question
   // reads its request and sending… at once; once the board has it the prototype's question leaves the sheet, the
   // grill's reads Grilling deeper and the visual's stays open.
-  const REQUEST = { prototype: ['prototype-request', 'Prototype requested.'], grill: ['grill-more', 'Grill requested.'], visual: ['visual-request', 'Visual requested.'], review: ['review-request', 'Review requested.'] };
+  // docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md: its text is its thread line's words, the
+  // board's for the event it sends (BoardUI.requestWords), from the tap.
   function ask(q, flag) {
-    const [kind, said] = REQUEST[flag];
+    const { event, words } = BoardUI.requestBy('flag', flag);
     const key = keyOf(q.topic);
     const d = getDraft(q.id);
     const sendId = newSendId();
+    const note = noteOf(q, d).trim();
+    const choice = choiceOf(q, d);
     const entry = { sendId, id: q.id, topic: q.topic, ...(key ? { key } : {}), ts: new Date().toISOString(),
-      request: { kind, said, data: { ...(key ? { key } : {}), question: q.id, note: noteOf(q, d).trim(), choice: choiceOf(q, d), sendId } } };
+      text: BoardUI.requestWords({ number: numberOf(q), question: q.question, options: q.options, choice, note }),
+      request: { kind: event, said: `${words}.`, data: { ...(key ? { key } : {}), question: q.id, note, choice, sendId } } };
     status('');
     setQueued([...queued(), entry]);
     changed(entry, false);

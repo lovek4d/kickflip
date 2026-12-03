@@ -596,7 +596,8 @@
   // A New entry's footer opens with its time, as a thread message's does (ui-threads.js msgFooter), then the state words.
   const newTime = (iso) => `<span class="new-time">${esc(globalThis.BoardUI.time(iso))}</span>`;
   // docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md: a task the page hasn't sent yet
-  // (app-threads.js unsentAsks) reads sending…, or not sent with Retry and X, as a thread message's footer does, with
+  // (app-threads.js unsentAsks) reads its request's words (e.status) when it has one, then sending…, or not sent with
+  // Retry and X, as a thread message's footer does, with
   // no delete. Its files still uploading or failed (e.uploads, attach.js's list under the box send:<send id>)
   // draw as upload tiles in a [data-uploads] box, whose X attach.js reads
   // (docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md).
@@ -614,7 +615,8 @@
     if (e.unsent) {
       const files = globalThis.BoardUI.sentFiles(e.files, e.uploads);
       const trash = e.withdraw && !deleting ? `<div class="ask-actions">${withdrawButton(e.id)}</div>` : '';
-      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words)}${files}<div class="new-line sub">${newTime(e.sent)} · ${deleting || globalThis.BoardUI.pickUp(e.unsent)}</div></div>`;
+      const status = e.status && `<span class="foot-status">${globalThis.BoardUI.statusMark(e.status)}${esc(e.status)}</span>`;
+      return `<div class="new-entry" data-new="${esc(e.id)}" data-send="${esc(e.id)}">${trash}${newMsg(e.text, words)}${files}<div class="new-line sub">${[newTime(e.sent), status, deleting || globalThis.BoardUI.pickUp(e.unsent)].filter(Boolean).join(' · ')}</div></div>`;
     }
     const done = e.made || e.into;
     const actions = done ? `<button type="button" class="ghost icon new-dismiss" ${readsAt(e)} aria-label="Dismiss" title="Dismiss">${globalThis.BoardUI.DISMISS}</button>`

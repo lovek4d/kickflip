@@ -85,9 +85,9 @@ globalThis.BoardNewTask = (function () {
     async function sendAsk(button, flag = null) {
       $('#askText').blur();
       const slash = BoardUI.slashOf($('#askText').value);
-      // The ask's request is a brief kind (domain.mjs BRIEF_KINDS): a Review is a reviewer.
+      // The ask's request is its brief kind (ui.js REQUESTS): a Review is a reviewer.
       const asked = flag || slash.flag;
-      const request = asked === 'review' ? 'reviewer' : asked;
+      const request = asked && BoardUI.requestBy('flag', asked).brief;
       const text = request ? slash.text : $('#askText').value.trim();
       const quick = !request && button?.dataset.intent === 'quick';
       const attached = BoardAttach.list('ask', B.site.root).length > 0;

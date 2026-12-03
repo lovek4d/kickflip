@@ -2,9 +2,7 @@
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). Needs app-core.js and ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, slashOf, doneButton, doneTone, BUTTON } = BoardUI;
-
-  const REQUEST_EVENT = { prototype: 'prototype-request', grill: 'grill-more', visual: 'visual-request', review: 'review-request' };
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -125,11 +123,13 @@ BoardView.part((B) => {
   const pendingOf = (m) => (m.failed ? 'failed' : state.link === 'offline' ? 'held' : 'sending');
   // The New strip's rows for the keyless taps of the outbox the board d doesn't hold yet (ui-cards.js newEntry); once
   // it holds an ask, matched by its sendId, the board's own row takes its place. A New task whose send hasn't failed
-  // has its Delete (withdraw). A Delete has no row: it marks its ask's (deletingIn).
+  // has its Delete (withdraw). A Delete has no row: it marks its ask's (deletingIn). One sent with a request reads its
+  // words (status), as the card it becomes reads them.
   function unsentAsks(d) {
     const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
     return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn')
       .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? m.text, files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) },
+        ...(m.kind === 'ask' && m.fields?.request ? { status: requestBy('brief', m.fields.request).words } : {}),
         ...(m.kind === 'ask' && !m.failed ? { withdraw: true } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
   }
   // docs/adr/2026-11-18-2330-deleting-a-new-ask-reads-deleting-on-its-own-row.md
@@ -160,14 +160,14 @@ BoardView.part((B) => {
   // whether a session picks the board's line up, so it reads waiting… once the board has it; the board applies a Block,
   // Unblock, Done, Reopen, Bump, Unbump, tag or link pick or ×, bell and bare Implement itself. A Merge's line is the board's on a held card; on a
   // card with a PR its own words stand until a thread load after the answer.
-  const REQUESTED = { 'prototype-request': 'Prototype requested', 'grill-more': 'Grill requested', 'visual-request': 'Visual requested', 'review-request': 'Review requested' };
+  const requested = (m) => requestBy('event', m.kind)?.words;
   const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': () => 'Merge requested',
     'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}` };
   function tapOf(m) {
-    if (m.text || m.files.length || m.uploads) return { status: REQUESTED[m.kind] || (m.intent === 'build' ? 'Implement' : null), waits: true };
-    return { words: REQUESTED[m.kind] || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(REQUESTED[m.kind]) };
+    if (m.text || m.files.length || m.uploads) return { status: requested(m) || (m.intent === 'build' ? 'Implement' : null), waits: true };
+    return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };
   }
   // landed: the board has it and the thread hasn't loaded its own line yet.
   const unsent = (m, landed = false) => {
@@ -209,8 +209,9 @@ BoardView.part((B) => {
   // answer line, in the board's words, its answers' files as tiles from each answer's box, until the board's own line,
   // carrying its sendId, takes its place.
   const answersFor = (key) => store.get(BoardUI.ANSWER_OUTBOX, []).filter((m) => m.key === key);
-  // A question's prototype, grill or visual request in that outbox reads as the card's own request line.
-  const requestLine = (m, state) => unsent({ ...m, kind: m.request.kind, text: m.request.data.note, files: [], fields: {} }, state === 'waiting');
+  // A question's request in that outbox reads as the card's own request line, its words (BoardUI.requestWords) the
+  // board's from the tap, so the board's line takes its place with nothing changing.
+  const requestLine = (m, state) => unsent({ ...m, kind: m.request.kind, files: [], fields: {} }, state === 'waiting');
   const answerUploads = (m) => Object.keys(m.uploads).map((id) => ({ box: BoardUI.answerBox(m.sendId, id), list: BoardAttach.list(BoardUI.answerBox(m.sendId, id), B.site.root) }));
   const answerLine = (m, state = pendingOf(m)) => m.request ? requestLine(m, state) : ({ ts: m.ts, who: 'love', via: 'questions', kind: 'owner-answer', text: m.text, files: m.answers.flatMap((a) => a.files || []), ...(m.uploads ? { uploads: answerUploads(m) } : {}), status: 'answers submitted', sendId: m.sendId, state });
   // After answer m changed in the outbox, its card's thread draws it; sent, the thread loads with the board's line,
@@ -511,7 +512,7 @@ BoardView.part((B) => {
     if (!flag && !text && !attached && intent !== 'build') return;
     const key = f.dataset.reply;
     await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
-      async () => enqueue(key, { ...(flag ? { kind: REQUEST_EVENT[flag] } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+      async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
   }
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('form[data-reply] button[data-proto], form[data-reply] button[data-grill], form[data-reply] button[data-visual], form[data-reply] button[data-review]');

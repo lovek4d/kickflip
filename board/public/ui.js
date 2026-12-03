@@ -121,6 +121,25 @@
     const button = attr && scope?.querySelector(`button[${attr}]`);
     return button && !button.disabled ? button : null;
   };
+  // docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md
+  // The owner's requests, one row each, in the request row's order: flag, the row's and a slash word's name; event, the
+  // event a card's or a question's request sends (domain.mjs REQUEST_COMMANDS); brief, the brief kind a New task sends
+  // it as (domain.mjs BRIEF_KINDS); words, the board's words for it (domain.mjs COMMANDS). The thread's request row, the
+  // questions sheet, the New task box and the outbox's lines all read it.
+  const REQUESTS = [
+    { flag: 'prototype', event: 'prototype-request', brief: 'prototype', words: 'Prototype requested' },
+    { flag: 'grill', event: 'grill-more', brief: 'grill', words: 'Grill requested' },
+    { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Visual requested' },
+    { flag: 'review', event: 'review-request', brief: 'reviewer', words: 'Review requested' },
+  ];
+  // The request whose field (flag, event or brief) is value, or undefined.
+  const requestBy = (field, value) => REQUESTS.find((r) => r[field] === value);
+  // A question's request in the board's words (domain.mjs actionText): "Question N · <question>", then the pick as
+  // "→ <id>. <label>" and the note as "→ <note>", each when there is one.
+  const requestWords = ({ number, question, options = [], choice, note }) => {
+    const picked = options.find((o) => o.id === choice);
+    return [`Question ${number} · ${question}`, picked && `${picked.id}. ${picked.label}`, note].filter(Boolean).join('\n→ ');
+  };
   // The request a row's icon asks for: prototype, grill, visual or review.
   const requestOf = (button) => (button.hasAttribute('data-proto') ? 'prototype' : button.hasAttribute('data-grill') ? 'grill' : button.hasAttribute('data-review') ? 'review' : 'visual');
   // A /prototype, /grill, /visual or /review word in a message, the last one winning, and the message without it: {flag, text}.
@@ -944,6 +963,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, REQUESTS, requestBy, requestWords, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();
