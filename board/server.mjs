@@ -1574,6 +1574,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   let checkingAuto = null;
   let autoAgain = false;
   let heldByPause = false;
+  // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
+  // board's data signals: the minute's check runs it.
+  let launchDue = false;
   // Whether the last check found this board's own pause in force: once it lifts with nothing else pausing, the board wakes
   // its session with usage-resumed {window: 'manual'}, as the hub does every board when a hub-wide pause lifts
   // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md). Setting a pause marks it at once, so a
@@ -1604,7 +1607,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     boardPaused = gate.manual === 'board';
     const resumes = await checkPauses(items, gate, cap);
     const { idle, pullable, retitle, waiting, queue, held: holding, helpers } = pullOf(items, { cap, pulled, hold });
-    heldByPause = (await runs.tick(here, items, runIo, { resumes, helpers })).held;
+    ({ held: heldByPause, refused: launchDue } = await runs.tick(here, items, runIo, { resumes, helpers }));
     const ready = idle && !heldByPause;
     // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: the pull refuses a ready card it can't title its PR by,
     // once, as builder start would, and the refusal stays on the Todo card until it is retitled.
@@ -2124,7 +2127,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // A pause standing, or a usage pause or Pause board or hub starting, runs the pause pass (checkPauses).
     const gate = readUsageGate({ dir: here });
     // So does a hub build slot due to this board (build-turns.mjs turnDue), which no change of its own data signals.
-    if ((heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
+    if (launchDue || (heldByPause && !heldFor(gate, 'claude')) || pausesLive || (!heldByPause && pausesRunning(gate, 'claude'))
       || turnDue({ home, site: here, cap: tasksInProgressCap(gate, readTasksInProgress(home)) })) track(checkAuto());
     else track(triageDue().then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());

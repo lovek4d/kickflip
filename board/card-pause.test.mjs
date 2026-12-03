@@ -101,7 +101,7 @@ test('a card whose pause cause clears resumes: the record drops its pause and th
   building();
   assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-by', 'ENG-1')).code, 0);
   assert.equal((await onOrch('builder', 'progress', 'w/A1', '--phase', 'reading', 'Reading')).code, 0);
-  await store.resumePaused(site('orch'), 'w/A1');
+  await (await store.resumePaused(site('orch'), 'w/A1')).resumed();
   assert.equal(record().pause, undefined);
   assert.equal(texts().at(-1), 'Resumed: nothing blocks it');
   assert.equal(record().done, undefined);

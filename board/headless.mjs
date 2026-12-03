@@ -414,20 +414,31 @@ export const releaseLaunch = (site, key, agent = 'main') => release(claimsDir(si
 // Whether the board launched the card's agent and that launch is under way or its process lives.
 export const launchLives = (site, key, agent = 'main') => claimed(claimsDir(site), claimName(key, agent));
 
-// Launches through launch, with args, only if this process wins the exclusive claim on the card's agent, so two servers
-// or passes deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn.
-// → launch's answer, or null when another process holds the claim; a launch that rejects frees the claim.
-async function launchClaimed(site, key, agent, launch, args, { spawned } = {}) {
+// docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
+// Runs step(claim) only if this process wins the exclusive claim on the card's agent, so a step that takes a launch's
+// cause off the card and then launches with the claim (launchBuilder, resumeBuilder, landByBuilder) changes nothing when
+// the claim is refused. → step's answer, or null when another process holds the claim; a step that launched nothing
+// (null) or throws frees it.
+export async function underClaim(site, key, agent, step) {
   const claim = claimLaunch(claimsDir(site), claimName(key, agent));
   if (!claim) return null;
+  let launched = null;
   try {
-    const launched = await launch({ ...args, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
-    claim.settle(launched.pid);
+    launched = await step(claim);
     return launched;
-  } catch (e) {
-    claim.release();
-    throw e;
+  } finally {
+    if (!launched) claim.release();
   }
+}
+
+// Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
+// deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn.
+// → launch's answer, or null when another process holds the claim.
+async function launchClaimed(site, key, agent, launch, args, { claim, spawned } = {}) {
+  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, launch, args, { claim: won, spawned }));
+  const launched = await launch({ ...args, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
+  claim.settle(launched.pid);
+  return launched;
 }
 
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
@@ -437,11 +448,11 @@ async function launchClaimed(site, key, agent, launch, args, { spawned } = {}) {
 // adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
 // on from a session past the cap (resumeBuilder), adds handoffLines to its brief, read with the branch's commits and diff
-// stat against the base. The session id it names goes on the agent's builder record
-// and, with the log, in a thread line saying so.
+// stat against the base. claim is the launch claim the caller won (underClaim), when it did. The session id it names
+// goes on the agent's builder record and, with the log, in a thread line saying so.
 // → {pid, sessionId, log}, null when another process holds the launch claim on the card's agent (launchClaimed); rejects
 // when the agent can't start.
-export async function launchBuilder(site, { key, kind = 'claude', model, agent = 'main', brief, text, files, asks, task, writes, worktree, target }, { lander = false, handoff, launch = launchAgent } = {}) {
+export async function launchBuilder(site, { key, kind = 'claude', model, agent = 'main', brief, text, files, asks, task, writes, worktree, target }, { lander = false, handoff, claim, launch = launchAgent } = {}) {
   const facts = await briefFacts(site, key);
   const route = boardAt(site)?.route ?? path.basename(site);
   const rules = [...readHubRules(), ...(await readBoardRules(site))].map((r) => r.text);
@@ -462,7 +473,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   // The record names the process and its log from the spawn, before the session id arrives, so a restart in that gap
   // still finds what resume needs (sessionIdOf reads the id from the log).
   let atSpawn = Promise.resolve();
-  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log }, { spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
+  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
   if (!launched) return null;
   await atSpawn;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
@@ -566,20 +577,20 @@ export function handoffLines({ why, commits, stat, last }) {
 // (session.log, the basename recordSession keeps), sends it to a fresh agent: launched with the handoff, why the
 // sentence saying why it carries on, land whether it lands (a lander or rebase run), and a "Fresh builder" thread line.
 // A Codex build, one with no session (a session's own build, which the board never launched), or one the caller says
-// to take fresh (fresh) is launched anew. freshLaunch is a fresh launch's launchBuilder options. launch starts the agent
-// either way, as launchBuilder's does.
+// to take fresh (fresh) is launched anew. freshLaunch is a fresh launch's launchBuilder options. claim and launch are
+// launchBuilder's, either way.
 // → {pid, sessionId, log, resumed}, resumed whether the session continued.
-export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, launch = launchAgent }) {
-  if (kind !== 'claude' || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, launch }), false);
+export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent }) {
+  if (kind !== 'claude' || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
   const choice = resumeChoice(state, { land, model });
   if (!choice.resume) {
-    const launched = await launchBuilder(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, launch });
+    const launched = await launchBuilder(site, { key, kind, model: choice.model }, { ...freshLaunch, handoff: { why, last: state.last }, claim, launch });
     if (launched) await appendStatus(site, key, 'fresh-builder', { cap: CONTEXT_CAP / 1000 });
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, 'main', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, log: logFile(key.split('/')[1], 'builder') });
+  const launched = await launchClaimed(site, key, 'main', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, log: logFile(key.split('/')[1], 'builder') }, { claim });
   if (!launched) return null;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, 'main', path.basename(launched.log));
   return { ...launched, resumed: true };
@@ -589,8 +600,8 @@ const withResumed = (launched, resumed) => launched && { ...launched, resumed };
 // Lands a card through its own builder: its newest session, resumed with the lander's brief (landerBrief, why saying what
 // the land hit), or with the rebase run's when the card has one open. A session recorded in another worktree than the
 // one the run works in isn't resumed. A resume whose launch fails, like a card with nothing to resume, gets today's
-// fresh lander (or rebase run). launch starts the agent, as resumeBuilder's does. → resumeBuilder's.
-export async function landByBuilder(site, { key, kind = 'claude', model }, { why, fresh = false, launch = launchAgent } = {}) {
+// fresh lander (or rebase run). claim and launch are resumeBuilder's. → resumeBuilder's.
+export async function landByBuilder(site, { key, kind = 'claude', model }, { why, fresh = false, claim, launch = launchAgent } = {}) {
   const found = await recordedSession(site, key);
   const facts = await briefFacts(site, key);
   const rebase = facts.rebasePR !== null;
@@ -601,10 +612,10 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
   const freshLaunch = { lander: !rebase };
   let launched;
   try {
-    launched = await resumeBuilder(site, { key, kind, model, session, brief, why: why && `The land hit this: ${why}.`, land: true, fresh, freshLaunch, launch });
+    launched = await resumeBuilder(site, { key, kind, model, session, brief, why: why && `The land hit this: ${why}.`, land: true, fresh, freshLaunch, claim, launch });
   } catch (e) {
     if (!session) throw e;
-    launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, launch });
+    launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, claim, launch });
   }
   if (launched?.resumed) await appendBuilderResumed(site, key);
   return launched;

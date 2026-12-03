@@ -500,7 +500,15 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   } }));
   const { runs, launch, gone } = launcher(t);
   const read = (file) => JSON.parse(fs.readFileSync(path.join(data, file), 'utf8'));
+  // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md: R2's last run still lives.
+  const claim = path.join(data, 'launches', encodeURIComponent('t/R2~main'));
+  fs.mkdirSync(path.dirname(claim));
+  fs.writeFileSync(claim, JSON.stringify({ owner: process.pid, pid: process.pid }));
   const board = await startBoard(t, { site, launch });
+  await board.settled();
+  assert.deepEqual([runs.length, fs.existsSync(path.join(data, 'agents', 'R2.json')), read('rebases.json')['t/R2']], [1, false, undefined], 'a refused start leaves its conflict due');
+  fs.rmSync(claim);
+  board.minute();
   await board.settled();
   assert.equal(runs.length, 2, 'both rebase runs launch');
   const byCard = Object.fromEntries(runs.map((r) => [/builder start t\/(R\d)/.exec(r.prompt)[1], r]));

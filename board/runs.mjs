@@ -16,17 +16,19 @@
 //   cut-off one.
 //
 // io is the server's: {launch, log(entry) the audit log, stale() drops its cached board, event(kind, data) appends an
-// event, home}. A pass returns {held}: whether a launch it would make found the board's launches held (heldFor), so the
-// minute check brings in the next pass once the hold lifts.
+// event, home}. A pass returns {held, refused}: whether a launch it would make found the board's launches held (heldFor),
+// so the minute check brings in the next pass once the hold lifts, and whether one was refused its claim or failed and
+// is still due, so the minute check brings in the next pass.
 //
 // The run-state files, in data/:
 // - headless-builders.json {<key>: {kind, model, pid, log, relaunched, handedBack?}}: each headless builder launched, pid
-//   null while a hold keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
+//   null while a hold or a refused claim keeps its launch (docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md).
 // - landers.json {<key>: {verified, pid, log, relaunched, handedBack?, limited?}}: the lander of each verification
 //   (docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md).
 // - rebases.json {<key>: {conflict, pid, log?, relaunched?, handedBack?, limited?}}: the rebase run of each conflict
 //   (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md).
-// - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold or the usage limit keeps waiting.
+// - queued-planners.json {<key>#<kind>: {kind, kept?, until?}}: the planners a hold, the usage limit or a refused claim
+//   keeps waiting.
 // - launches/<key>~<agent>: the exclusive claim each launch takes before it spawns, holding the agent's pid, so two
 //   servers launch a run once (docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md).
 // A run's record, agents/<id>.json on its card (a builder, planner, visual agent, reviewer, helper, lander or rebase
@@ -39,7 +41,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -103,6 +105,7 @@ export async function readLanders(site) {
 export const queuedPlanners = (site) => readJSON(fileOf(site, QUEUED), {});
 
 const queuePlanner = (site, key, kind, entry) => editJSON(fileOf(site, QUEUED), (queued) => { queued[queuedPlannerKey(key, kind)] = { kind, ...entry }; });
+const dropQueued = (site, queuedKey) => editJSON(fileOf(site, QUEUED), (queued) => { delete queued[queuedKey]; });
 
 // docs/adr/2026-11-05-0410-a-card-status-word-comes-from-a-signal-the-board-checks.md
 // {<key>: whether its headless process lives}: a card's tracked builder, else its lander (domain.mjs builderOf). A gone
@@ -141,11 +144,11 @@ export async function liveLogs(site) {
 // What a start came to, for the audit log: started, bumped behind its blockers, or refused.
 export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : 'started');
 
-// A launch whose claim another process holds is tracked when that process is the record's own earlier spawn (a restart
-// cut the first launch off after it spawned): its pid and log come from the record.
-async function trackSpawned(site, key, entry) {
+// The record's own earlier spawn while it lives, {pid, log}, as which a launch refused its claim is tracked (a restart cut
+// the first launch off after it spawned), or null.
+async function liveSpawn(site, key) {
   const { session } = (await readJSON(await builderFile(site, key), null)) ?? {};
-  if (session?.pid && pidAlive(session.pid)) await trackLaunch(site, key, { ...entry, pid: session.pid, log: path.join(os.homedir(), '.claude', 'kickflip', 'logs', session.log ?? '') });
+  return session?.pid && pidAlive(session.pid) ? { pid: session.pid, log: path.join(os.homedir(), '.claude', 'kickflip', 'logs', session.log ?? '') } : null;
 }
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
@@ -153,7 +156,8 @@ async function trackSpawned(site, key, entry) {
 // launch that fails puts the card back in Todo with the reason (abandonLaunch). A pause on its kind or a busy
 // host that began after the pull or the tap holds the launch, tracked with pid null; revive launches it once the hold
 // lifts. A busy Mac says so on the card (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md), and holds no bumped
-// card's launch (heldOn).
+// card's launch (heldOn). A launch refused its claim, as the card's last run still exits, is tracked with pid null the
+// same way, for revive to launch once the claim is free.
 async function handOff(site, started, io) {
   io.stale();
   if (!started || started.bumped) return;
@@ -166,7 +170,9 @@ async function handOff(site, started, io) {
       await trackLaunch(site, started.key, { ...entry, pid: null });
     } else {
       const launched = await launchBuilder(site, started, { launch: io.launch });
-      if (launched) await trackLaunch(site, started.key, { ...entry, pid: launched.pid, log: launched.log });
+      if (!launched) io.log({ call: 'launch', key: started.key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs: { kind: started.kind, model: started.model ?? null } });
+      const { pid, log } = launched ?? await liveSpawn(site, started.key) ?? { pid: null };
+      await trackLaunch(site, started.key, { ...entry, pid, log });
     }
   } catch (e) {
     await abandonLaunch(site, started.key, `the launch failed: ${e.message}`);
@@ -179,7 +185,9 @@ async function handOff(site, started, io) {
 // are held waits in queued-planners.json, with a thread line saying so, and launches when the hold lifts
 // (launchQueuedPlanners); another of the same kind on the card replaces it. A busy host holds no bumped card's (heldOn).
 // (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
-async function launchPlanner(site, key, kind, kept, io, pass) {
+// It opens under its launch claim, where its queue entry (queuedKey, when it has one) drops too. Refused, its written
+// brief or queue entry stays due, and a kept brief with neither is queued.
+async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) {
   const gate = readUsageGate({ dir: site });
   if (await heldOn(gate, site, key, 'claude')) {
     pass.held = true;
@@ -188,16 +196,26 @@ async function launchPlanner(site, key, kind, kept, io, pass) {
     await appendStatus(site, key, gate.machine.state === 'busy' ? 'host-busy' : 'planner-held', { kind });
     return;
   }
+  let won = false;
   try {
-    const started = await startPlanner(site, key, kind, kept);
-    if (!started) return;
-    try { await launchBuilder(site, started, { launch: io.launch }); } catch (e) {
-      await abandonPlanner(site, key, ['planner-failed', { kind, error: e.message }]);
-    }
+    await underClaim(site, key, 'main', async (claim) => {
+      won = true;
+      if (queuedKey) await dropQueued(site, queuedKey);
+      const started = await startPlanner(site, key, kind, kept);
+      if (!started) return null;
+      try { return await launchBuilder(site, started, { claim, launch: io.launch }); } catch (e) {
+        await abandonPlanner(site, key, ['planner-failed', { kind, error: e.message }]);
+        return null;
+      }
+    });
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
     await appendStatus(site, key, 'planner-failed', { kind, error: e.message });
   }
+  if (won) return;
+  pass.refused = true;
+  io.log({ call: 'planner', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs: { kind } });
+  if (kept && !queuedKey) await queuePlanner(site, key, kind, { kept });
 }
 
 // A visual agent or reviewer, headless in the board's repo beside whatever else runs on the card
@@ -244,7 +262,7 @@ async function launchHelper(site, key, name, io) {
 // → {held, started?}
 export async function start(site, key, kind, io) {
   io = ioOf(io);
-  const pass = { held: false };
+  const pass = { held: false, refused: false };
   if (kind === 'build') {
     const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull });
     await handOff(site, started, io);
@@ -392,10 +410,11 @@ async function launchQueuedPlanners(site, items, io, pass) {
   for (const { queuedKey, key, kind, kept, until } of byBump(queued, (q) => bump(q.key))) {
     if (heldNow(site, pass, 'claude', Boolean(bump(key)))) return;
     if (until && Date.parse(until) > Date.now()) continue;
-    await editJSON(fileOf(site, QUEUED), (queued) => { delete queued[queuedKey]; });
-    io.log({ call: 'planner-queued', key, result: 'launching', reason: 'The hold it waited on has lifted.', inputs: { kind } });
-    if (beside({ kind })) await restoreBrief(site, key, kept);
-    else await launchPlanner(site, key, kind, kept, io, pass);
+    io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
+    if (beside({ kind })) {
+      await dropQueued(site, queuedKey);
+      await restoreBrief(site, key, kept);
+    } else await launchPlanner(site, key, kind, kept, io, pass, queuedKey);
     io.stale();
   }
 }
@@ -474,7 +493,7 @@ async function launchLanders(site, items, stopped, io, pass) {
     const entry = { call: 'lander', key: c.key, reason: step.relaunched ? 'Its lander exited without landing, the first time.' : 'Its build was verified and waits to land.', inputs };
     try {
       const launched = await landByBuilder(site, c, { fresh: step.fresh, launch: io.launch });
-      if (!launched) { io.log({ ...entry, result: 'claimed elsewhere' }); continue; }
+      if (!launched) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); continue; }
       kept[c.key] = { verified: c.verified, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
       io.log({ ...entry, result: launched.resumed ? 'resumed its builder' : 'launched' });
       await trackLaunch(site, c.key, null);
@@ -491,7 +510,8 @@ async function launchLanders(site, items, stopped, io, pass) {
 // The conflict (the PR's head @ the base) each rebase run was started for (rebases.json), so each conflict gets one
 // run, and its process. Each card whose open PR conflicts (domain.mjs rebasesDue) gets a headless rebase run in its
 // worktree, or one made from the PR's branch (startRebase). A start or launch that fails leaves a thread line
-// and keeps its conflict, so it isn't retried until the PR's head or base moves. A run takes no implementer slot
+// and keeps its conflict, so it isn't retried until the PR's head or base moves; one refused its launch claim starts
+// nothing and stays due. A run takes no implementer slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a run whose process has gone with its
 // record still open takes landStep's step for its conflict, as a lander does for its verification: relaunched once as
@@ -522,7 +542,7 @@ async function launchRebases(site, items, stopped, io, pass) {
     } else {
       try {
         const launched = await landByBuilder(site, { key, kind: open.kind ?? 'claude', model: open.model }, { fresh: step.fresh, launch: io.launch });
-        if (!launched) { io.log({ call: 'rebase-run', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs }); continue; }
+        if (!launched) { pass.refused = true; io.log({ call: 'rebase-run', key, result: 'claimed elsewhere', reason: 'Another process holds its launch claim.', inputs }); continue; }
         sent[key] = { conflict: run.conflict, pid: launched.pid, log: launched.log, relaunched: step.relaunched };
         io.log({ call: 'rebase-run', key, result: 'relaunched', reason: 'Its rebase run exited with its record open, the first time.', inputs });
       } catch (e) {
@@ -543,28 +563,38 @@ async function launchRebases(site, items, stopped, io, pass) {
       if (heldNow(site, pass, 'claude', Boolean(bump(d.key)))) break;
       const id = d.key.split('/')[1];
       const entry = { call: 'rebase-run', key: d.key, reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: sent[d.key] ?? null } };
-      sent[d.key] = { conflict: d.conflict, pid: null };
-      let started;
-      try {
-        started = await startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch));
-      } catch (e) {
-        if (!(e instanceof BoardError)) throw e;
-        io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-        await appendStatus(site, d.key, 'rebase-failed', { pr: d.pr, error: e.message });
-        continue;
-      } finally { io.stale(); }
-      try {
-        const launched = await landByBuilder(site, started, { launch: io.launch });
-        if (launched) sent[d.key] = { ...sent[d.key], pid: launched.pid, log: launched.log };
-        io.log({ ...entry, result: launched ? 'launched' : 'claimed elsewhere' });
-      } catch (e) {
-        io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-        await appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message });
-      }
+      let won = false;
+      await underClaim(site, d.key, 'main', async (claim) => {
+        won = true;
+        sent[d.key] = { conflict: d.conflict, pid: null };
+        let started;
+        try {
+          started = await startRebase(site, d.key, { pr: d.pr, conflict: d.conflict, base: d.base }, () => prWorktree(site, id, d.branch));
+        } catch (e) {
+          if (!(e instanceof BoardError)) throw e;
+          io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
+          await appendStatus(site, d.key, 'rebase-failed', { pr: d.pr, error: e.message });
+          return null;
+        } finally { io.stale(); }
+        try {
+          const launched = await landByBuilder(site, started, { claim, launch: io.launch });
+          sent[d.key] = { ...sent[d.key], pid: launched.pid, log: launched.log };
+          io.log({ ...entry, result: 'launched' });
+          return launched;
+        } catch (e) {
+          io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
+          await appendStatus(site, d.key, 'rebase-launch-failed', { error: e.message });
+          return null;
+        }
+      });
+      if (won) continue;
+      pass.refused = true;
+      io.log({ ...entry, result: 'claimed elsewhere' });
     }
   } finally {
-    // Written even when a start throws, so a run already launched in this pass isn't started again.
-    await writeJSON(file, sent);
+    // Written when it changed, even when a start throws, so a run already launched in this pass isn't started again. A
+    // pass whose every start was refused its claim changes nothing, and a write would bring in the next tick at once.
+    if (JSON.stringify(sent) !== was) await writeJSON(file, sent);
   }
 }
 
@@ -605,55 +635,84 @@ async function launchFixes(site, items, io, pass) {
   }
 }
 
+// docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
+// Resumes the card's build in its own session (headless.mjs resumeBuilder), tracked as a fresh launch, for a cause on its
+// record: take takes the cause off under the launch claim (takeRerun, resumePaused), answering {undo, resumed, …} or null
+// when it is gone. brief(facts, taken) and why(taken) are resumeBuilder's. A refused claim changes nothing. A launch that
+// throws puts the cause back (undo), the thread saying so the first time, and is tried again RETRY_MS later, since the
+// write back itself brings in the next tick. resumed() writes the thread's line once the launch is up.
+const RETRY_MS = 60_000;
+const failedAt = new Map();
+async function resumeFor(site, key, io, pass, { entry, take, record, kind, brief, why }) {
+  const failure = `${site} ${key}`;
+  if (Date.now() - failedAt.get(failure) < RETRY_MS) { pass.refused = true; return; }
+  let won = false;
+  let taken = null;
+  try {
+    const launched = await underClaim(site, key, 'main', async (claim) => {
+      won = true;
+      taken = await take();
+      if (!taken) return null;
+      io.stale();
+      try {
+        return await resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch });
+      } catch (e) {
+        await taken.undo();
+        throw e;
+      }
+    });
+    if (!won) { pass.refused = true; io.log({ ...entry, result: 'claimed elsewhere' }); return; }
+    if (!taken) return;
+    failedAt.delete(failure);
+    await trackLaunch(site, key, { kind, model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
+    await taken.resumed();
+    io.stale();
+    io.log({ ...entry, result: launched.resumed ? 'resumed' : 'fresh builder' });
+  } catch (e) {
+    const first = !failedAt.has(failure);
+    failedAt.set(failure, Date.now());
+    pass.refused = true;
+    io.stale();
+    io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
+    if (first) await appendStatus(site, key, 'resume-failed', { error: e.message });
+  }
+}
+
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// A paused build nothing pauses any more resumes: its pause comes off with a "Resumed: …" line
-// (resumePaused), and a build the board launched resumes in its own session (headless.mjs resumeBuilder), tracked as a
-// fresh launch. A session's own builder is the orchestrator's to resume: builder-resume wakes it.
-async function resumeBuild(site, key, io) {
+// A paused build nothing pauses any more resumes, its pause taken off (resumePaused), when the board launched it
+// (resumeFor). A session's own builder is the orchestrator's to resume: its pause comes off and builder-resume wakes it.
+async function resumeBuild(site, key, io, pass) {
   // A builder whose hard stop got no answer from ps may still run: the pause stays until its process is gone.
   if (hasBuilder((await openRuns(site, key)).filter((r) => r.pid))) return;
-  const resumed = await resumePaused(site, key);
-  if (!resumed) return;
-  const { pause, record } = resumed;
+  const open = await openBuild(site, key);
+  const pause = open?.record.pause;
+  if (!pause?.paused) return;
+  const { record } = open;
   const cleared = PAUSE_CLEARS[pause.cause][1];
-  io.stale();
   const entry = { call: 'resume', key, reason: `Nothing pauses it any more: ${cleared}.`, inputs: { pause } };
+  const take = () => resumePaused(site, key);
   if (!record.session?.pid) {
+    const taken = await take();
+    if (!taken) return;
+    await taken.resumed();
+    io.stale();
     io.log({ ...entry, result: 'woke the orchestrator' });
     return io.event('builder-resume', { key, cleared });
   }
-  const kind = providerOf(record.kind) ?? 'claude';
-  try {
-    const why = `The board paused this build, and the pause has cleared: ${cleared}.`;
-    const launched = await resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => resumeBrief({ ...facts, cleared }), why, launch: io.launch });
-    if (!launched) return io.log({ ...entry, result: 'claimed elsewhere' });
-    await trackLaunch(site, key, { kind, model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
-    io.log({ ...entry, result: launched.resumed ? 'resumed' : 'fresh builder' });
-  } catch (e) {
-    io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-    await appendStatus(site, key, 'resume-failed', { error: e.message });
-  }
+  await resumeFor(site, key, io, pass, { entry, take, record, kind: providerOf(record.kind) ?? 'claude',
+    brief: (facts) => resumeBrief({ ...facts, cleared }), why: () => `The board paused this build, and the pause has cleared: ${cleared}.` });
 }
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // A handed-back build the orchestrator's builder resume marked rerun opens again (takeRerun) and its
-// builder's own session resumes with the news since its hand-back (headless.mjs resumeBuilder), tracked as a fresh
-// launch, as a cleared pause's resume is.
-async function rerunBuild(site, key, io) {
-  const taken = await takeRerun(site, key);
-  if (!taken) return;
-  const { record, news } = taken;
-  io.stale();
-  const entry = { call: 'rerun', key, reason: "The orchestrator's builder resume on its handed-back build.", inputs: { news } };
-  try {
-    const launched = await resumeBuilder(site, { key, kind: 'claude', model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => rerunBrief({ ...facts, news }), why: news.join(' '), launch: io.launch });
-    if (!launched) return io.log({ ...entry, result: 'claimed elsewhere' });
-    await trackLaunch(site, key, { kind: 'claude', model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
-    io.log({ ...entry, result: launched.resumed ? 'resumed' : 'fresh builder' });
-  } catch (e) {
-    io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
-    await appendStatus(site, key, 'resume-failed', { error: e.message });
-  }
+// builder's own session resumes with the news since its hand-back (resumeFor).
+async function rerunBuild(site, key, io, pass) {
+  const build = await newsBuild(site, key);
+  if (!build?.record.rerun) return;
+  const { record } = build;
+  const entry = { call: 'rerun', key, reason: "The orchestrator's builder resume on its handed-back build.", inputs: { news: newsLines(key, record.news ?? []) } };
+  await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), record, kind: 'claude',
+    brief: (facts, { news }) => rerunBrief({ ...facts, news }), why: ({ news }) => news.join(' ') });
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
@@ -662,10 +721,10 @@ async function rerunBuild(site, key, io) {
 // builds domain.mjs pauseWork lets resume), the reruns the orchestrator asked for, and due's helpers (domain.mjs
 // pullOf's). Each pass takes its bumped cards' launches first and stops at the first launch a hold keeps, marking the
 // pass held so the minute check runs the passes again once it lifts; a hold that keeps bumped cards' launches too (a
-// pause, not a busy host) ends the tick. → {held}
+// pause, not a busy host) ends the tick. → {held, refused}
 export async function tick(site, built, io, { resumes = [], helpers = [] } = {}) {
   io = ioOf(io);
-  const pass = { held: false };
+  const pass = { held: false, refused: false };
   const stopped = stoppedKeys(built);
   const bump = bumpIn(built);
   const held = (key) => heldNow(site, pass, 'claude', Boolean(bump(key)));
@@ -677,8 +736,8 @@ export async function tick(site, built, io, { resumes = [], helpers = [] } = {})
     () => launchRebases(site, built, stopped, io, pass),
     () => launchFixes(site, built, io, pass),
     // pauseWork orders the resumes.
-    async () => { for (const key of resumes) { if (held(key)) return; await resumeBuild(site, key, io); } },
-    async () => { for (const key of byBump(reruns, bump)) { if (held(key)) return; await rerunBuild(site, key, io); } },
+    async () => { for (const key of resumes) { if (held(key)) return; await resumeBuild(site, key, io, pass); } },
+    async () => { for (const key of byBump(reruns, bump)) { if (held(key)) return; await rerunBuild(site, key, io, pass); } },
     async () => {
       for (const { key, name } of byBump(helpers, (h) => bump(h.key))) {
         if (held(key)) return;
@@ -711,8 +770,9 @@ export async function unstarted(site, key) {
 // whose build reads paused) waits as it is, since the board resumes it
 // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). One whose process exited on
 // the usage limit (limitedUntil(entry), its reset, else null) doesn't spend its relaunch: atLimit(card, until) pauses it,
-// pid null. launch({key, kind, model}) → {pid, log}. The bumped cards' builds (bumpOf(key), the card's bump or null)
-// go first, the earliest bump first, and held(kind, bumped) reads whether a hold keeps a bumped card's
+// pid null. launch({key, kind, model}) → {pid, log}, or null when refused its claim, which leaves the entry as it is.
+// The bumped cards' builds (bumpOf(key), the card's bump or null) go first, the earliest bump first, and
+// held(kind, bumped) reads whether a hold keeps a bumped card's
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
 // → the tracked map as it now stands.
 export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, bumpOf = () => null }) {
@@ -727,7 +787,8 @@ export async function reviveBuilders(tracked, open, { launch, handBack, alive: l
     if (held(entry.kind ?? 'claude', Boolean(bumpOf(key)))) { next[key] = entry; continue; }
     if (entry.pid !== null && entry.relaunched) { await handBack(card); next[key] = { ...entry, handedBack: true }; continue; }
     const { key: _, ...kept } = card;
-    next[key] = { ...kept, ...(await launch(card)), relaunched: entry.pid !== null || Boolean(entry.relaunched) };
+    const launched = await launch(card);
+    next[key] = launched ? { ...kept, ...launched, relaunched: entry.pid !== null || Boolean(entry.relaunched) } : entry;
   }
   // In tracked's own order, so the launch order alone is no change to write.
   return Object.fromEntries(Object.keys(tracked).filter((key) => Object.hasOwn(next, key)).map((key) => [key, next[key]]));
@@ -755,11 +816,11 @@ async function reviveHeadless(site, built, io) {
     const relaunch = async (card) => {
       const was = tracked[card.key];
       const entry = { call: 'relaunch', key: card.key, inputs: was,
-        reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted.' : 'Its builder exited with its record open, for the first time.' };
+        reason: was.pid === null ? 'Its launch was held by a pause or a busy host, which has lifted, or refused its claim.' : 'Its builder exited with its record open, for the first time.' };
       try {
         const launched = await launchBuilder(site, card, { launch: io.launch });
         io.log({ ...entry, result: launched ? (was.pid === null ? 'launched' : 'relaunched') : 'claimed elsewhere' });
-        return launched ? { pid: launched.pid, log: launched.log } : { pid: was.pid, log: was.log };
+        return launched ? { pid: launched.pid, log: launched.log } : await liveSpawn(site, card.key);
       } catch (e) {
         io.log({ ...entry, result: 'failed', reason: `${entry.reason} The launch failed: ${e.message}` });
         await appendStatus(site, card.key, 'relaunch-failed', { error: e.message });
@@ -1355,9 +1416,10 @@ export async function builderResume(site, key, said, quote) {
   return { running: false };
 }
 
-// The board server's take of a handed-back build marked rerun: the record opens again, its hand-back, rerun mark and
-// news off it (its label back to Builder when a lander's), the card's Next cleared, and a "Resumed: <text>" line. → {record: the record it now is, news: the news's
-// lines for the resume's brief}, or null when no build is marked
+// The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
+// again, its hand-back, rerun mark and news off it (its label back to Builder when a lander's). → {news: the news's lines
+// for the resume's brief, undo(): puts them back, resumed(): once the resume is up, clears the card's Next and writes
+// "Resumed: <text>"}, or null when no build is marked
 export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
@@ -1365,21 +1427,35 @@ export async function takeRerun(site, key) {
   // A failed lander's record resumes as the build it was handed back to, not as a landing a land pass would end.
   const rest = open.label === LANDER ? { ...open, label: 'Builder' } : open;
   await writeJSON(file, rest);
-  await clearNext(site, key);
-  await appendStatus(site, key, 'builder-rerun', { text: rerun.text });
-  return { record: rest, news: newsLines(key, news) };
+  return {
+    news: newsLines(key, news),
+    undo: async () => {
+      const now = await openBuild(site, key);
+      if (now) await writeJSON(file, { ...now.record, done, handed_back, rerun, label: open.label, news: [...news, ...(now.record.news ?? [])] });
+    },
+    resumed: async () => {
+      await clearNext(site, key);
+      await appendStatus(site, key, 'builder-rerun', { text: rerun.text });
+    },
+  };
 }
 
-// The card's paused build resumes: its pause comes off its record, and the thread says why. → {pause: the pause it had,
-// record: the record it now is}, or null when it isn't paused
+// The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
+// its record. → {undo(): puts the pause back, resumed(): once the resume is up, the thread says why}, or null when it
+// isn't paused
 export async function resumePaused(site, key) {
   const open = await openBuild(site, key);
   const pause = open?.record.pause;
   if (!pause?.paused) return null;
   const { pause: _, ...rest } = open.record;
   await writeJSON(open.file, rest);
-  await appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] });
-  return { pause, record: rest };
+  return {
+    undo: async () => {
+      const now = await openBuild(site, key);
+      if (now) await writeJSON(now.file, { ...now.record, pause });
+    },
+    resumed: () => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }),
+  };
 }
 
 // A pause whose cause cleared before its builder stopped comes off its record with no line: the build never stopped.

@@ -9,7 +9,7 @@ import * as runs from './runs.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
-import { threadFile } from './store.mjs';
+import { builderResume, handBackCalls, recordCall, threadFile, writeBrief } from './store.mjs';
 
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
 // A run's lifecycle through runs.mjs alone, with a fake launcher and no board server.
@@ -20,20 +20,20 @@ function emptyHome() {
   return home;
 }
 
-// The agents launched through launch, in order in runs, each {kind, model, cwd, prompt, pid, sessionId}. Each agent's
+// The agents launched through launch, in order in runs, each {kind, model, cwd, prompt, resume, pid, sessionId}. Each agent's
 // process is a node, leading its own process group, that idles until gone(pid) ends it or the test ends; its log opens
 // with the init event that names its session, as Claude's does.
 function launcher(t) {
   const launched = [];
   const children = new Map();
-  async function launch({ kind, model, cwd, prompt, log }) {
+  async function launch({ kind, model, cwd, prompt, resume, log }) {
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], { detached: true, stdio: 'ignore' });
     children.set(child.pid, child);
     await once(child, 'spawn');
     const sessionId = `sess-${launched.length + 1}`;
     fs.mkdirSync(path.dirname(log), { recursive: true });
     fs.appendFileSync(log, JSON.stringify({ type: 'system', subtype: 'init', session_id: sessionId }) + '\n');
-    launched.push({ kind, model, cwd, prompt, pid: child.pid, sessionId });
+    launched.push({ kind, model, cwd, prompt, resume, pid: child.pid, sessionId });
     return { pid: child.pid, sessionId, log };
   }
   async function gone(pid) {
@@ -75,7 +75,7 @@ function board(items) {
 
 const readJSON = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const built = (site) => async () => buildBoard(await readSnapshot(site, await outsideData(site), { items: true })).items;
-const lines = (site, key) => fs.readFileSync(threadFile(site, key), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const lines = (site, key) => (fs.existsSync(threadFile(site, key)) ? fs.readFileSync(threadFile(site, key), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 
 test("a build's run starts, reads alive, is relaunched once when its process dies, and is handed back the second time", async (t) => {
   const { site, data } = board([{ id: 'B1', title: 'fix(board): one', lane: 'progress' }]);
@@ -142,7 +142,7 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   const landers = () => readJSON(path.join(data, 'landers.json'))['t/H1'];
   const tick = async () => runs.tick(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
 
-  assert.deepEqual(await tick(), { held: false });
+  assert.deepEqual(await tick(), { held: false, refused: false });
   assert.equal(launched.length, 1, 'the verified card gets its lander');
   assert.deepEqual([landers().pid, landers().relaunched], [launched[0].pid, 0]);
   assert.equal((await runs.alive(site))['t/H1'], true);
@@ -256,4 +256,161 @@ test('a launch cut off before its session id arrives leaves the process and log 
   fs.writeFileSync(file, JSON.stringify({ ...record, done: '2026-11-17T10:00:00.000Z', handed_back: '2026-11-17T10:00:00.000Z' }));
   assert.deepEqual(await runs.builderResume(site, 't/S1', 'Change it'), { running: false });
   assert.equal((await runs.recordedSession(site, 't/S1')).id, 'sess-cut');
+});
+
+// docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
+// Card R1's build, started, its process still running. tick(due, io) is one tick over the built board.
+async function runningBuild(t) {
+  const b = board([{ id: 'R1', title: 'fix(board): resume', lane: 'progress', size: 'large' }]);
+  const agents = launcher(t);
+  const logged = [];
+  const io = { launch: agents.launch, log: (entry) => logged.push(entry) };
+  await runs.start(b.site, 't/R1', 'build', io);
+  const file = path.join(b.data, 'agents', 'R1.json');
+  return { ...b, ...agents, logged, io, file, pid: agents.launched[0].pid, record: () => readJSON(file), item: () => readJSON(path.join(b.data, 'items.json')).items[0],
+    resumedLines: () => lines(b.site, 't/R1').filter((m) => ['builder-rerun', 'resumed'].includes(m.line)).map((m) => m.text),
+    failedLines: () => lines(b.site, 't/R1').filter((m) => m.line === 'resume-failed').length,
+    tick: async (due, by = io) => runs.tick(b.site, await built(b.site)(), by, due) };
+}
+
+// The same build handed back with a call, the orchestrator's builder resume on it.
+async function handedBackBuild(t) {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', {});
+  await handBackCalls(b.site, 't/R1', {});
+  await builderResume(b.site, 't/R1', 'Make it a button');
+  return b;
+}
+
+// Holds the main claim of the card key in data as a live process's, and frees it.
+function heldClaim(data, key) {
+  const claim = path.join(data, 'launches', encodeURIComponent(`${key}~main`));
+  return {
+    hold: () => { fs.mkdirSync(path.dirname(claim), { recursive: true }); fs.writeFileSync(claim, JSON.stringify({ owner: process.pid, pid: process.pid })); },
+    free: () => fs.rmSync(claim),
+  };
+}
+
+test('a builder resume whose last run still lives keeps its mark, news and hand-back and writes no line, and resumes with its text once that run is gone', async (t) => {
+  const b = await handedBackBuild(t);
+  const before = b.record();
+  assert.deepEqual(await b.tick(), { held: false, refused: true });
+  assert.equal(b.launched.length, 1, 'the claim is held');
+  assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'claimed elsewhere');
+  assert.deepEqual(b.record(), before);
+  assert.ok(before.done && before.handed_back && before.rerun && before.news.length === 1);
+  assert.equal(b.item().next, "Verify the builder's judgment calls");
+  assert.deepEqual(b.resumedLines(), []);
+
+  await b.gone(b.pid);
+  assert.deepEqual(await b.tick(), { held: false, refused: false });
+  assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
+  assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
+  const { done, handed_back, rerun, news, session } = b.record();
+  assert.deepEqual([done, handed_back, rerun, news, session.pid], [undefined, undefined, undefined, undefined, b.launched[1].pid]);
+  assert.equal(b.item().next, undefined);
+  assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
+  assert.equal(readJSON(path.join(b.data, 'headless-builders.json'))['t/R1'].pid, b.launched[1].pid);
+});
+
+test('a builder resume whose spawn throws puts its mark, news and hand-back back, says so once, and tries again a minute later', async (t) => {
+  const b = await handedBackBuild(t);
+  await b.gone(b.pid);
+  const before = b.record();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  let tried = 0;
+  const failing = { ...b.io, launch: async () => { tried += 1; throw new Error('spawn claude ENOENT'); } };
+  assert.equal((await b.tick({}, failing)).refused, true);
+  assert.deepEqual(b.record(), before);
+  assert.equal(b.item().next, "Verify the builder's judgment calls");
+  assert.deepEqual([b.resumedLines(), b.failedLines()], [[], 1]);
+
+  assert.equal((await b.tick({}, failing)).refused, true);
+  assert.equal(tried, 1, "the tick the failed launch's own writes bring in leaves it");
+  t.mock.timers.tick(60_000);
+  await b.tick({}, failing);
+  assert.deepEqual([tried, b.failedLines()], [2, 1]);
+  t.mock.timers.tick(60_000);
+  await b.tick();
+  assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
+  assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
+});
+
+const PAUSE = { cause: 'blocked', words: 'blocked by ENG-1', at: '2026-12-02T10:00:00.000Z', paused: '2026-12-02T10:01:00.000Z' };
+const pauseIt = (b) => fs.writeFileSync(b.file, JSON.stringify({ ...b.record(), pause: PAUSE }));
+
+test('a cleared pause whose claim is held keeps its pause and writes no line, and resumes once the claim is free', async (t) => {
+  const b = await runningBuild(t);
+  pauseIt(b);
+  await b.gone(b.pid);
+  const claim = heldClaim(b.data, 't/R1');
+  claim.hold();
+  assert.equal((await b.tick({ resumes: ['t/R1'] })).refused, true);
+  assert.deepEqual([b.record().pause, b.launched.length, b.resumedLines()], [PAUSE, 1, []]);
+  assert.equal(b.logged.find((e) => e.call === 'resume').result, 'claimed elsewhere');
+
+  claim.free();
+  await b.tick({ resumes: ['t/R1'] });
+  assert.deepEqual([b.record().pause, b.launched.length, b.launched[1].resume, b.resumedLines()], [undefined, 2, 'sess-1', ['Resumed: nothing blocks it']]);
+});
+
+test('a cleared pause whose spawn throws keeps its pause', async (t) => {
+  const b = await runningBuild(t);
+  pauseIt(b);
+  await b.gone(b.pid);
+  await b.tick({ resumes: ['t/R1'] }, { ...b.io, launch: async () => { throw new Error('spawn claude ENOENT'); } });
+  assert.deepEqual([b.record().pause, b.resumedLines(), b.failedLines()], [PAUSE, [], 1]);
+});
+
+test('a build started while its last run still exits waits for its launch, and revive launches it once that run is gone', async (t) => {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', {});
+  await handBackCalls(b.site, 't/R1', {});
+  await runs.start(b.site, 't/R1', 'build', b.io);
+  const tracked = () => readJSON(path.join(b.data, 'headless-builders.json'))['t/R1'];
+  assert.deepEqual([b.launched.length, tracked().pid], [1, null]);
+  assert.equal((await runs.alive(b.site))['t/R1'], 'held');
+  await runs.revive(b.site, built(b.site), b.io);
+  assert.deepEqual([b.launched.length, tracked().pid], [1, null], 'still refused');
+  await b.gone(b.pid);
+  await runs.revive(b.site, built(b.site), b.io);
+  assert.deepEqual([b.launched.length, tracked().pid, tracked().relaunched], [2, b.launched[1].pid, false]);
+});
+
+test('a dead builder whose relaunch is refused its claim keeps its one relaunch', async () => {
+  const tracked = { 'w/A': { kind: 'claude', model: 'opus', pid: 1, relaunched: false } };
+  const next = await runs.reviveBuilders(tracked, new Set(['w/A']), { launch: async () => null, handBack: async () => assert.fail('nothing is handed back'), alive: () => false });
+  assert.deepEqual(next, tracked);
+});
+
+test("a planner refused its card's claim opens no record and leaves its brief due, or its stopped run's brief queued, and launches once the claim is free", async (t) => {
+  const { site, data } = board([{ id: 'G1', title: 'Grill me', phase: 'grilling' }]);
+  const { launched, launch } = launcher(t);
+  const draft = path.join(home, 'brief.md');
+  fs.writeFileSync(draft, 'Cover the footer.');
+  await writeBrief(site, 't/G1', { kind: 'grill', file: draft });
+  const briefs = () => readJSON(path.join(data, 'items.json')).items[0].briefs;
+  const [kept] = briefs();
+  const record = path.join(data, 'agents', 'G1.json');
+  const queued = () => readJSON(path.join(data, 'queued-planners.json'));
+  const claim = heldClaim(data, 't/G1');
+  const tick = async () => runs.tick(site, await built(site)(), { launch });
+  claim.hold();
+  assert.equal((await tick()).refused, true);
+  assert.deepEqual([launched.length, fs.existsSync(record), briefs().length], [0, false, 1]);
+  claim.free();
+  await tick();
+  assert.equal(launched.length, 1);
+  assert.match(launched[0].prompt, /Cover the footer\./);
+
+  fs.writeFileSync(record, JSON.stringify({ ...readJSON(record), done: new Date().toISOString() }));
+  claim.hold();
+  await runs.start(site, 't/G1', 'grill', { launch, kept });
+  assert.deepEqual(queued()['t/G1#grill'].kept, kept);
+  assert.equal((await tick()).refused, true);
+  assert.ok(queued()['t/G1#grill'], 'it stays queued while refused');
+  claim.free();
+  await tick();
+  assert.equal(launched.length, 2);
+  assert.deepEqual(queued(), {});
 });
