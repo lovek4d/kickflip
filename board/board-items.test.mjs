@@ -855,7 +855,7 @@ test("ask move sends a New ask to another board with the owner's latest text, it
   const shot = { name: 'shot.png', url: 'uploads/1700-shot.png', path: site('orch', 'data', 'uploads', '1700-shot.png'), type: 'image/png', size: 9 };
   write(site('orch', 'data', 'uploads', '1701-more.pdf'), 'pdf bytes');
   const more = { name: 'more.pdf', url: 'uploads/1701-more.pdf', path: site('orch', 'data', 'uploads', '1701-more.pdf'), type: 'application/pdf', size: 9 };
-  addEvents({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Fix the audit header', files: [shot] } },
+  addEvents({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Fix the audit header', files: [shot], request: 'grill', quick: true } },
     { id: 'e3', ts: '2026-10-23T11:05:00Z', kind: 'ask-edited', data: { id: 'e2', text: 'Fix the audit header spacing', files: [more] } });
   const r = await board('ask', 'move', 'e2', '--to', 'audit', '--site', 'orch');
   assert.equal(r.code, 0, r.err);
@@ -864,6 +864,7 @@ test("ask move sends a New ask to another board with the owner's latest text, it
   const [file, edited] = moved.data.files;
   assert.deepEqual([edited.name, fs.readFileSync(site('audit', 'data', edited.url), 'utf8')], ['more.pdf', 'pdf bytes']);
   assert.deepEqual([moved.kind, moved.data.text, moved.data.from, file.name, file.type], ['ask', 'Fix the audit header spacing', { route: 'orch', title: 'Orch', id: 'e2' }, 'shot.png', 'image/png']);
+  assert.deepEqual([moved.data.request, moved.data.quick], ['grill', true], 'its intent goes with it');
   assert.match(file.url, /^uploads\/\d+-shot\.png$/);
   assert.equal(file.path, site('audit', 'data', file.url));
   assert.equal(fs.readFileSync(site('audit', 'data', file.url), 'utf8'), 'png bytes');

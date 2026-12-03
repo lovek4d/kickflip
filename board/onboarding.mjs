@@ -1,11 +1,11 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { buildScriptError, listKickflipTargets, scriptsDirOf } from './build-script.mjs';
 
-// docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md
-// The cards a new board starts with in Todo, grilling at once, so the first view is the process at work rather than an
-// empty page. Each is a card with a notes file, whose body is the instruction its grill and builder read like any card's.
+// docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+// The tasks a new board starts with, so the first view is the process at work rather than an empty page: each an ask
+// for a grill, filed in New. Its notes are the instruction its grill and builder read like any card's.
 
 const BUILD_PART = `### Build script
 
@@ -78,9 +78,7 @@ function scriptQuestion({ name, what, without }, has) {
 }
 
 const SCRIPTS_CARD = 'chore(repo): choose the test, build and release scripts';
-const scriptsNotes = (has) => `# ${SCRIPTS_CARD}
-
-This task asks which of the board's scripts to set up, and where, and files a task for each one the owner chooses. It writes no script itself.
+const scriptsNotes = (has) => `This task asks which of the board's scripts to set up, and where, and files a task for each one the owner chooses. It writes no script itself.
 
 ## Questions
 
@@ -119,11 +117,11 @@ function cardsFor(has) {
   const cards = [{ title: SCRIPTS_CARD, notes: scriptsNotes(has) }];
   const gaps = [!has.context && 'CONTEXT.md', !has.adr && 'ADR'].filter(Boolean);
   if (gaps.length === 2) {
-    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `# Write CONTEXT.md and the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
+    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
   } else if (!has.context) {
-    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary', notes: `# Write CONTEXT.md\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
+    cards.push({ title: 'chore(repo): write the CONTEXT.md glossary', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
   } else if (!has.adr) {
-    cards.push({ title: 'chore(repo): write the first ADR', notes: `# Write the first ADR\n\nTasks in this repo are grilled and built against its own words and decisions. This repo has its CONTEXT.md; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of CONTEXT.md.\n` });
+    cards.push({ title: 'chore(repo): write the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its CONTEXT.md; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of CONTEXT.md.\n` });
   }
   return cards;
 }
@@ -153,15 +151,8 @@ export function kickflipHas(site) {
     release: !buildScriptError(path.join(scriptsDirOf(site), 'release')) };
 }
 
-// Writes the onboarding cards' notes files beside itemFile. → the items for that new item file, each a task keyed
-// T-<n> with no ticket, so nothing is opened on GitHub or Linear until the card goes ready
-// (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md); a card is left out, or its notes narrowed,
-// to what main lacks (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md).
-export function onboardingItems(itemFile, { has, now = new Date() }) {
-  return cardsFor(has).map((c, i) => {
-    const id = `T-${i + 1}`;
-    const plan = `${id}-notes.md`;
-    fs.writeFileSync(path.join(path.dirname(itemFile), plan), c.notes);
-    return { id, title: c.title, created: new Date(now.getTime() + i).toISOString(), phase: 'grilling', plan };
-  });
-}
+// → a new board's asks, each {text, notes, request, asked}, which its start files as New tasks (asks.mjs fileAsks): text
+// is the task's title, notes the body its notes file holds under it, and request the grill it owes. A card is left out,
+// or its notes narrowed, to what main lacks
+// (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md).
+export const onboardingAsks = (has) => cardsFor(has).map(({ title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' } }));

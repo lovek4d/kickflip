@@ -124,7 +124,9 @@ test("leaving staging or ready for grilling or prototyping owes the orchestrator
   assert.deepEqual([item().phase, item().briefs.map((b) => b.kind)], ['prototyping', ['prototype']]);
   setState({ phase: 'grilling', briefs: undefined });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
-  assert.equal(item().briefs, undefined, 'a grill handing on to its prototype owes no round of its own');
+  assert.deepEqual(item().briefs.map((b) => b.kind), ['prototype'], 'a grill handing on to its prototype owes its round');
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
+  assert.equal(item().briefs.length, 1, 'set to the phase it is in, it owes no other');
 });
 
 // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md

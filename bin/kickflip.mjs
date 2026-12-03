@@ -59,14 +59,15 @@
 //   kickflip page <name> (--port <n> | --dir <folder> [--cmd …] | --session <id>) [join's flags]
 //               join for a site that isn't a board: a plain page with --port, --dir or --cmd, or with --session one this
 //               session answers, with --watch. Exit 2 for neither, for --template, and for a route a board holds
-//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>]
+//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reviewer]
 //               with no route and no objective it prints the boards as the router reads them (../hub/router.mjs
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
 //               files a session's objective on the board at route as an ask, which becomes a New task, carrying
 //               routed {via: handoff, by: --label (default "a session"), reason "<label> named this board"} for its
 //               thread's line, and prints "handed to <link>". With no route it queues the objective for the hub's router
 //               (../hub/router.mjs queueRequest), which files it on the board it fits on its next 15-second tick.
-//               Exit 2 for a route with no board
+//               --request is the agent the task owes, as New task's Grill, Prototype, Visual or Review.
+//               Exit 2 for a route with no board or another --request
 //   kickflip start <route> [--repo <dir>] [--prompt <text>]
 //               starts a background session (`claude --bg`, auto mode, worktree isolation off) in --repo, else
 //               the route's recorded folder, else the cwd, named after the board, whose first prompt is
@@ -471,7 +472,7 @@ async function joinFolder() {
     const dir = path.join(HOME, 'sites', route);
     const now = new Date().toISOString();
     const site = {
-      dir, port: await freePort(m), cmd: boardFiles(dir, { title, items: 'data/items.json', repo: folder, ref: branch || 'HEAD' }), watch: ['data/events.jsonl'], title,
+      dir, port: await freePort(m), cmd: await boardFiles(dir, { title, items: 'data/items.json', repo: folder, ref: branch || 'HEAD' }), watch: ['data/events.jsonl'], title,
       local: true, ...(github ? { github } : {}), ...(branch ? { branch } : {}), owner: { repo: folder }, created: now, updated: now,
     };
     m.sites = { ...m.sites, [route]: site };
@@ -684,7 +685,7 @@ const commands = {
         const pending = routeRecord(m.starting, route);
         const tickets = !existing && pending?.tickets && (!pending.session || pending.session === args.session) ? pending.tickets : undefined;
         const repo = args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || process.cwd();
-        site.cmd = boardFiles(site.dir, { title, items: args.items, tickets, repo, ref: pending?.branch || 'HEAD' });
+        site.cmd = await boardFiles(site.dir, { title, items: args.items, tickets, repo, ref: pending?.branch || 'HEAD' });
         created = !existing;
       }
       site.title = title;
@@ -784,16 +785,19 @@ const commands = {
       return out(boardsListing(routingBoards(readManifest())) || 'no boards');
     }
     text = text.trim() || fail('handoff needs the objective, as --text "<objective>" or --file <file>', 2);
+    const { BRIEF_KINDS } = await import(path.join(SKILL, 'board', 'domain.mjs'));
+    if (args.request !== undefined && !BRIEF_KINDS.includes(args.request)) fail(`--request takes ${BRIEF_KINDS.join(', ')}`, 2);
+    const intent = args.request === undefined ? {} : { request: args.request };
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {
       const { queueRequest } = await import(path.join(SKILL, 'hub', 'router.mjs'));
-      await queueRequest({ text, from: { via: 'handoff', by } });
+      await queueRequest({ text, from: { via: 'handoff', by }, ...(args.request === undefined ? {} : { fields: intent }) });
       return out("queued for the hub's router, which files it on the board it fits within 15 seconds; the Hub page's Routed section shows where");
     }
     const { listBoards, appendEvent } = await import(path.join(SKILL, 'hub', 'boards.mjs'));
     const boards = listBoards(readManifest());
     const board = boards.find((b) => b.route === route) || fail(`no board at /${route}; the boards are ${boards.map((b) => b.route).join(', ') || 'none'}`, 2);
-    const id = await appendEvent(board, 'ask', { text, routed: { reason: `${by} named this board`, via: 'handoff', by, at: new Date().toISOString() } });
+    const id = await appendEvent(board, 'ask', { text, ...intent, routed: { reason: `${by} named this board`, via: 'handoff', by, at: new Date().toISOString() } });
     out(`handed to /${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`);
   },
 

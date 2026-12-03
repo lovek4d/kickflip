@@ -11,7 +11,7 @@ import { itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs'
 import { hasPR, storedPRs } from '../shared/card-prs.mjs';
 import { BoardError } from './checks.mjs';
 import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey, readArchive, threadFile, ticketWrite, writeArchive } from './cards.mjs';
-import { cardOfTopic, owesImplement, resolveQuestion, splitSharedNotes, stagedFile, topicQuestionsAll } from './questions.mjs';
+import { cardOfTopic, owe, owesImplement, resolveQuestion, splitSharedNotes, stagedFile, topicQuestionsAll } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { builtCards } from './snapshot.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -341,6 +341,29 @@ export const stageBlockedReady = (site) => ticketWrite(site, async () => {
   return lines;
 });
 
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+// A grilling Todo card with no brief, no planner run and no open question owes the orchestrator's grill brief, so its
+// brief wait opens. Run by the board server as it starts. → one line per item file changed.
+export const oweGrillBriefs = (site) => ticketWrite(site, async () => {
+  const lines = [];
+  const cards = await builtCards(site);
+  const { asked } = await topicQuestionsAll(site);
+  const questioned = new Set(asked.filter((q) => ['open', 'requested'].includes(q.state)).map((q) => cardOfTopic(q.topic)));
+  for (const entry of await itemSources(site)) {
+    const itemFile = await readJSON(entry.file, null);
+    const unowed = (Array.isArray(itemFile?.items) ? itemFile.items : []).filter((it) => {
+      const key = `${entry.slug}/${it.id}`;
+      return it.phase === 'grilling' && !leftTodo(it) && !it.briefs?.length && !questioned.has(key)
+        && !cards.get(key)?.agents.some((a) => ['grill', 'prototype'].includes(a.kind));
+    });
+    if (!unowed.length) continue;
+    for (const it of unowed) owe(it, 'grill');
+    await writeJSON(entry.file, itemFile);
+    lines.push(`${entry.slug}: ${unowed.length} grilling ${unowed.length === 1 ? 'task owes its' : 'tasks owe their'} grill brief`);
+  }
+  return lines;
+});
+
 // docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md
 // Drops what nothing reads, once: an archive entry's page card, keeping its sortAt as closed_at; an item file entry's summary and an item file's internal flag;
 // and a question's push_tag and no_change, in owner.json and in the archive. It also renames a question's
@@ -479,6 +502,7 @@ export const MIGRATIONS = [
   { id: 'no-next-gate', scope: 'board', run: ({ site }) => dropNextGates(site) },
   { id: 'return-helper-cards', scope: 'board', run: ({ site }) => returnHelperCards(site) },
   { id: 'dead-fields', scope: 'board', run: async ({ site, archived }) => { await stripDeadFields(site, archived); return []; } },
+  { id: 'grill-briefs', scope: 'board', run: ({ site }) => oweGrillBriefs(site) },
 ];
 
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);

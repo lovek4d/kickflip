@@ -14,3 +14,5 @@ Each reply wait that ends appends `{key, ref, messageAt, endedAt, endedBy, minut
 Amended by [a card reads thinking from its event's delivery until the orchestrator writes](2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md): an orchestrator line ends the reply wait only once the message was handed to the session.
 
 Amended by [the waits sheet lists one row per card for what the orchestrator owes now](2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md): limbo goes only on a card with no other wait and no block, and stays grey.
+
+Amended by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): limbo also covers a grilling or prototyping card nothing carries.

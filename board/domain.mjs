@@ -1241,11 +1241,12 @@ function handedLine(e) {
 // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
 // An ask the orchestrator filed (asks.mjs askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
 // its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
-// A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}.
+// A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
+// tasks (onboarding.mjs) {by: 'onboarding'}.
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
-const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : `${asked.ref}'s ${asked.by}`);
+const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : `${asked.ref}'s ${asked.by}`);
 // Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
-export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : askerOf(asked));
+export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : askerOf(asked));
 export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
 // The task an orchestrator-filed ask came from: the one --from named, else its first related unless it has a parent,
 // whose Created ticket and Created from lines already tell it. The card's own line reads Filed from it and the other's
@@ -1271,7 +1272,7 @@ function askedLine(e, cards) {
   }
   // A schedule's fire links its last fire's task.
   const from = asked.by === 'schedule' ? e.data.links?.related?.[0] : null;
-  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : 'Filed by the orchestrator' }) };
+  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'onboarding' ? 'Filed by onboarding' : 'Filed by the orchestrator' }) };
   return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
 }
 // An ask the orchestrator filed names who asked.
@@ -1792,9 +1793,10 @@ export function buildBoard(snapshot) {
   for (const it of items) {
     if (it.kind !== 'work') continue;
     const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).sort().pop();
+    const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, workingSince: pickupSince.get(it.key) })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -2544,12 +2546,16 @@ const STAGING_NEXT = `Judge the staged task against the whole board, not only it
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own';
-// A sorted Todo card in new or discussing that owes nobody anything: nothing the owner acts on (a mark, a question, a
-// script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or date
-// blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
+const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item brief ${it.key} --kind ${it.storedPhase === 'grilling' ? 'grill' : 'prototype'} --file <draft.md>, or move its phase with item set`;
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in grilling or prototyping that nothing
+// carries: no planner asked for or running, and no question open or being written.
+const unplanned = (it, questioned) => ['grilling', 'prototyping'].includes(it.storedPhase) && !it.grilling && !it.prototyping && !questioned;
+// A sorted Todo card in new or discussing, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
+// question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
+// date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
 // waitFirst beside an intake or a screen
 // (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
-const limbo = (it) => it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new') && !it.unsorted && !it.action
+const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes(it.storedPhase || 'new') || unplanned(it, questioned)) && !it.unsorted && !it.action
   && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
 // docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md: the waits a block holds. Staging, limbo
 // and unblocked drop while their card is blocked: a blocked card can't go ready, so its staging judgment waits for the
@@ -2558,7 +2564,7 @@ const limbo = (it) => it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPha
 // Whether the newest agent to end on a card is its reviewer.
 const reviewPosted = (it) => it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1)?.kind === REVIEWER;
 const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked']);
-function orchestratorWaitsOf(it, facts, { answeredAt, workingSince }) {
+function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === REVIEWER && !b.brief) ?? null;
@@ -2624,7 +2630,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, workingSince }) {
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
       // Todo card still owing Implement, with no mark, question, brief or planner, owes nobody anything.
       // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: a posted review is folded in first.
-      limbo(it) && { kind: 'limbo', since: facts.limboFrom, next: reviewPosted(it) ? `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}` : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
+      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}` : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));

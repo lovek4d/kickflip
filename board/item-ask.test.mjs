@@ -33,6 +33,18 @@ test('item add --ask files an ask in New carrying its relations, so its card is 
   assert.equal(items().find((it) => it.id === card.id).phase, 'discussing');
 });
 
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+test('item add --ask --request files an ask whose card owes that brief, and --request goes with no other', async () => {
+  assert.equal((await ask('--ask', 'Settle the header', '--relate', 'A1', '--request', 'grill')).code, 0);
+  const [event] = asks();
+  assert.equal(event.data.request, 'grill');
+  const card = items().find((it) => it.from_ask === event.id);
+  assert.deepEqual([card.phase, card.briefs.map((b) => [b.kind, b.ask, b.tap])], [undefined, [['grill', { text: 'Settle the header' }, true]]]);
+  assert.match((await ask('--ask', 'x', '--relate', 'A1', '--request', 'build')).err, /--request takes grill, prototype, visual, reviewer/);
+  assert.match((await board('item', 'add', 'audit/R1', '--site', 'audit', '--relate', 'A1', '--title', 'feat: x', '--phase', 'grilling', '--notes', 'n', '--request', 'grill')).err, /--request names the agent an ask is for, with --ask/);
+  assert.equal(asks().length, 1);
+});
+
 test('item add --ask --from records the task it was filed from, and refuses it with --by builder', async () => {
   assert.equal((await grilling('F1')).code, 0);
   assert.equal((await ask('--ask', 'Follow up on F1', '--relate', 'A1', '--from', 'F1')).code, 0);
@@ -102,6 +114,10 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
     ['claude', 'asked-from', 'Filed by the nightly suite', null, undefined, 'blue'],
     ['claude', undefined, 'Cache the config', undefined, 'Nightly suite', undefined],
   ], "the nightly suite's failure is not the owner's");
+  assert.deepEqual(view(at('a8', { by: 'onboarding' })), [
+    ['claude', 'asked-from', 'Filed by onboarding', null, undefined, 'blue'],
+    ['claude', undefined, 'Cache the config', undefined, 'Onboarding', undefined],
+  ], "a new board's first tasks are not the owner's");
   assert.deepEqual(view(at('a3', undefined)), [['love', undefined, 'Cache the config', undefined, undefined, undefined]], "the owner's own ask stays theirs");
 });
 

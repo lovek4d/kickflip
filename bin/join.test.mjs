@@ -55,6 +55,7 @@ const cliIn = (cwd, args, more = {}) => new Promise((resolve) => {
   child.on('close', (status) => resolve({ status, stdout, stderr, json: () => JSON.parse(stdout) }));
 });
 const cli = (...args) => cliIn(home, args);
+const onboardingAsksOf = (route) => fs.readFileSync(path.join(state, 'sites', route, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -265,11 +266,12 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'board.json'), 'utf8')), { title: 'My app', items: 'data/items.json' });
   const wave = JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'items.json'), 'utf8'));
   assert.equal(wave.title, 'My app');
-  assert.deepEqual(wave.items.map((i) => [i.id, i.phase, i.ticket, i.plan]), [
-    ['T-1', 'grilling', undefined, 'T-1-notes.md'],
-    ['T-2', 'grilling', undefined, 'T-2-notes.md'],
+  assert.deepEqual(wave.items, []);
+  // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: the board's start files them.
+  assert.deepEqual(onboardingAsksOf('my-app').map((e) => [e.kind, e.data.text, e.data.request, e.data.asked]), [
+    ['ask', 'chore(repo): choose the test, build and release scripts', 'grill', { by: 'onboarding' }],
+    ['ask', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'grill', { by: 'onboarding' }],
   ]);
-  assert.match(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'T-1-notes.md'), 'utf8'), /^# chore\(repo\): choose the test, build and release scripts\n/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
   assert.equal(r.stdout, `Made My app at https://mac.tail.ts.net/my-app/, working in ${repo} (owner/my-app).\nIts session is starting in the background, and joins the board shortly.\n`);
 
@@ -294,13 +296,11 @@ test('a board for a repo whose main already has a build script still starts with
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'build');
   const r = await cliIn(repo, ['join', '--name', 'Built app']);
   assert.equal(r.status, 0, r.stderr);
-  const wave = JSON.parse(fs.readFileSync(path.join(state, 'sites', 'built-app', 'data', 'items.json'), 'utf8'));
-  assert.deepEqual(wave.items.map((i) => [i.id, i.ticket]), [['T-1', undefined], ['T-2', undefined]]);
-  const notes = fs.readFileSync(path.join(state, 'sites', 'built-app', 'data', 'T-1-notes.md'), 'utf8');
-  assert.match(notes, /^# chore\(repo\): choose the test, build and release scripts\n/);
+  const [scripts, context] = onboardingAsksOf('built-app');
+  const { notes } = scripts.data;
   const build = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(notes)[1]).find((q) => q.question === 'Set up a build script?');
   assert.deepEqual(build.suggested, { option: 'repo', reason: "The repo's main already has `.kickflip/build`." });
-  assert.match(fs.readFileSync(path.join(state, 'sites', 'built-app', 'data', 'T-2-notes.md'), 'utf8'), /^# Write CONTEXT\.md/);
+  assert.match(context.data.notes, /Write CONTEXT\.md at the repo root/);
 });
 
 test("kickflip join records origin's default branch over the checked-out one, and running it again picks up a renamed default", async () => {

@@ -46,6 +46,16 @@ test("item triage writes the new task's notes: Original task with the ask's word
   assert.equal(waits().some((w) => w.kind === 'investigate' && w.key === key), false);
 });
 
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+test('item triage keeps the notes an ask came with under Working notes, its headings one level down', async () => {
+  auditEvents(ask('a1', 'Choose the scripts', { request: 'grill', notes: 'Ask first.\n\n## Questions\nOne round.\n', asked: { by: 'onboarding' } }));
+  await fileAsk('a1');
+  assert.equal((await triage('audit/T-1')).code, 0);
+  const notes = notesOf('T-1');
+  assert.match(notes, new RegExp(`^## Original task\\nFiled by the board's onboarding, ${at}:\\n\\n> Choose the scripts\\n`, 'm'));
+  assert.ok(notes.endsWith('## Working notes\nAsk first.\n\n### Questions\nOne round.\n'), notes);
+});
+
 test('Original task names who filed an ask that is not the owner\'s, and the owner on Slack by name', async () => {
   auditEvents(
     ask('a1', 'Cache the config', { asked: { by: 'orchestrator' } }),

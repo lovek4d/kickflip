@@ -3,37 +3,34 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { kickflipHas, repoHas, onboardingItems } from './onboarding.mjs';
+import { kickflipHas, repoHas, onboardingAsks } from './onboarding.mjs';
 import { cardTitleFault } from './commit-message.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const dir = () => tempDir('onboarding-');
 const SCRIPTS = 'chore(repo): choose the test, build and release scripts';
 const CONTEXT = 'chore(repo): write the CONTEXT.md glossary and the first ADR';
-const titles = (items) => items.map((i) => i.title);
-const notesOf = (d, items) => items.map((i) => fs.readFileSync(path.join(d, i.plan), 'utf8'));
+const titles = (asks) => asks.map((a) => a.text);
 const scriptsNotes = (has) => {
-  const d = dir();
-  const [scripts] = onboardingItems(path.join(d, 'wave.json'), { has });
-  assert.equal(scripts.title, SCRIPTS);
-  return fs.readFileSync(path.join(d, scripts.plan), 'utf8');
+  const [scripts] = onboardingAsks(has);
+  assert.equal(scripts.text, SCRIPTS);
+  return scripts.notes;
 };
 // The questions the scripts card's notes give its grill to post: the notes' one json block.
 const questionsOf = (notes) => JSON.parse(/```json\n([\s\S]*?)\n```/.exec(notes)[1]);
 const existing = (q) => q.options.filter((o) => o.existing).map((o) => o.id);
 const recommended = (q) => q.options.filter((o) => o.recommended).map((o) => o.id);
 
-test('onboarding cards are filed grilling as tasks keyed T-<n> with no ticket, each with a notes file', () => {
-  const d = dir();
-  const items = onboardingItems(path.join(d, 'wave.json'), { has: {} });
-  assert.deepEqual(items.map((i) => [i.id, i.phase, i.ticket, i.plan]), [['T-1', 'grilling', undefined, 'T-1-notes.md'], ['T-2', 'grilling', undefined, 'T-2-notes.md']]);
-  for (const i of items) assert.match(fs.readFileSync(path.join(d, i.plan), 'utf8'), /^# /);
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+test("each onboarding task is an ask for a grill, asked by onboarding, its notes a body its card's notes file heads", () => {
+  const asks = onboardingAsks({});
+  assert.deepEqual(asks.map((a) => [a.request, a.asked]), [['grill', { by: 'onboarding' }], ['grill', { by: 'onboarding' }]]);
+  for (const a of asks) assert.doesNotMatch(a.notes, /^# /m);
 });
 
 // docs/adr/2026-11-23-1730-onboarding-asks-per-script-and-files-a-task-for-each.md
 test('the scripts card asks one question per script, test, build and release, each Create in repo, Create in kickflip or Don\'t create', () => {
   const notes = scriptsNotes({});
-  assert.ok(notes.startsWith(`# ${SCRIPTS}\n`));
   const qs = questionsOf(notes);
   assert.deepEqual(qs.map((q) => q.question), ['Set up a test script?', 'Set up a build script?', 'Set up a release script?']);
   for (const q of qs) {
@@ -109,32 +106,27 @@ test('the test part asks for the test command, or a stub that opts out', () => {
 });
 
 test('the CONTEXT card covers only the missing CONTEXT.md or ADR, and is left out with both', () => {
-  const d = dir();
   const all = { build: true, release: true };
-  assert.deepEqual(titles(onboardingItems(path.join(d, 'a.json'), { has: { ...all, context: true, adr: true } })), [SCRIPTS]);
-  const [, noAdr] = onboardingItems(path.join(d, 'b.json'), { has: { ...all, context: true } });
-  assert.equal(noAdr.title, 'chore(repo): write the first ADR');
-  const [n1] = notesOf(d, [noAdr]);
-  assert.match(n1, /^# Write the first ADR\n/);
-  assert.doesNotMatch(n1, /Write CONTEXT\.md at the repo root/);
-  const [, noContext] = onboardingItems(path.join(d, 'c.json'), { has: { ...all, adr: true } });
-  assert.equal(noContext.title, 'chore(repo): write the CONTEXT.md glossary');
-  const [n2] = notesOf(d, [noContext]);
-  assert.match(n2, /Write CONTEXT\.md at the repo root/);
-  assert.doesNotMatch(n2, /Write the first ADR in docs\/adr/);
+  assert.deepEqual(titles(onboardingAsks({ ...all, context: true, adr: true })), [SCRIPTS]);
+  const [, noAdr] = onboardingAsks({ ...all, context: true });
+  assert.equal(noAdr.text, 'chore(repo): write the first ADR');
+  assert.match(noAdr.notes, /Write the first ADR in docs\/adr/);
+  assert.doesNotMatch(noAdr.notes, /Write CONTEXT\.md at the repo root/);
+  const [, noContext] = onboardingAsks({ ...all, adr: true });
+  assert.equal(noContext.text, 'chore(repo): write the CONTEXT.md glossary');
+  assert.match(noContext.notes, /Write CONTEXT\.md at the repo root/);
+  assert.doesNotMatch(noContext.notes, /Write the first ADR in docs\/adr/);
 });
 
 test("every onboarding title passes the board's card title rule", () => {
   const every = [{}, { context: true }, { adr: true }, { context: true, adr: true }]
-    .flatMap((has) => onboardingItems(path.join(dir(), 'wave.json'), { has: { test: true, build: true, release: true, ...has } }));
+    .flatMap((has) => onboardingAsks({ test: true, build: true, release: true, ...has }));
   assert.ok(every.length >= 5);
-  for (const { title } of every) assert.equal(cardTitleFault(title), null, title);
+  for (const { text } of every) assert.equal(cardTitleFault(text), null, text);
 });
 
-test('cards keep T-1.. ids, the scripts card first even when the repo has every script', () => {
-  const d = dir();
-  const items = onboardingItems(path.join(d, 'wave.json'), { has: { test: true, build: true, release: true } });
-  assert.deepEqual(items.map((i) => [i.id, i.title, i.plan]), [['T-1', SCRIPTS, 'T-1-notes.md'], ['T-2', CONTEXT, 'T-2-notes.md']]);
+test('the scripts card comes first, even when the repo has every script', () => {
+  assert.deepEqual(titles(onboardingAsks({ test: true, build: true, release: true })), [SCRIPTS, CONTEXT]);
 });
 
 test("kickflipHas reads executable test, build, build-<target> and release from the site's scripts folder", async () => {

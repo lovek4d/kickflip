@@ -674,8 +674,9 @@ export async function appendNotes(site, key, heading, body, { section = 'working
 }
 
 // item triage's notes for the card it sorts: Original task, asked (who asked, and when) over the ask's words quoted
-// verbatim, Orchestrator triage holding summary, then an empty Working notes. Written as the card is triaged, they are
-// not its investigation, so its investigate wait stays.
+// verbatim, Orchestrator triage holding summary, then Working notes, under which any notes the card was filed with stay
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Written as the card is triaged, they are not its
+// investigation, so its investigate wait stays.
 export async function leadNotes(site, key, { asked, words, summary }) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
@@ -683,7 +684,9 @@ export async function leadNotes(site, key, { asked, words, summary }) {
     item.plan ??= freeNotesName(source.dir, item.id);
     await writeJSON(source.file, itemFile);
     const quoted = trimmed(words).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
-    await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n\n## Original task\n${asked}:\n\n${quoted}\n\n## Orchestrator triage\n${nested(trimmed(summary), 2)}\n\n## Working notes\n`);
+    const file = path.join(source.dir, item.plan);
+    const had = existsSync(file) ? trimmed((await fs.readFile(file, 'utf8')).replace(/^# .*\n?/, '')) : '';
+    await writeNotesFile(file, `# ${item.title}\n\n## Original task\n${asked}:\n\n${quoted}\n\n## Orchestrator triage\n${nested(trimmed(summary), 2)}\n\n## Working notes\n${had ? `${nested(had, 1)}\n` : ''}`);
     return item.plan;
   });
 }
@@ -952,9 +955,11 @@ export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = f
   item.briefs = owed ? briefs.map((b) => (b === owed ? { ...b, ...asked } : b)) : [...briefs, { kind, at, ...asked }];
 }
 // A card sent back to its conversation owes nothing: its unwritten briefs go, the written ones stay for their launch.
-export function dropOwed(item) {
+// With keepAsked the owner's own requests (tap) stay too, as New's triage and reply leave them
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
+export function dropOwed(item, { keepAsked = false } = {}) {
   if (!item.briefs) return;
-  item.briefs = item.briefs.filter((b) => b.brief);
+  item.briefs = item.briefs.filter((b) => b.brief || (keepAsked && b.tap));
   if (!item.briefs.length) delete item.briefs;
 }
 // The owner's Grill or Prototype tap (kind grill or prototype) on a Todo card: the card owes the orchestrator's brief for

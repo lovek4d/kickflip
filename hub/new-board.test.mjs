@@ -587,7 +587,9 @@ test('join transfers the reserved repo and branch before or after the start resu
     run(['--template', 'board', '--items', 'data/items.json', '--cmd', JSON.stringify(board.cmd), '--repo', clone]);
     const siteDir = readManifest().sites[route].dir;
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(siteDir, 'board.json'))).tickets, { source: 'github' });
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'))).items.map((i) => [i.id, i.ticket]), [['T-1', undefined], ['T-2', undefined]]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'))).items, []);
+    const asks = fs.readFileSync(path.join(siteDir, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.kind === 'ask');
+    assert.deepEqual(asks.map((e) => [e.kind, e.data.request, e.data.asked]), [['ask', 'grill', { by: 'onboarding' }], ['ask', 'grill', { by: 'onboarding' }]]);
     assert.deepEqual(boardRepo(route), { github: 'owner/project', branch: 'develop', repo: clone });
     assert.deepEqual(Object.keys(readManifest().starting), [route], 'the joined record stays until the board listens');
     assert.ok(readManifest().starting[route].joined_at);

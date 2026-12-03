@@ -245,6 +245,23 @@ test('a card set to discussing, by item set or a reply, drops its unwritten brie
   assert.deepEqual(t1().briefs.map((b) => b.kind), ['visual'], 'the unwritten grill goes, the written visual stays');
 });
 
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+test("triage and a reply keep the brief an ask's request owes, whatever the phase; item set --phase discussing drops it", async () => {
+  auditEvents({ ...ask, data: { ...ask.data, request: 'grill' } });
+  const s = await store();
+  await s.fileAsk(audit(), 'a1');
+  const owed = () => (t1().briefs || []).map((b) => [b.kind, b.tap, b.brief]);
+  assert.deepEqual(owed(), [['grill', true, undefined]]);
+  assert.equal((await triage('audit/T-1')).code, 0);
+  assert.deepEqual([t1().phase, owed()], ['discussing', [['grill', true, undefined]]]);
+  assert.equal((await board('reply', 'audit/T-1', '--text', 'Here is what I understand.', '--implement', '--site', 'audit')).code, 0);
+  assert.deepEqual([t1().phase, owed()], ['discussing', [['grill', true, undefined]]]);
+  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'grilling', '--site', 'audit')).code, 0);
+  assert.deepEqual(owed(), [['grill', true, undefined]], 'the phase owes the same brief once');
+  assert.equal((await board('item', 'set', 'audit/T-1', '--phase', 'discussing', '--site', 'audit')).code, 0);
+  assert.deepEqual(owed(), []);
+});
+
 // docs/adr/2026-11-13-2050-a-task-filed-by-the-orchestrator-opens-with-its-first-message.md
 test("item add --phase discussing writes --text as the card's first thread line, and without it is refused and writes nothing", async () => {
   await store();

@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { kickflipHas, repoHas, onboardingItems } from '../board/onboarding.mjs';
+import { appendEvent } from '../board/files.mjs';
+import { kickflipHas, repoHas, onboardingAsks } from '../board/onboarding.mjs';
 import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 
@@ -40,11 +41,12 @@ export async function freePort(m) {
   throw new Error('no free port found from ' + FIRST_SITE_PORT);
 }
 
-// The board template's files in dir: board.json with its title, items ("waves" or an item file, made when
-// missing with the onboarding cards, board/onboarding.mjs) and, when given, tickets. repo and ref are where main's
-// build and release scripts, CONTEXT.md and ADRs are looked for; dir's scripts/ holds the board's own in kickflip.
+// The board template's files in dir: board.json with its title, items ("waves" or an item file, made empty when
+// missing, with the onboarding asks, board/onboarding.mjs, on data/events.jsonl for the board's start to file) and, when
+// given, tickets. repo and ref are where main's build and release scripts, CONTEXT.md and ADRs are looked for; dir's
+// scripts/ holds the board's own in kickflip.
 // → the board server's cmd for dir
-export function boardFiles(dir, { title, items, tickets, repo, ref }) {
+export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   const cfgFile = path.join(dir, 'board.json');
   const cfg = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8')) : {};
@@ -55,8 +57,10 @@ export function boardFiles(dir, { title, items, tickets, repo, ref }) {
   const itemsFile = cfg.items === 'waves' ? null : path.resolve(dir, cfg.items);
   if (itemsFile && !fs.existsSync(itemsFile)) {
     fs.mkdirSync(path.dirname(itemsFile), { recursive: true });
-    const cards = onboardingItems(itemsFile, { has: { ...repoHas(repo, ref), kickflip: kickflipHas(dir) } });
-    fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items: cards }, null, 2) + '\n');
+    fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items: [] }, null, 2) + '\n');
+    // Asks file in ts order, so each gets its own.
+    const now = Date.now();
+    for (const [i, ask] of onboardingAsks({ ...repoHas(repo, ref), kickflip: kickflipHas(dir) }).entries()) await appendEvent(dir, 'ask', ask, new Date(now + i));
   }
   return [nodeBin(), path.join(cloneRoot(), 'board', 'server.mjs'), dir];
 }

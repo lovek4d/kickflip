@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
+import { BRIEF_KINDS, LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, eventId as newEventId, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -16,7 +16,7 @@ import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { freeNotesName, writeNotesFile, ownerMark, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, noteStamp } from './questions.mjs';
+import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, noteStamp } from './questions.mjs';
 import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -85,12 +85,15 @@ export function leaveNew(item) {
   item.sorted_at = new Date().toISOString();
   return true;
 }
-// An ask's title as its card takes it: the first line of its latest text, else its files' names.
-function askTitle(ask, events) {
+// An ask's words: its latest edit's, else its own.
+function askText(ask, events) {
   const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === ask.id && typeof e.data?.text === 'string')
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  const words = String(edit ? edit.data.text : ask.data?.text || '').trim().split('\n')[0].trim();
-  return words || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
+  return String(edit ? edit.data.text : ask.data?.text || '').trim();
+}
+// An ask's title as its card takes it: the first line of its words, else its files' names.
+function askTitle(ask, events) {
+  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
 }
 
 // Files ask eventId as a New T-<n> card in the board's first item file: from_ask, titled by its first line, no phase,
@@ -104,7 +107,7 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   const ask = pending || events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   if (await askCardOf(site, eventId) || await askNotNew(site, eventId, events)) return null;
   const { source, itemFile } = await askFile(site, ask.data?.file);
-  const item = await newAskCard(site, source, ask, askTitle(ask, events));
+  const item = await newAskCard(site, source, ask, askTitle(ask, events), events);
   itemFile.items.push(item);
   await writeJSON(source.file, itemFile);
   const key = `${source.slug}/${item.id}`;
@@ -116,17 +119,18 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
 // item add --ask: the orchestrator's plain-text request filed as an ask on its own board, as the owner's New task is,
 // so the task it becomes waits in intake and is triaged, investigated and answered like theirs. The ask event carries
 // asked {by, key?, ref?}, who asked (the orchestrator, or the builder or planner of the task it comes from), which
-// opens its thread (domain.mjs askedLine); file, the item file its card goes in; and links {parent?, via?, related?,
-// deps?, before?}, as keys, which its card is born with (askLinks). Every link is checked before the event is
-// written. Filed at once, as handoff files on a board that may be down. → its card's key.
+// opens its thread (domain.mjs askedLine); request, the agent it asks for (newAskCard); file, the item file its card
+// goes in; and links {parent?, via?, related?, deps?, before?}, as keys, which its card is born with (askLinks). Every
+// link is checked before the event is written. Filed at once, as handoff files on a board that may be down. → its card's key.
 // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: it names where it came from,
 // a --parent or a --relate, and links every task its request names. via is split for --split, else from: a task
 // filed with a Parent is born from it.
 export const ASKERS = ['orchestrator', 'builder', 'planner'];
-export async function askItem(site, file, { text: request, parent, split, relate, deps, before, from, by = 'orchestrator', replyOn }, options) {
+export async function askItem(site, file, { text: asking, request, parent, split, relate, deps, before, from, by = 'orchestrator', replyOn }, options) {
   needSite(site);
   if (file.includes('/')) fail(`item add --ask files a task keyed by the board's next number; pass the item file alone, ${file.split('/')[0]}`);
-  const words = text(request, '--ask');
+  const words = text(asking, '--ask');
+  if (request !== undefined && !BRIEF_KINDS.includes(request)) fail(`--request takes ${BRIEF_KINDS.join(', ')}`);
   if (!ASKERS.includes(by)) fail('--by takes orchestrator, builder or planner');
   if (by !== 'orchestrator' && parent === undefined) fail(`--by ${by} names the task whose ${by} asked: pass --parent <that task>`);
   if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
@@ -150,7 +154,7 @@ export async function askItem(site, file, { text: request, parent, split, relate
   // --from links the two cards even with no --relate.
   if (source && source !== links.parent && !links.related?.includes(source)) links.related = [...links.related || [], source];
   const asked = by === 'orchestrator' ? { by, ...(source ? { from: source, ref: await cardName(site, source) } : {}) } : { by, key: links.parent, ref: await cardName(site, links.parent) };
-  const id = await appendEvent(boardTarget(site), 'ask', { text: words, asked, file, ...(Object.keys(links).length ? { links } : {}) });
+  const id = await appendEvent(boardTarget(site), 'ask', { text: words, asked, file, ...(request ? { request } : {}), ...(Object.keys(links).length ? { links } : {}) });
   // A running board may file it first, as it takes the event.
   const key = await fileAsk(site, id, undefined, options) || (await askCardOf(site, id)).key;
   return { key, lines: [] };
@@ -191,13 +195,19 @@ async function askFile(site, slug) {
   await fs.mkdir(sources[0].dir, { recursive: true });
   return { source: sources[0], itemFile: { items: [] } };
 }
-// A New T-<n> card for ask, with its notes file. Run under the tickets lock.
-async function newAskCard(site, source, ask, title) {
+// A New T-<n> card for ask, with its notes file, headed by its title over the ask's own notes. An ask with a request
+// (its Prototype, Grill, Visual or Review) owes that kind's brief, with its words and files, as the tap on a card does
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Run under the tickets lock.
+async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id };
   await askLinks(site, item, source.slug, ask.data?.links);
+  if (BRIEF_KINDS.includes(ask.data?.request)) {
+    const words = askText(ask, events);
+    owe(item, ask.data.request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
+  }
   item.plan = freeNotesName(source.dir, item.id);
-  await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n`);
+  await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n${ask.data?.notes ? `\n${ask.data.notes}` : ''}`);
   return item;
 }
 
@@ -233,7 +243,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     const said = thread.filter((m) => (m.who || 'claude') === 'claude' && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
-    const item = await newAskCard(site, target.source, ask, routeRecord(titles, ask.id) || askTitle(ask, events));
+    const item = await newAskCard(site, target.source, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
     item.created = ask.ts;
     if (answeredAt) placeIn(item, 'done', answeredAt);
     target.itemFile.items.push(item);
@@ -313,7 +323,7 @@ async function markAnswered(site, card, title, waitsOn) {
   if (title !== undefined) item.title = cardTitle(title);
   leaveNew(item);
   item.phase = 'discussing';
-  dropOwed(item);
+  dropOwed(item, { keepAsked: true });
   delete item.unfiled;
   delete item.filed_held;
   if (waitsOn) item.waits_on_owner = ownerMark(item, waitsOn);
@@ -502,8 +512,11 @@ export async function copyUpload(from, to, f) {
 // An ask carrying the owner's own text stays the owner's.
 const keptAsked = (ask, route) => (ask.data?.asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : {});
 
-// Sends a New ask to another board in the hub's manifest: there, an `ask` event with the owner's latest text, copies
-// of its uploads and `from {route, title, id}`, which wakes that board's session; here, an ask-moved line in the ask's
+// What an ask asks for beside its words, which goes with it to another board: its request and its quick.
+const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));
+
+// Sends a New ask to another board in the hub's manifest: there, an `ask` event with the owner's latest text, intent,
+// copies of its uploads and `from {route, title, id}`, which wakes that board's session; here, an ask-moved line in the ask's
 // thread linking to its card there, which says it lives there now (movedLine). Cards the ask became, none of them started, are dropped, leaving
 // no Done row (docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md).
 // note, from handoff, is the sender's words, which the other board quotes under the ask.
@@ -522,7 +535,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   for (const f of [...(ask.data?.files || []), ...edits.flatMap((e) => e.data.files || [])]) files.push(await copyUpload(site, target.dir, f));
   const from = { route: path.basename(site), title: (await boardConfig(site)).title, id: eventId };
   const body = edited ? edited.data.text : ask.data?.text || '';
-  const id = await appendEvent(target, 'ask', { text: body, ...(files.length ? { files } : {}), from, ...keptAsked(ask, from.route), ...noteOf(note) });
+  const id = await appendEvent(target, 'ask', { text: body, ...(files.length ? { files } : {}), ...intentOf(ask), from, ...keptAsked(ask, from.route), ...noteOf(note) });
   const link = `/${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
   await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });
   for (const key of state?.items || []) {
@@ -562,8 +575,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
       .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
     const files = [];
     for (const f of [...(ask.data?.files || []), ...edits.flatMap((e) => e.data.files || [])]) files.push(await copyUpload(site, target.dir, f));
-    const intent = Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));
-    const id = await appendEvent(target, 'ask', { text: edits.at(-1)?.data.text ?? ask.data.text ?? '', ...(files.length ? { files } : {}), ...intent, ...keptAsked(ask, here),
+    const id = await appendEvent(target, 'ask', { text: edits.at(-1)?.data.text ?? ask.data.text ?? '', ...(files.length ? { files } : {}), ...intentOf(ask), ...keptAsked(ask, here),
       routed: { ...routed, reason: next[0].reason, at: new Date().toISOString(), next: next.slice(1), passed: [...(routed.passed || []), passed] } });
     link = `/${target.route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`;
     await appendStatus(site, `ask:${eventId}`, 'ask-moved', { board: target.title }, { link });

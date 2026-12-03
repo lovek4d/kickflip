@@ -2656,7 +2656,7 @@ test("a planner's unasked line is an orchestrator wait on a card still in its ph
     assert.deepEqual(waits({ phase: 'ready', kind, agents: ended }), [], 'a new phase clears it');
     assert.equal(waits({ phase, kind, agents: { A1: { planner: { ...ended.A1.planner, started: '2026-11-04T10:30:00Z', done: undefined } } } }).some((w) => w[0] === 'unasked'), false, 'a planner running again clears it');
   }
-  assert.deepEqual(waits({ phase: 'prototyping', kind: 'grill' }), [], 'another phase than its planner kind');
+  assert.equal(waits({ phase: 'prototyping', kind: 'grill' }).some((w) => w[0] === 'unasked'), false, 'another phase than its planner kind');
 });
 
 // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md

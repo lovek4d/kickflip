@@ -86,6 +86,11 @@ test('kickflip handoff files the objective as a New ask on the named board, with
   assert.equal(fromFile.status, 0, fromFile.stderr);
   const last = lines(path.join(web, 'sites', 'desk', 'data', 'events.jsonl')).at(-1);
   assert.deepEqual([last.data.text, last.data.routed.by], ['From a file', 'a session']);
+  // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+  assert.equal(cli('handoff', 'desk', '--text', 'Settle it', '--request', 'grill').status, 0);
+  assert.equal(lines(path.join(web, 'sites', 'desk', 'data', 'events.jsonl')).at(-1).data.request, 'grill');
+  const wrong = cli('handoff', 'desk', '--text', 'x', '--request', 'build');
+  assert.deepEqual([wrong.status, /--request takes grill, prototype, visual, reviewer/.test(wrong.stderr)], [2, true]);
 });
 
 test('kickflip handoff with no board queues the objective for the hub\'s router', () => {
@@ -94,6 +99,8 @@ test('kickflip handoff with no board queues the objective for the hub\'s router'
   const [req] = JSON.parse(fs.readFileSync(path.join(web, 'route-queue.json'), 'utf8')).queue;
   assert.deepEqual([req.text, req.from, req.tries], ['Where does this go?', { via: 'handoff', by: 'stray idea' }, 0]);
   assert.match(r.stdout, /queued for the hub's router/);
+  assert.equal(cli('handoff', '--text', 'Settle it', '--request', 'grill').status, 0);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(web, 'route-queue.json'), 'utf8')).queue.at(-1).fields, { request: 'grill' });
 });
 
 test('kickflip handoff needs the objective and a board the manifest has', () => {

@@ -88,7 +88,7 @@ async function serveStart(route) {
     const pending = routeRecord(m.starting, route);
     if (!pending || routeRecord(m.sites, route) || pending.site) return;
     const dir = path.join(os.homedir(), '.claude', 'kickflip', 'sites', route);
-    const cmd = boardFiles(dir, { title: pending.title, items: 'data/items.json', tickets: pending.tickets, repo: pending.repo, ref: pending.branch });
+    const cmd = await boardFiles(dir, { title: pending.title, items: 'data/items.json', tickets: pending.tickets, repo: pending.repo, ref: pending.branch });
     m.starting[route] = { ...pending, site: { dir, port: await freePort(m), cmd } };
     await writeManifest(m);
   });

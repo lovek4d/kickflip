@@ -1138,13 +1138,13 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const readiedLine = judged ? readiedText(said) : undefined;
   let left = false;
   if (phase !== undefined) {
-    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from discussing, staging or
-    // ready to a grill or prototype, or sorted into one from New, the card owes the orchestrator's brief for its round,
-    // which the board launches the planner from.
-    if (PLANNED.includes(phase) && !PLANNED.includes(item.phase)) owe(item, phase === 'grilling' ? 'grill' : 'prototype');
+    // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
+    // grill or prototype, or sorted into one from New, the card owes the orchestrator's brief for its round, which the
+    // board launches the planner from.
+    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, phase === 'grilling' ? 'grill' : 'prototype');
     left = leaveNew(item);
     item.phase = phase;
-    if (phase === 'discussing') dropOwed(item);
+    if (phase === 'discussing') dropOwed(item, { keepAsked: triaged });
     delete item.staged_at;
     delete item.unfiled;
     delete item.filed_held;

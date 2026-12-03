@@ -6,3 +6,5 @@ Card #568. `item brief` wrote the card's briefs entry and notes but appended no 
 - **The thread gets "<Kind> requested" from the orchestrator** (a command line, as `COMMANDS` words it) unless the entry the brief answers carries the owner's ask: a tap wrote that line already. A brief for an arrival's owed entry has no ask, so it gets the line.
 - **A card set to discussing drops its unwritten briefs** (`item set --phase discussing`, the orchestrator's reply). Filing a held card, then unholding it and setting it discussing as two calls, left an arrival's grill entry owed that nothing cleared, reading "preheating" and holding a planner slot in `arrivalsOf`. Written briefs stay for their launch.
 - **`item add --phase discussing`** already files a card straight to discussing; no change.
+
+Amended by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): a brief an ask or the owner asked for stays owed through triage and a reply.

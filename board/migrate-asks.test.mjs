@@ -16,6 +16,39 @@ async function store() {
 const items = () => read(audit('data', 'items.json')).items;
 const card = (from) => items().find((i) => i.from_ask === from);
 
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
+test('an ask sent while the board was down owes the brief its request asks for, with its latest words and files, and notes it carries; an answered one owes none', async () => {
+  const files = [{ name: 'a.png', url: 'uploads/a.png' }];
+  auditEvents(
+    { ...ask('r1', '2026-11-01T10:00:00Z', 'Draw it'), data: { text: 'Draw it', request: 'prototype', files } },
+    { id: 'x1', ts: '2026-11-01T10:05:00Z', kind: 'ask-edited', data: { id: 'r1', text: 'Draw it twice' } },
+    { ...ask('r2', '2026-11-01T11:00:00Z', 'Set up'), data: { text: 'Set up', request: 'grill', notes: 'What this task does:\n- Ask.\n', asked: { by: 'onboarding' } } },
+    { ...ask('r3', '2026-11-01T12:00:00Z', 'Answered'), data: { text: 'Answered', request: 'grill' } },
+    ask('r4', '2026-11-01T13:00:00Z', 'Plain'),
+  );
+  write(audit('data', 'replies', 'r3.md'), 'Done.');
+  const s = await store();
+  await s.fileAsks(audit());
+  assert.deepEqual(card('r1').briefs, [{ kind: 'prototype', at: '2026-11-01T10:00:00Z', asks: [{ text: 'Draw it twice', files }], tap: true }]);
+  assert.deepEqual(card('r2').briefs, [{ kind: 'grill', at: '2026-11-01T11:00:00Z', ask: { text: 'Set up' }, tap: true }]);
+  assert.equal(fs.readFileSync(audit('data', card('r2').plan), 'utf8'), '# Set up\n\nWhat this task does:\n- Ask.\n');
+  assert.deepEqual([card('r3').briefs, card('r4').briefs], [undefined, undefined]);
+});
+
+test('the grill-briefs migration owes a grill brief on each grilling Todo card with no brief, planner run or open question, once', async () => {
+  await store();
+  const { oweGrillBriefs } = await import('./migrations.mjs');
+  const written = { kind: 'grill', at: '2026-11-30T10:00:00Z', brief: { heading: 'Brief for grill round 1', text: 'x', at: '2026-11-30T10:00:00Z' } };
+  const grilling = (id, rest = {}) => ({ id, title: id, created: '2026-11-30T09:00:00Z', lane: 'todo', phase: 'grilling', ...rest });
+  write(audit('data', 'items.json'), { items: [grilling('T-1'), grilling('T-2', { briefs: [written] }), grilling('T-3'), grilling('T-4'),
+    grilling('T-5', { phase: 'discussing' }), grilling('T-6', { lane: 'progress' })] });
+  write(audit('data', 'agents', 'T-3@grill.json'), { kind: 'grill', started: '2026-11-30T10:00:00Z', done: '2026-11-30T10:30:00Z' });
+  write(audit('data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:audit/T-4', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: '2026-11-30T10:00:00Z' }] });
+  assert.deepEqual(await oweGrillBriefs(audit()), ['audit: 1 grilling task owes its grill brief']);
+  assert.deepEqual(items().map((i) => (i.briefs || []).map((b) => [b.kind, Boolean(b.brief)])), [[['grill', false]], [['grill', true]], [], [], [], []]);
+  assert.deepEqual(await oweGrillBriefs(audit()), []);
+});
+
 test('fileAsks makes each ask with no card a T-<n> card in asked order: answered ones closed in Done at their answer time, a New one New, and nothing for a deleted, folded, moved or filed ask', async () => {
   auditEvents(
     ask('a1', '2026-11-01T10:00:00Z', 'Why is the header slow?\nDetails'),

@@ -1060,7 +1060,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const before = fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8');
   const sent = [];
-  for (const request of ['prototype', 'grill', 'visual']) {
+  for (const request of ['prototype', 'grill', 'visual', 'reviewer']) {
     const { id } = await post('/_claude/events', { kind: 'ask', text: `Draw the ${request}`, request });
     sent.push(id);
     const card = JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.from_ask === id);
@@ -1068,7 +1068,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
     assert.deepEqual([owed.tap, owed.asks ?? [owed.ask]], [true, [{ text: `Draw the ${request}` }]], request);
     const key = (await (await fetch(`${base}/api/board`)).json()).moved[`ask:${id}`];
     const shown = (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).find((m) => m.eventId === id);
-    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested' }[request]]);
+    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reviewer: 'Review requested' }[request]]);
   }
   for (const id of sent) await post('/api/hide', { id, hidden: true });
   await putWave(before);

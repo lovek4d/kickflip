@@ -11,3 +11,5 @@ The owner settled these in the grill on #369. A new board no longer opens on an 
 Considered:
 - seeding at the board server's start: it would reach existing boards, which the owner ruled out;
 - a companion skill: the template in board code is read by the same grill and builder as any card.
+
+Superseded in part by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): the tasks are asks the board files, not grilling cards in its item file.
