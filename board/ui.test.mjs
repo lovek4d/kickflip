@@ -1875,6 +1875,26 @@ test("an ask in the New strip reads the owner's whole message, then whether it w
   assert.equal(ui.newEntries({ items: [made], merges: [] }, { 'w/T-3': ago(0.1) }).length, 0);
 });
 
+// docs/adr/2026-12-02-2120-a-new-entrys-footer-is-grey-and-only-its-outcome-link-blue.md
+test("a New entry's footer is grey, the filer's name muted whether it's ingested or not, and only the outcome link blue", () => {
+  const sent = ago(1);
+  const asked = { asked: true, by: 'Orchestrator' };
+  const waiting = { kind: 'work', id: 'T-4', key: 'w/T-4', ref: 'T-4', isNew: true, created: sent, ask: { eventId: 'a3', askedAt: sent, text: 'Wait', files: [], state: 'waiting', ...asked } };
+  const made = { kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', fromAsk: 'a1', created: sent, ingested: { at: ago(0.5), text: 'Fix it', ...asked } };
+  const merge = { key: 'w/T-2', ref: 'T-2', at: ago(0.2), id: 'a2', askedAt: sent, message: 'Also this' };
+  const entries = ui.newEntries({ items: [waiting, made], merges: [merge] }, {});
+  for (const e of entries.filter((x) => x.asked)) {
+    const html = ui.newStrip([e]);
+    assert.match(html, /<div class="new-line sub"><span class="new-time">[^<]+<\/span> · <span class="new-by">Orchestrator<\/span> · /, e.id);
+  }
+  const html = ui.newStrip(entries);
+  assert.doesNotMatch(html, /new-done/);
+  assert.deepEqual([...html.matchAll(/<a class="new-link"[^>]*>(.*?)<\/a>/g)].map((m) => text(m[1])).sort(), ['Added to T-2', 'Ticket created: T-3']);
+  const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(style, /\.new-entry \.new-time, \.new-entry \.new-by \{ color: var\(--muted\); font-weight: 400; \}/);
+  assert.match(style, /\.new-done, \.new-link \{ color: var\(--color-info\);/);
+});
+
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
 test("the hub's Routed section is the New strip under its own head: each row links to its card, the reason on a muted second line, with Dismiss on each routed one", () => {
   const at = ago(3);

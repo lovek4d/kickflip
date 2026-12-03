@@ -575,7 +575,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .lane[open] > .list { border-radius: 0 0 10px 10px; }
 .lane > summary .count { color: var(--muted); font-weight: 400; }
 /* The New strip above the lanes, headed like a lane (docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md):
-   an ask's line grey while it waits, orange while it is processed, and blue once ingested. */
+   an ask's line grey while it waits, orange while it is processed, and once ingested grey with its outcome link blue. */
 .new-strip { margin-bottom: 14px; }
 .new-strip[hidden] { display: none; }
 .new-strip > .lane { margin-bottom: 0; }
@@ -591,7 +591,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .new-entry .new-line { margin-top: 4px; }
 .new-entry .new-thinking { color: var(--color-info); font-size: 12px; font-weight: 600; }
 .new-done, .new-link { color: var(--color-info); font-size: 12px; font-weight: 600; text-decoration: none; }
-.new-entry .new-time { color: var(--muted); font-weight: 400; }
+.new-entry .new-time, .new-entry .new-by { color: var(--muted); font-weight: 400; }
 .new-entry .new-source { color: inherit; }
 .new-entry .new-note { margin: 4px 0 0; padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The hub's Routed section on the same strip: a row's muted second line (who, when, the router's reason) and the empty state. */

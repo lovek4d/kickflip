@@ -588,9 +588,9 @@
   // docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md).
   const askWait = (ask) => (ask.state === 'starting' ? pickupWait(ask.askedAt, 'waiting for the orchestrator') : ask.state === 'waiting' && pickupWait(ask.askedAt));
   const askLine = (ask) => [ask.from && `<a class="new-source" href="${esc(ask.from.link)}">From ${esc(ask.from.words)}</a>`, ask.edited && 'Edited', ask.state === 'working' ? thinking(ask.since) : askWait(ask)].filter(Boolean).join(' · ');
-  // An entry waiting or thinking deletes its ask; an ingested one links to its card, in blue, and dismisses with no
-  // confirm. The link and Dismiss both read the card up to the ingest (app-asks.js), so following the link clears the
-  // entry too.
+  // An entry waiting or thinking deletes its ask; an ingested one links to its card, the link blue in its grey footer,
+  // and dismisses with no confirm. The link and Dismiss both read the card up to the ingest (app-asks.js), so following
+  // the link clears the entry too.
   const cardHref = (key) => `#selectedCard=${encodeURIComponent(key)}`;
   const readsAt = (e) => `data-dismiss-new="${esc(e.key)}" data-at="${esc(e.at)}"`;
   // A New entry's footer opens with its time, as a thread message's does (ui-threads.js msgFooter), then the state words.
@@ -623,7 +623,7 @@
       : e.into ? `<a class="new-link" href="${cardHref(e.key)}" ${readsAt(e)}>Added to <b>${esc(e.into.ref)}</b>${globalThis.BoardUI.laneRing(e.lane)}</a>`
       : deleting || askLine(e.ask);
     const body = `${newMsg(e.text, words)}${e.note ? `<blockquote class="quote new-note">${esc(e.note)}</blockquote>` : ''}${globalThis.BoardUI.attachments(e.files)}`;
-    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub${done ? ' new-done' : ''}">${[newTime(e.sent), e.by && esc(e.by), line].filter(Boolean).join(' · ')}</div></div>`;
+    return `<div class="new-entry" data-new="${esc(e.id)}" data-key="${esc(e.key)}"><div class="ask-actions">${actions}</div>${body}<div class="new-line sub">${[newTime(e.sent), e.by && `<span class="new-by">${esc(e.by)}</span>`, line].filter(Boolean).join(' · ')}</div></div>`;
   }
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md
   // A hub Routed row (hub/router.mjs routedRows), drawn as a New entry: a blue link to the card it
