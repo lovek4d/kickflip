@@ -35,7 +35,7 @@ const TIMED = {
   'board/repo-tests.test.mjs': 1,
   'board/server-stale.test.mjs': 1,
   'board/server.test.mjs': 1,
-  'board/suite-run.test.mjs': 9,
+  'board/suite-run.test.mjs': 8,
   'board/test-cut-off.test.mjs': 2,
   'board/ui.test.mjs': 2,
   'board/view.test.mjs': 1,

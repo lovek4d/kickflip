@@ -1,6 +1,6 @@
 # Cutoffs are decided from numbers and fired by a trigger
 
-Status: accepted (#1274). Superseded in part by [test limits count from the last finished test](2026-12-01-1240-test-limits-count-from-the-last-finished-test.md) (#1290): a test file has no run end to decide against, and its error is test-cut-off.mjs stalledMessage.
+Status: accepted (#1274). Superseded in part by [test limits count from the last finished test](2026-12-01-1240-test-limits-count-from-the-last-finished-test.md) (#1290): a test file has no run end to decide against, and its error is test-cut-off.mjs stalledMessage. Amended by [the test limits are tested on a clock the test moves](2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md) (#1300).
 
 ## Context
 

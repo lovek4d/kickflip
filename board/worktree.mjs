@@ -349,7 +349,7 @@ export const testArgs = (testLimit, files, concurrency = testConcurrency()) => [
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
 // left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
-export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, report, every = REPORT_EVERY, concurrency } = {}) {
+export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, concurrency } = {}) {
   sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
@@ -371,7 +371,7 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, progress: TEST_DONE });
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});
     const { stdout, stderr, left } = run;
@@ -415,12 +415,13 @@ export function killGroup(pgid) {
 
 // argv run at background priority (background.mjs), unless background is false, in dir, in a process group of its own,
 // killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
-// stdout line matching progress when that is given; or, when cutoff is given, once the promise cutoff({heard}) returns
-// resolves; heard(pattern) resolves once the run's stdout matches pattern
+// stdout line matching progress when that is given, on clock's setTimeout (the global one unless a test gives its own,
+// docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md); or, when cutoff is given, once the
+// promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
 // (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
 // null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit, cutoff, progress, background = true }) {
+function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress, background = true }) {
   const [wrapper, ...wrapped] = background ? backgroundArgv(argv) : argv;
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
@@ -445,8 +446,8 @@ function inGroup(argv, { cwd, env, limit, cutoff, progress, background = true })
     if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
   };
   if (cutoff) cutoff({ heard: (pattern) => heard(child.stdout, pattern) }).then(cutOff);
-  else timer = setTimeout(cutOff, limit);
-  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; clearTimeout(timer); resolve({ status, signal }); }));
+  else timer = clock.setTimeout(cutOff, limit);
+  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; clock.clearTimeout(timer); resolve({ status, signal }); }));
   return run;
 }
 
@@ -491,14 +492,14 @@ const SCRIPT_LINES = 20;
 // line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
 // {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
 // test file, so passTests never reruns it on the base.
-async function scriptTests(dir, { home, file, args, limit = runLimit(), report }) {
+async function scriptTests(dir, { home, file, args, limit = runLimit(), clock, report }) {
   const shown = testShown(home);
   const invalid = buildScriptError(file);
   if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup([file, ...args], { cwd: dir, env, limit, background: !readTestsNormalPriority() });
+  const run = inGroup([file, ...args], { cwd: dir, env, limit, clock, background: !readTestsNormalPriority() });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';

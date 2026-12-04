@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -7,6 +8,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, passTests, repoRun, testArgs, testConcurrency } from './worktree.mjs';
 import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
+import { manualClock } from './manual-clock.mjs';
 import { until } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -17,6 +19,16 @@ function home(t) {
   process.env.HOME = dir;
   t.after(() => { process.env.HOME = old; });
   return dir;
+}
+const MANUAL_CLOCK = new URL('./manual-clock.mjs', import.meta.url).href;
+// The test files a run starts take a manual clock for their per-file limit (manual-clock.mjs).
+function manualFileTimers(t) {
+  const old = { NODE_OPTIONS: process.env.NODE_OPTIONS, KICKFLIP_TEST_MANUAL_TIMERS: process.env.KICKFLIP_TEST_MANUAL_TIMERS };
+  process.env.NODE_OPTIONS = `${old.NODE_OPTIONS ?? ''} --import=${MANUAL_CLOCK}`;
+  process.env.KICKFLIP_TEST_MANUAL_TIMERS = '1';
+  t.after(() => {
+    for (const [name, value] of Object.entries(old)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  });
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
@@ -88,14 +100,17 @@ test('a test that runs past the per-test limit fails as timed out, and the rest 
 // docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md
 test('a test file gone the per-file limit with no test finishing, held open after its tests, stuck in one or before any, fails by name with what holds it and the test it is in, and the rest of the suite still passes', async (t) => {
   const dir = home(t);
+  manualFileTimers(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
-  fs.writeFileSync(path.join(tree, 'held.test.mjs'), "import test from 'node:test';\ntest('done', () => {});\nsetInterval(() => {}, 1000);\n");
-  fs.writeFileSync(path.join(tree, 'stalls.test.mjs'), "import test from 'node:test';\ntest('first', () => {});\ntest('waits', () => new Promise(() => setInterval(() => {}, 1000)));\n");
-  fs.writeFileSync(path.join(tree, 'stuck.test.mjs'), "import test from 'node:test';\nawait new Promise(() => setInterval(() => {}, 1000));\ntest('never', () => {});\n");
+  // Each stuck file moves its own clock past the limit once it is where it stays.
+  const moveOn = 'setImmediate(() => advanceTimers(4000))';
+  fs.writeFileSync(path.join(tree, 'held.test.mjs'), `import test from 'node:test';\ntest('done', () => { ${moveOn}; });\nsetInterval(() => {}, 1000);\n`);
+  fs.writeFileSync(path.join(tree, 'stalls.test.mjs'), `import test from 'node:test';\ntest('first', () => {});\ntest('waits', () => new Promise(() => { setInterval(() => {}, 1000); ${moveOn}; }));\n`);
+  fs.writeFileSync(path.join(tree, 'stuck.test.mjs'), `import test from 'node:test';\n${moveOn};\nawait new Promise(() => setInterval(() => {}, 1000));\ntest('never', () => {});\n`);
   fs.writeFileSync(path.join(tree, 'fine.test.mjs'), "import test from 'node:test';\ntest('fine', () => {});\n");
-  // The file limit is long enough for the passing file to start under load.
-  const r = await nodeTests(tree, { fileLimit: 4000, limit: 30000 });
+  // The run's clock never moves, so only the per-file limit can end a file.
+  const r = await nodeTests(tree, { fileLimit: 4000, limit: 30000, clock: manualClock() });
   assert.equal(r.ok, false);
   assert.equal(r.hung, undefined);
   assert.equal(r.pass, 3);
@@ -108,16 +123,33 @@ test('a test file gone the per-file limit with no test finishing, held open afte
   assert.match(failures[2], said('stuck', 'after 4 seconds'));
 });
 
+// docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md
 // A file and a run whose tests keep finishing run past both limits: each limit counts from the last finished test.
-// Each test takes well under the limits and all of them together well over, so a busy host has seconds of slack.
+// Each step moves its file's clock, then connects here and waits. The test moves the run's clock, once it has counted
+// the step before, and lets the step finish. Each move is under a limit, and all of them together over it.
 test('a test file and a run still finishing tests past their limits are cut off by neither', async (t) => {
   const dir = home(t);
+  manualFileTimers(t);
   const tree = path.join(dir, 'tree');
   fs.mkdirSync(tree);
+  const clock = manualClock();
+  let counted;
+  const gate = net.createServer(async (step) => {
+    await counted;
+    clock.advance(5000);
+    counted = clock.refreshed();
+    step.end();
+  });
+  await new Promise((resolve) => gate.listen(0, '127.0.0.1', resolve));
+  t.after(() => gate.close());
   fs.writeFileSync(path.join(tree, 'steady.test.mjs'), `import test from 'node:test';
-for (const n of [1, 2, 3]) test(\`step \${n}\`, () => new Promise((r) => setTimeout(r, 3000)));
+import net from 'node:net';
+for (const n of [1, 2, 3]) test(\`step \${n}\`, () => new Promise((resolve) => {
+  advanceTimers(5000);
+  net.connect(${gate.address().port}, '127.0.0.1').on('end', resolve).resume();
+}));
 `);
-  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000, limit: 7000 }), { ok: true, pass: 3, fail: 0 });
+  assert.deepEqual(await nodeTests(tree, { fileLimit: 7000, limit: 7000, clock }), { ok: true, pass: 3, fail: 0 });
 });
 
 // One real process shows exit-with-run.mjs wires the per-file limit: a ps that never answers is cut short, so the file
@@ -127,10 +159,10 @@ test('a test file whose ps never answers still fails at its per-file limit, by w
   const ps = path.join(dir, 'slow-ps.mjs');
   fs.writeFileSync(ps, `#!${process.execPath}\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
   const file = path.join(dir, 'held.test.mjs');
-  fs.writeFileSync(file, 'setInterval(() => {}, 1000);\n');
-  const r = spawnSync(process.execPath, [`--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
+  fs.writeFileSync(file, 'setInterval(() => {}, 1000);\nsetImmediate(() => advanceTimers(4000));\n');
+  const r = spawnSync(process.execPath, [`--import=${MANUAL_CLOCK}`, `--import=${new URL('./exit-with-run.mjs', import.meta.url).pathname}`, file], {
     encoding: 'utf8',
-    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '4000', KICKFLIP_PS: ps },
+    env: { ...process.env, NODE_OPTIONS: '', NODE_TEST_CONTEXT: 'child-v8', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: '4000', KICKFLIP_TEST_MANUAL_TIMERS: '1', KICKFLIP_PS: ps },
   });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /^Error: test file still running after 4 seconds, held open by [^\n]*Timeout\n$/);

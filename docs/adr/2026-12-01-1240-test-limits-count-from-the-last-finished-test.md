@@ -1,6 +1,6 @@
 # Test limits count from the last finished test
 
-Status: accepted (#1290). Supersedes [a test file still running near the run's cutoff ends by name](2026-11-22-1400-a-test-file-still-running-near-the-runs-cutoff-ends-by-name.md) and [a test file cut off by the run's limit reruns on its own](2026-11-24-2240-a-test-file-cut-off-by-the-runs-limit-reruns-on-its-own.md), and the "decided from numbers" half of [cutoffs are decided from numbers and fired by a trigger](2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md). Amends [a test file still running past its limit fails by name](2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md).
+Status: accepted (#1290). Its real-time test is superseded by [the test limits are tested on a clock the test moves](2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md) (#1300). Supersedes [a test file still running near the run's cutoff ends by name](2026-11-22-1400-a-test-file-still-running-near-the-runs-cutoff-ends-by-name.md) and [a test file cut off by the run's limit reruns on its own](2026-11-24-2240-a-test-file-cut-off-by-the-runs-limit-reruns-on-its-own.md), and the "decided from numbers" half of [cutoffs are decided from numbers and fired by a trigger](2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md). Amends [a test file still running past its limit fails by name](2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md).
 
 ## Context
 

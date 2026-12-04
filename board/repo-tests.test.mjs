@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { passTests, repoRun } from './worktree.mjs';
+import { manualClock } from './manual-clock.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { setTestMinutes } from '../shared/hub-settings.mjs';
 
@@ -82,11 +83,16 @@ test('a failing test script refuses the land with its exit and last lines, saves
 
 test('a test script still running at the limit is killed with its whole process group, and the land refuses naming it', async (t) => {
   const dir = home(t);
-  const pidFile = path.join(dir, 'child.pid');
-  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 300 &\necho $! > ${pidFile}\nwait\n` });
-  const e = await passTests(repo, { say: () => {}, runTests: repoRun({ home: repoHome, base: 'main', say: () => {}, limit: 2000 }), outcome: 'nothing landed' }).catch((err) => err);
+  const pidFifo = path.join(dir, 'child.pid');
+  execFileSync('mkfifo', [pidFifo]);
+  const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 300 &\necho $! > ${pidFifo}\nwait\n` });
+  const clock = manualClock();
+  const run = repoRun({ home: repoHome, base: 'main', say: () => {}, limit: 2000 });
+  const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { clock }), outcome: 'nothing landed' }).catch((err) => err);
+  const child = Number(await fs.promises.readFile(pidFifo, 'utf8'));
+  clock.advance(2000);
+  const e = await refused;
   assert.match(e.message, /^tests hung past 2 seconds in \.kickflip\/test; nothing landed\nFull test output: /);
-  const child = Number(fs.readFileSync(pidFile, 'utf8'));
   // The group was sent SIGKILL before the refusal, so its child is gone or only waits to be reaped.
   const state = spawnSync('ps', ['-o', 'stat=', '-p', String(child)], { encoding: 'utf8' }).stdout.trim();
   assert.ok(state === '' || state.startsWith('Z'), `the script's child still runs: ${state}`);
