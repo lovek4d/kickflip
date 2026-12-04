@@ -188,15 +188,18 @@ window.BoardView = (function () {
     const { setHTML } = BoardUI;
 
     // One loading screen covers the lanes and the desktop pane until the board's first render, which paints both
-    // (renderPane): the saved copy's or the first load's. From 5 s a muted line says the host is slow. A load that times
-    // out or that nothing answers keeps it while the loads retry; the landing replaces it only when the hub says the
-    // board is down (showDown) or it throws while drawing (drawFailed)
+    // (renderPane): the saved copy's or the first load's. It is held back 500 ms, then fades in, so a quicker paint shows
+    // none of it (docs/adr/2026-12-03-2330-the-loading-screen-holds-500-ms-then-fades-in.md). From 5 s a muted line says
+    // the host is slow. A load that times out or that nothing answers keeps it while the loads retry; the landing replaces
+    // it only when the hub says the board is down (showDown) or it throws while drawing (drawFailed)
     // (docs/adr/2026-11-17-0017-one-loading-screen-until-the-board-first-paints.md).
     B.root.classList.add('loading');
+    const hold = B.later(500, () => B.root.classList.add('loading-shown'));
     const slowLine = B.later(5000, () => { $('#boardLoading .board-loading-slow').hidden = false; });
     const loading = () => B.root.classList.contains('loading');
     function lift() {
       B.root.classList.remove('loading');
+      hold();
       slowLine();
     }
 

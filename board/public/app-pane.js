@@ -1,6 +1,6 @@
 // The board view's pane: from 900px, beside the lanes, the surface the board's items open into (the reader, a card page, a
 // card's questions; ui.js openSheet), each staying until closed; board settings and Repo review are centred modals over it. Under them, with none open, the landing: the board's
-// name, one line, and chips counting what needs the owner, the questions and the ready cards, each setting the board
+// name and chips counting what needs the owner, the questions and the ready cards, each setting the board
 // filter to show only those (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md), then the board at a
 // glance: its lanes, what's building and what's done today (glanceHtml). Below 900px there is
 // no pane, and a sheet opens over the board; collapsed from its handle or the header's toggle (col-resize.js), as below 900px. A questions URL lands here at every width (shell.js go, focusQuestion).
@@ -16,7 +16,7 @@ BoardView.part((B) => {
     const cards = items.filter((it) => !it.isNew);
     const counts = BoardUI.filterCounts(cards);
     const chips = BoardUI.FILTER_BOXES.map(({ id, name, tone }) => `<button type="button" class="pane-chip ${tone}${B.showsOnly(id) ? ' on' : ''}" aria-pressed="${B.showsOnly(id)}" data-pane-show="${id}"><b>${counts[id]}</b> ${name}</button>`).join('');
-    BoardUI.setHTML($('#boardPane'), `<div class="pane-landing"><h2>${esc(d.title || '')}</h2><p>Open a card to see it here</p><div class="pane-chips">${chips}</div>${glanceHtml(d, cards)}</div>`);
+    BoardUI.setHTML($('#boardPane'), `<div class="pane-landing"><h2>${esc(d.title || '')}</h2><div class="pane-chips">${chips}</div>${glanceHtml(d, cards)}</div>`);
   }
 
   // docs/adr/2026-11-17-1944-the-pane-landing-shows-the-board-at-a-glance.md

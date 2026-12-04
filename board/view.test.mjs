@@ -1633,8 +1633,30 @@ test("a board with no saved copy opens on one loading screen over the lanes and 
   answer();
   await drain(() => !b.root.classList.contains('loading'), 'the first paint lifts the screen');
   assert.match(b.root.querySelector('#lanes').textContent, /Work T1/, 'the lanes painted under it');
-  assert.match(b.root.querySelector('#boardPane').textContent, /Open a card to see it here/, 'the pane painted under it');
+  assert.notEqual(b.root.querySelector('#boardPane .pane-landing'), null, 'the pane painted under it');
   b.view.unmount();
+});
+
+// docs/adr/2026-12-03-2330-the-loading-screen-holds-500-ms-then-fades-in.md
+test('the loading screen shows only for a load still waiting after 500 ms; one that paints sooner never shows it', async () => {
+  const board = { ...boardOf([workCard('T1')]), title: 'Hub Orchestrator', version: 3 };
+  for (const slow of [false, true]) {
+    let answer = null;
+    const b = loadingBoard({ board: () => new Promise((resolve) => { answer = () => resolve({ ok: true, status: 200, json: async () => structuredClone(board) }); }) });
+    const shown = () => b.root.classList.contains('loading-shown');
+    await drain(() => answer, 'the board load asked');
+    b.page.runTimers(499);
+    assert.deepEqual([b.root.classList.contains('loading'), shown()], [true, false], 'held back, the lanes still covered');
+    if (slow) {
+      b.page.runTimers(500);
+      assert.equal(shown(), true, 'shown once 500 ms pass');
+    }
+    answer();
+    await drain(() => !b.root.classList.contains('loading'), 'the first paint lifts the screen');
+    b.page.runTimers(500);
+    assert.equal(shown(), slow, slow ? 'it had shown' : 'the paint cancels the hold');
+    b.view.unmount();
+  }
 });
 
 test("with no saved copy, a load that times out or that nothing answers keeps the loading screen and retries every 5 s; only the hub saying the board is down swaps in the landing", async () => {
@@ -7761,7 +7783,7 @@ const questionsBoard = (questions, needs = [], queue = []) => {
 };
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-test("from 900px the pane sits beside the lanes with a drag seam and, under any sheet, a landing: the board's name, Open a card to see it here, and chips counting what needs the owner, the questions and the ready cards; a phone mounts none, and no width draws a Needs you deck", async () => {
+test("from 900px the pane sits beside the lanes with a drag seam and, under any sheet, a landing: the board's name and chips counting what needs the owner, the questions and the ready cards; a phone mounts none, and no width draws a Needs you deck", async () => {
   const items = [
     workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#selectedCard=w%2FM1' } }),
     workCard('S1', { lane: 'progress', action: { kind: 'stalled', label: 'stalled: tests fail', url: '#selectedCard=w%2FS1' } }),
@@ -7775,7 +7797,8 @@ test("from 900px the pane sits beside the lanes with a drag seam and, under any 
   const pane = wide.root.querySelector('#boardPane');
   const chips = () => pane.querySelectorAll('.pane-chip').map((c) => [c.dataset.paneShow, c.textContent, c.classList.contains('notice') ? 'orange' : c.classList.contains('info') ? 'blue' : c.classList.contains('success') ? 'green' : '']);
   assert.equal(pane.getAttribute('aria-label'), 'Pane');
-  assert.deepEqual([pane.querySelector('.pane-landing h2').textContent, pane.querySelector('.pane-landing p').textContent], ['Shop <board>', 'Open a card to see it here']);
+  assert.equal(pane.querySelector('.pane-landing h2').textContent, 'Shop <board>');
+  assert.doesNotMatch(pane.querySelector('.pane-landing').textContent, /Open a card to see it here/, 'no hint line under the name');
   assert.deepEqual(chips(), [['action', '2 Action needed', 'orange'], ['questions', '1 Open questions', 'blue'], ['ready', '3 Ready', 'green'], ['blocked', '0 Blocked', 'orange']], 'a New entry counts in no chip; Blocked is a chip too');
   assert.ok(wide.root.querySelector('.split > .col-handle[data-col="pane"]'), 'the seam between the lanes and the pane drags');
   await wide.change({ board: { ...board, items: items.filter((it) => it.key !== 'w/R3'), version: 'v2' } });
