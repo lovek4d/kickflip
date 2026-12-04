@@ -464,7 +464,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.match(slackSlot.querySelector('.slack-status').textContent, /Not reached yet\. The hub reaches Slack through Claude’s Slack connector, once a minute/);
   assert.equal(slackSlot.querySelector('input'), null, 'no token to paste');
   await settle();
-  assert.deepEqual(slackSlot.querySelectorAll('.slack-emoji .se-row .title').map((t) => t.textContent), ['Approved standard', 'Merged standard', 'Closed standard', 'Received standard', 'Thinking standard', 'Waiting on owner standard', 'Done standard', 'Signature standard']);
+  assert.deepEqual(slackSlot.querySelectorAll('.slack-emoji .se-row .title').map((t) => t.textContent), ['Approved', 'Merged', 'Closed', 'Received', 'Thinking', 'Waiting on owner', 'Done', 'Signature']);
   assert.match(slackSlot.querySelector('.slack-emoji h2').textContent, /^Reactions and signature$/);
   slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
   assert.deepEqual([data().slack.refused, data().slack.down, data().slack.sub.split('. ')[0]], [true, 'doesn’t answer', 'not signed in']);
@@ -1349,32 +1349,27 @@ test("the hub page's New task box sends through the page's outbox: its row leads
   assert.deepEqual([rows(), toasts], [[['y', 'failed']], ['no']], 'an answered error reads not sent and toasts why');
 });
 
-// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: the connector lists no
-// workspace emoji, so each default is its standard one.
-test("Hub › Slack's emoji rows: each PR state's reaction and the signature, its standard default marked, and a changed pick naming what it changed from", () => {
-  const rows = (view) => view.rows.map((r) => [r.kind, r.title, r.emoji.name, r.tag, r.sub, r.changed]);
+// docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md
+test("Hub › Slack's emoji rows: each PR state's reaction and the signature, with its default's name and the name picked over it", () => {
+  const rows = (view) => view.rows.map((r) => [r.kind, r.title, r.standard, r.name]);
   const has = prEmojiView({ picks: {}, signOff: 'skateboard' });
   assert.equal(has.label, 'Reactions and signature');
   assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
   assert.deepEqual(rows(has), [
-    ['approved', 'Approved', 'white_check_mark', 'standard', ':white_check_mark: · standard', false],
-    ['merged', 'Merged', 'large_purple_circle', 'standard', ':large_purple_circle: · standard', false],
-    ['closed', 'Closed', 'x', 'standard', ':x: · standard', false],
-    ['received', 'Received', 'eyes', 'standard', ':eyes: · standard', false],
-    ['thinking', 'Thinking', 'thinking_face', 'standard', ':thinking_face: · standard', false],
-    ['waiting', 'Waiting on owner', 'raised_hand', 'standard', ':raised_hand: · standard', false],
-    ['done', 'Done', 'white_check_mark', 'standard', ':white_check_mark: · standard', false],
-    ['signature', 'Signature', 'skateboard', 'standard', ':skateboard: · standard', false],
+    ['approved', 'Approved', 'white_check_mark', ''],
+    ['merged', 'Merged', 'large_purple_circle', ''],
+    ['closed', 'Closed', 'x', ''],
+    ['received', 'Received', 'eyes', ''],
+    ['thinking', 'Thinking', 'thinking_face', ''],
+    ['waiting', 'Waiting on owner', 'raised_hand', ''],
+    ['done', 'Done', 'white_check_mark', ''],
+    ['signature', 'Signature', 'skateboard', ''],
   ]);
-  assert.deepEqual(has.rows.at(-1).emoji, { name: 'skateboard', char: '🛹' });
-  assert.deepEqual(has.rows.slice(3, 7).map((r) => r.emoji.char), ['👀', '🤔', '✋', '✅']);
-  assert.deepEqual(has.rows[2].emoji, { name: 'x', char: '❌' });
   assert.ok(has.standard.some((e) => e.name === 'white_check_mark' && e.char === '✅'));
-  assert.ok(has.standard.some((e) => e.name === 'large_purple_circle' && e.char === '🟣'));
-  // A workspace emoji picked before the connector keeps its name, with no picture to show.
-  assert.deepEqual(rows(prEmojiView({ picks: {}, signOff: 'ship_it' })).at(-1), ['signature', 'Signature', 'ship_it', null, ':ship_it: · changed from :skateboard:', true]);
-  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'ship_it' }, signOff: 'skateboard' })).filter((r) => r[5]), [
-    ['approved', 'Approved', 'tada', null, ':tada: · changed from :white_check_mark:', true],
-    ['closed', 'Closed', 'ship_it', null, ':ship_it: · changed from :x:', true],
+  assert.ok(has.rows.every((r) => has.standard.some((e) => e.name === r.standard)), 'every default previews');
+  // A custom name keeps its name; a pick that is the default's own name is the default.
+  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'x' }, signOff: 'ship_it' })).filter((r) => r[3]), [
+    ['approved', 'Approved', 'white_check_mark', 'tada'],
+    ['signature', 'Signature', 'skateboard', 'ship_it'],
   ]);
 });

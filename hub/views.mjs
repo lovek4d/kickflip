@@ -199,20 +199,17 @@ function slackWords(slack, now) {
   return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}. ${how}`, summary: `Connector answers${read}` };
 }
 
-// docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md
+// docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md
 const EMOJI_TITLES = { approved: 'Approved', merged: 'Merged', closed: 'Closed', received: 'Received', thinking: 'Thinking', waiting: 'Waiting on owner', done: 'Done', signature: 'Signature' };
 // What Hub › Slack shows for the PR states' and task statuses' reactions (hub/slack.mjs PR_EMOJI) and the signature, the sign-off line's
-// emoji: a row each with its emoji, a standard one's {name, char} or a custom pick's {name}, marked standard while it is
-// its default, and what it is: the standard one or a pick, changed from its default; then the picker's standard emoji.
-// picks: readPREmoji's; signOff: readSignOff's.
+// emoji: a row each with its default's name and the name picked over it, empty at the default; then the standard emoji
+// a row's preview knows. picks: readPREmoji's; signOff: readSignOff's.
 export function prEmojiView({ picks, signOff }) {
-  const emoji = (name) => ({ ...STANDARD_EMOJI.find((e) => e.name === name), name });
   const kinds = { ...PR_EMOJI, signature: { standard: SIGN_OFF_DEFAULT } };
-  const chosen = { ...picks, ...(signOff === SIGN_OFF_DEFAULT ? {} : { signature: signOff }) };
-  const rows = Object.entries(kinds).map(([kind, { standard }]) => {
-    const name = chosen[kind] || standard;
-    return { kind, title: EMOJI_TITLES[kind], emoji: emoji(name), tag: chosen[kind] ? null : 'standard', sub: chosen[kind] ? `:${name}: · changed from :${standard}:` : `:${name}: · standard`, changed: Boolean(chosen[kind]) };
-  });
+  const chosen = { ...picks, signature: signOff };
+  const rows = Object.entries(kinds).map(([kind, { standard }]) => (
+    { kind, title: EMOJI_TITLES[kind], standard, name: chosen[kind] && chosen[kind] !== standard ? chosen[kind] : '' }
+  ));
   return {
     label: 'Reactions and signature',
     note: "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.",

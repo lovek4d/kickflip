@@ -6,8 +6,8 @@ import { miniDom } from './mini-dom.mjs';
 import { prEmojiView } from '../hub/views.mjs';
 
 // Hub › Slack's emoji rows (board/public/slack-emoji.js) over a page with no browser: the rows hub/views.mjs
-// prEmojiView words, the popover grid of standard emoji with its search, a pick, Use default and a failed save.
-function page({ picks: start = {} } = {}) {
+// prEmojiView words, each a title, a field and a preview, saved on leaving the field or Enter.
+function page({ picks: start = {}, offline = false } = {}) {
   const listeners = [];
   class Target {
     addEventListener(type, fn) { listeners.push({ target: this, type, fn }); }
@@ -19,107 +19,165 @@ function page({ picks: start = {} } = {}) {
   document.body = root;
   const calls = [];
   let picks = start;
-  let refuse = false;
-  // popup.js's page: a window and visual viewport to listen on, its edges' 8px margin, and no layout to watch.
+  let held = null;
   const context = vm.createContext({
-    document, URLSearchParams, window: new Target(), visualViewport: Object.assign(new Target(), { width: 390, height: 844, offsetLeft: 0, offsetTop: 0 }),
-    getComputedStyle: () => ({ scrollMarginTop: '8px', scrollMarginRight: '8px', scrollMarginBottom: '8px', scrollMarginLeft: '8px' }),
-    MutationObserver: class { observe() {} disconnect() {} },
+    document, URLSearchParams,
     fetch: async (url, opts = {}) => {
       calls.push({ url, body: opts.body?.toString() ?? null });
+      if (offline) throw new Error('offline');
       if (url === '/_hub/settings/slack-emoji') {
-        if (refuse) return { ok: false, json: async () => ({ error: 'Unknown PR state' }) };
+        await held?.promise;
         const kind = opts.body.get('state');
+        const name = opts.body.get('emoji');
+        if (name && !/^[a-z0-9_+'-]+$/.test(name)) return { ok: false, json: async () => ({ error: 'emoji must be an emoji name such as white_check_mark' }) };
         const { [kind]: _, ...rest } = picks;
-        picks = opts.body.get('emoji') ? { ...rest, [kind]: opts.body.get('emoji') } : rest;
+        picks = name ? { ...rest, [kind]: name } : rest;
       }
       const { signature, ...prPicks } = picks;
-      return { ok: true, json: async () => JSON.parse(JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard' }))) };
+      const view = JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard' }));
+      return { ok: true, json: async () => JSON.parse(view) };
     },
   });
-  for (const file of ['ui-hub.js', 'popup.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
-  // An event reaches the document's listeners (popup.js listens there, capturing), then the root's.
-  const fire = (target, type, extra = {}) => Promise.all([document, root].flatMap((at) => listeners.filter((l) => l.target === at && l.type === type))
-    .map((l) => l.fn({ target, preventDefault() {}, stopImmediatePropagation() {}, ...extra })));
-  return { root, document, calls, fire, mount: () => context.SlackEmoji.mount(root), refuse: (on) => { refuse = on; } };
+  for (const file of ['ui-hub.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  const settle = () => new Promise((r) => setImmediate(r));
+  let prevented = 0;
+  const fire = async (target, type, extra = {}) => {
+    for (const l of listeners.filter((x) => x.target === root && x.type === type)) l.fn({ target, preventDefault() { prevented++; }, ...extra });
+    await settle();
+  };
+  const row = (kind) => root.querySelector(`[data-se-row="${kind}"]`);
+  const field = (kind) => row(kind).querySelector('input');
+  const see = (kind) => { const s = row(kind).querySelector('.se-see'); return [s.textContent, s.getAttribute('class').replace('se-see', '').trim(), s.getAttribute('aria-label')]; };
+  const type = async (kind, text) => { field(kind).value = text; await fire(field(kind), 'input'); };
+  const leave = (kind) => fire(field(kind), 'focusout');
+  const key = (kind, k) => fire(field(kind), 'keydown', { key: k });
+  const posts = () => calls.filter((c) => c.body !== null).map((c) => c.body);
+  // Holds every save from here until the returned release is called.
+  const hold = () => { held = Promise.withResolvers(); return async () => { held.resolve(); held = null; await settle(); await settle(); }; };
+  const error = () => root.querySelector('.flash.error')?.textContent ?? null;
+  const mount = async () => { const m = context.SlackEmoji.mount(root); await settle(); return m; };
+  return { root, calls, listeners, mount, row, field, see, type, leave, key, posts, hold, error, prevented: () => prevented };
 }
-const settle = () => new Promise((r) => setImmediate(r));
-const titles = (root) => root.querySelectorAll('.se-row .title').map((t) => t.textContent);
-const subs = (root) => root.querySelectorAll('.se-row .sub').map((t) => t.textContent);
 
-// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-test("Hub › Slack's emoji rows load at once, and each opens a popover grid of the standard emoji, searched by name", async () => {
-  const { root, document, calls, fire, mount } = page();
-  mount();
-  assert.equal(root.querySelector('.note').textContent, 'Loading the emoji…');
-  await settle();
-  assert.deepEqual(calls.map((c) => c.url), ['/_hub/api/slack-emoji']);
-  assert.equal(root.querySelector('h2').textContent, 'Reactions and signature');
-  assert.deepEqual(titles(root), ['Approved standard', 'Merged standard', 'Closed standard', 'Received standard', 'Thinking standard', 'Waiting on owner standard', 'Done standard', 'Signature standard']);
-  assert.deepEqual(subs(root), [':white_check_mark: · standard', ':large_purple_circle: · standard', ':x: · standard', ':eyes: · standard', ':thinking_face: · standard', ':raised_hand: · standard', ':white_check_mark: · standard', ':skateboard: · standard']);
-  assert.equal(root.querySelector('[data-se-open="thinking"]').textContent, '🤔▾');
-  assert.equal(root.querySelector('[data-se-open="signature"]').textContent, '🛹▾');
-  assert.equal(root.querySelector('img'), null, 'no workspace emoji image');
-  assert.match(root.querySelector('.note').textContent, /^One set for every board\..*can't remove a reaction/);
+const KINDS = ['approved', 'merged', 'closed', 'received', 'thinking', 'waiting', 'done', 'signature'];
 
-  await fire(root.querySelector('[data-se-open="approved"]'), 'click');
-  const pop = () => root.querySelector('.se-pop');
-  assert.equal(pop().popoverOpen, true, 'the grid is a popup');
-  assert.equal(root.querySelector('[data-se-open="approved"]').getAttribute('aria-expanded'), 'true');
-  assert.deepEqual(pop().querySelectorAll('.se-sec').map((s) => s.textContent), ['Standard', ':white_check_mark: now']);
-  assert.equal(pop().querySelector('[aria-pressed="true"]').dataset.sePick, 'white_check_mark');
-  const search = pop().querySelector('.se-q');
-  search.value = 'skateb';
-  await fire(search, 'input');
-  assert.equal(pop().querySelector('.se-q'), search, 'typing keeps the search box, and its focus');
-  assert.deepEqual(pop().querySelectorAll('[data-se-pick]').map((b) => b.dataset.sePick), ['skateboard']);
-  search.value = 'zzz';
-  await fire(search, 'input');
-  assert.match(pop().textContent, /No emoji match “zzz”/);
-  await fire(search, 'keydown', { key: 'Escape' });
-  assert.equal(pop(), null);
-  assert.equal(document.activeElement, root.querySelector('[data-se-open="approved"]'), 'Escape puts the focus back on the cell');
-
-  // Another row's cell opens its own popover with a fresh search; a click in the rows outside it closes it, leaving the
-  // focus where the click put it.
-  await fire(root.querySelector('[data-se-open="closed"]'), 'click');
-  assert.equal(pop().querySelector('.se-q').value, '');
-  assert.equal(pop().querySelector('[aria-pressed="true"]').dataset.sePick, 'x');
-  await fire(root.querySelector('.note'), 'click');
-  assert.equal(pop(), null);
-  assert.equal(document.activeElement, null);
+test("Hub › Slack's emoji rows are each a title, a plain text field and a preview: a default row empty with its standard name as placeholder, a custom name previewed as ?", async () => {
+  const p = page({ picks: { merged: 'git_merged', thinking: 'hourglass' } });
+  const mounted = p.mount();
+  await mounted;
+  assert.deepEqual(p.calls.map((c) => c.url), ['/_hub/api/slack-emoji']);
+  assert.equal(p.root.querySelector('h2').textContent, 'Reactions and signature');
+  assert.deepEqual(p.root.querySelectorAll('.se-row').map((r) => r.dataset.seRow), KINDS);
+  assert.deepEqual(p.root.querySelectorAll('.se-row .title').map((t) => t.textContent), ['Approved', 'Merged', 'Closed', 'Received', 'Thinking', 'Waiting on owner', 'Done', 'Signature']);
+  assert.deepEqual([p.field('approved').value, p.field('approved').getAttribute('placeholder'), p.field('approved').getAttribute('type')], ['', ':white_check_mark:', 'text']);
+  assert.deepEqual([p.field('merged').value, p.field('merged').getAttribute('placeholder')], [':git_merged:', ':large_purple_circle:']);
+  assert.deepEqual(p.see('approved'), ['✅', 'faded', 'Default, :white_check_mark:']);
+  assert.deepEqual(p.see('merged'), ['?', 'unknown', 'No preview']);
+  assert.deepEqual(p.see('thinking'), ['⌛', '', ':hourglass:']);
+  assert.equal(p.root.querySelector('button, .sub, .icon, img'), null, 'no row icon, second line, button or picture');
+  assert.match(p.root.querySelector('.note').textContent, /^One set for every board\..*can't remove a reaction/);
 });
 
-test('a pick saves at once and reads changed from its default with Use default, which resets it; a custom emoji picked before keeps its name; a refused save says why', async () => {
-  const { root, calls, fire, mount, refuse } = page({ picks: { signature: 'claude_kickflip' } });
-  mount();
-  await settle();
-  assert.equal(subs(root).at(-1), ':claude_kickflip: · changed from :skateboard: · Use default');
-  assert.equal(root.querySelector('[data-se-open="signature"]').textContent, ':claude_kickflip:▾');
-  await fire(root.querySelector('[data-se-open="approved"]'), 'click');
-  await fire(root.querySelector('[data-se-pick="tada"]'), 'click');
-  await settle();
-  assert.deepEqual(calls.at(-1), { url: '/_hub/settings/slack-emoji', body: 'state=approved&emoji=tada' });
-  assert.equal(root.querySelector('.se-pop'), null);
-  assert.equal(subs(root)[0], ':tada: · changed from :white_check_mark: · Use default');
-  assert.equal(titles(root)[0], 'Approved');
-  assert.equal(root.querySelector('[data-se-open="approved"]').textContent, '🎉▾');
-  await fire(root.querySelector('[data-se-default="approved"]'), 'click');
-  await settle();
-  assert.deepEqual(calls.at(-1), { url: '/_hub/settings/slack-emoji', body: 'state=approved&emoji=' });
-  assert.equal(subs(root)[0], ':white_check_mark: · standard');
+test('a typed name previews as it is typed and saves once on Enter or leaving the field, with or without colons', async () => {
+  const p = page();
+  await p.mount();
+  await p.type('approved', 'tada');
+  assert.deepEqual(p.see('approved'), ['🎉', '', ':tada:']);
+  assert.deepEqual(p.posts(), [], 'typing saves nothing');
+  const field = p.field('approved');
+  await p.key('approved', 'Enter');
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), ['state=approved&emoji=tada']);
+  assert.equal(p.field('approved'), field, 'the row updates in place');
+  assert.equal(field.value, ':tada:');
+  await p.type('signature', ':ship_it:');
+  assert.deepEqual(p.see('signature'), ['?', 'unknown', 'No preview']);
+  await p.leave('signature');
+  assert.deepEqual(p.posts().at(-1), 'state=signature&emoji=ship_it');
+  assert.equal(p.field('signature').value, ':ship_it:');
+  await p.leave('closed');
+  assert.equal(p.posts().length, 2, 'leaving an untouched field saves nothing');
+});
 
-  // The signature is picked from the same grid.
-  await fire(root.querySelector('[data-se-open="signature"]'), 'click');
-  await fire(root.querySelector('[data-se-pick="tada"]'), 'click');
-  await settle();
-  assert.deepEqual(calls.at(-1), { url: '/_hub/settings/slack-emoji', body: 'state=signature&emoji=tada' });
-  assert.equal(subs(root).at(-1), ':tada: · changed from :skateboard: · Use default');
+test("clearing a field resets its row to the default, and so does typing the default's own name", async () => {
+  const p = page({ picks: { approved: 'rocket', closed: 'tada' } });
+  await p.mount();
+  await p.type('approved', '');
+  assert.deepEqual(p.see('approved'), ['✅', 'faded', 'Default, :white_check_mark:']);
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), ['state=approved&emoji=']);
+  assert.deepEqual([p.field('approved').value, p.see('approved')[1]], ['', 'faded']);
+  await p.type('closed', ':x:');
+  await p.key('closed', 'Enter');
+  assert.deepEqual(p.posts().at(-1), 'state=closed&emoji=');
+  assert.deepEqual([p.field('closed').value, p.see('closed')], ['', ['❌', 'faded', 'Default, :x:']]);
+  await p.type('done', 'white_check_mark');
+  await p.leave('done');
+  assert.deepEqual([p.field('done').value, p.posts().length], ['', 2], 'a default row stays as it is');
+});
 
-  refuse(true);
-  await fire(root.querySelector('[data-se-open="merged"]'), 'click');
-  await fire(root.querySelector('[data-se-pick="rocket"]'), 'click');
-  await settle();
-  assert.equal(root.querySelector('.flash.error').textContent, 'Unknown PR state');
-  assert.equal(subs(root)[1], ':large_purple_circle: · standard');
+test('Escape puts the saved name back, and is kept from the modal only while the field differs from it', async () => {
+  const p = page({ picks: { approved: 'rocket' } });
+  await p.mount();
+  await p.type('approved', 'tad');
+  await p.key('approved', 'Escape');
+  assert.deepEqual([p.field('approved').value, p.see('approved')[0], p.prevented()], [':rocket:', '🚀', 1]);
+  await p.key('approved', 'Escape');
+  assert.equal(p.prevented(), 1);
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), []);
+});
+
+test('a refused name stays in its field, marked invalid, with why above the rows, until it is changed', async () => {
+  const p = page();
+  await p.mount();
+  await p.type('approved', 'Party Parrot');
+  await p.leave('approved');
+  assert.deepEqual(p.posts(), ['state=approved&emoji=Party+Parrot']);
+  assert.deepEqual([p.field('approved').value, p.field('approved').getAttribute('aria-invalid')], ['Party Parrot', 'true']);
+  assert.equal(p.error(), 'emoji must be an emoji name such as white_check_mark');
+  await p.type('closed', 'tada');
+  await p.leave('closed');
+  assert.equal(p.error(), 'emoji must be an emoji name such as white_check_mark', "another row's save keeps it");
+  await p.type('approved', 'rocket');
+  assert.equal(p.field('approved').getAttribute('aria-invalid'), null);
+  await p.leave('approved');
+  assert.deepEqual([p.field('approved').value, p.error()], [':rocket:', null]);
+  await p.type('merged', 'No Way');
+  await p.leave('merged');
+  await p.key('merged', 'Escape');
+  assert.deepEqual([p.field('merged').value, p.field('merged').getAttribute('aria-invalid'), p.error()], ['', null, null]);
+});
+
+test('saves go out one at a time, and an answer leaves alone what was typed since', async () => {
+  const p = page();
+  await p.mount();
+  const release = p.hold();
+  await p.type('approved', 'tada');
+  await p.leave('approved');
+  await p.type('closed', 'fire');
+  await p.leave('closed');
+  assert.deepEqual(p.posts(), ['state=approved&emoji=tada']);
+  await p.type('approved', 'tada_more');
+  await release();
+  assert.deepEqual(p.posts(), ['state=approved&emoji=tada', 'state=closed&emoji=fire']);
+  assert.deepEqual([p.field('approved').value, p.field('closed').value], ['tada_more', ':fire:']);
+
+  // Going back to the saved name while another is out saves it again.
+  const again = p.hold();
+  await p.type('closed', 'star');
+  await p.leave('closed');
+  await p.type('closed', 'fire');
+  await p.leave('closed');
+  await again();
+  assert.deepEqual(p.posts().slice(2), ['state=closed&emoji=star', 'state=closed&emoji=fire']);
+  assert.equal(p.field('closed').value, ':fire:');
+});
+
+test('a load that fails says so, and destroy takes the listeners off', async () => {
+  const off = page({ offline: true });
+  const mounted = await off.mount();
+  assert.equal(off.error(), 'Could not load the emoji. Is the host awake?');
+  mounted.destroy();
+  assert.equal(off.listeners.length, 0);
 });

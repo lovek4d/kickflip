@@ -15,3 +15,5 @@
 **The hub still knows its past posts.** The hub hears past its own posts by their sign-off (`isSignedOff`), so a changed signature must not make its earlier posts read as the owner's. A sign-off reads as ours with the picked emoji, `robot_face` or `claude_kickflip` (the two it used before the pick), or any emoji picked before, which `setSignOff` keeps in `slack.json`'s `sign_off_past`.
 
 Amended by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): each state's reaction is added once and never removed, and the picker offers the standard emoji only.
+
+Amended by [Slack emoji are typed into plain text fields](2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md): the popover grid is gone, and each emoji's name is typed.

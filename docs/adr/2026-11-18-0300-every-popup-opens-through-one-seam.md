@@ -41,6 +41,8 @@ shift off the right edge, or a margin that made room below.
 - The reader sheet's Rounds panel (`.ps-sheet`, ui-questions.js roundSheet) is a panel inside the reader sheet, which
   is already the top of the stack, and the prototype page's Rounds sheet is a bottom sheet: neither is on the seam.
 - A `title=` tooltip is the browser's own.
+- Hub › Slack's emoji grid is gone:
+  [Slack emoji are typed into plain text fields](2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md).
 
 ## Consequences
 

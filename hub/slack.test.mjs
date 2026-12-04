@@ -34,17 +34,17 @@ beforeEach(() => {
 test("the hub serves Hub › Slack's PR state emoji and signature, the standard ones by default, and saves a pick and its reset", async (t) => {
   write(path.join(kf(), 'manifest.json'), { version: 1, sites: {} });
   const { base } = await inProcessHub(t);
-  const names = (view) => view.rows.map((r) => r.emoji.name);
+  const names = (view) => view.rows.map((r) => r.name || r.standard);
   const view = await (await fetch(`${base}/_hub/api/slack-emoji`)).json();
   assert.deepEqual([names(view), 'customs' in view, 'warning' in view], [['white_check_mark', 'large_purple_circle', 'x', 'eyes', 'thinking_face', 'raised_hand', 'white_check_mark', 'skateboard'], false, false]);
   const pick = (body) => fetch(`${base}/_hub/settings/slack-emoji`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
   const picked = await (await pick('state=approved&emoji=tada')).json();
-  assert.deepEqual([picked.rows[0].emoji, picked.rows[0].sub], [{ name: 'tada', char: '🎉' }, ':tada: · changed from :white_check_mark:']);
+  assert.equal(picked.rows[0].name, 'tada');
   assert.deepEqual(readPREmoji(), { approved: 'tada' });
   assert.deepEqual(names(await (await pick('state=approved&emoji=')).json())[0], 'white_check_mark');
   // The signature is saved as slack.json's sign_off_emoji, a custom name shown by its name, and its reset goes back to skateboard.
   const signed = await (await pick('state=signature&emoji=claude_kickflip')).json();
-  assert.deepEqual([signed.rows.at(-1).emoji, signed.rows.at(-1).sub], [{ name: 'claude_kickflip' }, ':claude_kickflip: · changed from :skateboard:']);
+  assert.equal(signed.rows.at(-1).name, 'claude_kickflip');
   assert.equal(readSignOff(), 'claude_kickflip');
   assert.deepEqual(names(await (await pick('state=signature&emoji=')).json()).at(-1), 'skateboard');
   assert.equal(readSignOff(), 'skateboard');

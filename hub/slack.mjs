@@ -134,8 +134,8 @@ export function prEmojis() {
   return Object.fromEntries(Object.keys(PR_EMOJI).filter((kind) => !STATUS_KINDS.includes(kind)).map((kind) => [kind, picks[kind] || PR_EMOJI[kind].standard]));
 }
 
-// The standard emoji Hub › Slack's picker offers for a PR state's reaction and the signature, with the character each
-// shows as.
+// The standard emoji kickflip knows the character of: Hub › Slack previews a typed name from them, and GitHub's
+// signature is drawn from them.
 export const STANDARD_EMOJI = [
   ['white_check_mark', '✅'], ['heavy_check_mark', '✔️'], ['large_purple_circle', '🟣'], ['x', '❌'], ['robot_face', '🤖'], ['skateboard', '🛹'], ['+1', '👍'], ['tada', '🎉'],
   ['rocket', '🚀'], ['sparkles', '✨'], ['fire', '🔥'], ['100', '💯'], ['star', '⭐'], ['eyes', '👀'], ['clap', '👏'], ['raised_hands', '🙌'],
