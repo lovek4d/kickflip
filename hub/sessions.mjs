@@ -13,7 +13,9 @@
 // RESUME_AFTER with an event its session hasn't heard is resumed as a fallback. A board whose session runs idle but
 // hasn't listened for RESTART_AFTER is restarted, stopped and resumed, unless auto-restarts.mjs restartHeld holds it
 // (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md). Any of these happens
-// once per outage, and if the board still isn't listening COMEBACK_WAIT later, the owner gets one push. A listening
+// once per outage, and if the board still isn't listening COMEBACK_WAIT later, the owner gets one push; a session that
+// ran deaf and then stopped starts a new outage once that wake failed or pushed
+// (docs/adr/2026-12-04-0100-a-session-that-stopped-after-a-failed-wake-is-wakeable-again.md). A listening
 // board whose session sat idle past its prompt cache starts fresh (freshIdleSessions).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -242,7 +244,7 @@ export async function compactFullContexts({ manifest = readManifest(), now = new
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
 // open, so this settles shortly after claude exits rather than on close, and drops the pipes so the caller can exit.
-export function runClaude(argv, { cwd, timeout = 60_000 }) {
+export function runClaude(argv, { cwd, timeout = 60_000, cutoff }) {
   const bin = claudeBin();
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
   env.CLAUDE_BG_ISOLATION = 'none';
@@ -252,8 +254,18 @@ export function runClaude(argv, { cwd, timeout = 60_000 }) {
     let stderr = '';
     let child;
     try { child = spawn(bin, argv, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ status: 1, stdout, stderr: e.message }); return; }
-    const done = (status) => { clearTimeout(timer); child.stdout.destroy(); child.stderr.destroy(); resolve({ status, stdout, stderr }); };
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch {} done(1); }, timeout);
+    const done = (status) => { clearTimeout(timer); child.stdout.destroy(); child.stderr.destroy(); resolve({ status, stdout, stderr, timedOut }); };
+    let timedOut = false;
+    const expire = () => {
+      try { child.kill('SIGKILL'); } catch {}
+      timedOut = true;
+      stderr = [`timed out after ${timeout / 1000} s`, stderr.trim()].filter(Boolean).join(': ');
+      done(1);
+    };
+    // A test passes cutoff, which fires the time limit in the timer's place.
+    // docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md
+    const timer = cutoff ? null : setTimeout(expire, timeout);
+    cutoff?.().then(expire);
     child.stdout.on('data', (d) => { stdout += d; });
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (e) => { stderr += e.message; done(1); });
@@ -266,7 +278,7 @@ export function runClaude(argv, { cwd, timeout = 60_000 }) {
 export async function runSessionStop(record, { cwd, run = runClaude, starts = processStarts, signal = process.kill } = {}) {
   if (record.kind === 'bg') {
     const result = await run(['stop', record.jobId || record.sessionId.slice(0, 8)], { cwd, timeout: 8000 });
-    if (result.status !== 0) throw new SessionError(`claude stop failed: ${(result.stderr || result.stdout).trim().slice(0, 300)}`, 'failed');
+    if (result.status !== 0) throw new SessionError(`claude stop ${result.timedOut ? '' : 'failed: '}${(result.stderr || result.stdout).trim().slice(0, 300)}`, 'failed');
   } else {
     if (!verifiedProcess(record, starts)) throw new SessionError(`Cannot verify session ${record.sessionId}'s process identity; refusing to signal pid ${record.pid}.`, 'failed');
     signal(record.pid, 'SIGTERM');
@@ -617,7 +629,8 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
 
 // One board's next wake step. entry is its resume-state.json record {down_since, mark?, deaf_since?, resumed_at?,
 // restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is the watched line counts when its
-// session was first seen not running, deaf_since when it was first seen running and not listening, and restarted marks
+// session was first seen not running, deaf_since when it was first seen running and not listening (kept after it stops
+// while a wake waits to come back), and restarted marks
 // a wake that was a restart. counts: the watched line counts now. waiting: an event its session hasn't heard
 // (boards.mjs oldestUnheard). recorded: it has a session and folder to resume. asked: the owner tapped the board's page
 // (hub.mjs /_hub/wake), which wakes it at once like an event landing. idle: its running session's record says idle.
@@ -626,12 +639,15 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
 export async function resumeStep(entry, { listening, live, recorded, counts, waiting, asked = false, idle = false, held = async () => false, now }) {
   if (listening) return { action: 'none', entry: null };
   const at = new Date(now).toISOString();
-  const e = entry ? { ...entry } : { down_since: at };
+  let e = entry ? { ...entry } : { down_since: at };
   if (live) {
     delete e.mark;
     e.deaf_since ??= at;
   } else {
-    delete e.deaf_since;
+    // A session that ran deaf and has stopped is a new outage once the old one's wake failed or pushed. A wake still
+    // waiting to come back keeps its record, so it can push.
+    if (e.deaf_since && (e.error || e.pushed_at)) e = { down_since: at };
+    else if (!e.resumed_at) delete e.deaf_since;
     if (!e.mark && counts) e.mark = counts;
   }
   if (e.pushed_at) return { action: 'none', entry: e };
@@ -643,7 +659,7 @@ export async function resumeStep(entry, { listening, live, recorded, counts, wai
     if (!idle || now - Date.parse(e.deaf_since) < RESTART_AFTER || await held()) return { action: 'none', entry: e };
     return { action: 'restart', entry: { ...e, resumed_at: at, restarted: true } };
   }
-  const landed = Boolean(entry?.mark && counts && Object.entries(counts).some(([f, n]) => n > (routeRecord(entry.mark, f) ?? 0)));
+  const landed = Boolean(e.mark && counts && Object.entries(counts).some(([f, n]) => n > (routeRecord(e.mark, f) ?? 0)));
   if (landed || asked || (waiting && now - Date.parse(e.down_since) >= RESUME_AFTER)) return { action: 'resume', entry: { ...e, resumed_at: at } };
   return { action: 'none', entry: e };
 }

@@ -804,6 +804,88 @@ test("the hub restarts a running session that has idled without listening for 2 
   fs.rmSync(web('resume-state.json'), { force: true });
 });
 
+test('a session seen stopped after its failed restart pushed is wakeable again: its page offers tap-to-wake and the next landed event resumes it', async () => {
+  const { RESTART_AFTER } = await import('./sessions.mjs');
+  const { autoRestartsFile } = await import('./auto-restarts.mjs');
+  const { listenState } = await import('./boards.mjs');
+  const dir = path.join(home, 'stopped-after');
+  const events = path.join(dir, 'data', 'events.jsonl');
+  write(path.join(dir, 'board.json'), { title: 'Stopped' });
+  write(events, '');
+  const owner = { session: 's-stopped', repo };
+  const m = { sites: { stopped: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner } } };
+  fs.rmSync(web('resume-state.json'), { force: true });
+  fs.rmSync(autoRestartsFile(), { force: true });
+  const t0 = Date.parse('2026-12-03T06:00:00Z');
+  let running = new Map([['s-stopped', { pid: 1, kind: 'bg', status: 'idle' }]]);
+  const resumed = [];
+  const pushed = [];
+  const check = (min) => checkSessions({
+    manifest: m, now: new Date(t0 + min * 60_000), live: () => running, listening: () => false,
+    restart: async () => { throw new Error('claude stop timed out after 8 s'); },
+    resume: async (route) => { resumed.push(route); }, held: async () => null,
+    push: async (msg) => { pushed.push(msg.title); }, gateOf: () => ({ state: 'normal' }),
+  });
+  const listen = () => listenState({ route: 'stopped', dir, owner }, { running, wakes: read(web('resume-state.json')), now: t0 });
+  const after = RESTART_AFTER / 60_000;
+  await check(0);
+  await check(after);
+  await check(after + 0.25);
+  assert.deepEqual([pushed.length, listen()], [1, 'deaf'], 'the failed restart pushed, and the running session reads deaf');
+
+  running = new Map();
+  await check(after + 60);
+  assert.equal(listen(), 'asleep');
+  assert.deepEqual(resumed, [], 'being stopped resumes nothing by itself');
+  write(events, JSON.stringify({ id: 'e1', ts: new Date(t0).toISOString(), kind: 'ask' }) + '\n');
+  assert.deepEqual((await check(after + 60.25)).resumed, ['stopped']);
+  assert.equal(pushed.length, 1);
+});
+
+test('a wake still waiting to come back keeps its record when its session stops, so it pushes, and only then is the board wakeable again', async () => {
+  const { RESTART_AFTER } = await import('./sessions.mjs');
+  const { autoRestartsFile } = await import('./auto-restarts.mjs');
+  const dir = path.join(home, 'died-waking');
+  write(path.join(dir, 'board.json'), { title: 'Died' });
+  const m = { sites: { died: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-died', repo } } } };
+  fs.rmSync(web('resume-state.json'), { force: true });
+  fs.rmSync(autoRestartsFile(), { force: true });
+  const t0 = Date.parse('2026-12-03T06:00:00Z');
+  let running = new Map([['s-died', { pid: 1, kind: 'bg', status: 'idle' }]]);
+  const asked = [];
+  const pushed = [];
+  const check = (min, tap = false) => checkSessions({
+    manifest: m, now: new Date(t0 + min * 60_000), live: () => running, listening: () => false,
+    asked: new Set(tap ? ['died'] : []), restart: async () => {}, resume: async () => { asked.push(min); }, held: async () => null,
+    push: async (msg) => { pushed.push(msg.title); }, gateOf: () => ({ state: 'normal' }),
+  });
+  const after = RESTART_AFTER / 60_000;
+  const wait = COMEBACK_WAIT / 60_000;
+  await check(0);
+  await check(after);
+  running = new Map();
+  await check(after + 0.25, true);
+  assert.deepEqual([asked, pushed], [[], []], 'the restart is still the one wake of this outage');
+  await check(after + wait);
+  assert.equal(pushed.length, 1);
+  await check(after + wait + 0.25, true);
+  assert.deepEqual(asked, [after + wait + 0.25]);
+  fs.rmSync(web('resume-state.json'), { force: true });
+});
+
+test('a session stop that times out says so', async () => {
+  const { runClaude, runSessionStop } = await import('./sessions.mjs');
+  const hung = path.join(home, 'bin', 'hung-claude');
+  write(hung, '#!/bin/sh\nexec sleep 30\n');
+  fs.chmodSync(hung, 0o755);
+  const was = process.env.KICKFLIP_CLAUDE;
+  process.env.KICKFLIP_CLAUDE = hung;
+  try {
+    await assert.rejects(runSessionStop({ kind: 'bg', sessionId: 's-hung' }, { cwd: home, run: (argv, o) => runClaude(argv, { ...o, cutoff: async () => {} }) }),
+      { message: 'claude stop timed out after 8 s' });
+  } finally { process.env.KICKFLIP_CLAUDE = was; }
+});
+
 test('a session restart stops the running session, then resumes it in its folder with the rejoin prompt', async () => {
   const { restartSession } = await import('./sessions.mjs');
   const dir = path.join(home, 'restart-one');
