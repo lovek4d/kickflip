@@ -48,7 +48,8 @@
   };
   // A task matches on its title, key and ticket.
   const cardMatches = (it, words) => matchesWords(words, [it.title, it.ref, it.id, it.ticket?.id, ...(it.linear || []).map((l) => l.id)]);
-  // The board filter's boxes, in the menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
+  // The board filter's boxes, in the Show menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
+  // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. Each names the cards it matches, and a card may match several or none:
   // Action needed a card with an owner action other than its questions, Open questions a card with open questions, Ready
   // a Todo card by its phase, Blocked any blocked card. tone colours its chip.
@@ -67,6 +68,14 @@
   const filterOnly = (ids) => FILTER_BOXES.map((box) => box.id).filter((id) => !ids.includes(id));
   // How many of items each box matches, by id.
   const filterCounts = (items) => Object.fromEntries(FILTER_BOXES.map((box) => [box.id, items.filter(box.matches).length]));
+  // Whether off shows only the box id: every other box unchecked and it not.
+  const filterShowsOnly = (off, id) => {
+    const want = filterOnly([id]);
+    return off.length === want.length && want.every((x) => off.includes(x));
+  };
+  // What off shows, in the words the board menu's Show row, the line under the board's name and the banner read: All
+  // with no box unchecked, else the shown boxes' names in order, or nothing with every box unchecked.
+  const filterWords = (off) => (!off.length ? 'All' : FILTER_BOXES.filter((box) => !off.includes(box.id)).map((box) => box.name).join(', ') || 'nothing');
   // text through escape (escText by default), each place a word appears wrapped in <mark>.
   function marked(text, words = [], escape = escText) {
     const s = String(text ?? '');
@@ -790,5 +799,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
 })();

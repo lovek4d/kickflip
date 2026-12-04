@@ -380,7 +380,7 @@ a.hub { display: inline-flex; flex: none; }
    from each screen edge, which popup.js reads back. */
 .popup[popover] { position: fixed; inset: auto; margin: 0; box-sizing: border-box; overflow: auto; color: var(--text);
   scroll-margin: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
-.popup[popover]:not(:popover-open), .board-filter-menu:not(:popover-open) { display: none; }
+.popup[popover]:not(:popover-open), .board-menu:not(:popover-open) { display: none; }
 /* A card's menu (app-cards.js), a popup under or above its "…"
    (docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md). */
 .card-menu { min-width: 196px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); }
@@ -716,7 +716,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .top .nav .refresh { flex-direction: row-reverse; gap: 2px; }
 .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon { display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 4px; border: 0; line-height: 1; }
 .top .nav #status { line-height: 1.1; white-space: nowrap; }
-.top .nav #searchOpen { color: var(--muted); }
+.top .nav #searchOpen { color: var(--muted); padding: 3px; }
 .top .nav #searchOpen:hover, .top .nav #searchOpen[aria-expanded="true"] { color: var(--text); }
 /* The board search (docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md, app-search.js): a full-width
    bar at the top of the lanes, pinned under the header on a desktop and fixed just above the bottom bar on a phone. The words a card holds are marked in its title. */
@@ -803,6 +803,25 @@ main > * { transition: opacity .25s ease; }
 .board-menu-item[aria-disabled="true"] { opacity: .35; pointer-events: none; }
 .board-menu-item .it { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
+/* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row reads what the board filter
+   shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,
+   then one choice per row with a radio and its count in its box's tone. While filtered, a small orange line under the
+   board's name says what shows, cut with … where the header runs out of room. */
+.show-val { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); text-align: right; }
+.show-val.on { color: var(--color-notice); font-weight: 600; }
+.show-chev { color: var(--muted); font-size: 15px; line-height: 1; font-weight: 400; }
+.show-chev.big { font-size: 20px; }
+.show-back { font-weight: 600; }
+.show-hr { height: 1px; background: var(--line); margin: 4px 6px; }
+.show-radio { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.show-opt[aria-checked="true"] { background: var(--chip); }
+.show-opt[aria-checked="true"] .show-radio { border-color: var(--accent); background: radial-gradient(var(--accent) 0 4px, transparent 5px); }
+.show-n { margin-left: auto; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 999px; color: var(--muted); background: var(--chip); }
+.show-n.notice { color: var(--color-notice); background: color-mix(in srgb, var(--color-notice) 14%, transparent); }
+.show-n.info { color: var(--color-info); background: color-mix(in srgb, var(--color-info) 14%, transparent); }
+.show-n.success { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 14%, transparent); }
+.show-sub { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--color-notice); }
+.top .brand .title-menu.has-sub { line-height: 18px; padding-top: 1px; padding-bottom: 1px; }
 .menu-count:is(.tone-red, .tone-orange, .tone-grey) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-notice); color: #1c1407; font-size: 11px; font-weight: 700; line-height: 18px; }
 .menu-count.tone-red { background: var(--color-danger); color: #fff; }
 .menu-count.tone-grey { background: var(--color-quiet); color: #fff; }
@@ -1012,7 +1031,7 @@ main > * { transition: opacity .25s ease; }
     position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 7;
     border-bottom: 0; border-top: 1px solid var(--line); padding-top: 4px; padding-bottom: max(4px, env(safe-area-inset-bottom));
   }
-  .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon, .top .nav .board-filter { min-width: 44px; min-height: 44px; }
+  .top .nav #refresh, .top .nav #searchOpen, .top .nav a.icon { min-width: 44px; min-height: 44px; }
   body > main, body.has-sidebar > :not(.sidebar) > main, body.has-sidebar > :not(.sidebar) > .split > main { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: calc(96px + var(--app-bottom, 0px) + var(--search-lift, 0px) + env(safe-area-inset-bottom)); }
   .view-frame:not(.own-header) { padding-bottom: var(--app-bottom, 0px); }
   .sheet { bottom: max(0px, calc(var(--app-bottom, 0px) - var(--kb, 0px)));
@@ -1336,18 +1355,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
      scrolls inside its frame. */
 }
 .pfile.retry { cursor: pointer; }
-/* The board filter (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md): the header's funnel, muted
-   like search, orange while a box is unchecked, and its checklist, a popup, under it (above it on a phone, where the
-   header is the bottom bar). */
-.board-filter-slot { display: inline-flex; }
-.top .nav .board-filter { display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: 4px; border: 0; background: none; line-height: 1; color: var(--muted); cursor: pointer; }
-.top .nav .board-filter:hover, .top .nav .board-filter[aria-expanded="true"] { color: var(--text); }
-.top .nav .board-filter.on { color: var(--color-notice); }
-.top .nav .board-filter.on svg path { fill: var(--color-notice); }
-.board-filter-menu { display: flex; flex-direction: column; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 18px rgba(0, 0, 0, .25); }
-.board-filter-box { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; background: none; color: var(--text); font: inherit; white-space: nowrap; text-align: left; cursor: pointer; }
-.board-filter-box .box { width: 14px; height: 14px; border: 1.5px solid var(--muted); border-radius: 4px; }
-.board-filter-box[aria-checked="true"] .box { border-color: var(--accent); background: var(--accent); }
 .plain-link { color: inherit; text-decoration: none; cursor: pointer; }
 /* A task link's hover title (app-link-hover.js): one line, ellipsised at 48ch, taking no pointer so the link's click still lands. */
 .link-tip { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: 12px; pointer-events: none; }

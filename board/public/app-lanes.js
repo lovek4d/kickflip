@@ -144,13 +144,12 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-  // The board filter: the header's funnel, beside search, opens its menu of boxes (ui-cards.js FILTER_BOXES), all
-  // checked until the owner unchecks one. With any box unchecked only the cards matching a checked box show, in every
-  // lane (a card no box matches hides), and a banner (app-banner.js renderFilterBanner) says so. The funnel has no count: it turns orange and fills in while any box is unchecked. The unchecked boxes
-  // are kept until reload (state.boardFilter, which the board's place carries to another board and back); the menu's
-  // open state is in memory.
-  const FUNNEL = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 3H2l8 9.46V19l4 2v-8.54z"/></svg>';
-  let filterOpen = false;
+  // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
+  // The board filter: the unchecked boxes (ui-cards.js FILTER_BOXES), none until the owner picks what to show from the
+  // board menu's Show row (app-header.js). With any box unchecked only the cards matching a checked box show, in every
+  // lane (a card no box matches hides), and an orange line under the board's name and a banner (app-banner.js
+  // renderFilterBanner) say so. The unchecked boxes are kept until reload (state.boardFilter, which the board's place
+  // carries to another board and back).
   state.boardFilter = B.place?.boardFilter || [];
   B.keep(() => ({ boardFilter: state.boardFilter }));
   const unchecked = () => state.boardFilter;
@@ -158,16 +157,12 @@ BoardView.part((B) => {
     state.boardFilter = off;
     if (state.board) B.render();
   }
-  // Shows only what the boxes ids name: a needs-you push (#show=), a questions link of no card and the pane's chips
-  // set it.
+  // Shows only what the boxes ids name: the Show row's choices, a needs-you push (#show=), a questions link of no card
+  // and the pane's chips set it.
   const showOnly = (ids) => setFilter(BoardUI.filterOnly(ids));
   const clearFilter = () => setFilter([]);
-  // Whether the filter shows only the box id: the pane's chip for it reads as on.
-  const showsOnly = (id) => {
-    const off = unchecked();
-    const want = BoardUI.filterOnly([id]);
-    return off.length === want.length && want.every((x) => off.includes(x));
-  };
+  // Whether the filter shows only the box id: the pane's chip for it reads as on, and the Show level ticks it.
+  const showsOnly = (id) => BoardUI.filterShowsOnly(unchecked(), id);
   const hiddenByFilter = (it) => BoardUI.filterHides(it, unchecked());
   // A card the filter, the search or a chain keeps off the board: not in the New strip, and matched by an unchecked
   // box, not holding every word searched for, or out of the chain.
@@ -183,14 +178,6 @@ BoardView.part((B) => {
     B.endTag();
     return true;
   }
-  function renderFilter() {
-    const off = unchecked();
-    const menu = filterOpen ? `<div class="board-filter-menu" role="group" aria-label="Show on the board">${BoardUI.FILTER_BOXES.map(({ id, name }) =>
-      `<button type="button" class="board-filter-box" role="checkbox" aria-checked="${!off.includes(id)}" data-board-filter="${id}"><span class="box"></span>${name}</button>`).join('')}</div>` : '';
-    BoardUI.setHTML($('#boardFilter'), `<button type="button" class="ghost icon board-filter${off.length ? ' on' : ''}" aria-label="Filter the board" aria-expanded="${filterOpen}" title="${off.length ? 'Filtered' : 'Filter'}">${FUNNEL}</button>${menu}`);
-    if (filterOpen) Popup.open($('#boardFilter .board-filter-menu'), $('#boardFilter button.board-filter'), { align: 'end', onClose: closeFilter });
-  }
-
   // shown is the board's items less pending deletes. A card still New sits in the New strip, not a lane (ui-cards.js
   // newEntries; docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md).
   // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md: while the board search has words, each lane
@@ -243,13 +230,6 @@ BoardView.part((B) => {
     }
   }, true);
 
-  // The open menu is a popup (popup.js): a click anywhere but the funnel and the menu, or Escape, closes it, the click
-  // going on to what it hit.
-  function closeFilter() {
-    filterOpen = false;
-    renderFilter();
-  }
-
   B.on(B.root, 'click', async (ev) => {
     const answer = ev.target.closest('button[data-review-answer]');
     if (answer) {
@@ -258,14 +238,6 @@ BoardView.part((B) => {
       const pr = Number(answer.dataset.review);
       const skip = answer.dataset.reviewAnswer === 'skip';
       B.enqueue(undefined, { kind: 'review-answer', fields: { pr, answer: answer.dataset.reviewAnswer }, said: `Review of PR #${pr}: ${skip ? 'Skip' : 'Post it'}` });
-      return;
-    }
-    if (ev.target.closest('button.board-filter')) { filterOpen = !filterOpen; renderFilter(); return; }
-    const box = ev.target.closest('[data-board-filter]');
-    if (box) {
-      const id = box.dataset.boardFilter;
-      filterOpen = false;
-      setFilter(unchecked().includes(id) ? unchecked().filter((x) => x !== id) : [...unchecked(), id]);
       return;
     }
     const more = ev.target.closest('[data-lane-more]');
@@ -279,5 +251,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, FOLDS, lanesHtml, laneCards, openLane, openReview, hiddenOnBoard, resetFilterToShow, renderFilter, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, FOLDS, lanesHtml, laneCards, openLane, openReview, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });

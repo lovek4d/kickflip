@@ -211,9 +211,13 @@ window.BoardView = (function () {
       // The cards as the outbox has them (ui-snapshot.js tapped, answered), the lanes and strips drawing from these.
       const items = drawn(d);
       drawnDone = tapSign(items, d.items);
-      // The title is the board menu's button (app-header.js), its text the title.
+      // The title is the board menu's button (app-header.js), its first text the title, the filter's line after it
+      // (app-banner.js renderFilterBanner), which a change of title leaves in place.
       const title = $(':scope > .top h1 button');
-      if (d.title && title && title.textContent !== d.title) title.textContent = d.title;
+      const named = title?.firstChild?.nodeType === 3 ? title.firstChild : null;
+      if (d.title && title && named?.nodeValue !== d.title) {
+        if (named) named.nodeValue = d.title; else title.insertAdjacentHTML('afterbegin', BoardUI.esc(d.title));
+      }
       if (d.title && document.title !== d.title) document.title = d.title;
       // An open card that changed lane since the last paint closes in its new lane, and the board forgets it as open,
       // before steady picks its anchor, so the page keeps on a card still where it was.
@@ -240,7 +244,6 @@ window.BoardView = (function () {
         setHTML($('#lanes'), B.lanesHtml(d, items), { keep: '[data-thread]' });
         for (const key of state.openItems) if (state.threadCache.has(key)) B.renderThread(key, state.threadCache.get(key));
         B.moveStrips(items, strips);
-        B.renderFilter();
         B.renderPane(d, items);
         B.renderBanner(d);
         B.renderLinked();
@@ -594,9 +597,11 @@ window.BoardView = (function () {
     B.whileDown(B.streaming, loadBoard);
   }
 
-  // The board search's magnifier and its bar under the header (app-search.js).
-  const MAGNIFIER = (size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
-  const searchButton = `<button class="ghost icon" id="searchOpen" type="button" aria-label="Search tasks" title="Search tasks (press f twice or /)" aria-controls="searchBar" aria-expanded="false">${MAGNIFIER(18)}</button>`;
+  // The board search's magnifier and its bar under the header (app-search.js). The header's is drawn 20px at stroke 1.8
+  // in the same 26px button as refresh, as its circle fills less of its box than refresh's arrows do, so their ink
+  // matches (docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
+  const MAGNIFIER = (size, stroke = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
+  const searchButton = `<button class="ghost icon" id="searchOpen" type="button" aria-label="Search tasks" title="Search tasks (press f twice or /)" aria-controls="searchBar" aria-expanded="false">${MAGNIFIER(20, 1.8)}</button>`;
   const searchBar = `<div id="searchBar" class="search-bar" role="search" hidden>${MAGNIFIER(16)}`
     + '<input id="searchField" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Search tasks" aria-label="Search tasks">'
     + '<span class="search-hint" aria-hidden="true">↵ open · esc close</span>'
@@ -604,7 +609,7 @@ window.BoardView = (function () {
   // The pane's toggle, at the header's far right; app-pane.js sets its state.
   const paneToggle = '<button class="ghost icon pane-toggle" id="paneToggle" type="button" aria-label="Right pane" aria-controls="boardPane"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="pane-fill" x="13" y="4" width="8" height="16" rx="2" fill="currentColor" stroke="none"/><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 4v16"/></svg></button>';
   function markup({ title = '' } = {}) {
-    return `${BoardUI.header({ lead: 'logo', title, logoSrc: '/_hub/kickflip.png', moon: true, navAfter: `${searchButton}<span id="boardFilter" class="board-filter-slot"></span>${paneToggle}`, titleMenu: '<div id="boardMenu" class="board-menu" role="menu" aria-labelledby="boardMenuOpen" hidden></div>' })}
+    return `${BoardUI.header({ lead: 'logo', title, logoSrc: '/_hub/kickflip.png', moon: true, navAfter: `${searchButton}${paneToggle}`, titleMenu: '<div id="boardMenu" class="board-menu" role="menu" aria-labelledby="boardMenuOpen" hidden></div>' })}
 <div class="split">
 <div id="boardLoading" class="board-loading" role="status"><svg class="board-loading-moon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${HubUI.TILE_PATHS.moon}</svg>
   <h2 class="board-loading-name">${BoardUI.esc(title)}</h2><p class="board-loading-line">Loading board...</p><p class="board-loading-slow" hidden>The host is slow to answer.</p></div>

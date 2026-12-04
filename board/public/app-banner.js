@@ -90,16 +90,23 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-  // The filter banner while any filter box is unchecked: the chain banner's style, under it when a chain is on too,
-  // reading the checked boxes' names and how many of the board's cards the filter hides, its × resetting the filter.
+  // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
+  // While any filter box is unchecked, a small orange "Showing · <boxes>" line under the board's name (its button,
+  // has-sub making room), and the filter banner: the chain banner's style, under it when a chain is on too, reading the
+  // checked boxes' names and how many of the board's cards the filter hides, its × resetting the filter.
   function renderFilterBanner() {
     const el = $('#filterBanner');
+    const name = $('#boardMenuOpen');
     const off = state.boardFilter;
+    const words = BoardUI.filterWords(off);
     el.hidden = !off.length;
-    if (!off.length) { BoardUI.setHTML(el, ''); return; }
-    const showing = BoardUI.FILTER_BOXES.filter((box) => !off.includes(box.id)).map((box) => box.name);
+    name.classList.toggle('has-sub', off.length > 0);
+    const line = name.querySelector('.show-sub');
+    if (!off.length) { line?.remove(); BoardUI.setHTML(el, ''); return; }
+    if (line) line.textContent = `Showing · ${words}`;
+    else name.insertAdjacentHTML('beforeend', `<span class="show-sub">Showing · ${esc(words)}</span>`);
     const hidden = state.board.items.filter((it) => !it.isNew && BoardUI.filterHides(it, off)).length;
-    BoardUI.setHTML(el, `<div class="hold-banner linked" role="status">${FILTER}<span>Showing <b>${esc(showing.join(', ') || 'nothing')}</b> · ${hidden} hidden</span>`
+    BoardUI.setHTML(el, `<div class="hold-banner linked" role="status">${FILTER}<span>Showing <b>${esc(words)}</b> · ${hidden} hidden</span>`
       + `<button type="button" class="btn quiet" data-filter-end aria-label="Reset the filter" title="Reset the filter">${X}</button></div>`);
   }
   B.on(B.root, 'click', (ev) => { if (ev.target.closest?.('[data-filter-end]')) B.clearFilter(); });

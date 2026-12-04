@@ -5966,12 +5966,11 @@ test("the topmost card on screen keeps its place through a filter change, a card
   const scrollTo = (id) => { view.scrollY += top(id); b.page.fire(vm.runInContext('window', b.page.win), 'scroll'); };
   const tap = async (el) => { b.page.fire(b.root, 'click', { target: el }); await b.settle(); };
 
-  // The filter hides a Todo card above the one at the top of the screen. The header's menu opens over the page, which
-  // this layout lays out in the flow, so the anchor is taken once it is open.
-  await tap(b.root.querySelector('button.board-filter'));
+  // The filter hides a Todo card above the one at the top of the screen.
   scrollTo('R1');
   let at = top('R1');
-  await tap(b.root.querySelector('[data-board-filter="blocked"]'));
+  b.view.B.showOnly(['action', 'questions', 'ready']);
+  await b.settle();
   assert.equal(card('D1'), null);
   assert.equal(top('R1'), at, 'a filter change');
 
@@ -6621,7 +6620,7 @@ test("on a phone a cold load or a push of a card's question shows the board at i
 test("on a phone a questions link of no question shows the board with only the Questions box checked, and one of a topic of no card opens its sheet over the board, by a link or a cold load", async () => {
   const s = await phoneQuestions('/shop/');
   await s.tapLink('questions.html');
-  assert.deepEqual([s.shown().url, s.shown().sheet, s.doc.querySelector('.view-board button.board-filter').classList.contains('on')], ['/shop/', false, true]);
+  assert.deepEqual([s.shown().url, s.shown().sheet, s.doc.querySelector('.view-board #boardMenuOpen .show-sub')?.textContent], ['/shop/', false, 'Showing · Open questions']);
   await s.tapLink('questions.html#qz');
   assert.deepEqual(s.shown(), { url: '/shop/', card: false, sheet: true, asked: ['qz'] }, "a board's own question");
   const cold = await phoneQuestions('/shop/questions.html#qz');
@@ -7824,6 +7823,7 @@ test("a landing chip shows only its box's cards, unchecking every other box of t
   await wide.settle();
   assert.deepEqual([shown(), JSON.stringify(wide.view.B.state.boardFilter)], [['w/R1'], JSON.stringify(['action', 'questions', 'blocked'])]);
   assert.equal(wide.root.querySelector('#filterBanner').textContent.trim(), 'Showing Ready · 2 hidden');
+  assert.equal(wide.root.querySelector('#boardMenuOpen .show-sub').textContent, 'Showing · Ready', "the line under the board's name reads it too");
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('[data-pane-show="questions"]') });
   await wide.settle();
   assert.deepEqual(shown(), ['w/Q1']);
@@ -8645,12 +8645,14 @@ test("the board has no foot: the bulb and the gear are rows of the board menu", 
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
-test("at every width the board header ends in search, the board filter and the pane toggle, which a phone hides, in that order, with no ? and no waits chip; the bulb and gear are never in the header", async () => {
+// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
+test("at every width the board header ends in search and the pane toggle, which a phone hides, in that order, with no filter, no ? and no waits chip; the bulb and gear are never in the header", async () => {
   for (const width of [390, 1280]) {
     const b = boardOnDom({ board: questionsBoard([openQuestion('q1', 't1')]), threads: {}, width });
     await b.settle();
     const nav = b.root.querySelector('.top .nav');
-    assert.deepEqual(nav.querySelectorAll('#searchOpen, #boardFilter, #paneToggle').map((el) => el.id), ['searchOpen', 'boardFilter', 'paneToggle']);
+    assert.deepEqual(nav.querySelectorAll('#searchOpen, #paneToggle').map((el) => el.id), ['searchOpen', 'paneToggle']);
+    assert.deepEqual([b.root.querySelector('#boardFilter'), b.root.querySelector('.board-filter')], [null, null], 'the filter is the board menu\'s Show row');
     assert.equal(nav.children.at(-1).id, 'paneToggle', 'the pane toggle is rightmost');
     assert.deepEqual([b.root.querySelector('#waitsChip'), nav.querySelector('[data-waits]')], [null, null]);
     assert.deepEqual([b.root.querySelector('#questionsLink'), b.root.querySelector('.q-count'), b.root.querySelector('.top #archBulb'), b.root.querySelector('.top #settingsLink'), b.root.querySelector('.board-foot')], [null, null, null, null, null]);
@@ -8891,10 +8893,27 @@ test('a resolved question card has no border or tint of its own; the Resolved ba
   assert.doesNotMatch(css, /\.q\.resolved\s*\{/, 'no rule styles the resolved task itself');
 });
 
-// docs/adr/2026-11-12-0600-the-todo-header-has-a-filter.md
+// The board menu's Show row and its second level, driven as the owner taps them: the name opens the menu, Show its
+// second level, a choice picks and closes it.
+const showMenu = (b) => {
+  const menu = () => b.root.querySelector('#boardMenu');
+  const name = () => b.root.querySelector('#boardMenuOpen');
+  const tap = async (sel) => { b.page.fire(menu(), 'click', { target: menu().querySelector(sel) }); await b.settle(); };
+  const open = async () => { if (menu().hidden) { b.page.fire(name(), 'click', { target: name() }); await b.settle(); } };
+  return {
+    menu, name, tap, open,
+    show: async () => { await open(); await tap('[data-show-open]'); },
+    pick: async (id) => { await open(); await tap('[data-show-open]'); await tap(`[data-show-pick="${id}"]`); },
+    row: () => { const v = menu().querySelector('[data-show-open] .show-val'); return v && [v.querySelector('span').textContent, v.classList.contains('on')]; },
+    line: () => name().querySelector('.show-sub')?.textContent ?? null,
+    choices: () => menu().querySelectorAll('[data-show-pick]').map((el) => [el.querySelectorAll('span')[1].textContent, el.querySelector('.show-n').textContent, el.getAttribute('aria-checked')]),
+  };
+};
+
+// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: Held is no box of its own; the owner's block is Blocked.
-test("the header's board filter lists four boxes, all checked; an unchecked box hides every card it matches in every lane, boxes overlapping, a lane's count reads N of M, and the funnel, with no count, goes orange", async () => {
+test("the board menu's Show row picks one box to show: only its cards stay, in every lane, a lane's count reads N of M, and the row, an orange line under the board's name and the banner read it; All and the banner's × clear it", async () => {
   const owner = { ownerBlock: { until: null }, blocked: true };
   const cards = [
     workCard('R1', { phase: 'ready', ready: true }), workCard('R2', { phase: 'staging' }), workCard('D1', { phase: 'discussing', turn: 'owner' }), workCard('D2', { phase: 'new' }),
@@ -8903,63 +8922,59 @@ test("the header's board filter lists four boxes, all checked; an unchecked box 
     workCard('M1', { lane: 'review', action: { kind: 'merge', label: 'Merge', url: '#' } }), workCard('W1', { lane: 'progress' })];
   const b = boardOnDom({ board: boardOf(cards), threads: {} });
   await b.settle();
+  const m = showMenu(b);
   const keys = () => b.root.querySelectorAll('#lanes details.item').map((el) => el.dataset.key.slice(2)).sort();
-  const btn = () => b.root.querySelector('.top #boardFilter button.board-filter');
-  const box = (name) => b.root.querySelector(`#boardFilter [data-board-filter="${name}"]`);
-  const tap = async (el) => { b.page.fire(b.root, 'click', { target: el }); await b.settle(); };
-  // A tap on a box closes the menu, so each box is tapped through a freshly opened one.
-  const pick = async (name) => { if (!box(name)) await tap(btn()); await tap(box(name)); };
   const todoCount = () => b.root.querySelector('details.lane[data-lane="todo"] summary .count').textContent;
-  const all = cards.map((c) => c.key.slice(2)).sort();
-  assert.deepEqual([keys(), todoCount(), btn().classList.contains('on'), btn().textContent, b.root.querySelector('.board-filter-menu')], [all, '9', false, '', null]);
-  assert.equal(b.root.querySelector('.lane-filter'), null, 'the Todo lane has no filter of its own');
-  await tap(btn());
-  assert.deepEqual(b.root.querySelectorAll('[data-board-filter]').map((el) => [el.textContent, el.getAttribute('aria-checked')]),
-    [['Action needed', 'true'], ['Open questions', 'true'], ['Ready', 'true'], ['Blocked', 'true']]);
   const banner = () => { const el = b.root.querySelector('#filterBanner'); return el.hidden ? null : el.textContent.trim(); };
-  assert.equal(banner(), null);
-  await pick('blocked');
-  assert.deepEqual(keys(), ['M1', 'Q1', 'R1', 'R2'], 'with Blocked unchecked only cards a checked box matches show, in every lane');
-  assert.deepEqual([btn().classList.contains('on'), todoCount(), banner()], [true, '3 of 9', 'Showing Action needed, Open questions, Ready · 7 hidden']);
-  await pick('blocked');
-  await pick('ready');
-  assert.deepEqual(keys(), ['B1', 'H1', 'M1', 'Q1'], 'a blocked ready card is Blocked, not Ready');
-  await pick('ready');
-  await pick('questions');
-  assert.deepEqual(keys(), ['B1', 'H1', 'M1', 'R1', 'R2']);
-  await pick('questions');
-  await pick('action');
-  assert.deepEqual(keys(), ['B1', 'H1', 'Q1', 'R1', 'R2'], 'Action needed reaches past Todo');
-  await pick('action');
-  assert.deepEqual([keys(), btn().classList.contains('on'), todoCount(), banner()], [all, false, '9', null]);
-  await pick('blocked');
+  const all = cards.map((c) => c.key.slice(2)).sort();
+  assert.deepEqual([keys(), todoCount(), m.line(), banner(), m.name().classList.contains('has-sub')], [all, '9', null, null, false]);
+  assert.equal(b.root.querySelector('.lane-filter'), null, 'the Todo lane has no filter of its own');
+
+  await m.open();
+  assert.deepEqual(m.row(), ['All', false]);
+  await m.tap('[data-show-open]');
+  assert.equal(m.menu().hidden, false, 'Show opens its second level in the same menu');
+  assert.deepEqual(m.choices(), [['All', '11', 'true'], ['Action needed', '1', 'false'], ['Open questions', '1', 'false'], ['Ready', '2', 'false'], ['Blocked', '2', 'false']]);
+  await m.tap('[data-show-back]');
+  assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]], 'the back row returns to the rows');
+
+  await m.pick('ready');
+  assert.equal(m.menu().hidden, true, 'a pick closes the menu');
+  assert.deepEqual([keys(), todoCount(), m.line(), banner(), m.name().classList.contains('has-sub')], [['R1', 'R2'], '2 of 9', 'Showing · Ready', 'Showing Ready · 9 hidden', true]);
+  await m.show();
+  assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'true', 'false'], 'the shown box is ticked');
+  await m.tap('[data-show-back]');
+  assert.deepEqual(m.row(), ['Ready', true], 'the row reads it in orange');
+  await m.pick('blocked');
+  assert.deepEqual(keys(), ['B1', 'H1'], 'a blocked ready card is Blocked, not Ready, and a pick replaces the last');
+  await m.pick('questions');
+  assert.deepEqual(keys(), ['Q1']);
+  await m.pick('action');
+  assert.deepEqual([keys(), m.line()], [['M1'], 'Showing · Action needed'], 'Action needed reaches past Todo');
+  await m.pick('all');
+  assert.deepEqual([keys(), todoCount(), m.line(), banner(), JSON.stringify(b.view.B.state.boardFilter)], [all, '9', null, null, '[]'], 'All clears it');
+  await m.pick('ready');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#filterBanner [data-filter-end]') });
   await b.settle();
-  assert.deepEqual([keys(), banner(), JSON.stringify(b.view.B.state.boardFilter)], [all, null, '[]'], "the banner's × resets the filter");
+  assert.deepEqual([keys(), banner(), m.line(), JSON.stringify(b.view.B.state.boardFilter)], [all, null, null, '[]'], "the banner's × resets the filter");
   b.view.unmount();
 });
 
-test('the open board filter menu closes on a click outside it and on Escape, closes when a box is ticked, and the outside click still lands', async () => {
+test("the Show level stays through the menu's live repaint, Escape closes it, and the menu opens again at its rows", async () => {
   const b = boardOnDom({ board: boardOf([workCard('R1', { phase: 'ready', ready: true })]), threads: {} });
   await b.settle();
-  const doc = b.page.win.document;
-  const menu = () => b.root.querySelector('.board-filter-menu');
-  const tap = async (el) => { b.page.fire(doc, 'click', { target: el }); b.page.fire(b.root, 'click', { target: el }); await b.settle(); };
-  const open = () => tap(b.root.querySelector('button.board-filter'));
-  await open();
-  assert.equal(b.root.querySelector('button.board-filter').getAttribute('aria-expanded'), 'true');
-  await tap(b.root.querySelector('[data-board-filter="blocked"]'));
-  assert.equal(menu(), null, 'ticking a box closes it');
-  await open();
-  assert.ok(menu());
-  await open();
-  assert.equal(menu(), null, 'the funnel still closes it');
-  await open();
-  await tap(b.root.querySelector('details.item summary'));
-  assert.equal(menu(), null, 'a click elsewhere closes it');
-  await open();
-  b.page.fire(doc, 'keydown', { key: 'Escape' }); await b.settle();
-  assert.equal(menu(), null, 'Escape closes it');
+  const m = showMenu(b);
+  await m.show();
+  await b.change({ board: { ...b.server.board, items: [...b.server.board.items, workCard('R2', { phase: 'ready', ready: true })] } });
+  assert.ok(m.menu().querySelector('[data-show-back]'), 'a board change repaints the level it is on');
+  b.page.fire(b.page.win.document, 'keydown', { key: 'Escape' }); await b.settle();
+  assert.equal(m.menu().hidden, true, 'Escape closes it');
+  await m.open();
+  assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]]);
+  await m.pick('ready');
+  await b.change({ board: { ...b.server.board, title: 'Shop' } });
+  assert.deepEqual([m.name().firstChild.nodeValue, m.line()], ['Shop', 'Showing · Ready'], "a new title leaves the line under the board's name");
+  b.view.unmount();
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md: the filter is kept until reload.
@@ -8967,33 +8982,36 @@ test('the board filter is kept while the page lives, across a move to another bo
   const cards = [workCard('R1', { phase: 'ready', ready: true }), workCard('H1', { phase: 'grilling', ownerBlock: { until: null }, blocked: true })];
   const first = boardOnDom({ board: boardOf(cards), threads: {} });
   await first.settle();
-  first.page.fire(first.root, 'click', { target: first.root.querySelector('button.board-filter') }); await first.settle();
-  first.page.fire(first.root, 'click', { target: first.root.querySelector('[data-board-filter="blocked"]') }); await first.settle();
+  await showMenu(first).pick('ready');
   const todo = (b) => b.root.querySelectorAll('details.lane[data-lane="todo"] details.item').map((el) => el.dataset.key);
   assert.deepEqual(todo(first), ['w/R1']);
-  assert.ok(first.root.querySelector('button.board-filter').classList.contains('on'));
+  assert.equal(showMenu(first).line(), 'Showing · Ready');
 
   // The board unmounts and mounts again in the same page.
   first.view.unmount();
   const back = first.page.win.BoardView.create(first.root, 'https://mac.ts.net/board-a', { signal: () => () => {} });
   back.mount();
-  assert.equal(JSON.stringify(back.B.state.boardFilter), '["blocked"]', 'the board left and returned to keeps its filter');
+  assert.equal(JSON.stringify(back.B.state.boardFilter), '["action","questions","blocked"]', 'the board left and returned to keeps its filter');
   back.unmount();
 
   // A reload is a new page: nothing stored brings the filter back, and the old stored key goes.
   const again = boardOnDom({ board: boardOf(cards), threads: {}, stored: [...first.storage, ['site:board-a:boardFilter', JSON.stringify(['blocked'])]] });
   await again.settle();
   assert.deepEqual([...todo(again)].sort(), ['w/H1', 'w/R1'], 'every box is checked');
-  assert.equal(again.root.querySelector('button.board-filter').classList.contains('on'), false);
+  assert.equal(showMenu(again).line(), null);
   assert.equal(again.page.win.localStorage.getItem('site:board-a:boardFilter'), null, 'the old stored key is removed');
 });
 
-// The funnel fills in as well as turning orange while any box is unchecked: one rule sets both, from one colour.
-test('the funnel reads filled and orange together on its on state', () => {
+// The header's magnifier is drawn 20px at stroke 1.8 in a 26px button, so its ink matches refresh's; the line under
+// the board's name is orange, and the header keeps no funnel rules.
+test("the header's magnifier matches refresh's size, the line under the board's name is orange, and no funnel styles stay", () => {
+  const page = fakePage(memoryStorage().localStorage);
+  const svg = page.win.BoardView.markup({ title: 'A' }).match(/id="searchOpen"[^>]*><svg ([^>]*)>/)[1];
+  assert.match(svg, /width="20" height="20"[^]*stroke-width="1\.8"/);
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  const on = css.match(/\.board-filter\.on \{ color: (var\(--[\w-]+\)); \}/)?.[1];
-  assert.ok(on, 'the on state sets the colour');
-  assert.ok(css.includes(`.board-filter.on svg path { fill: ${on}; }`), 'and the funnel path takes the same colour as its fill');
+  assert.match(css, /\.top \.nav #searchOpen \{ color: var\(--muted\); padding: 3px; \}/);
+  assert.match(css, /\.show-sub \{[^}]*color: var\(--color-notice\)/);
+  assert.doesNotMatch(css, /\.board-filter/);
 });
 
 test('a #show= link, as a needs-you push opens, shows only the boxes it names and leaves the address', async () => {
@@ -9005,6 +9023,13 @@ test('a #show= link, as a needs-you push opens, shows only the boxes it names an
   await b.settle();
   assert.deepEqual([JSON.stringify(b.view.B.state.boardFilter), b.page.win.location.hash], [JSON.stringify(['ready', 'blocked']), '']);
   assert.deepEqual(b.root.querySelectorAll('#lanes details.item').map((el) => el.dataset.key), ['w/M1', 'w/Q1']);
+  const m = showMenu(b);
+  await m.open();
+  assert.deepEqual([m.row(), m.line()], [['Action needed, Open questions', true], 'Showing · Action needed, Open questions'], 'the row and the line name each box shown');
+  await m.tap('[data-show-open]');
+  assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'false', 'false'], 'no single choice is ticked');
+  await m.tap('[data-show-pick="ready"]');
+  assert.deepEqual(b.root.querySelectorAll('#lanes details.item').map((el) => el.dataset.key), ['w/R1'], 'a pick replaces the pair');
   b.view.unmount();
 });
 

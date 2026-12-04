@@ -1,6 +1,5 @@
 // Popup: every popup on the board and the hub opens through here
-// (docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md): the board filter's checklist, a card's menu, the
-// board menu, Main's failed-pull reason and Hub › Slack's emoji grid. Its owner draws it and says when it opens;
+// (docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md): a card's menu, the board menu, Main's failed-pull reason and Hub › Slack's emoji grid. Its owner draws it and says when it opens;
 // Popup.open(el, anchor, {align, onClose}) shows it beside the button that opened it, and Popup.close(el) hides it.
 // - It shows as a manual popover, in the browser's top layer, so it draws above every sheet and modal open under it
 //   with no z-index.

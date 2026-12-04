@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const ROWS = (n) => Array.from({ length: n }, (_, i) => `<button type="button" class="board-filter-box">Row ${i}</button>`).join('');
+const ROWS = (n) => Array.from({ length: n }, (_, i) => `<button type="button" class="board-menu-item">Row ${i}</button>`).join('');
 
 // Loads body with style.css, popup.js and then script, at width × height, once script has run.
 // → {run(expr), report(), key(name), tap(x, y), close()}; report() reads #pop and #modal.
@@ -50,7 +50,7 @@ ${script}; window.ready = true;
 const OPEN = (align = 'start') => `Popup.open(document.getElementById('pop'), document.getElementById('anchor'), { align: '${align}', onClose: () => { window.shut++; } })`;
 
 test('a popup opened over a modal is in the top layer above it, and Escape closes the popup only', { skip: !chromeInstalled }, async () => {
-  const p = await load(`<dialog id="modal" style="width:300px;height:40px;overflow:hidden;padding:0"><button id="anchor">Emoji</button><div id="pop" class="board-filter-menu">${ROWS(6)}</div></dialog>`,
+  const p = await load(`<dialog id="modal" style="width:300px;height:40px;overflow:hidden;padding:0"><button id="anchor">Emoji</button><div id="pop" class="board-menu">${ROWS(6)}</div></dialog>`,
     `document.getElementById('modal').showModal(); ${OPEN()}`);
   try {
     const got = await p.report();
@@ -65,7 +65,7 @@ test('a popup opened over a modal is in the top layer above it, and Escape close
 });
 
 test("a popup in the header draws above a sheet over the header, whatever the header's own layer", { skip: !chromeInstalled }, async () => {
-  const p = await load(`<header class="top" style="position:sticky;top:0;z-index:5"><button id="anchor">Filter</button><span id="pop" class="board-filter-menu">${ROWS(4)}</span></header>
+  const p = await load(`<header class="top" style="position:sticky;top:0;z-index:5"><button id="anchor">Filter</button><span id="pop" class="board-menu">${ROWS(4)}</span></header>
 <dialog id="modal" style="position:fixed;inset:0;margin:0;width:100vw;height:100vh;max-width:none;max-height:none;z-index:30">Sheet</dialog>`,
   `document.getElementById('modal').show(); ${OPEN()}`);
   try {
@@ -74,7 +74,7 @@ test("a popup in the header draws above a sheet over the header, whatever the he
 });
 
 test("a popup anchored at the screen's bottom-right corner stays inside the screen, scrolling what doesn't fit", { skip: !chromeInstalled }, async () => {
-  const p = await load(`<button id="anchor" style="position:fixed;right:0;bottom:0">More</button><div id="pop" class="board-filter-menu" style="width:260px">${ROWS(60)}</div>`, OPEN());
+  const p = await load(`<button id="anchor" style="position:fixed;right:0;bottom:0">More</button><div id="pop" class="board-menu" style="width:260px">${ROWS(60)}</div>`, OPEN());
   try {
     const got = await p.report();
     assert.ok(got.left >= 8 && got.right <= got.w - 8, `the popup spans ${got.left}–${got.right} inside 8–${got.w - 8}`);
@@ -84,7 +84,7 @@ test("a popup anchored at the screen's bottom-right corner stays inside the scre
 });
 
 test('a popup anchored at the top-left opens under its anchor, its right edge on the anchor’s with align end, kept on screen', { skip: !chromeInstalled }, async () => {
-  const p = await load(`<button id="anchor" style="position:fixed;left:0;top:0;width:40px;height:30px">Menu</button><div id="pop" class="board-filter-menu" style="width:200px">${ROWS(3)}</div>`, OPEN('end'));
+  const p = await load(`<button id="anchor" style="position:fixed;left:0;top:0;width:40px;height:30px">Menu</button><div id="pop" class="board-menu" style="width:200px">${ROWS(3)}</div>`, OPEN('end'));
   try {
     const got = await p.report();
     assert.equal(got.top, 34, 'under the anchor, 4px down');
@@ -93,7 +93,7 @@ test('a popup anchored at the top-left opens under its anchor, its right edge on
 });
 
 test('a tap outside the popup closes it and goes on; a tap inside keeps it; its anchor leaving the page closes it', { skip: !chromeInstalled }, async () => {
-  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button><div id="pop" class="board-filter-menu">${ROWS(3)}</div>`, OPEN());
+  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button><div id="pop" class="board-menu">${ROWS(3)}</div>`, OPEN());
   try {
     const got = await p.report();
     await p.tap(got.left + 10, got.top + 10);
@@ -107,9 +107,9 @@ test('a tap outside the popup closes it and goes on; a tap inside keeps it; its 
 });
 
 test('an owner patching the open element in place, its attributes stripped, leaves it a popup and never drawn in flow', { skip: !chromeInstalled }, async () => {
-  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button><div id="pop" class="board-filter-menu">${ROWS(3)}</div>`, OPEN());
+  const p = await load(`<button id="anchor" style="position:fixed;left:20px;top:20px">Menu</button><div id="pop" class="board-menu">${ROWS(3)}</div>`, OPEN());
   try {
-    await p.run(`const pop = document.getElementById('pop'); pop.removeAttribute('popover'); pop.className = 'board-filter-menu'; ${OPEN()}`);
+    await p.run(`const pop = document.getElementById('pop'); pop.removeAttribute('popover'); pop.className = 'board-menu'; ${OPEN()}`);
     assert.equal((await p.report()).open, true, 'the redraw of the open element shows it as a popover again');
     assert.equal(await p.run(`getComputedStyle(document.getElementById('pop')).position`), 'fixed', 'it is placed, not in flow');
     await p.run(`Popup.close(document.getElementById('pop')); document.getElementById('pop').removeAttribute('popover')`);

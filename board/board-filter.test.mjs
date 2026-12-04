@@ -9,7 +9,7 @@ const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'ma
 for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
-const { FILTER_BOXES, filterHides, filterOnly, filterCounts } = context.BoardUI;
+const { FILTER_BOXES, filterHides, filterOnly, filterCounts, filterWords, filterShowsOnly } = context.BoardUI;
 
 const card = (key, it) => ({ key, lane: 'todo', phase: 'ready', blocked: false, action: null, questions: null, ...it });
 const CARDS = [
@@ -54,8 +54,22 @@ test('showing only some boxes unchecks every other; only cards matching a shown 
 test('the counts are each box matches across the cards', () => {
   assert.deepEqual({ ...filterCounts(CARDS) }, { ready: 2, action: 2, questions: 3, blocked: 1 });
 });
-// On a phone the filter's menu opens upward from the bottom bar and scrolls when the window is too short: it is a
-// popup, and popup.test.mjs holds its placing.
+
+// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row, the line under the board's
+// name and the banner read the filter in the same words.
+test('the filter reads All with no box unchecked, else the shown boxes by name in order, or nothing', () => {
+  assert.equal(filterWords([]), 'All');
+  assert.equal(filterWords(filterOnly(['ready'])), 'Ready');
+  assert.equal(filterWords(filterOnly(['questions', 'action'])), 'Action needed, Open questions');
+  assert.equal(filterWords(filterOnly([])), 'nothing');
+});
+
+test('the filter shows only a box while it unchecks exactly every other box', () => {
+  assert.equal(filterShowsOnly(filterOnly(['ready']), 'ready'), true);
+  assert.equal(filterShowsOnly(filterOnly(['ready', 'action']), 'ready'), false);
+  assert.equal(filterShowsOnly([], 'ready'), false);
+  assert.equal(filterShowsOnly(['action', 'questions', 'ready'], 'ready'), false);
+});
 
 // The pane's chips glow while the filter shows only their box (app-lanes.js showsOnly, app-pane.js).
 test('a chip is on only while the filter unchecks exactly every other box', () => {

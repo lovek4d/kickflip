@@ -115,9 +115,12 @@ BoardView.part((B) => {
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // The board menu, which the board's name opens, and its Join in terminal sheet (ui-header.js boardMenu, joinSheet). Each
   // repaints with the header's status while open, so a wake, the session's watcher or the link going down shows at once.
+  // The menu shows its rows, or the Show row's second level in their place (ui-header.js boardShowMenu;
+  // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md): level, which each opening resets.
   const menu = $('#boardMenu');
   const menuOpen = $('#boardMenuOpen');
   const joinSheet = $('#joinSheet');
+  let level = 'rows';
   const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link, waking: state.waking });
   // The pause row reads the hub's pause for this board (B.pause): the owner's Pause board is manual 'board'.
   const menuOptions = () => {
@@ -126,18 +129,27 @@ BoardView.part((B) => {
     const waits = BoardUI.waitsRows(state.board?.orchestratorWaits || []);
     return {
       waits: { count: waits.length, tone: BoardUI.waitsTone(waits) },
+      show: { words: BoardUI.filterWords(state.boardFilter), on: state.boardFilter.length > 0 },
       settings: headerControls(controls).settings,
       arch: a ? { running: Boolean(a.last?.running), at: a.last?.at } : null,
       pause: { paused: Boolean(pause?.paused), mine: pause?.manual === 'board', words: BoardUI.pauseUntilWords(pause?.resets_at) },
     };
   };
+  // The Show level's choices: All, then the filter's boxes, each counting the board's cards out of the New strip.
+  const showChoices = () => {
+    const cards = state.board.items.filter((it) => !it.isNew);
+    const counts = BoardUI.filterCounts(cards);
+    return [{ id: 'all', name: 'All', count: cards.length, tone: '', on: !state.boardFilter.length },
+      ...BoardUI.FILTER_BOXES.map(({ id, name, tone }) => ({ id, name, count: counts[id], tone, on: B.showsOnly(id) }))];
+  };
   function renderJoin() {
-    if (!menu.hidden) BoardUI.setHTML(menu, BoardUI.boardMenu(joinNow(), menuOptions()));
+    if (!menu.hidden) BoardUI.setHTML(menu, level === 'show' ? BoardUI.boardShowMenu(showChoices()) : BoardUI.boardMenu(joinNow(), menuOptions()));
     if (joinSheet.open) BoardUI.setHTML($('#joinBody'), BoardUI.joinSheet(state.board?.join, joinNow()));
   }
   // The menu is a popup (popup.js) anchored on the header's brand, the logo and the name, so it drops from the header's
   // edge: a tap outside it and the brand, or Escape, closes it, Escape focusing the name again.
   function showMenu(open) {
+    level = 'rows';
     menu.hidden = !open;
     menuOpen.setAttribute('aria-expanded', String(open));
     renderJoin();
@@ -181,6 +193,19 @@ BoardView.part((B) => {
   B.on(menu, 'click', (ev) => {
     const hit = (sel) => ev.target.closest(sel);
     if (hit('[aria-disabled="true"]')) { ev.preventDefault(); return; }
+    // Show and the back row swap the menu's contents, focus going to the row that swaps them back.
+    if (hit('[data-show-open], [data-show-back]')) {
+      level = hit('[data-show-open]') ? 'show' : 'rows';
+      renderJoin();
+      menu.querySelector(level === 'show' ? '[data-show-back]' : '[data-show-open]').focus();
+      return;
+    }
+    const pick = hit('[data-show-pick]');
+    if (pick) {
+      showMenu(false);
+      if (pick.dataset.showPick === 'all') B.clearFilter(); else B.showOnly([pick.dataset.showPick]);
+      return;
+    }
     if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume]')) return;
     showMenu(false);
     if (hit('[data-join-open]')) {

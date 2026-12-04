@@ -334,8 +334,8 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.doesNotMatch(logo, /settingsLink|archBulb/, 'the gear and bulb are rows of the board menu');
   assert.equal(text(logo), 'iOS <Orchestrator> …');
 
-  // navAfter's slot is right of the refresh and its time and ends the nav: the board's search, filter and pane toggle
-  // (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
+  // navAfter's slot is right of the refresh and its time and ends the nav: the board's search and pane toggle
+  // (docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   const withSlot = ui.header({ lead: 'logo', title: 'Board', navAfter: '<span id="paneToggle"></span>' });
   assert.match(withSlot, /id="refresh"[^]*id="status"[^]*<\/span><span id="paneToggle"><\/span><\/nav>/);
   assert.doesNotMatch(withSlot, /questionsLink|waitsChip/);

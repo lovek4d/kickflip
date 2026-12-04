@@ -103,13 +103,33 @@ test("a header with a title menu draws the title as the menu's button, its text 
 });
 
 // docs/adr/2026-11-17-1800-the-board-menu-holds-settings-repo-review-and-pause.md
-test("the board menu lists Active waits, Join in terminal, Repo review, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
+test("the board menu lists Active waits, Show, Join in terminal, Repo review, Pause and Settings in that order, with no divider, Settings the link the shell opens as Board Settings", () => {
   const menu = ui.boardMenu('awake', { settings: true, arch: { running: false, at: '2026-11-12T10:00:00.000Z' }, pause: { paused: false } });
-  assert.deepEqual(plain([...menu.matchAll(/<span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Join in terminal', 'Repo review', 'Pause', 'Settings']);
+  assert.deepEqual(plain([...menu.matchAll(/<\/svg><span>([^<]+)<\/span>/g)].map((m) => m[1])), ['Active waits', 'Show', 'Join in terminal', 'Repo review', 'Pause', 'Settings']);
   assert.match(menu, /<a role="menuitem" class="board-menu-item" href="settings\.html" id="settingsLink" aria-haspopup="dialog">/);
   assert.match(menu, /data-arch-sheet[\s\S]*it-grey[\s\S]*Last review Nov 12/);
   assert.match(menu, /data-pause-open[\s\S]*it-green[\s\S]*Running/);
-  assert.doesNotMatch(menu, /chev|›|<hr|separator/);
+  assert.doesNotMatch(menu, /<hr|separator/);
+  assert.equal(menu.match(/›/g).length, 1, 'only the Show row, which opens a second level, has a chevron');
+});
+
+// docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
+test("the menu's Show row reads what the board shows on its right, orange while the filter narrows it, and opens the second level", () => {
+  const row = (show) => ui.boardMenu('awake', { show }).match(/<button [^>]*data-show-open[^]*?<\/button>/)[0];
+  assert.match(row({ words: 'All', on: false }), /^<button role="menuitem" class="board-menu-item" type="button" data-show-open aria-haspopup="menu"><svg[^]*?<\/svg><span>Show<\/span><span class="show-val"><span>All<\/span><span class="show-chev" aria-hidden="true">›<\/span><\/span><\/button>$/);
+  assert.match(row({ words: 'Action needed, Open questions', on: true }), /<span class="show-val on"><span>Action needed, Open questions<\/span>/);
+  assert.match(row({ words: 'A <b>', on: true }), /<span>A &lt;b&gt;<\/span>/);
+  assert.match(ui.boardMenu('awake'), /show-val"><span>All</, 'All by default');
+});
+
+test("the Show row's second level is a back row, then one choice per row with its count in its box's tone, the shown one ticked", () => {
+  const choices = [{ id: 'all', name: 'All', count: 18, tone: '', on: false }, { id: 'action', name: 'Action needed', count: 3, tone: 'notice', on: false },
+    { id: 'questions', name: 'Open questions', count: 5, tone: 'info', on: false }, { id: 'ready', name: 'Ready', count: 6, tone: 'success', on: true }];
+  const level = ui.boardShowMenu(choices);
+  assert.match(level, /^<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹<\/span><span>Show<\/span><\/button><div class="show-hr" role="separator"><\/div>/);
+  assert.deepEqual(plain([...level.matchAll(/data-show-pick="(\w+)"[^>]*aria-checked="(\w+)"[^]*?<span>([^<]+)<\/span><span class="show-n( \w+)?">(\d+)</g)].map((m) => m.slice(1).join('|'))),
+    ['all|false|All||18', 'action|false|Action needed| notice|3', 'questions|false|Open questions| info|5', 'ready|true|Ready| success|6']);
+  assert.match(level, /<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="ready" aria-checked="true"><span class="show-radio"><\/span>/);
 });
 
 test("the menu's Settings is greyed until the header's controls are on, Repo review is absent without a repo and reads Running in orange while a review runs", () => {
