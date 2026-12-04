@@ -4,8 +4,8 @@
 //               one line per prereq, installed piece, the hub, the tailnet (Tailscale / while it's on) and each site (./doctor.mjs): ok,
 //               fixable (by --fix), yours (with the command to run), optional or note. Changes nothing.
 //               --fix runs init's steps, asks in a terminal whether to remove each board clone left in an old place
-//               (outside ~/.claude/kickflip/repos), then reports again. --json prints {items:[{group,item,state,detail,fix}]}
-//               and asks nothing.
+//               (outside ~/.claude/kickflip/repos), reports again, and on a fork host sees to the kickflip board (init).
+//               --json prints {items:[{group,item,state,detail,fix}]} and asks nothing.
 //               Exit 1 when anything is fixable or yours
 //   kickflip join [--name <board name>] [--hub]
 //               run in a git repo's folder: adds it as a board (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md).
@@ -153,10 +153,14 @@
 //               owner forks nothing), clones it to ~/.claude/kickflip/repos/<login>/kickflip with an upstream remote,
 //               npm links it over the global install, runs init from it, then joins it as the background board
 //               kickflip. A rerun keeps the fork, the checkout and the board.
-//               With neither --fork nor --base and no choice recorded, init asks in its terminal whether to fork or use the base
-//               npm package (--base installs as before); with gh signed out it says so and installs base, recording nothing. The choice is saved as
+//               With neither --fork nor --base and no choice recorded, init asks in its terminal "Clone and fork kickflip
+//               repo for personalization?" (y/n): yes is --fork, no is --base, the base npm package; with gh signed out
+//               it says so and installs base, recording nothing. The choice is saved as
 //               `install` in settings.json and doctor shows it. --base on a fork unlinks it, installs the npm package globally and
 //               runs init --base from it (the checkout and board stay); --fork on a base host reuses them.
+//               Every init and doctor --fix on a fork host, --fork included, keeps an open board on the checkout, joins
+//               it as kickflip when it has none, and asks "Reopen closed kickflip board?" (y/n) when its board is
+//               closed; with no terminal a closed board stays closed, and --dry-run changes no board.
 //               uninstall stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
 //               Claude settings and skill links are kept
@@ -239,14 +243,14 @@ import { currentRoute, joinName, nameProblem, routeFromName, routeRecord, routeT
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
-import { chooseInstall, ghLogin, initFork, switchToBase, dropForkLink } from './fork.mjs';
+import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
 import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
 import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
 import { blockedClients, devicesOf, makePin, pinState, removeDevice, signOutEverywhere, unblock, voidPin } from '../shared/owner-sign-in.mjs';
 import { runDoctor } from './doctor.mjs';
-import { cloneRoot } from '../shared/repos.mjs';
+import { cloneRoot, reposDir } from '../shared/repos.mjs';
 import { FEEDBACK_TYPES, feedbackUrl, versionsLine } from './feedback.mjs';
 
 const SKILL = cloneRoot();
@@ -432,6 +436,16 @@ async function ask(question, stopped = 'stopped at the prompt; nothing changed')
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   // Ctrl-D or Ctrl-C at the prompt stops the command with stopped, by default join's: it has changed nothing yet.
   try { return (await rl.question(question)).trim(); } catch (e) { if (e.code === 'ABORT_ERR') fail(stopped); throw e; } finally { rl.close(); }
+}
+const askReopen = (question) => ask(question, 'stopped at the prompt; the board stays closed');
+// After doctor --fix on a host recorded as fork: the kickflip board on the checkout kickflip runs from (./fork.mjs
+// ensureForkBoard). With --json, whose stdout is the report, its lines and the join's go to stderr and nothing is asked.
+async function forkHostBoard() {
+  const dir = runningCheckout(SKILL);
+  const log = args.json ? (line) => console.error(line) : out;
+  if (!dir) return log(`kickflip runs from ${SKILL}, not a fork's checkout under ${reposDir()}, so no board is made; run kickflip init --fork`);
+  try { await ensureForkBoard({ dir, node: nodeBin(), ask: canAsk() && !args.json ? askReopen : undefined, stdio: args.json ? ['ignore', 2, 2] : 'inherit', log }); }
+  catch (e) { fail(e.message); }
 }
 // Bare `kickflip join` (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): adds the git repo the
 // cwd is in as a local board, its session starting in the background, or with --hub in tmux, attached to this terminal.
@@ -623,6 +637,9 @@ const commands = {
     const asking = canAsk() && !args.json ? (question) => ask(question, 'stopped at the prompt; the clones not yet answered are kept') : undefined;
     const { exitCode } = await runDoctor({ fix: Boolean(args.fix), dryRun: Boolean(args['dry-run']), json: Boolean(args.json), ask: asking });
     process.exitCode = exitCode;
+    if (!args.fix || args['dry-run'] || process.env[BOARD_BY_CALLER]) return;
+    const { readInstall } = await import('../shared/hub-settings.mjs');
+    if (readInstall() === 'fork') await forkHostBoard();
   },
 
   async join() {
@@ -1073,8 +1090,7 @@ const commands = {
       ask: canAsk() ? (question) => ask(question) : undefined, log: out,
     });
     if (choice === 'fork') {
-      const boardOn = (dir) => Object.entries(readManifest().sites).find(([, s]) => isBoardSite(s) && s.owner?.repo && realPath(s.owner.repo) === realPath(dir))?.[0] ?? null;
-      try { initFork({ prefix: installPrefix(), node: nodeBin(), boardOn, record: () => setInstall('fork'), log: out }); } catch (e) { fail(e.message); }
+      try { await initFork({ prefix: installPrefix(), node: nodeBin(), ask: canAsk() ? askReopen : undefined, record: () => setInstall('fork'), log: out }); } catch (e) { fail(e.message); }
       return;
     }
     if (choice === 'base' && !args['dry-run']) {
