@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
-import { currentRoute, routeRecord, routeTaken, validRoute } from './routes.mjs';
+import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
 import { closeTmux, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
 import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
@@ -99,6 +99,22 @@ async function checkRename(route, to) {
     if (!(back && from === home) && names(dest).length) refuse(`${dest} already exists; rename refused.`, 409);
   }
   return { board, back };
+}
+
+// Board Settings' Rename sheet asks this for each typed name, before any tap. name, the board's title when absent, is
+// tidied as renameBoard tidies a title. → {title: the board's, name, to: its route, problem: what's wrong with the name
+// (routes.mjs nameProblem), refused: why a route rename can't run now (checkRename), else null}
+export async function renameCheck(route, typed) {
+  const manifest = readManifest();
+  const { title } = openBoard(route, manifest);
+  const name = typed === undefined ? title : typed.trim().replace(/\s+/g, ' ');
+  // Its own title, which a join may have kept apart from its route, renames nothing.
+  if (name === title) return { title, name, to: route, problem: null, refused: null };
+  const to = routeFromName(name);
+  const problem = nameProblem(name, manifest, route);
+  let refused = null;
+  if (!problem && to !== route) await checkRename(route, to).catch((e) => { refused = e.message; });
+  return { title, name, to, problem, refused };
 }
 
 async function stopWatcher(board, session) {

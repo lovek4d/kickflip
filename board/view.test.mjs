@@ -1175,6 +1175,123 @@ test('Board Settings offers Close board for the hub board like any other once it
   view.unmount();
 });
 
+// Board Settings for /shop, titled Shop, with its Rename board sheet. The hub's check answers as hub/rename-board.mjs
+// renameCheck does, refusing a route rename while s.held; POSTs wait for s.answer().
+async function renameBoardSheet() {
+  const page = fakePage(memoryStorage().localStorage);
+  const root = new page.El();
+  const s = { page, root, opened: [], posts: [], checks: [], changed: 0, held: '' };
+  page.win.fetch = async (url, opts = {}) => {
+    if (opts.method === 'POST') {
+      s.posts.push([url, JSON.parse(opts.body)]);
+      return new Promise((resolve) => { s.answer = resolve; });
+    }
+    let body = {};
+    if (url.startsWith('/_hub/rename-board/shop')) {
+      const typed = new URL(url, 'https://mac.ts.net/').searchParams.get('name');
+      s.checks.push(typed);
+      const name = typed === null ? 'Shop' : typed.trim().replace(/\s+/g, ' ');
+      const to = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const problem = !/^[A-Za-z0-9 ]+$/.test(name) ? 'A board name takes letters, digits and spaces, up to 41 characters of route.' : to === 'learn' ? '/learn is taken; pick another name.' : null;
+      body = { title: 'Shop', name, to, problem, refused: !problem && to !== 'shop' && s.held ? s.held : null };
+    }
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
+  };
+  s.sheet = root.querySelector('#renameBoardSheet');
+  s.input = root.querySelector('#renameBoardName');
+  s.go = root.querySelector('#renameBoardConfirm');
+  s.baseline = page.left();
+  s.view = page.win.AppViews.settings.create(root, '/shop', { open: (url) => s.opened.push(url), sidebarChanged: () => s.changed++ });
+  s.settle = () => new Promise((resolve) => setImmediate(resolve));
+  s.view.mount();
+  await s.settle();
+  s.open = async () => { page.fire(root.querySelector('#renameBoard'), 'click'); await s.settle(); };
+  s.type = async (value) => { s.input.value = value; page.fire(s.input, 'input'); await s.settle(); };
+  s.submit = () => page.fire(root.querySelector('#renameBoardForm'), 'submit');
+  s.under = () => root.querySelector('#renameBoardUnder').innerHTML;
+  s.restart = () => !root.querySelector('#renameBoardRestart').hidden;
+  s.status = () => root.querySelector('#renameBoardStatus').textContent;
+  return s;
+}
+
+test("Board Settings' Rename board sheet shows each typed name's address or problem, and the hub's refusal before the tap", async () => {
+  const s = await renameBoardSheet();
+  assert.match(s.page.win.AppViews.settings.markup(), /id="renameBoard"[\s\S]*Change its name and address\.[\s\S]*id="closeBoard"/, 'Rename board sits above Close board');
+  await s.open();
+  assert.deepEqual([s.sheet.open, s.input.value, s.checks], [true, 'Shop', [null]]);
+  assert.match(s.under(), /The address stays <strong>\/shop\/<\/strong>/);
+  assert.deepEqual([s.restart(), s.go.disabled], [false, true], 'today’s name renames nothing');
+  await s.type('Skate Park');
+  assert.match(s.under(), /New address: <strong>\/skate-park\/<\/strong>/);
+  assert.deepEqual([s.restart(), s.go.disabled, s.status()], [true, false, '']);
+  await s.type('SHOP');
+  assert.match(s.under(), /The address stays <strong>\/shop\/<\/strong>/);
+  assert.deepEqual([s.restart(), s.go.disabled], [false, false], 'a title alone');
+  await s.type('Learn');
+  assert.match(s.under(), /\/learn is taken; pick another name\./);
+  assert.deepEqual([s.restart(), s.go.disabled], [false, true]);
+  await s.type('Hub & Co!');
+  assert.match(s.under(), /A board name takes letters, digits and spaces/);
+  assert.equal(s.go.disabled, true);
+  s.held = 'Shop can’t be renamed now: a builder is open.';
+  await s.type('Skate Park');
+  assert.deepEqual([s.status(), s.go.disabled], [s.held, true]);
+  s.submit();
+  assert.deepEqual(s.posts, [], 'nothing is queued');
+  await s.type('SHOP');
+  assert.deepEqual([s.status(), s.go.disabled], ['', false], 'a build never holds a title alone');
+  s.view.unmount();
+});
+
+test('a typed name answered late gives way to the one typed after it', async () => {
+  const s = await renameBoardSheet();
+  await s.open();
+  const fetch = s.page.win.fetch;
+  let late;
+  s.page.win.fetch = (url, opts) => new Promise((resolve) => { late = () => resolve(fetch(url, opts)); });
+  await s.type('Learn');
+  s.page.win.fetch = fetch;
+  await s.type('Skate Park');
+  late();
+  await s.settle();
+  assert.match(s.under(), /\/skate-park\//);
+  assert.equal(s.go.disabled, false);
+  s.view.unmount();
+});
+
+test('Rename sends the name and its route to the hub, shows its refusal in place, and moves the tab to the new address', async () => {
+  const s = await renameBoardSheet();
+  await s.open();
+  await s.type(' Skate  Park ');
+  s.submit();
+  assert.deepEqual(s.posts, [['/_hub/rename-board', { route: 'shop', to: 'skate-park', title: 'Skate Park' }]]);
+  assert.equal(s.go.disabled, true, 'the button waits on the hub');
+  s.answer({ ok: false, json: async () => ({ error: 'Its watcher (pid 4121) did not stop; rename refused.' }) });
+  await s.settle();
+  assert.deepEqual([s.status(), s.go.disabled, s.sheet.open, s.opened], ['Its watcher (pid 4121) did not stop; rename refused.', false, true, []]);
+  s.submit();
+  s.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', session: 'x', left: [] }) });
+  await s.settle();
+  assert.deepEqual([s.opened, s.changed, s.sheet.open], [['/skate-park/'], 1, false]);
+  s.view.unmount();
+  assert.deepEqual(s.page.left(), s.baseline);
+});
+
+test('a rename that left something naming the old address lists it, and Open board goes on to the new one', async () => {
+  const s = await renameBoardSheet();
+  await s.open();
+  await s.type('Skate Park');
+  s.submit();
+  s.answer({ ok: true, json: async () => ({ route: 'skate-park', title: 'Skate Park', left: ['/w/t-12: fatal: not a git repository'] }) });
+  await s.settle();
+  assert.deepEqual([s.opened, s.root.querySelector('#renameBoardDone').hidden, s.root.querySelector('#renameBoardForm').hidden], [[], false, true]);
+  assert.match(s.root.querySelector('#renameBoardLeft').innerHTML, /<li>\/w\/t-12: fatal: not a git repository<\/li>/);
+  assert.match(s.root.querySelector('#renameBoardNow').innerHTML, /<strong>Skate Park<\/strong> at <strong>\/skate-park\/<\/strong>/);
+  s.page.fire(s.root.querySelector('#renameBoardOpen'), 'click');
+  assert.deepEqual([s.opened, s.changed, s.sheet.open], [['/skate-park/'], 1, false]);
+  s.view.unmount();
+});
+
 // Hub Settings with one closed board, its POSTs answered by answer(url) → {ok, out}, and confirm by confirm(text).
 async function closedBoardsSettings({ answer, confirm }) {
   const page = fakePage(memoryStorage().localStorage);

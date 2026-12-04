@@ -8,9 +8,9 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { freePorts } from '../shared/test-helpers.mjs';
-import { currentRoute, routeTaken } from './routes.mjs';
+import { NAME_RULE, currentRoute, nameProblem, routeTaken } from './routes.mjs';
 import { deleteClosedBoard } from './close-board.mjs';
-import { renameBoard } from './rename-board.mjs';
+import { renameBoard, renameCheck } from './rename-board.mjs';
 import { answerBoardAsk } from '../board/asks.mjs';
 import { blockerList, siteDir } from '../board/cards.mjs';
 
@@ -145,6 +145,11 @@ test('a rename moves a running board to its new route, and the old one leads the
   assert.match((await cli('rename', 'store', 'store', '--title', 'Store')).stdout, /Store/);
   assert.equal(manifest().sites.store.title, 'Store');
   await assert.rejects(cli('rename', 'store', 'other'), { code: 2, stderr: /\/other is taken; pick another name\./ });
+  // Board Settings' Rename sheet asks the hub about each typed name before the tap.
+  const check = async (name) => (await fetch(`${hub.base}/_hub/rename-board/store?name=${encodeURIComponent(name)}`)).json();
+  assert.deepEqual(await check('Shop'), { title: 'Store', name: 'Shop', to: 'shop', problem: null, refused: null });
+  assert.deepEqual(await check('Other'), { title: 'Store', name: 'Other', to: 'other', problem: '/other is taken; pick another name.', refused: null });
+  assert.equal((await fetch(`${hub.base}/_hub/rename-board/nothing?name=x`)).status, 404);
   await assert.rejects(cli('board', 'Shop', '--session', id), { code: 2, stderr: /\/shop is \/store now; use --name "store"/ });
   assert.deepEqual((await blockerList(site('other'), 'cards', 'shop:cards/T-1')).list, ['store:cards/T-1']);
 });
@@ -204,4 +209,33 @@ test('earlier names follow a second rename, a board takes back a name it had, an
   save({}, { closed: { a: { site: sites.a, title: 'a' } } });
   await deleteClosedBoard('a');
   assert.deepEqual(fs.readdirSync(path.join(web, 'sites')), []);
+});
+
+test('a board name is join\'s: letters, digits and spaces, its route free, though a board keeps the names it had', async () => {
+  reset();
+  save({ a: board('a'), learn: board('learn') });
+  const m = () => manifest();
+  assert.deepEqual(['', '   ', '!!!', 'Hub & Co!', '-'].map((n) => nameProblem(n, m())), Array(5).fill(NAME_RULE));
+  assert.equal(nameProblem('Learn', m()), '/learn is taken; pick another name.');
+  assert.equal(nameProblem('Skate Park', m()), null);
+  assert.equal(nameProblem('A', m()), '/a is taken; pick another name.');
+  assert.equal(nameProblem('A', m(), 'a'), null, 'its own route');
+  await renameBoard('a', 'b', hooks);
+  assert.equal(nameProblem('A', m()), '/a is taken; pick another name.');
+  assert.equal(nameProblem('A', m(), 'b'), null, 'a name it had before');
+  assert.equal(nameProblem('A', m(), 'learn'), '/a is taken; pick another name.');
+});
+
+test('the rename check answers a typed name with its route and what stops it now, in the hub\'s words', async () => {
+  reset();
+  save({ shop: board('shop', { title: 'The Shop', items: [{ id: 'T-1', title: 'A' }] }), learn: board('learn') });
+  assert.deepEqual(await renameCheck('shop'), { title: 'The Shop', name: 'The Shop', to: 'shop', problem: null, refused: null }, 'no name is its own title, which stays at its route though it hyphenates elsewhere');
+  assert.deepEqual(await renameCheck('shop', ' Skate   Park '), { title: 'The Shop', name: 'Skate Park', to: 'skate-park', problem: null, refused: null });
+  assert.deepEqual(await renameCheck('shop', 'SHOP'), { title: 'The Shop', name: 'SHOP', to: 'shop', problem: null, refused: null });
+  assert.equal((await renameCheck('shop', 'Learn')).problem, '/learn is taken; pick another name.');
+  assert.equal((await renameCheck('shop', 'Hub & Co!')).problem, NAME_RULE);
+  write(path.join(site('shop'), 'data', 'agents', 'T-1.json'), { started: new Date().toISOString() });
+  assert.deepEqual(await renameCheck('shop', 'Skate Park'), { title: 'The Shop', name: 'Skate Park', to: 'skate-park', problem: null, refused: 'The Shop can’t be renamed now: a builder is open.' });
+  assert.deepEqual([(await renameCheck('shop', 'shop')).refused, (await renameCheck('shop', 'Learn')).refused], [null, null], 'a title alone is never held, nor a name refused already');
+  await assert.rejects(renameCheck('none', 'x'), { status: 404 });
 });

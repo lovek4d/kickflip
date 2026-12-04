@@ -100,6 +100,26 @@
   <div id="schedules" class="rules-editor"><p class="muted small">Loading…</p></div>
   <p class="muted small" id="schedulesStatus" role="status"></p>
   <h2>Board</h2>
+  <button class="who rename-board-row" id="renameBoard" aria-haspopup="dialog"><span>Rename board<span class="muted small sub">Change its name and address.</span></span><span aria-hidden="true">›</span></button>
+  <p class="muted small" id="renameBoardReason" role="status"></p>
+  <dialog class="sheet close-board-sheet" id="renameBoardSheet" aria-labelledby="renameBoardTitle">
+    <form id="renameBoardForm">
+      <div class="grab" aria-hidden="true"></div>
+      <h2 id="renameBoardTitle">Rename board</h2>
+      <label>Name<input id="renameBoardName" autocomplete="off" spellcheck="false"></label>
+      <div id="renameBoardUnder"></div>
+      <p id="renameBoardRestart" hidden>The board’s session and server restart under the new address. The old address redirects to it.</p>
+      <p class="small danger" id="renameBoardStatus" role="status"></p>
+      <div class="row sheet-actions"><button type="button" id="renameBoardCancel">Cancel</button><button type="submit" class="primary" id="renameBoardConfirm" disabled>Rename</button></div>
+    </form>
+    <div id="renameBoardDone" hidden>
+      <div class="grab" aria-hidden="true"></div>
+      <h2>Board renamed</h2>
+      <p id="renameBoardNow"></p>
+      <ul id="renameBoardLeft" class="small"></ul>
+      <div class="row sheet-actions"><span></span><button type="button" class="primary" id="renameBoardOpen">Open board</button></div>
+    </div>
+  </dialog>
   <button class="who close-board-row" id="closeBoard" disabled aria-haspopup="dialog"><span>Close board<span class="muted small sub">Stop its session and server. Keep its tasks, threads and notes.</span></span><span aria-hidden="true">›</span></button>
   <p class="muted small" id="closeBoardReason" role="status">Loading…</p>
   <dialog class="sheet close-board-sheet" id="closeBoardSheet" aria-labelledby="closeBoardTitle">
@@ -241,6 +261,87 @@
         ...(active.length ? [`${ACTIVE_HEAD}: ${active.join('; ')}. ${ACTIVE_FATE}`] : [])].join('\n\n')) && B.alive(),
     }));
     B.atUnmount(() => { dropToasts(); closeSheet.close(); });
+    // Rename board (docs/adr/2026-12-04-1200-board-settings-renames-a-board.md): the sheet asks the hub about each typed
+    // name (hub/rename-board.mjs renameCheck), shows the answer to the latest, and Rename sends that name and its route on.
+    const renameRow = $('#renameBoard');
+    const renameSheet = $('#renameBoardSheet');
+    const renameName = $('#renameBoardName');
+    const renameGo = $('#renameBoardConfirm');
+    let renameAnswer = null, renameAsked = 0, renaming = false, renamed = null;
+    // → the hub's answer for name (absent: the board's title), or null once a later name was asked or the view is gone
+    async function checkName(name) {
+      const asked = ++renameAsked;
+      const r = await fetch(`/_hub/rename-board/${encodeURIComponent(route)}${name === undefined ? '' : `?name=${encodeURIComponent(name)}`}`);
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      return asked === renameAsked && B.alive() ? d : null;
+    }
+    function showRename(a) {
+      renameAnswer = a;
+      const stays = a.to === route;
+      $('#renameBoardUnder').innerHTML = a.problem ? `<p class="small danger">${esc(a.problem)}</p>`
+        : `<p class="muted small">${stays ? `The address stays <strong>/${esc(a.to)}/</strong>.` : `New address: <strong>/${esc(a.to)}/</strong>`}</p>`;
+      $('#renameBoardRestart').hidden = Boolean(a.problem) || stays;
+      $('#renameBoardStatus').textContent = a.refused || '';
+      renameGo.disabled = Boolean(a.problem || a.refused) || a.name === a.title;
+    }
+    B.on(renameRow, 'click', async () => {
+      if (renameRow.disabled) return;
+      renameRow.disabled = true;
+      try {
+        const a = await checkName();
+        if (!a) return;
+        renameName.value = a.name;
+        $('#renameBoardReason').textContent = '';
+        $('#renameBoardForm').hidden = false;
+        $('#renameBoardDone').hidden = true;
+        showRename(a);
+        BoardUI.openSheet(renameSheet);
+        renameName.focus({ preventScroll: true });
+      } catch { if (B.alive()) $('#renameBoardReason').textContent = 'Could not load Rename board. Is the host awake?'; } finally { renameRow.disabled = false; }
+    });
+    B.on(renameName, 'input', async () => {
+      // Rename waits for this name's answer, so it never sends one typed before.
+      renameGo.disabled = true;
+      try {
+        const a = await checkName(renameName.value);
+        if (a) showRename(a);
+      } catch (e) { if (B.alive()) $('#renameBoardStatus').textContent = e.message || 'Could not check the name. Is the host awake?'; }
+    });
+    const openRenamed = (out) => { renameSheet.close(); ctx.sidebarChanged?.(); ctx.open(`/${out.route}/`); };
+    async function renameThisBoard() {
+      if (renameGo.disabled || renaming) return;
+      renaming = true;
+      $('#renameBoardStatus').textContent = '';
+      const { to, name } = renameAnswer;
+      const post = (async () => {
+        const r = await fetch('/_hub/rename-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route, to, title: name }) });
+        const out = await r.json();
+        if (!r.ok) throw new Error(out.error || 'Could not rename the board.');
+        return out;
+      })();
+      try {
+        const out = await BoardUI.waitOn(renameGo, post);
+        if (!B.alive()) return;
+        if (!out.left?.length) { openRenamed(out); return; }
+        // What still names the old address stays on screen until Open board.
+        $('#renameBoardNow').innerHTML = `It is now <strong>${esc(out.title)}</strong> at <strong>/${esc(out.route)}/</strong>. These still name the old one:`;
+        $('#renameBoardLeft').innerHTML = out.left.map((line) => `<li>${esc(line)}</li>`).join('');
+        $('#renameBoardForm').hidden = true;
+        $('#renameBoardDone').hidden = false;
+        renamed = out;
+      } catch (error) {
+        if (B.alive()) $('#renameBoardStatus').textContent = error.message || 'Could not rename the board. Is the host awake?';
+      } finally {
+        renaming = false;
+      }
+    }
+    B.on($('#renameBoardForm'), 'submit', (e) => { e.preventDefault(); renameThisBoard(); });
+    B.on($('#renameBoardOpen'), 'click', () => openRenamed(renamed));
+    B.on($('#renameBoardCancel'), 'click', () => renameSheet.close());
+    B.atUnmount(BoardUI.swipeToDismiss(renameSheet));
+    B.on(renameSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, renameSheet) && !renaming) renameSheet.close(); });
+    B.atUnmount(() => renameSheet.close());
     const repoURL = `/_hub/board-repo/${encodeURIComponent(B.route)}`;
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;

@@ -27,3 +27,14 @@ export function currentRoute(route) {
 
 // Whether no new site may take route: one holds it, open, starting or closed, or had it before a rename.
 export const routeTaken = (manifest, route) => [manifest.sites, manifest.starting, manifest.closed].some((records) => routeRecord(records, route)) || currentRoute(route) !== route;
+
+export const NAME_RULE = 'A board name takes letters, digits and spaces, up to 41 characters of route.';
+
+// What's wrong with a typed board name, or null: join's rule, and Board Settings' Rename (rename-board.mjs renameCheck),
+// where own is the route of the board being renamed, which may keep or take back any name it had.
+export function nameProblem(name, manifest, own = null) {
+  const route = routeFromName(name);
+  if (!/^[A-Za-z0-9 ]+$/.test(name) || !validRoute(route)) return NAME_RULE;
+  if (own && currentRoute(route) === own) return null;
+  return routeTaken(manifest, route) ? `/${route} is taken; pick another name.` : null;
+}

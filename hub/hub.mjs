@@ -55,6 +55,8 @@
 //   /_hub/reopen-board POST {route} restores that entry and resumes its recorded session (close-board.mjs)
 //   /_hub/delete-board POST {route} deletes a closed board for good: its entry, folder, worktrees, branches and a clone
 //                     only it used (close-board.mjs deleteClosedBoard)
+//   /_hub/rename-board/<route>?name= GET what a rename to name would be and what stops it now → {title, name, to, problem,
+//                     refused} (rename-board.mjs renameCheck), for Board Settings' Rename sheet
 //   /_hub/rename-board POST {route, to, title?} renames a board with its route, or with to its route, its title alone →
 //                     {route, title, session?, left?}, or {error} (rename-board.mjs). A path under a route a board was
 //                     renamed from is redirected to its new one (routes.mjs currentRoute)
@@ -290,7 +292,7 @@ import { boardRepo, changeBoardRepo } from './board-repo.mjs';
 import { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } from './new-board.mjs';
 import { requestCourse, resumeCourse, courseLessons } from './new-course.mjs';
 import { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } from './close-board.mjs';
-import { renameBoard } from './rename-board.mjs';
+import { renameBoard, renameCheck } from './rename-board.mjs';
 import { restartBoard, restartable } from './restart-board.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { BOARD_PUBLIC, appFile, colorsVersion, destOf, fileVersion, pageOf, shellHtml } from './shell.mjs';
@@ -1415,6 +1417,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (route) log(`restart /${route} failed: ${e.message}`);
         return sendJSON(e.status || 400, { error: e.message });
       } finally { restarting.delete(route); stream.refresh(); }
+    }
+    const renameAsk = /^\/_hub\/rename-board\/([a-z0-9-]+)$/.exec(p);
+    if (renameAsk && req.method === 'GET') {
+      try { return sendJSON(200, await renameCheck(renameAsk[1], url.searchParams.get('name') ?? undefined)); }
+      catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (p === '/_hub/rename-board' && req.method === 'POST') {
       let route;

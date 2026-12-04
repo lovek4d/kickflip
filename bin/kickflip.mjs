@@ -235,7 +235,7 @@ import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
-import { currentRoute, joinName, routeFromName, routeRecord, routeTaken, validRoute } from '../hub/routes.mjs';
+import { currentRoute, joinName, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from '../hub/routes.mjs';
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
@@ -433,12 +433,6 @@ async function ask(question, stopped = 'stopped at the prompt; nothing changed')
   // Ctrl-D or Ctrl-C at the prompt stops the command with stopped, by default join's: it has changed nothing yet.
   try { return (await rl.question(question)).trim(); } catch (e) { if (e.code === 'ABORT_ERR') fail(stopped); throw e; } finally { rl.close(); }
 }
-// What's wrong with a typed board name, or null.
-function nameProblem(name) {
-  if (!/^[A-Za-z0-9 ]+$/.test(name) || !validRoute(routeFromName(name))) return 'A board name takes letters, digits and spaces, up to 41 characters of route.';
-  return routeTaken(readManifest(), routeFromName(name)) ? `/${routeFromName(name)} is taken; pick another name.` : null;
-}
-
 // Bare `kickflip join` (docs/adr/2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board.md): adds the git repo the
 // cwd is in as a local board, its session starting in the background, or with --hub in tmux, attached to this terminal.
 async function joinFolder() {
@@ -454,7 +448,7 @@ async function joinFolder() {
   if (name === undefined && !canAsk()) fail('join needs --name "<Board name>" when it has no terminal to ask in', 2);
   for (;;) {
     if (name === undefined) name = (await ask(`Board name${fallback ? ` (${fallback})` : ''}: `)) || fallback;
-    const problem = nameProblem(name);
+    const problem = nameProblem(name, readManifest());
     if (!problem) break;
     if (args.name !== undefined) fail(problem, 2);
     out(problem);
