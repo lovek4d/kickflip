@@ -71,7 +71,7 @@ test("Hub › Slack's emoji rows are each a title, a plain text field and a prev
   assert.deepEqual(p.root.querySelectorAll('.se-row .title').map((t) => t.textContent), ['Approved', 'Merged', 'Closed', 'Received', 'Thinking', 'Waiting on owner', 'Done', 'Signature']);
   assert.deepEqual([p.field('approved').value, p.field('approved').getAttribute('placeholder'), p.field('approved').getAttribute('type')], ['', ':white_check_mark:', 'text']);
   assert.deepEqual([p.field('merged').value, p.field('merged').getAttribute('placeholder')], [':git_merged:', ':large_purple_circle:']);
-  assert.deepEqual(p.see('approved'), ['✅', 'faded', 'Default, :white_check_mark:']);
+  assert.deepEqual(p.see('approved'), ['✅', '', 'Default, :white_check_mark:']);
   assert.deepEqual(p.see('merged'), ['?', 'unknown', 'No preview']);
   assert.deepEqual(p.see('thinking'), ['⌛', '', ':hourglass:']);
   assert.equal(p.root.querySelector('button, .sub, .icon, img'), null, 'no row icon, second line, button or picture');
@@ -103,14 +103,14 @@ test("clearing a field resets its row to the default, and so does typing the def
   const p = page({ picks: { approved: 'rocket', closed: 'tada' } });
   await p.mount();
   await p.type('approved', '');
-  assert.deepEqual(p.see('approved'), ['✅', 'faded', 'Default, :white_check_mark:']);
+  assert.deepEqual(p.see('approved'), ['✅', '', 'Default, :white_check_mark:']);
   await p.leave('approved');
   assert.deepEqual(p.posts(), ['state=approved&emoji=']);
-  assert.deepEqual([p.field('approved').value, p.see('approved')[1]], ['', 'faded']);
+  assert.deepEqual([p.field('approved').value, p.see('approved')], ['', ['✅', '', 'Default, :white_check_mark:']]);
   await p.type('closed', ':x:');
   await p.key('closed', 'Enter');
   assert.deepEqual(p.posts().at(-1), 'state=closed&emoji=');
-  assert.deepEqual([p.field('closed').value, p.see('closed')], ['', ['❌', 'faded', 'Default, :x:']]);
+  assert.deepEqual([p.field('closed').value, p.see('closed')], ['', ['❌', '', 'Default, :x:']]);
   await p.type('done', 'white_check_mark');
   await p.leave('done');
   assert.deepEqual([p.field('done').value, p.posts().length], ['', 2], 'a default row stays as it is');

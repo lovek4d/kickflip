@@ -23,11 +23,11 @@
     const savedName = (kind) => (sending.get(kind) ?? rowOf(kind)).name;
     // The name a field's text saves as: the default's own name is the default.
     const nameIn = (kind, text) => (typed(text) === rowOf(kind).standard ? '' : typed(text));
-    // An empty name previews the default, faded as its placeholder is.
+    // An empty name previews the default.
     function preview(name, standard) {
       const char = view.standard.find((e) => e.name === (name || standard))?.char;
-      const [cls, label] = !char ? [' unknown', 'No preview'] : name ? ['', `:${name}:`] : [' faded', `Default, :${standard}:`];
-      return `<span class="se-see${cls}" role="img" aria-label="${esc(label)}"><span>${char || '?'}</span></span>`;
+      const [cls, label] = !char ? [' unknown', 'No preview'] : ['', name ? `:${name}:` : `Default, :${standard}:`];
+      return `<span class="se-see${cls}" role="img" aria-label="${esc(label)}">${char || '?'}</span>`;
     }
     const row = (r) => `<div class="row se-row" data-se-row="${r.kind}"><label class="title" for="se-${r.kind}">${esc(r.title)}</label><span class="se-ctl">`
       + `<input id="se-${r.kind}" class="se-field" data-se="${r.kind}" type="text" value="${esc(shown(r.name))}" placeholder="${esc(shown(r.standard))}" aria-label="${esc(r.title)} emoji" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">`
