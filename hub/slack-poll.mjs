@@ -10,7 +10,7 @@
 import { readSettings, deliver } from './push.mjs';
 import { slackEvery } from './schedule.mjs';
 import { recordSlackCall, slackStatus } from './slack.mjs';
-import { slackConnector } from './slack-connector.mjs';
+import { slackConnector, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { slackOwed, sendShape } from './slack-out.mjs';
 import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
 import { hearReads, hearReviews } from './review-send.mjs';
@@ -67,7 +67,7 @@ export function slackPoll({ boards, log, clock = Date.now, settings = readSettin
       recordSlackCall({ at: now.toISOString(), error: e.message });
       if (!was.error || was.answered_at > was.failed_at) {
         log(`slack: the connector call failed: ${e.message}`);
-        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${e.message}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
+        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[e.message] || e.message}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
       }
       return result;
     }

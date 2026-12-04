@@ -46,10 +46,11 @@ function poller() {
   const at = { now: START };
   const lines = [];
   const pushes = [];
+  const bodies = [];
   const routes = [];
   const poll = slackPoll({ boards: () => boards, log: (...l) => lines.push(l.join(' ')), clock: () => at.now, call: connector.call,
-    push: async (p) => { pushes.push(p.title); return {}; }, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
-  return { poll, world, connector, at, lines, pushes, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
+    push: async (p) => { pushes.push(p.title); bodies.push(p.body); return {}; }, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
+  return { poll, world, connector, at, lines, pushes, bodies, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
 }
 const SIGN = '\n- :skateboard:';
 
@@ -206,14 +207,15 @@ test("a call the connector can't answer reads red with why, is pushed once, and 
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
   await p.poll.run();
-  p.world.unreachable = 'not signed in to claude.ai';
+  p.world.unreachable = 'not-found';
   const { queueSlack } = await import('./slack-queue.mjs');
   await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
   const failed = await p.tick();
-  assert.equal(failed.error, 'not signed in to claude.ai');
-  assert.equal(slackStatus().error, 'not signed in to claude.ai');
+  assert.equal(failed.error, 'not-found');
+  assert.equal(slackStatus().error, 'not-found');
   await p.tick();
   assert.deepEqual(p.pushes, ['Claude’s Slack connector didn’t answer']);
+  assert.deepEqual(p.bodies, ['Slack sends and reads wait until it does: Slack connector not found']);
   assert.equal((await slackOwed({ boards })).sends.length, 1, 'the send stays owed');
   delete p.world.unreachable;
   await p.tick();

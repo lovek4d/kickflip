@@ -8,8 +8,8 @@
 //     1:1 DMs after asks_since (none when null), and each thread's replies after its ts.
 // → {sent: [{id, channel, ts}], failed: [{id, error}], asks: [{channel, ts, thread_ts, user, name, text, permalink,
 // before: [{name, text}]}], threads: [{channel, thread_ts, messages: [{ts, user, name, text, files?: [{name, permalink}],
-// bot?}]}], unreachable?: why}, unreachable when the call has no working Slack tools. kickflip writes every word that
-// posts; Haiku only carries it to Slack and back.
+// bot?}]}], unreachable?: a SLACK_UNREACHABLE word}, unreachable when the call has no working Slack tools. kickflip
+// writes every word that posts; Haiku only carries it to Slack and back.
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -19,6 +19,11 @@ import { claudeBin, inherited } from './sessions.mjs';
 export const SLACK_TOOLS = 'mcp__claude_ai_Slack';
 // Claude Code's own tools, each refused by name: --tools '' would drop the connector's tools with them.
 const BUILT_IN = ['Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'TodoWrite', 'Skill'];
+
+// docs/adr/2026-12-04-1330-slacks-row-names-why-the-connector-fails-in-fixed-words.md
+// Why a call has no working Slack tools: the word it answers with → what kickflip says of it. not-found: the call has
+// none; refused: Slack refuses them.
+export const SLACK_UNREACHABLE = { 'not-found': 'Slack connector not found', refused: 'Slack connector refused' };
 
 const message = { type: 'object', properties: { ts: { type: 'string' }, user: { type: 'string' }, name: { type: 'string' }, text: { type: 'string' }, bot: { type: 'boolean' },
   files: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, permalink: { type: 'string' } }, required: ['name', 'permalink'] } } }, required: ['ts', 'user', 'text'] };
@@ -31,13 +36,13 @@ const ANSWER = {
       text: { type: 'string' }, permalink: { type: 'string' }, before: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'] } } },
     required: ['channel', 'ts', 'user', 'text', 'permalink'] } },
     threads: { type: 'array', items: { type: 'object', properties: { channel: { type: 'string' }, thread_ts: { type: 'string' }, messages: { type: 'array', items: message } }, required: ['channel', 'thread_ts', 'messages'] } },
-    unreachable: { type: 'string' },
+    unreachable: { type: 'string', enum: Object.keys(SLACK_UNREACHABLE) },
   },
   required: ['sent', 'failed', 'asks', 'threads'],
 };
 
 export function slackPrompt({ sends, reads }) {
-  return `You carry messages between a program and Slack, using only your Slack tools. Do exactly the steps below and then answer with the JSON asked for; add nothing of your own. If you have no Slack tools, or Slack refuses them (signed out, not connected), do nothing and answer with "unreachable": why, and every list empty.
+  return `You carry messages between a program and Slack, using only your Slack tools. Do exactly the steps below and then answer with the JSON asked for; add nothing of your own. If you have no Slack tools, do nothing and answer with "unreachable": "not-found"; if Slack refuses them (signed out, not connected), do nothing and answer with "unreachable": "refused"; either way, every list is empty.
 
 1. Sends, in the order given. For each item with "text": post a Slack message whose text is exactly that text, character for character (it is Slack mrkdwn; don't reformat, shorten or add to it), in "channel" (a DM id starting with D, or a person's user id starting with U: post in your direct message with that person). With "thread_ts", post it as a reply in that thread; with "thread_of", as a reply in the thread of the message you posted for that earlier item's id. For each item with "react": add the reaction named "name" to the message at "channel" and "ts" (a reaction already there counts as added). Record each item done in "sent" with its id, the channel id it went to and the message's ts (for a reaction, its message's channel and ts); record each that failed in "failed" with its id and why, and skip any whose thread_of failed.
 2. ${reads.asks_since ? `Search the owner's one-to-one direct messages (not group DMs or channels) for messages containing the word kickflip posted after Slack ts ${reads.asks_since}. Put each in "asks": its channel id, ts, thread_ts (its thread's ts, or its own ts when it isn't a reply), user id, the user's name, text, permalink, and, when it is a reply, "before": the thread's earlier messages, oldest first, each {name, text}.` : 'Read no direct messages: "asks" is [].'}
@@ -56,7 +61,7 @@ export const slackArgs = (prompt) => ['-p', prompt, '--model', 'haiku', '--outpu
   '--setting-sources', '', '--disable-slash-commands', '--allowedTools', SLACK_TOOLS, '--disallowedTools', ...BUILT_IN];
 
 // Runs one batch through the connector. A call that fails throws, and nothing of the batch counts as sent; one that
-// reaches no Slack tools throws why.
+// reaches no working Slack tools throws its SLACK_UNREACHABLE word.
 export async function slackConnector(batch, { timeout = 240_000 } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
   const { stdout } = await promisify(execFile)(claudeBin(), slackArgs(slackPrompt(batch)), { env, cwd: os.tmpdir(), timeout, maxBuffer: 8 << 20 });

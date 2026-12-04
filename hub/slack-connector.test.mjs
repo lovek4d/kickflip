@@ -37,13 +37,19 @@ function fakeClaude(answer) {
   return bin;
 }
 
-test("the call's answer comes back as sent, failed, asks and threads; one with no Slack tools throws why", async () => {
+test('unreachable is one of the fixed words, never prose', () => {
+  const args = slackArgs('p');
+  assert.deepEqual(JSON.parse(args[args.indexOf('--json-schema') + 1]).properties.unreachable, { type: 'string', enum: ['not-found', 'refused'] });
+  assert.match(slackPrompt(batch), /"unreachable": "not-found".*"unreachable": "refused"/);
+});
+
+test("the call's answer comes back as sent, failed, asks and threads; one with no Slack tools throws the fixed word", async () => {
   const was = process.env.KICKFLIP_CLAUDE;
   try {
     process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] } });
     assert.deepEqual(await slackConnector(batch), { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] });
-    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [], failed: [], asks: [], threads: [], unreachable: 'no Slack tools' } });
-    await assert.rejects(slackConnector(batch), /^Error: no Slack tools$/);
+    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [], failed: [], asks: [], threads: [], unreachable: 'not-found' } });
+    await assert.rejects(slackConnector(batch), /^Error: not-found$/);
     process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: true, result: 'Not logged in' });
     await assert.rejects(slackConnector(batch), /Not logged in/);
   } finally {

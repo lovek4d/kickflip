@@ -798,8 +798,8 @@ test("review due lists each PR's owed links, thread replies and reactions, and t
   assert.deepEqual(owed.reactions, [{ pr: 'o/r#3', reviewer: 'Bob', channel: 'D2', ts: '3.2', kind: 'merged' }]);
   assert.equal('edits' in owed, false, 'the connector edits no message');
   assert.deepEqual([owed.digest.due, owed.digest.reviewers.map((r) => r.name)], [true, ['Ann', 'Bob']]);
-  slackAnswered('not signed in');
-  assert.deepEqual(due(), { waiting: "Reviewer DMs and digests wait on Slack: Claude's Slack connector didn't answer: not signed in.", links: [], reactions: [], digest: null });
+  slackAnswered('not-found');
+  assert.deepEqual(due(), { waiting: 'Reviewer DMs and digests wait on Slack: Slack connector not found.', links: [], reactions: [], digest: null });
 });
 
 test("review due reacts approved once GitHub's review decision is APPROVED, or on any approval where the branch asks for no review", async () => {

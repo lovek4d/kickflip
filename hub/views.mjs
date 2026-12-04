@@ -9,6 +9,7 @@ import { codexStatus } from '../shared/codex.mjs';
 import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersView, orchestratorsView, pullOrderView, testPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI } from './slack.mjs';
+import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -193,7 +194,7 @@ function slackWords(slack, now) {
   const read = slack.read_at ? ` · DMs read ${clock(new Date(slack.read_at), now)}` : '';
   const how = 'The hub reaches Slack through Claude’s Slack connector, once a minute, and posts as you through Claude’s app. Connect Slack in claude.ai, signed in on the host.';
   if (slack.error && !(slack.answered_at > slack.failed_at)) {
-    return { set: true, refused: true, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${slack.error}. ${how}`, summary: 'Connector doesn’t answer' };
+    return { set: true, refused: true, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${SLACK_UNREACHABLE[slack.error] || slack.error}. ${how}`, summary: 'Connector doesn’t answer' };
   }
   if (!slack.answered_at) return { set: false, title: 'Claude’s Slack connector', sub: `Not reached yet. ${how}`, summary: 'Not reached yet' };
   return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}. ${how}`, summary: `Connector answers${read}` };

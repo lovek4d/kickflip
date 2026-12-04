@@ -468,6 +468,8 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.match(slackSlot.querySelector('.slack-emoji h2').textContent, /^Reactions and signature$/);
   slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
   assert.deepEqual([data().slack.refused, data().slack.down, data().slack.sub.split('. ')[0]], [true, 'doesn’t answer', 'not signed in']);
+  slack = { ...slack, error: 'not-found' };
+  assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found');
   slack = { answered_at: t(9, 45).toISOString(), read_at: t(9, 45).toISOString() };
   assert.match(data().slack.sub, /^Answers · DMs read /);
 });

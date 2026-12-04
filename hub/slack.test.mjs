@@ -115,6 +115,10 @@ test("Hub › Integrations › Slack reads the connector's calls: not reached ye
   recordSlackCall({ at: '2026-11-02T17:02:00.000Z', error: 'not signed in' });
   assert.deepEqual([row().ready, row().refused, row().missing], [false, true, "Claude's Slack connector didn't answer: not signed in"]);
   assert.equal(slackStatus().read_at, '2026-11-02T17:01:00.000Z', 'a failed call keeps when the DMs were last read');
+  for (const [error, words] of [['not-found', 'Slack connector not found'], ['refused', 'Slack connector refused']]) {
+    recordSlackCall({ at: '2026-11-02T17:02:30.000Z', error });
+    assert.deepEqual([row().refused, row().missing, row().fix.text], [true, words, 'Connect Slack in claude.ai, and sign in to claude.ai on the host']);
+  }
   recordSlackCall({ at: '2026-11-02T17:03:00.000Z', read: true });
   assert.deepEqual([row().ready, slackStatus().error], [true, undefined]);
 });
