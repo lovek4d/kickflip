@@ -108,3 +108,42 @@ test('a click no pointer or key made asks first; a pointer click does nothing; o
   p.off();
   assert.deepEqual(p.listeners(), []);
 });
+
+// A touch is captured by the button it lands on, so sliding off sends no pointerout.
+test('a finger sliding off the button, or moving down as far as a sheet\'s drag starts, ends the hold; a smaller drift keeps it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = mounted();
+  const ms = p.win.BoardHold.HOLD_MS;
+  p.button.getBoundingClientRect = () => ({ left: 100, right: 200, top: 100, bottom: 140 });
+  const finger = (type, clientX, clientY, extra = {}) => p.fire(p.button, type, { pointerType: 'touch', pointerId: 4, clientX, clientY, ...extra });
+  const held = async (moves, down) => {
+    p.fired.length = 0;
+    p.toasts.length = 0;
+    await finger('pointerdown', 150, 110, down);
+    for (const [x, y, extra] of moves) await finger('pointermove', x, y, { ...down, ...extra });
+    t.mock.timers.tick(ms);
+    await finger('pointerup', 150, 110);
+    return { fired: p.fired.length, toasts: [...p.toasts] };
+  };
+  const ran = { fired: 1, toasts: [] };
+  const ended = { fired: 0, toasts: ['Hold to stop'] };
+
+  assert.deepEqual(await held([[199, 111], [101, 101], [150, 117]]), ran, 'a drift inside the button, short of a drag');
+  assert.deepEqual(await held([[201, 110]]), ended, 'off the right edge');
+  assert.deepEqual(await held([[99, 110]]), ended, 'off the left edge');
+  assert.deepEqual(await held([[150, 99]]), ended, 'off the top');
+  assert.deepEqual(await held([[150, 118]]), ended, 'a move down, still inside the button: a swipe');
+  assert.deepEqual(await held([[201, 110], [150, 110]]), ended, 'coming back never restarts it');
+  p.button.getBoundingClientRect = () => ({ left: 100, right: 200, top: 100, bottom: 112 });
+  assert.deepEqual(await held([[150, 113]]), ended, 'off the bottom');
+  assert.deepEqual(await held([[300, 300, { pointerId: 5 }]]), ran, 'another finger\'s move');
+  assert.deepEqual(await held([[150, 119]], { pointerType: 'mouse' }), ran, 'a mouse leaves by pointerout, and drags no sheet');
+  assert.deepEqual(await held([[201, 110]], { pointerType: 'pen' }), ended, 'a pen is captured as a finger is');
+
+  // A key hold has no pointer for a move to end.
+  p.fired.length = 0;
+  await p.fire(p.button, 'keydown', { key: 'Enter' });
+  await finger('pointermove', 300, 300);
+  t.mock.timers.tick(ms);
+  assert.deepEqual(p.fired, ['7']);
+});
