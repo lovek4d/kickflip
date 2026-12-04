@@ -68,7 +68,7 @@
   // in the page's outbox, as do Retry and X on its rows), the buttons that only open or close a sheet or Settings,
   // disclosure toggles and links. A control added to the page is held without anyone listing it.
   const CONTROLS = 'button, input[type="checkbox"], input[type="radio"], input[type="submit"], input[type="button"], select';
-  const READS = '.top, #sheet, a, summary, [data-settings-open], [data-permissions], [data-sheet-close], [data-settings-dismiss], #oledOn, .routed button[data-resend], .routed button[data-unsend]';
+  const READS = '.top, #sheet, a, summary, [data-settings-open], [data-settings-dismiss], #oledOn, .routed button[data-resend], .routed button[data-unsend]';
   // → nothing; waiting() says whether the live answer is still out. A capture listener on B.root stops each such tap and
   // each form submit before any handler sees it.
   function holdUntilLive(B, waiting) {

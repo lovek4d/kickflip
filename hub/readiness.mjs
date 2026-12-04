@@ -24,15 +24,6 @@ const INTEGRATIONS = [
   ['tailscale', 'Tailnet', 'Try builds wait on this.'],
   ['notifications', 'Notifications', 'Pushes wait on this.'],
 ];
-// A ready integration can still lack a permission a feature needs: its row carries permissions, {missing: [{scope, effect}], fix},
-// which the hub page draws as amber degraded with a sheet saying what stops working and the one fix
-// (docs/adr/2026-11-15-0730-an-integration-missing-a-permission-reads-degraded.md). Each entry maps a flag its status
-// sets to the scope and what stops working without it.
-const PERMISSIONS = {};
-function permissionsOf(id, value) {
-  const missing = (PERMISSIONS[id]?.scopes ?? []).filter(([flag]) => value[flag]).map(([, scope, effect]) => ({ scope, effect }));
-  return missing.length ? { permissions: { missing, fix: PERMISSIONS[id].fix } } : {};
-}
 const settingsFix =(settings, label, text) => ({ settings, label: `Hub settings › ${label}`, text });
 
 export function readinessRows(checks, { now = Date.now(), platform = process.platform } = {}) {
@@ -70,10 +61,7 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
         : { ready: false, missing: value.on ? 'No device has turned on notifications' : 'Pushes are off', fix: settingsFix('notifications', 'Notifications', 'Turn on notifications in') };
     }
   };
-  return INTEGRATIONS.filter(([id]) => Object.hasOwn(checks, id)).map(([id, name, waits]) => {
-    const r = row(id, checks[id]);
-    return { id, name, waits, ...r, ...(r.ready ? permissionsOf(id, checks[id]) : {}) };
-  });
+  return INTEGRATIONS.filter(([id]) => Object.hasOwn(checks, id)).map(([id, name, waits]) => ({ id, name, waits, ...row(id, checks[id]) }));
 }
 
 const asyncRun = (env) => (command, args) => new Promise((resolve) => {
