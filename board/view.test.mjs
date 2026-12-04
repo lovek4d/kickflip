@@ -4613,7 +4613,7 @@ test("an In Progress card's quiet Block opens the Block sheet and its orange Unb
     b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector('[data-confirm]') });
     await b.settle();
   }
-  assert.deepEqual(b.confirms.slice(-2), ['Unblock H1? It can start again once nothing else blocks it.', 'Reopen D1? It moves back to Todo, discussing, for you to talk it through again.']);
+  assert.deepEqual(b.confirms.slice(-2), ['Unblock H1? It can start again once nothing else blocks it.', 'Reopen D1? It moves back to In Review.']);
   assert.deepEqual(sentNoIds(b), [['card-hold', { key: 'w/H1', hold: false }], ['card-reopen', { key: 'w/D1' }]]);
   form('w/D1').querySelector('textarea').value = 'One more thing';
   b.page.fire(b.root, 'submit', { target: form('w/D1'), submitter: form('w/D1').querySelector('button[data-intent="reply"]') });

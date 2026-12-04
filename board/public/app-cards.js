@@ -266,8 +266,8 @@ BoardView.part((B) => {
       : it.release ? `Done ${ref}? Release ${it.release.version} reads ${it.release.state}; ${ref} moves to Done and its ticket closes.`
       : `Done ${ref}? It moves to Done and Claude stops work on it.${openPRs(it).length ? ` Its PR${openPRs(it).length > 1 ? 's stay' : ' stays'} open on GitHub.` : it.pushed ? ` Its branch stays on ${it.pushed.host || 'the remote'}.` : ''}`),
     implement: (it, ref) => `Implement ${ref}? Claude takes it from here and stages it for the orchestrator's review.`,
-    // docs/adr/2026-11-12-1300-threads-say-reply-with-hold-resume-and-reopen-beside-it.md
-    reopen: (it, ref) => `Reopen ${ref}? It moves back to Todo, discussing, for you to talk it through again.`,
+    // docs/adr/2026-11-18-2359-a-done-card-stays-done-when-commented-and-only-reopen-moves-it-back.md
+    reopen: (it, ref) => `Reopen ${ref}? It moves back to In Review.`,
   };
 
   const classes = (it, button, base = '') => {
