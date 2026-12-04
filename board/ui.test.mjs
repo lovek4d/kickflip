@@ -6,7 +6,7 @@ import { fixedDate } from '../shared/fixed-clock.mjs';
 import { toneOf } from '../hub/usage.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
 import { buildersView, orchestratorsView, pullOrderView, testPriorityView } from '../shared/model-views.mjs';
-import { footerOf } from './domain.mjs';
+import { footerOf, threadOf } from './domain.mjs';
 
 // The one time every test here builds its data from and every renderer counts to: each sandbox's Date stands still at it
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
@@ -2397,6 +2397,15 @@ test("a Questions added line keeps its words, orange while its batch has an open
   assert.ok(!('newQuestionsLine' in ui));
   assert.match(ui.MARK_ICONS.questions, /class="it-i it-question"/);
   assert.doesNotMatch(ui.MARK_ICONS.questions, /<circle/);
+});
+
+// The drawing test above hands the page a line as threadOf gives it; this one takes it from threadOf, from the line as stored.
+test("a stored Questions added line, as threadOf gives it, draws the button that opens the questions sheet from its first question, with no link to the questions page", () => {
+  const stored = { ts: '2026-11-04T12:00:00Z', who: 'claude', kind: 'hub', line: 'questions-added', text: '2 questions added', link: 'questions.html#q1', questions: ['q1', 'q2'] };
+  const items = ['q1', 'q2'].map((id) => ({ id, topic: 'item:w/A1', question: `${id}?`, asked_at: stored.ts }));
+  const html = ui.threadMessages(threadOf('w/A1', { lines: [stored], owner: { items } }));
+  assert.match(html, /<button type="button" class="link-text" data-questions="q1">2 questions added<\/button>/);
+  assert.doesNotMatch(html, /<a href="questions\.html/);
 });
 
 // docs/adr/2026-11-07-0700-one-agents-status-lines-fold-into-one-line.md
