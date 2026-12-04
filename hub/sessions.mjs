@@ -11,8 +11,10 @@
 // checkSessions is the hub's wake (docs/adr/2026-10-30-1601-a-boards-session-wakes-when-an-event-arrives.md): when an event lands
 // for a board whose owner session isn't running, or the owner taps its page (`asked`), the session is resumed at once; a board not listening for
 // RESUME_AFTER with an event its session hasn't heard is resumed as a fallback. A board whose session runs idle but
-// hasn't listened for RESTART_AFTER is restarted, stopped and resumed, unless auto-restarts.mjs restartHeld holds it
-// (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md). Any of these happens
+// isn't listening is restarted, stopped and resumed, once an event lands after it was first seen so, or once it hasn't
+// listened for RESTART_AFTER, unless auto-restarts.mjs restartHeld holds it
+// (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md,
+// docs/adr/2026-12-04-1110-an-ask-restarts-an-idle-session-that-isnt-listening-at-once.md). Any of these happens
 // once per outage, and if the board still isn't listening COMEBACK_WAIT later, the owner gets one push; a session that
 // ran deaf and then stopped starts a new outage once that wake failed or pushed
 // (docs/adr/2026-12-04-0100-a-session-that-stopped-after-a-failed-wake-is-wakeable-again.md). A listening
@@ -627,27 +629,35 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
   return { route, session, previous: rec.session, confirmed, repo: rec.repo, argv: [claudeBin(), ...argv], output: r.stdout.trim() };
 }
 
-// One board's next wake step. entry is its resume-state.json record {down_since, mark?, deaf_since?, resumed_at?,
-// restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is the watched line counts when its
-// session was first seen not running, deaf_since when it was first seen running and not listening (kept after it stops
-// while a wake waits to come back), and restarted marks
+// Whether a watched file holds more lines than mark counted: an event landed since.
+const landedSince = (mark, counts) => Boolean(mark && counts && Object.entries(counts).some(([f, n]) => n > (routeRecord(mark, f) ?? 0)));
+
+// One board's next wake step. entry is its resume-state.json record {down_since, mark?, deaf_since?, deaf_mark?,
+// resumed_at?, restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is the watched line counts
+// when its session was first seen not running, deaf_since when it was first seen running and not listening (kept after
+// it stops while a wake waits to come back) and deaf_mark the watched line counts then, and restarted marks
 // a wake that was a restart. counts: the watched line counts now. waiting: an event its session hasn't heard
 // (boards.mjs oldestUnheard). recorded: it has a session and folder to resume. asked: the owner tapped the board's page
 // (hub.mjs /_hub/wake), which wakes it at once like an event landing. idle: its running session's record says idle.
 // held(): whether something holds a restart (auto-restarts.mjs restartHeld), asked only once one is due.
-// → {action: 'none' | 'resume' | 'restart' | 'push', entry: the record to keep, null once it listens}
-async function resumeStep(entry, { listening, live, recorded, counts, waiting, asked = false, idle = false, held = async () => false, now }) {
+// → {action: 'none' | 'resume' | 'restart' | 'push', entry: the record to keep, null once it listens, landed: on a
+// restart, whether an event landing made it due}
+export async function resumeStep(entry, { listening, live, recorded, counts, waiting, asked = false, idle = false, held = async () => false, now }) {
   if (listening) return { action: 'none', entry: null };
   const at = new Date(now).toISOString();
   let e = entry ? { ...entry } : { down_since: at };
   if (live) {
     delete e.mark;
     e.deaf_since ??= at;
+    if (!e.deaf_mark && counts) e.deaf_mark = counts;
   } else {
     // A session that ran deaf and has stopped is a new outage once the old one's wake failed or pushed. A wake still
     // waiting to come back keeps its record, so it can push.
     if (e.deaf_since && (e.error || e.pushed_at)) e = { down_since: at };
-    else if (!e.resumed_at) delete e.deaf_since;
+    else if (!e.resumed_at) {
+      delete e.deaf_since;
+      delete e.deaf_mark;
+    }
     if (!e.mark && counts) e.mark = counts;
   }
   if (e.pushed_at) return { action: 'none', entry: e };
@@ -656,11 +666,11 @@ async function resumeStep(entry, { listening, live, recorded, counts, waiting, a
   }
   if (!recorded) return { action: 'none', entry: e };
   if (live) {
-    if (!idle || now - Date.parse(e.deaf_since) < RESTART_AFTER || await held()) return { action: 'none', entry: e };
-    return { action: 'restart', entry: { ...e, resumed_at: at, restarted: true } };
+    const landed = landedSince(e.deaf_mark, counts);
+    if (!idle || (!landed && now - Date.parse(e.deaf_since) < RESTART_AFTER) || await held()) return { action: 'none', entry: e };
+    return { action: 'restart', landed, entry: { ...e, resumed_at: at, restarted: true } };
   }
-  const landed = Boolean(e.mark && counts && Object.entries(counts).some(([f, n]) => n > (routeRecord(e.mark, f) ?? 0)));
-  if (landed || asked || (waiting && now - Date.parse(e.down_since) >= RESUME_AFTER)) return { action: 'resume', entry: { ...e, resumed_at: at } };
+  if (landedSince(e.mark, counts) || asked || (waiting && now - Date.parse(e.down_since) >= RESUME_AFTER)) return { action: 'resume', entry: { ...e, resumed_at: at } };
   return { action: 'none', entry: e };
 }
 
@@ -693,7 +703,7 @@ export async function checkSessions({
     const inputs = { listening: heard, live: isLive, asked: asked.has(board.route), downSince: was?.down_since ?? null, resumedAt: was?.resumed_at ?? null };
     // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
     const logged = (call, result, reason, options = {}) => audit(boardAudit(board.dir), { call, result, reason, inputs }, { now, ...options });
-    let { action, entry } = await resumeStep(was, {
+    let { action, entry, landed } = await resumeStep(was, {
       listening: heard, live: isLive, recorded: Boolean(rec?.repo), now: now.getTime(), asked: asked.has(board.route),
       counts: heard ? null : watchedCounts(board), waiting: !heard && !isLive && oldestUnheard(board) !== null,
       idle: record?.status === 'idle',
@@ -710,7 +720,8 @@ export async function checkSessions({
       if (!pending.some((line) => !heldUsageEvent(line))) { action = 'none'; delete entry.resumed_at; }
     }
     if (action === 'restart') {
-      const why = `Its session ran idle without listening for ${RESTART_AFTER / 60_000} minutes.`;
+      const why = landed ? 'An event landed while its session sat idle without listening.'
+        : `Its session ran idle without listening for ${RESTART_AFTER / 60_000} minutes.`;
       try {
         await restart(board.route);
         out.restarted.push(board.route);

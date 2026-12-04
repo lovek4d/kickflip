@@ -804,6 +804,66 @@ test("the hub restarts a running session that has idled without listening for 2 
   fs.rmSync(web('resume-state.json'), { force: true });
 });
 
+test('an event landing after a running session was first seen not listening restarts it once it idles and nothing holds it, without the 2-minute wait', async () => {
+  const { resumeStep } = await import('./sessions.mjs');
+  const t0 = Date.parse('2026-12-04T12:00:00Z');
+  const before = { 'data/events.jsonl': 2 };
+  const after = { 'data/events.jsonl': 3 };
+  let holds = false;
+  const step = (entry, secs, counts, more = {}) => resumeStep(entry, {
+    listening: false, live: true, recorded: true, waiting: false, idle: true, held: async () => holds, counts, now: t0 + secs * 1000, ...more,
+  });
+
+  const first = await step(undefined, 0, before);
+  assert.equal(first.action, 'none', 'an event already there when it was first seen deaf waits out the 2 minutes');
+  assert.equal((await step(first.entry, 15, before)).action, 'none');
+
+  const busy = await step(first.entry, 30, after, { idle: false });
+  assert.equal(busy.action, 'none', 'a busy session waits, as a turn may be running');
+  holds = true;
+  const heldBack = await step(busy.entry, 45, after);
+  assert.equal(heldBack.action, 'none', 'a held restart waits');
+  holds = false;
+  const restart = await step(heldBack.entry, 60, after);
+  assert.deepEqual([restart.action, restart.landed, restart.entry.restarted], ['restart', true, true]);
+  assert.equal((await step(restart.entry, 75, { 'data/events.jsonl': 4 })).action, 'none', 'one restart per outage');
+
+  const idled = await step(first.entry, 120, before);
+  assert.deepEqual([idled.action, idled.landed], ['restart', false], 'with nothing landing, it restarts after 2 minutes');
+
+  // A session that stops and runs again counts from when it is seen deaf anew.
+  const stopped = await step(first.entry, 15, after, { live: false, recorded: false });
+  const back = await step(stopped.entry, 30, after);
+  assert.equal(back.action, 'none');
+  assert.equal((await step(back.entry, 45, { 'data/events.jsonl': 4 })).action, 'restart');
+});
+
+test('the hub restarts an idle session that isn\'t listening on the check after an ask lands on its board, and its audit log says so', async () => {
+  const { readAudit, boardAudit } = await import('../shared/audit.mjs');
+  const { autoRestartsFile } = await import('./auto-restarts.mjs');
+  const dir = path.join(home, 'asked-deaf');
+  const events = path.join(dir, 'data', 'events.jsonl');
+  write(path.join(dir, 'board.json'), { title: 'Asked' });
+  write(events, '');
+  const m = { sites: { asked: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner: { session: 's-asked', repo } } } };
+  fs.rmSync(web('resume-state.json'), { force: true });
+  fs.rmSync(autoRestartsFile(), { force: true });
+  const t0 = Date.parse('2026-12-04T12:00:00Z');
+  const restarted = [];
+  const check = (secs) => checkSessions({
+    manifest: m, now: new Date(t0 + secs * 1000), live: () => new Map([['s-asked', { pid: 1, kind: 'bg', status: 'idle' }]]), listening: () => false,
+    restart: async (route) => { restarted.push(route); }, resume: async () => assert.fail('a running session is restarted, never resumed'),
+    held: async () => null, push: async () => {}, gateOf: () => ({ state: 'normal' }),
+  });
+  await check(0);
+  assert.deepEqual(restarted, []);
+  write(events, JSON.stringify({ id: 'e1', ts: new Date(t0 + 5000).toISOString(), kind: 'ask' }) + '\n');
+  await check(15);
+  assert.deepEqual(restarted, ['asked']);
+  assert.deepEqual(readAudit(boardAudit(dir)).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'restarted', "An event landed while its session sat idle without listening."]]);
+  fs.rmSync(web('resume-state.json'), { force: true });
+});
+
 test('a session seen stopped after its failed restart pushed is wakeable again: its page offers tap-to-wake and the next landed event resumes it', async () => {
   const { RESTART_AFTER } = await import('./sessions.mjs');
   const { autoRestartsFile } = await import('./auto-restarts.mjs');
