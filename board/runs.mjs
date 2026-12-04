@@ -74,15 +74,16 @@ const QUEUED = 'queued-planners.json';
 const quiet = { log: () => {}, stale: () => {}, event: async () => {} };
 const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 
-// The board's launches of kind, a bumped card's when bumped, are held now (shared/usage-gate.mjs heldFor), marked on
-// the pass.
-function heldNow(site, pass, kind = 'claude', bumped = false) {
-  const held = heldFor(readUsageGate({ dir: site }), kind, bumped);
+// The board's launches of kind, a bumped card's when bumped and a planner's when planner, are held now
+// (shared/usage-gate.mjs heldFor), marked on the pass.
+function heldNow(site, pass, kind = 'claude', bumped = false, planner = false) {
+  const held = heldFor(readUsageGate({ dir: site }), kind, bumped, planner);
   if (held) pass.held = true;
   return held;
 }
-// Whether gate holds a launch of kind on the card key, reading its standing bump (landFirst) only when a hold stands.
-const heldOn = async (gate, site, key, kind) => heldFor(gate, kind) && heldFor(gate, kind, Boolean(await landFirst(site, key)));
+// Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (landFirst)
+// only when a hold stands.
+const heldOn = async (gate, site, key, kind, planner = false) => heldFor(gate, kind, false, planner) && heldFor(gate, kind, Boolean(await landFirst(site, key)), planner);
 
 // ---- The run-state files ----
 
@@ -183,17 +184,18 @@ async function handOff(site, started, io) {
 // run a Block stopped, and launches headless in the board's repo (startPlanner), unless an agent already works
 // on it. One that can't start or launch leaves a thread line and its record closed. One due while the board's launches
 // are held waits in queued-planners.json, with a thread line saying so, and launches when the hold lifts
-// (launchQueuedPlanners); another of the same kind on the card replaces it. A busy host holds no bumped card's (heldOn).
+// (launchQueuedPlanners); another of the same kind on the card replaces it. Only a pause holds it: a busy host holds
+// no planner (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md)
 // It opens under its launch claim, where its queue entry (queuedKey, when it has one) drops too. Refused, its written
 // brief or queue entry stays due, and a kept brief with neither is queued.
 async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) {
   const gate = readUsageGate({ dir: site });
-  if (await heldOn(gate, site, key, 'claude')) {
+  if (await heldOn(gate, site, key, 'claude', true)) {
     pass.held = true;
     await queuePlanner(site, key, kind, kept ? { kept } : {});
     io.log({ call: 'planner-queued', key, result: kind, reason: pauseReasonFor(gate, 'claude'), inputs: { kind, gate } });
-    await appendStatus(site, key, gate.machine.state === 'busy' ? 'host-busy' : 'planner-held', { kind });
+    await appendStatus(site, key, 'planner-held', { kind });
     return;
   }
   let won = false;
@@ -408,7 +410,7 @@ async function launchQueuedPlanners(site, items, io, pass) {
   const bump = bumpIn(items);
   const queued = Object.entries(await queuedPlanners(site)).map(([queuedKey, entry]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), ...entry }));
   for (const { queuedKey, key, kind, kept, until } of byBump(queued, (q) => bump(q.key))) {
-    if (heldNow(site, pass, 'claude', Boolean(bump(key)))) return;
+    if (heldNow(site, pass, 'claude', Boolean(bump(key)), true)) return;
     if (until && Date.parse(until) > Date.now()) continue;
     io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
     if (beside({ kind })) {
@@ -433,7 +435,7 @@ function launchBriefs(site, items, io, pass) {
 async function launchBriefed(site, items, io, pass) {
   const bump = bumpIn(items);
   for (const { key, kind } of byBump(briefsDue(items), (d) => bump(d.key))) {
-    if (heldNow(site, pass, 'claude', Boolean(bump(key)))) return;
+    if (heldNow(site, pass, 'claude', Boolean(bump(key)), plans({ kind }))) return;
     io.stale();
     if (beside({ kind })) await launchBeside(site, key, kind, io);
     else await launchPlanner(site, key, kind, null, io, pass);
@@ -1024,7 +1026,7 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [VISUAL]: 'sonnet', 
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
 // {file, alreadyOpen: true, lines: []} for a session's dispatch on a record the tap opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
-export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target }) {
+export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, review = false }) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
@@ -1065,8 +1067,10 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md: each kind is held by its own usage.
   const gate = readUsageGate({ dir: site });
   // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: a start that takes up a dispatched record isn't held, the dispatch was the gate.
-  // A busy host holds no bumped card's start (heldOn); a --dir record has no board card to be bumped.
-  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k) : await heldOn(gate, site, key, k))) throw new BoardError(pauseReasonFor(gate, k));
+  // A busy host holds no bumped card's start (heldOn), and no planner's or architecture review's (review); a --dir
+  // record has no board card to be bumped.
+  const planner = review || plans({ kind: k });
+  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) throw new BoardError(pauseReasonFor(gate, k));
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
   if (askedModel !== undefined && k === 'codex') fail('--model is for kind claude; codex needs none');

@@ -726,16 +726,20 @@ test('builder start refuses a Claude pause before making records or a worktree, 
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1')).err, /Claude's weekly usage is at 96%/);
 });
 
-// docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-test('builder start refuses every kind while the host is busy, and starts once it eases', async () => {
+// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+test('builder start refuses a build of every kind while the host is busy, starts a planner, and starts the build once it eases', async () => {
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   launched('orch', 'w/A1');
-  for (const kind of ['build', 'grill']) {
+  for (const kind of ['build', 'claude']) {
     const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', kind);
     assert.equal(r.code, 1);
     assert.match(r.err, /Work is held: the host is busy \(load high\)\. It starts again when the host eases\./);
   }
   assert.equal(fs.existsSync(at('waves', 'w', 'agents')), false);
+  for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) {
+    const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', kind, '--kind', kind);
+    assert.equal(r.code, 0, `${kind}: ${r.err}`);
+  }
   write(at('kickflip', 'machine-state.json'), { state: 'normal', reason: null });
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1')).code, 0);
 });
@@ -743,21 +747,22 @@ test('builder start refuses every kind while the host is busy, and starts once i
 // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md
 test("a bumped card's builder start passes a busy host, and an unbump puts the hold back", async () => {
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
+  launched('orch', 'w/A1');
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
   assert.equal((await board('--site', 'orch', 'item', 'unbump', 'w/A1')).code, 0);
-  assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'grill')).err, /the host is busy/);
+  assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1')).err, /the host is busy/);
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
-  const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'grill');
+  const r = await board('--site', 'orch', 'builder', 'start', 'w/A1');
   assert.equal(r.code, 0, r.err);
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test('builder start on a record its dispatch already opened is not held, while a fresh start still is', async () => {
-  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'grill')).code, 0);
+  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build')).code, 0);
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
-  const taken = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'grill');
+  const taken = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build');
   assert.equal(taken.code, 0, taken.err);
-  assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'two', '--dispatch', '--kind', 'grill')).err, /the host is busy/);
+  assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--agent', 'two', '--dispatch', '--kind', 'build')).err, /the host is busy/);
 });
 
 // docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md

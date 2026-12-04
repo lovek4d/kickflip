@@ -1565,7 +1565,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // slots with Todo's top ready cards, bumped first (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).  // The pull fills every free implementer slot whatever else runs; triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until quiet hours end, and a card pulled and not yet started holds the
-  // review. None goes out while usage is paused, nor while the Mac is busy unless its card is bumped (shared/usage-gate.mjs heldFor), each launch checking
+  // review. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
+  // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
   // The slots this board could fill if every free one fell to it: Hub settings' Maximum tasks in progress, halved near

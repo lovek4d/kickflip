@@ -1195,6 +1195,20 @@ test('a grill briefed during a pause waits on the card and launches when the pau
   assert.equal(b.runs.length, 1, 'it launches once');
 });
 
+// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+test('a grill and a reviewer briefed while the host is busy launch at once, with no held line', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'G1', title: 'Grill me', phase: 'grilling' }, { id: 'R1', title: 'Review me' }]);
+  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
+  const { brief } = await b.start();
+  await brief('G1', 'grill', 'Ask about the footer.');
+  assert.equal(b.runs.length, 1, 'the grill launches on a busy host');
+  assert.match(b.runs[0].prompt, /builder start t\/G1 --kind grill/);
+  await brief('R1', 'reviewer', 'Attack the plan.');
+  assert.equal(b.runs.length, 2, 'so does the reviewer');
+  assert.match(b.runs[1].prompt, /--kind reviewer/);
+  assert.deepEqual(['G1', 'R1'].flatMap((id) => b.thread(id).map((m) => m.line)).filter((l) => l === 'host-busy' || l === 'planner-held'), []);
+});
+
 test("within twice the buffer of the line the board launches every grill at once: only the pull's cap halves", async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'A1', title: 'First', phase: 'grilling' }, { id: 'A2', title: 'Second', phase: 'grilling' }]);
   fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));

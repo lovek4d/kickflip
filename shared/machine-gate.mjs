@@ -6,7 +6,7 @@
 // swapping is under RELEASE_SWAPPING and stalls under RELEASE_STALL, so it doesn't flap. While memory turns it busy the
 // state names the process holding the most memory. The hub's tick reads the host and keeps
 // ~/.claude/kickflip/machine-state.json; every other reader reads that file through the one gate (usage-gate.mjs
-// readUsageGate), which holds all new work while it reads busy.
+// readUsageGate), which holds new builds and landers while it reads busy.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -177,7 +177,7 @@ export async function checkMachine({ home = os.homedir(), reading = readMachine(
     const why = cause === 'memory pressure critical' ? 'memory pressure is critical'
       : cause === 'memory thrashing' ? `memory is thrashing: ${current.swapping ?? 0} MB a minute swapped out${current.stall == null ? '' : `, memory stalls ${current.stall}%`}`
         : `${load} is at least ${HOLD_LOAD}× its ${current.cores} cores`;
-    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${held?.name ? ` (${held.name} holds ${sizeWords(held.bytes)})` : ''}, so no new work starts.`, inputs }, { now });
+    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${held?.name ? ` (${held.name} holds ${sizeWords(held.bytes)})` : ''}, so no new build or lander starts.`, inputs }, { now });
   } else if (changed) {
     audit(hubAudit(home), { call: 'machine-eased', result: state, reason: `${memoryWords(current)} and ${load} is under ${RELEASE_LOAD}× its ${current.cores} cores, so new work starts again.`, inputs }, { now });
   } else if (due) {

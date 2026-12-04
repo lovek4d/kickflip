@@ -335,7 +335,7 @@
     const sites = data?.sites || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
     const paused = Boolean(data?.pause?.paused);
-    // A busy host holds every board's new work but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it;
+    // A busy host holds every board's new builds and landers but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it;
     // busy for a long while (pause.machine.banner) it also shows as a banner at the sidebar's top that opens the load sheet
     // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
     const busy = hubBusy(data);

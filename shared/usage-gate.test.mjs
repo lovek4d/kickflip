@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { usageGate, readUsageGate, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
+import { FOREVER } from '../hub/duration.mjs';
 
 const now = Date.parse('2026-11-01T21:00:00Z');
 const until = new Date(now + 3600_000).toISOString();
@@ -116,13 +117,17 @@ test('a manual hub or board pause pauses all new work until its end, over the us
 });
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
-test('a busy host holds every kind of new work, with no override, and words it after a pause', (t) => {
+// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+test('a busy host holds a build or lander of every kind, lets a planner through, and words it after a pause', (t) => {
   const busy = { state: 'busy', reason: 'memory pressure critical' };
   const calm = { claude: reading(20, 20) };
   const held = gate({ ...calm, machine: busy });
   assert.deepEqual([held.state, held.machine], ['normal', busy], 'the usage pause stays its own state');
   assert.deepEqual(gate(calm).machine, { state: 'normal', reason: null });
   assert.deepEqual(['claude', 'codex', 'grill'].map((k) => heldFor(held, k)), [true, true, true]);
+  assert.equal(heldFor(held, 'claude', false, true), false, 'a reviewer, grill, prototype or visual starts on a busy host');
+  assert.equal(heldFor(gate({ machine: busy }), 'claude', false, true), true, 'a usage pause holds a planner');
+  assert.equal(heldFor(gate({ ...calm, machine: busy, hubPause: FOREVER }), 'claude', false, true), true, 'so does Pause hub');
   assert.deepEqual([holdsWork(held), holdsWork(gate(calm)), holdsWork(gate())], [true, false, true]);
   assert.equal(heldFor(gate({ machine: busy, keepGoing: { window: 'five_hour', until } }), 'claude'), true, 'Keep going lifts only the usage pause');
   // docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md: a bumped card's launch passes a busy host, never a pause.

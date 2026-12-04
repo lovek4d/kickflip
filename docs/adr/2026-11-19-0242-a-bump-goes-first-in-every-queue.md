@@ -36,3 +36,5 @@ ahead), and [a blocked In Progress card takes no slot](2026-11-16-0300-a-blocked
 - Letting a bump stop running work so the bumped card goes now: the owner's answer was no. The owner's note on
   Implement asks for a separate mechanism, later, by which the orchestrator can stop all other work to push one task
   through.
+
+Superseded in part by [a busy host holds builds and landers, not planners](2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md): a busy host holds no planner, visual or reviewer, bumped or not.

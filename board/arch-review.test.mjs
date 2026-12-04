@@ -171,3 +171,17 @@ test('on a board over ~/.claude/waves the review is an item file of its own', as
   assert.equal(b.events().find((e) => e.kind === 'arch-review').data.file, `arch-${stamp}`);
   assert.equal((await b.arch()).last.running, true);
 });
+
+// docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md
+test('an architecture review runs while the host is busy, and waits while the board is paused', async (t) => {
+  const b = await boardServer(t);
+  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', reason: 'load high' }));
+  fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'App', items: 'data/items.json', slug: 'app', paused_until: 'forever' }));
+  const paused = await b.run();
+  assert.equal(paused.status, 409);
+  assert.match(paused.body.error, /^Work is paused: the owner paused this board/);
+  fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'App', items: 'data/items.json', slug: 'app' }));
+  const busy = await b.run();
+  assert.equal(busy.status, 200, busy.body.error);
+  assert.equal(b.events().filter((e) => e.kind === 'arch-review').length, 1);
+});

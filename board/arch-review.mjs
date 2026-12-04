@@ -10,7 +10,7 @@ import path from 'node:path';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { samePath } from '../hub/boards.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
-import { readUsageGate, pauseReason, holdsWork } from '../shared/usage-gate.mjs';
+import { readUsageGate, pauseReason, heldFor } from '../shared/usage-gate.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
 import { ANSWERED, unlanded } from './domain.mjs';
 import { BoardError } from './checks.mjs';
@@ -68,7 +68,8 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
   const waits = reviewWaits(home);
   if (waits) throw Object.assign(new BoardError(waits), { status: 409 });
   const gate = readUsageGate({ home, dir: site });
-  if (holdsWork(gate)) throw Object.assign(new BoardError(pauseReason(gate)), { status: 409 });
+  // A reviewer: only a pause holds it, not a busy host (docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
+  if (heldFor(gate, 'claude', false, true)) throw Object.assign(new BoardError(pauseReason(gate)), { status: 409 });
   const target = boardRepo(board.route);
   const name = repoName(target);
   const title = `Architecture ${dayOf(now)}`;
@@ -86,7 +87,7 @@ export async function startReview(site, board, { now = new Date(), home = os.hom
     key = (await addItem(site, source.slug, { title: `Architecture review of ${name}` })).key;
   }
 
-  await startBuilder(site, key, { label: 'Architecture review' });
+  await startBuilder(site, key, { label: 'Architecture review', review: true });
   await appendStatus(site, key, 'arch-review', { card: name });
 
   await editJSON(recordsFile(site), (records) => {
