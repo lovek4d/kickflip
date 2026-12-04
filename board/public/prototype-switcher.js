@@ -12,7 +12,7 @@
 // and a sideways swipe switch unless a field has focus, and the take stays in ?variant=. With ?q=<owner question id>, the bar's second row offers
 // the take as that question's pick: a take is pickable when an option's id equals its key. Choose this drafts it, with
 // the note typed above the bar, in the {choice, note} questions.html keeps for that question, and goes back to the
-// question, whose Send sends it. A card with more than one prototype round gets a Round pill at the top left, which
+// question, whose Send sends it; so does Picked, on the take already picked, unless the question is locked. A card with more than one prototype round gets a Round pill at the top left, which
 // opens a sheet of its rounds (/api/board's card prototypes.rounds, board/domain.mjs).
 (function () {
   const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -34,13 +34,13 @@
     : drafted ?? pickedChoice(question) ?? question.suggested?.option ?? null;
   // none: no question, the take is not one of its options, or the question waits on a requested prototype and the take
   // isn't its pick. closed: the question is resolved and the take isn't its pick. pick: nothing picked yet. picked: this
-  // take is the pick. change: another take is.
+  // take is the pick, locked when the question is. change: another take is.
   function pickState(question, take, drafted = null) {
     if (!question) return { kind: 'none' };
     const option = (question.options || []).find((o) => o.id === take);
     const picked = shownPick(question, drafted);
     if (!option) return { kind: 'none', picked };
-    if (picked === take) return { kind: 'picked', option, picked };
+    if (picked === take) return { kind: 'picked', option, picked, locked: locked(question) };
     if (locked(question)) return { kind: question.state === 'resolved' ? 'closed' : 'none', picked };
     return picked ? { kind: 'change', option, picked } : { kind: 'pick', option };
   }
@@ -62,7 +62,7 @@
   // control, when there is one.
   function pillHtml({ name, pick = { kind: 'none' }, states = null, state = null }) {
     const chips = states ? `<div class="ps-row ps-states">${Object.entries(states).map(([key, label]) => `<button type="button" data-ps-state="${esc(key)}" aria-pressed="${key === state}">${esc(label)}</button>`).join('')}</div>` : '';
-    const control = pick.kind === 'picked' ? '<span class="ps-picked">Picked</span>'
+    const control = pick.kind === 'picked' ? (pick.locked ? '<span class="ps-picked">Picked</span>' : '<button type="button" class="ps-picked" data-ps="pick">Picked</button>')
       : pick.kind === 'closed' ? '<span class="ps-closed">Round answered</span>'
       : pick.kind === 'pick' || pick.kind === 'change' ? '<button type="button" class="ps-pick" data-ps="pick">Choose this</button>'
       : '';
@@ -112,7 +112,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
   padding:7px 10px; font:400 16px -apple-system, system-ui, sans-serif; }
 .ps-switch .ps-text::placeholder { color:#fffa; }
 .ps-switch .ps-text[hidden] { display:none; }
-.ps-picked { box-sizing:border-box; min-height:44px; display:flex; align-items:center; justify-content:center; padding:0 11px; border-radius:999px; color:#fff; background:#1f9d55; white-space:nowrap; }
+.ps-pill .ps-picked { box-sizing:border-box; min-height:44px; display:flex; align-items:center; justify-content:center; padding:0 11px; border-radius:999px; color:#fff; background:#1f9d55; white-space:nowrap; }
 .ps-note { margin-bottom:6px; background:#000d; color:#fff; border-radius:8px; padding:5px 10px; font:500 12px -apple-system, system-ui, sans-serif; text-align:center; }
 .ps-note[hidden] { display:none; }
 @media (min-width: 900px) {
@@ -237,10 +237,16 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 
     function pick() {
       const now = state();
-      if (!(now.kind === 'pick' || now.kind === 'change')) return;
-      writeDraft(qid, { ...readDraft(qid), choice: now.option.id, note: text.value.trim() });
-      // The page leaves at once, so the request outlives it.
-      globalThis.BoardUI.questionDrafts.flush(true);
+      const again = now.kind === 'picked' && !now.locked;
+      if (!(again || now.kind === 'pick' || now.kind === 'change')) return;
+      const draft = readDraft(qid);
+      const note = text.value.trim();
+      // On the take already picked, with no note typed and none drafted to empty, there is nothing to draft.
+      if (!again || note || draft.note) {
+        writeDraft(qid, { ...draft, choice: now.option.id, note });
+        // The page leaves at once, so the request outlives it.
+        globalThis.BoardUI.questionDrafts.flush(true);
+      }
       replaceWith(site.url(`questions.html#${encodeURIComponent(qid)}`));
     }
     text.addEventListener('keydown', (e) => {

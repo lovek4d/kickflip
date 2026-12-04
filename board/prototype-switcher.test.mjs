@@ -70,8 +70,12 @@ test("the bar shows the take's name between ‹ and ›, and below it, on its ow
   assert.doesNotMatch(pill({ kind: 'none' }), /data-ps="pick"|ps-act/);
   assert.match(pill(sw.pickState(question, 'A')), /<\/div><div class="ps-row ps-act"><button type="button" class="ps-pick" data-ps="pick">Choose this<\/button><\/div>$/);
   assert.match(pill(sw.pickState(answered('B'), 'A')), />Choose this<\/button>/);
-  assert.match(pill(sw.pickState(answered('A'), 'A')), /<span class="ps-picked">Picked<\/span>/);
-  assert.doesNotMatch(pill(sw.pickState(answered('A'), 'A')), /data-ps="pick"/);
+  assert.match(pill(sw.pickState(answered('A'), 'A')), /<div class="ps-row ps-act"><button type="button" class="ps-picked" data-ps="pick">Picked<\/button><\/div>$/);
+  // A locked question has no Send for a note, so its pick is no button.
+  for (const locked of [{ ...answered('A'), state: 'resolved' }, { ...question, state: 'requested', request: { choice: 'A' } }]) {
+    assert.match(pill(sw.pickState(locked, 'A')), /<span class="ps-picked">Picked<\/span>/);
+    assert.doesNotMatch(pill(sw.pickState(locked, 'A')), /data-ps="pick"/);
+  }
   assert.match(pill(sw.pickState({ ...answered('B'), state: 'resolved' }, 'A')), /<span class="ps-closed">Round answered<\/span>/);
   const name = 'A long take name with "quotes" & <details> '.repeat(8);
   const html = sw.pillHtml({ name });
@@ -153,7 +157,12 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
     for (const l of listeners.filter((x) => x.target === pill && x.type === 'click')) l.fn({ target: { closest: () => ({ dataset: { ps: 'pick' } }) } });
     await settle();
   };
-  return { pick, settle, pillName: () => /<span class="ps-name"[^>]*>([^<]*)</.exec(part('.ps-pill')?.innerHTML || '')?.[1], pill: () => part('.ps-pill')?.innerHTML || '',
+  const enter = async () => {
+    await settle();
+    for (const l of listeners.filter((x) => x.target === part('.ps-text') && x.type === 'keydown')) l.fn({ key: 'Enter', metaKey: true, preventDefault() {} });
+    await settle();
+  };
+  return { pick, enter, settle, pillName: () => /<span class="ps-name"[^>]*>([^<]*)</.exec(part('.ps-pill')?.innerHTML || '')?.[1], pill: () => part('.ps-pill')?.innerHTML || '',
     typeNote: (v) => { part('.ps-text').value = v; }, noteBox: () => part('.ps-text')?.value, noteHidden: () => part('.ps-text')?.hidden, draft: (id) => { const d = saved.findLast((s) => s.id === 'q:' + id); return d ? { choice: d.choice, note: d.text } : null; },
     sent, moves, loaded, styles, rendered, classes, controls, replacements, take: mounted.take, fetches: () => fetches, asked, backs: () => backs, listeners };
 }
@@ -181,6 +190,41 @@ test('the viewer keeps a drafted note and its pick, and Choose this drafts the n
   assert.match(page.pill(), />Choose this<\/button>/);
   await page.pick();
   assert.deepEqual(page.draft('q1'), { choice: 'A', note: 'Kept' });
+});
+
+// docs/adr/2026-12-04-1423-the-prototype-viewers-picked-button-sends-a-note-for-the-pick.md
+test('Picked drafts the picked take with the note typed above it and returns to its question, by click or ⌘/Ctrl+Enter in the note', async () => {
+  const owner = [{ ...answered('A'), topic: 'item:w/A1' }];
+  const there = [['load', 'https://mac.ts.net/orch/questions.html#q1']];
+  const clicked = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
+  await clicked.settle();
+  clicked.typeNote('  Tighter rows  ');
+  await clicked.pick();
+  assert.deepEqual(clicked.draft('q1'), { choice: 'A', note: 'Tighter rows' });
+  assert.deepEqual(plain(clicked.moves), there);
+  assert.deepEqual(clicked.sent, []);
+
+  const keyed = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
+  await keyed.settle();
+  keyed.typeNote('By keyboard');
+  await keyed.enter();
+  assert.deepEqual(keyed.draft('q1'), { choice: 'A', note: 'By keyboard' });
+  assert.deepEqual(plain(keyed.moves), there);
+});
+
+test('Picked with no note only goes back, and emptying a drafted note drafts it empty', async () => {
+  const owner = [{ ...answered('A'), topic: 'item:w/A1' }];
+  const bare = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner });
+  await bare.settle();
+  await bare.pick();
+  assert.equal(bare.draft('q1'), null);
+  assert.deepEqual(plain(bare.moves), [['load', 'https://mac.ts.net/orch/questions.html#q1']]);
+
+  const cleared = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { owner, drafts: { q1: { choice: 'A', note: 'Dropped' } } });
+  await cleared.settle();
+  cleared.typeNote('');
+  await cleared.pick();
+  assert.deepEqual(cleared.draft('q1'), { choice: 'A', note: '' });
 });
 
 test('the note field stays after a take is picked', async () => {
