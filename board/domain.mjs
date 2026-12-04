@@ -664,9 +664,13 @@ export function noTakePicked(questions, key) {
   const mine = questions.filter((q) => q.topic === `item:${key}`);
   const byId = new Map(mine.map((q) => [q.id, q]));
   const chainOf = (q) => (byId.has(q.round_of) ? chainOf(byId.get(q.round_of)) : q.id);
-  // An Implement tap's skip of a chain's question ends the chain's inputs older than the skip.
+  // An Implement tap's skip of a chain's question, or a close of one as moot (question resolve), ends the chain's inputs
+  // older than it (docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md).
   const skippedAt = new Map();
-  for (const q of mine) if (q.resolved === IMPLEMENT_SKIPPED) skippedAt.set(chainOf(q), String(q.resolved_at));
+  for (const q of mine) {
+    const ended = q.resolved === IMPLEMENT_SKIPPED ? q.resolved_at : q.moot_at;
+    if (ended) skippedAt.set(chainOf(q), String(ended));
+  }
   const again = (q, ts, picksNone) => picksNone && !(String(ts) < (skippedAt.get(chainOf(q)) ?? ''));
   const inputs = [...mine.filter((q) => PROTOTYPE_URL.test(q.url || '')).flatMap((q) => q.answers.map((a) => ({ q, a, again: again(q, a.ts, picksNoTake(q, a.choice)) }))),
     ...mine.filter((q) => q.request).map((q) => ({ q, a: q.request, again: again(q, q.request.ts, true) }))].sort((x, y) => String(x.a.ts).localeCompare(String(y.a.ts)));

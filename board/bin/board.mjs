@@ -162,9 +162,9 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
          owner, and while a task's only open questions are such, it waits on them with no Action needed.
          The board server pushes the new open questions itself, under the task's tag (item-<file>/<id>, or
          ask-<eventId>) or topic-<topic> off the tasks
-  question resolve <id> --note <text>                   sets resolved and resolved_at; refuses a question on a
-         prototype page until an answer settles its round: a pick, with a note or none, or an answer to
-         an "Is this it?" confirm already on the board. A question already resolved, such as one an
+  question resolve <id> --note <text>                   sets resolved and resolved_at. On a prototype question whose
+         round no answer settles, the note says why it is moot: the round ends unpicked, and a prototyping task
+         left with nothing open goes back to discussing. A question already resolved, such as one an
          answer with a note and no option resolved, is left as it is
          [--close | --implement]                         for a card's question: in the same write the note goes into
                                                          the card's thread and the card is marked waiting on the

@@ -1209,6 +1209,25 @@ test("a question skipped by an Implement tap ends its prototype chain, so the ca
   assert.equal(noTakePicked([ownerQuestion({ ...proto('sheet'), ...skip }, [neither])], 'w/A1'), null);
 });
 
+// docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
+test("a prototype question closed as moot ends its chain and reads its round settled: the topic is resolved with nothing open, until an input after the close prototypes again", () => {
+  const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
+  const round1 = proto('sheet', { resolved: 'Answered with a note', resolved_at: '2026-12-04T08:00:01Z' });
+  const round2 = proto('sheet-2', { round_of: 'sheet', round: 2 });
+  const moot = { resolved: 'Moot: you chose another shape.', resolved_at: '2026-12-04T09:00:00Z', moot_at: '2026-12-04T09:00:00Z' };
+  const neither = { id: 'a1', ts: '2026-12-04T08:00:00Z', kind: 'owner-answer', data: { id: 'sheet', choice: null, note: 'Neither' } };
+  const unpicked = (items, requests = []) => noTakePicked(items.map((q) => ownerQuestion(q, [neither], requests)), 'w/A1');
+  assert.equal(unpicked([round1, round2]).id, 'sheet');
+  assert.equal(unpicked([round1, { ...round2, ...moot }]), null);
+  const later = { id: 'r1', ts: '2026-12-04T10:00:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet-2', note: 'again' } };
+  assert.equal(unpicked([round1, { ...round2, ...moot }], [later]).id, 'sheet-2');
+  // The input stays the chain's newest once its question is resolved again.
+  assert.equal(unpicked([round1, { ...round2, ...moot, resolved: 'Answered with a note', resolved_at: '2026-12-04T10:00:01Z' }], [later]).id, 'sheet-2');
+  const topic = buildBoard({ fromWaves: false, events: [neither], threads: {}, prs: {}, now: Date.parse('2026-12-04T10:00:00Z'), owner: { items: [round1, { ...round2, ...moot }] },
+    files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One' }] } }] }).ownerTopics.find((t) => t.id === 'item:w/A1');
+  assert.deepEqual([topic.state, topic.open, topic.round], ['resolved', 0, null]);
+});
+
 test("a Build the board started is In Progress reading starting until its builder's first status line, and a refused one stays in Todo with its reason while that is the card's newest line", () => {
   const card = ({ item = {}, threads = {}, agents = {} } = {}) => buildBoard({
     fromWaves: false, events: [], threads, owner: {}, prs: {}, now: Date.parse('2026-10-29T10:05:00Z'),

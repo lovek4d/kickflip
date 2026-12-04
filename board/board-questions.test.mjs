@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addPrototype, readPrototypes } from './store.mjs';
+import { unpickedPrototype } from './questions.mjs';
 import { home, at, site, write, read, run, board, question, takePath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
 
 test('question add appends valid questions and rejects the whole file otherwise', async () => {
@@ -129,21 +130,40 @@ test('prototype rm refuses while an open question links the prototype', async ()
   assert.equal((await board('prototype', 'rm', 'site', '--site', 'orch')).code, 0);
 });
 
-test("question resolve refuses a prototype question until a pick settles its round, a pick with a note included, and leaves one a note resolved as it is", async () => {
+// docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
+test("question resolve ends a prototype round no pick settled: the question is marked moot and the prototyping card goes back to discussing, buildable", async () => {
+  await recordPrototype();
+  const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
+  assert.equal((await add(question('r1', { topic: 'item:w/A1', url: 'prototype-site.html?q=r1' }))).code, 0);
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'prototyping')).code, 0);
+  // The owner's note with no take asked for another round, which the question in the second one is.
+  addEvents({ id: 'answer-r1', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'r1', choice: null, note: 'Neither' } });
+  const file = site('orch', 'data', 'owner.json');
+  const first = read(file);
+  write(file, { ...first, items: [{ ...first.items[0], resolved: 'Answered with a note', resolved_at: '2026-10-23T10:00:01Z' }] });
+  assert.equal((await add(question('r2', { topic: 'item:w/A1', url: 'prototype-site.html?q=r2', round_of: 'r1' }))).code, 0);
+  assert.equal((await unpickedPrototype(site('orch'), 'w/A1')).id, 'r1');
+
+  assert.equal((await board('question', 'resolve', 'r2', '--site', 'orch', '--note', 'Moot: you chose another shape.')).code, 0);
+  const second = read(file).items.find((q) => q.id === 'r2');
+  assert.deepEqual([second.resolved, Date.parse(second.moot_at) <= Date.parse(second.resolved_at)], ['Moot: you chose another shape.', true]);
+  assert.equal(await unpickedPrototype(site('orch'), 'w/A1'), null);
+  assert.equal(itemOf().phase, 'discussing');
+});
+
+test('question resolve on a prototype question a pick settled marks nothing moot, and one a note resolved is left as it is', async () => {
   await recordPrototype();
   assert.equal((await addPrototypeQuestion()).code, 0);
   const file = site('orch', 'data', 'owner.json');
   const fresh = read(file);
-  const resolve = (id, ...more) => board('question', 'resolve', id, '--site', 'orch', '--note', 'Picked A.', ...more);
-  assert.deepEqual(await resolve('q1'), { code: 1, out: '', err: 'q1 is in prototype round 1, which no pick has settled yet; a pick settles it\n' });
-  assert.equal((await resolve('q1', '--no-change')).code, 2);
+  const resolve = () => board('question', 'resolve', 'q1', '--site', 'orch', '--note', 'Picked A.');
   addEvents({ id: 'answer-q1-noted', ts: '2026-10-23T10:00:00Z', kind: 'owner-answer', data: { id: 'q1', choice: 'A', note: 'Bigger' } });
-  assert.equal((await resolve('q1')).code, 0);
-  assert.equal(read(file).items[0].resolved, 'Picked A.');
+  assert.equal((await resolve()).code, 0);
+  assert.deepEqual([read(file).items[0].resolved, read(file).items[0].moot_at], ['Picked A.', undefined]);
   addEvents({ id: 'answer-q1-note', ts: '2026-10-23T10:40:00Z', kind: 'owner-answer', data: { id: 'q1', choice: null, note: 'Make it blue' } });
   const noted = { ...fresh, items: [{ ...fresh.items[0], resolved: 'Answered with a note', resolved_at: '2026-10-23T10:40:01Z' }] };
   write(file, noted);
-  assert.equal((await resolve('q1')).code, 0);
+  assert.equal((await resolve()).code, 0);
   assert.deepEqual(read(file), noted);
 });
 

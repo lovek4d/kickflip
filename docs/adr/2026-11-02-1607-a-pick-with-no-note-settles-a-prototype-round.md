@@ -1,5 +1,5 @@
 ---
-status: superseded in part by 2026-11-02-1700-a-confirm-waits-for-claudes-update and 2026-11-03-0504-a-prototype-pick-is-the-builds-go
+status: superseded in part by 2026-11-02-1700-a-confirm-waits-for-claudes-update, 2026-11-03-0504-a-prototype-pick-is-the-builds-go and 2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked
 ---
 
 # A pick with no note settles a prototype round

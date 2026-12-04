@@ -1086,14 +1086,18 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered } 
   const said = waitsOn ? messageText(note) : text(note, '--note');
   const key = cardOfTopic(q.topic);
   if (waitsOn && !key) fail(`${id} is not a card's question (topic ${q.topic}), so there is no card to mark waiting on ${waitsOn}`);
-  if (pageTopic(q.url)) roundSettled(owner, q, answers);
+  // docs/adr/2026-12-04-0200-a-moot-note-ends-a-prototype-round-unpicked.md
+  const moot = Boolean(pageTopic(q.url)) && !roundSettled(owner, q, answers);
+  if (moot) q.moot_at = new Date().toISOString();
   if (waitsOn) await markWaiting(site, key, waitsOn);
   const file = await markResolved(site, owner, [id], said);
   if (waitsOn) await appendMessage(site, key, { text: said });
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question the orchestrator
-  // closes counts as answered, so the grilling card it leaves with nothing open moves on.
-  const moved = key && (await loadItem(site, key).catch(() => null))?.item.phase === 'grilling' ? await moveOnAnswered(site, key) : null;
+  // closes counts as answered, so the grilling card it leaves with nothing open moves on, as does the prototyping card
+  // whose round it ends as moot.
+  const phase = key && (await loadItem(site, key).catch(() => null))?.item.phase;
+  const moved = phase === 'grilling' || (moot && phase === 'prototyping') ? await moveOnAnswered(site, key) : null;
   // The mark holds the phase it was set in, so a card the answer moved on is marked again where it still owes it: a
   // close anywhere, an Implement only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
@@ -1152,11 +1156,11 @@ export async function resolveSentAnswers(site, answers) {
 }
 
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
-// Refuses while no answer settles q's round.
+// Whether an answer settles q's round.
 function roundSettled(owner, q, answers) {
   const n = roundOf(q);
   const round = owner.items.filter((x) => x.topic === q.topic && roundOf(x) === n).map((x) => ownerQuestion(x, answers));
-  if (!roundSettledBy(round, n)) fail(`${q.id} is in prototype round ${n}, which no pick has settled yet; a pick settles it`);
+  return Boolean(roundSettledBy(round, n));
 }
 
 // The owner's answers, each with whether it has a reply, and prototype requests, from the event log: what
