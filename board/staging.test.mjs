@@ -26,7 +26,7 @@ test('ready comes only from staging, or a card already ready; staging to ready c
   const ready = () => board('item', 'set', 'w/A1', '--site', 'orch', '--phase', 'ready', ...(item().phase === 'staging' ? [] : ['--size', 'small']), ...(item().phase === 'staging' ? ['--text', 'No other task covers it.'] : []));
   for (const from of [undefined, 'grilling', 'prototyping']) {
     setState({ phase: from });
-    assert.deepEqual(await ready(), { code: 1, out: '', err: `w/A1 reads ${from || 'new'}, not staging; a task goes ready only from staging, which the board sets on the owner's Send, Implement or Reply\n` });
+    assert.deepEqual(await ready(), { code: 1, out: '', err: `w/A1 reads ${from || 'new'}, not staging; a task goes ready only from staging, which the board sets on the owner's Implement or Reply\n` });
     assert.equal(item().phase, from);
   }
   setState({ phase: 'staging', staged_at: '2026-11-06T10:00:00.000Z', size: 'large' });
@@ -71,7 +71,7 @@ test('staging to ready refuses a --text the readied line can\'t hold whole, nami
 // ask's card is staged by item triage alone.
 test('item add files a card discussing, grilling or prototyping, never ready, with --from-ask too', async () => {
   addEvents({ id: 'ed', ts: '2026-11-06T10:01:00Z', kind: 'ask', data: { text: 'Rethink the footer' } });
-  const refused = "item add files a task discussing, grilling or prototyping; a task goes ready only from staging, which the board sets on the owner's Send, Implement or Reply\n";
+  const refused = "item add files a task discussing, grilling or prototyping; a task goes ready only from staging, which the board sets on the owner's Implement or Reply\n";
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--relate', 'w/A1', '--title', 'fix: quick', '--phase', 'ready', '--size', 'small'), { code: 1, out: '', err: refused });
   assert.deepEqual(await board('item', 'add', 'w/Q1', '--site', 'orch', '--title', 'fix: q1', '--from-ask', 'ed', '--text', 'Filed.', '--phase', 'ready', '--size', 'small', '--notes', 'Fit it.'), { code: 1, out: '', err: refused });
   assert.equal(item('Q1'), undefined);

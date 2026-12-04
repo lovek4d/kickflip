@@ -54,7 +54,7 @@ export const PLAIN = {
   'review-failed': (e) => `${e.data?.answer === 'skip' ? 'skip' : 'post'} answered on the held review of PR #${e.data?.pr}, but the board could not apply it (${e.data?.error}): ${e.data?.answer === 'skip' ? `review record ${e.data?.pr} --state posted --text <why>` : `fix the cause and review post ${e.data?.pr} --file <review.md> --read-at <time>`}`,
   'arch-review': (e) => `architecture review asked on ${e.data?.key}: review ${e.data?.repo} on ${e.data?.branch} and file the findings`,
   rules: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now`,
-  'prototype-overdue': (e) => `prototype overdue on ${e.data?.key}: dispatch its prototype agent now`,
+  'prototype-overdue': (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item brief ${e.data?.key} --kind prototype --file <draft.md>) or clear what holds its launch`,
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
   'board-ask': (e) => `question ${e.id} from /${e.data?.from?.route}${e.data?.from?.ref ? ` · ${e.data.from.ref}` : ''}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")`,
   'board-answer': (e) => `/${e.data?.from?.route} answered ${e.data?.key ? `on ${e.data.key}` : 'this board\'s'} question "${e.data?.question}": ${e.data?.text} (carry on from it${e.data?.key ? '; it is in that task\'s thread' : ''})`,

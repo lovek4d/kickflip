@@ -753,7 +753,7 @@ function checkPhase(phase, state) {
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
 const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling or prototyping, or --blocked to file it for later';
-const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Send, Implement or Reply";
+const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Implement or Reply";
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md: each --pr adds a PR, owner/repo#n or a bare number in the

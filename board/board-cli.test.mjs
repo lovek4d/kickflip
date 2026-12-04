@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run, read, at, launched } from './board-fixture.mjs';
+import { ticketSource } from './tickets.mjs';
 
 // The board-*.test.mjs files run board.mjs's main in-process (board-fixture.mjs boardWith); these run it as its own
 // node process, once per command group, for what only a process shows: --help, and the exit code of a success, a
@@ -43,6 +44,33 @@ test('<command> --help prints only that command\'s usage block, and a group list
   const nope = board('nope', '--help');
   assert.equal(nope.code, 2);
   assert.match(nope.err, /^unknown command "nope"/);
+});
+
+// A command's help as one line of words, so a claim reads the same however it wraps.
+const words = (...command) => {
+  const r = board(...command, '--help');
+  assert.equal(r.code, 0, r.err);
+  return r.out.replace(/\s+/g, ' ');
+};
+
+test('settings set --help names only ticket sources the board accepts', () => {
+  const sources = [...words('settings', 'set').matchAll(/\{"source":"([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sources, ['none', 'github', 'linear']);
+  assert.equal(ticketSource({ source: 'none' }), null);
+});
+
+test('item set --help says what a block, ready, a planner phase and a New task do', () => {
+  const help = words('item', 'set');
+  assert.match(help, /A block on a task In Progress keeps it there and asks its running build to pause at its next stopping point/);
+  assert.doesNotMatch(help, /sends it back to Todo|each answered question in that file|on the owner's Send|which reply on a New task also sets/);
+  assert.match(help, /a New task is refused until item triage sorts it/);
+  assert.match(help, /grilling or prototyping on a discussing, staging or ready task owes your brief for that round's planner/);
+});
+
+test('reply --help says a New task is triaged before it takes a reply', () => {
+  const help = words('reply');
+  assert.doesNotMatch(help, /New or discussing/);
+  assert.match(help, /a New task is refused until item triage sorts it/);
 });
 
 test('item: a write exits 0, an unknown card 1, and missing arguments 2', () => {

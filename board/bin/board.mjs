@@ -46,7 +46,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   reply <eventId> (--text <md> | --file <path>)   data/replies/<eventId>.md, markdown the board draws. A reply to an
       ask answers the task it became, as reply <file>/<id> does, and resolves that task's answered questions, noting
       "Acted on: replied". A reply to overnight-triage ends that triage
-    [--title <t>]   retitles the New or discussing task the ask became
+    [--title <t>]   retitles the discussing task the ask became
     [--note "<question id>: <answer>"]…   a reply to the owner's answers goes under their submission, ending its
       answer wait; each --note quotes that question's note above its answer, after the reply's text
   reply <eventId> --no-reply   marks a Slack message on a task that needs no words (a thanks) on its card, ending its
@@ -55,13 +55,14 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     [--questions <json>]   the questions to ask with the message (thread takes it too), in question add's shape:
       checked first, then the message is posted and the questions asked after it, so the thread reads message then
       questions. Refused beside --implement or --close
-  reply <file>/<id> (--text <md> | --file <path>) [--title <t>]   answers the New or discussing task an ask became:
-      the answer goes in its thread and the task reads discussing in Todo, --title as its title. Refuses a task sorted
-      another way or that isn't one an ask became. A reply goes where the message it answers came from, so while a
-      Slack message on the task is unanswered, reply <file>/<id> is refused and lists each unanswered message's id and
-      source: answer one with reply <eventId> reply, item set --phase, --title, --ticket and --new-ticket, and item
-      relate-ask refuse an ask (or the task it became) the owner edited after its Working-on-it mark, or edited and
-      never handed over: they print the new text and move the mark to now, so a rerun goes through
+  reply <file>/<id> (--text <md> | --file <path>) [--title <t>]   answers the discussing task an ask became: the
+      answer goes in its thread and the task reads discussing in Todo, --title as its title. Refuses a task sorted
+      another way or that isn't one an ask became; a New task is refused until item triage sorts it. A reply goes
+      where the message it answers came from, so while a Slack message on the task is unanswered, reply <file>/<id>
+      is refused and lists each unanswered message's id and source: answer one with reply <eventId> reply, item set
+      --phase, --title, --ticket and --new-ticket, and item relate-ask refuse an ask (or the task it became) the
+      owner edited after its Working-on-it mark, or edited and never handed over: they print the new text and move
+      the mark to now, so a rerun goes through
     [--close]   for a reply that leaves only the owner's Done: marks the task waiting to be closed, so its Done goes
       orange and it reads Action needed until the owner taps Done or writes in its thread (thread <task> --close does
       the same)
@@ -201,17 +202,16 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       line; it leaves a task it was folded into; refuses a task from another ask (use item relate-ask), an ask that is
       already a task, naming it (sort that task instead), and one with no phase when --phase is missing, and a Quick
       build ask, whose New task item triage stages
-    [--phase ready|discussing|grilling|prototyping] a Todo task's phase: what it does next; it reads New
-      until set, which sorts a New task an ask became (an answered one leaves In Review for Todo). discussing is a
-      conversation in its thread, which reply on a New task also sets. Like --title, --ticket and --new-ticket,
-      refused on an ask edited after you read it, as reply is. Refused on a task in another lane, whose phase the
-      board sets, and as --state, its old name. Staging is the board's: it stages a task on the owner's Send,
-      Implement or Reply on a ready task, and refuses --phase staging. ready refuses a task not staging or ready, a
-      Quick build ask's too, which item triage stages; and a task with an open question, and a task without --size, a
-      notes file, or the id of each answered question in that file, since a builder starts from it; it resolves those
-      answered questions. grilling or prototyping on a discussing, staging or ready task has the board start that
-      round's planner. A ready task whose block ended waits on your re-check: ready again with --text "<what you
-      re-checked>", which goes into its notes, releases it to the pull
+    [--phase ready|discussing|grilling|prototyping] a Todo task's phase: what it does next; a New task is refused
+      until item triage sorts it (an answered one leaves In Review for Todo). discussing is a conversation in its
+      thread. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
+      Refused on a task in another lane, whose phase the board sets, and as --state, its old name. Staging is the
+      board's, set by the owner's Implement or their Reply on a ready task, so --phase staging is refused. ready
+      refuses a task not staging or ready, a Quick build ask's too, which item triage stages; and a task with an open
+      question, and a task without --size or a notes file, since a builder starts from it; it resolves the task's
+      answered questions. grilling or prototyping on a discussing, staging or ready task owes your brief for that
+      round's planner, which the board starts from it. A ready task whose block ended waits on your re-check: ready
+      again with --text "<what you re-checked>", which goes into its notes, releases it to the pull
     [--blocked | --unblocked | --pick-up-at <time>] blocks or unblocks the task on the owner's words; the board
       server records the owner's own Block and Unblock taps. A later --blocked/--unblocked overrides a tap.
       --pick-up-at blocks it until an ISO time such as 2026-11-04T09:00 (the host's local time without an offset; a
@@ -232,8 +232,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       its passes over the tasks; --blocked-until "" clears it, which threads and emits card-unblocked {key} once
       nothing else blocks it
     [--block-reason "<reason>"]   why it is blocked, by its deps or its condition, which goes when the block does;
-      --block-reason "" clears it. A block on a task In Progress sends it back to Todo, stopping its board-launched
-      builder (refused for a session's own builder); one In Review stays, unlanded
+      --block-reason "" clears it. A block on a task In Progress keeps it there and asks its running build to pause
+      at its next stopping point; one In Review stays, unlanded
     [--parent <file>/<id>]   sets its Parent, refusing itself or a task below it; --parent "" clears it
     [--related <id>,<file>/<id>]   replaces the tasks it is Related to, which both tasks show; --related "" clears it,
       on both
@@ -507,7 +507,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       pr-review {pr, head, repo, title, author, url, touches, asked} for one incoming PR at a time that touches this
       board's tasks or asks the owner for review. Only on the owner's word
   settings set tickets <json>   the board's ticket source, as Board Settings' Tickets row saves it:
-      {"source":"internal","prefix":"OPS"}, {"source":"github","account":"<gh login>"} or
+      {"source":"none"}, {"source":"github","account":"<gh login>"} or
       {"source":"linear","workspace","team","project"}. A GitHub account runs the board's issue calls as that gh
       login; without one they run as gh's active account. Linear is refused without Hub's Linear key, and removing
       the key moves every Linear board to none

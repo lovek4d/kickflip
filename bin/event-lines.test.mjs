@@ -117,6 +117,14 @@ test("an answer that picks no take on a prototype tells the session the card owe
   assert.match(PLAIN['owner-answer'](event('owner-answer', { id: 'q1' })), /act on it on its task/);
 });
 
+// docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
+test('an overdue prototype asks for the brief the board launches from, never an agent of the session\'s own', () => {
+  const line = PLAIN['prototype-overdue'](event('prototype-overdue', { key: 'w/A1' }));
+  assert.match(line, /^prototype overdue on w\/A1: the board launches its prototype agent from your brief/);
+  assert.match(line, /item brief w\/A1 --kind prototype --file <draft\.md>/);
+  assert.doesNotMatch(line, /dispatch/);
+});
+
 // docs/adr/2026-11-25-0000-an-incoming-review-leads-with-the-boards-overlap.md
 test("a pr-review tells the session to run review overlap and review as SKILL.md's Incoming reviews says, which SKILL.md has", () => {
   assert.equal(PLAIN['pr-review'](event('pr-review', { pr: 12, head: 'aaa' })), "review asked on PR #12: the board was idle; run review overlap 12 and review it as SKILL.md's Incoming reviews says, then review post it, or review record it");
