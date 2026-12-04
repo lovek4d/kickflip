@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { machineState, pressureOf, checkMachine, readMachineState, readMachineSamples, readMachine, machineFile, vmStatSwapped, procSwapped, memoryStall, topHolder, procHolder, sizeWords } from './machine-gate.mjs';
+import { busyCause, pressureOf, checkMachine, readMachineState, readMachineSamples, readMachine, machineFile, vmStatSwapped, procSwapped, memoryStall, topHolder, procHolder, sizeWords } from './machine-gate.mjs';
 import { hubAudit, readAudit } from './audit.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const reading = (load, pressure = 'warn', cores = 10, memory = {}) => ({ load, cores, pressure, swapped: null, stall: null, ...memory });
 const noHolder = async () => { throw new Error('read a memory holder while memory was calm'); };
+// The host's state after one reading, from the state was alone.
+const machineState = (was, now) => (busyCause({ state: was }, now) ? 'busy' : 'normal');
+const GB = 1024 ** 3;
 
 function fixture(t) {
   const home = tempDir('machine-gate-');
@@ -39,23 +42,85 @@ test('the Mac turns busy at critical pressure or a 1-minute load of 4× its core
   assert.equal(machineState('busy', reading(5, null)), 'normal', 'a Mac whose pressure reads unknown goes by load alone');
 });
 
-const swapping = (mb) => ({ swapping: mb });
-test('memory thrashing turns the host busy: 200 MB a minute swapped out two readings running, or Linux memory stalls of 10%', () => {
-  assert.equal(machineState('normal', reading(1, 'warn', 10, swapping(200)), reading(1, 'warn', 10, swapping(199))), 'normal', 'one reading over the line is a burst');
-  assert.equal(machineState('normal', reading(1, 'warn', 10, swapping(200))), 'normal', 'no reading before is one reading');
-  assert.equal(machineState('normal', reading(1, 'warn', 10, swapping(200)), reading(1, 'warn', 10, swapping(900))), 'busy');
-  assert.equal(machineState('normal', reading(1, null, 10, { stall: 9.9 })), 'normal');
-  assert.equal(machineState('normal', reading(1, null, 10, { stall: 10 })), 'busy', 'PSI is already a minute average');
-  // Busy eases only once swapping is under 50 MB a minute and stalls under 5%, whatever turned it busy.
-  assert.equal(machineState('busy', reading(1, 'warn', 10, swapping(50))), 'busy');
-  assert.equal(machineState('busy', reading(1, 'warn', 10, swapping(49))), 'normal');
-  assert.equal(machineState('busy', reading(1, null, 10, { stall: 5 })), 'busy');
-  assert.equal(machineState('busy', reading(1, null, 10, { stall: 4.9 })), 'normal');
-  // One critical pressure reading with no swapping under it eases at the next calm reading; a warn level alone never
-  // holds, as this Mac reads warn on a normal day.
-  assert.equal(machineState('busy', reading(1, 'critical', 10, swapping(0))), 'busy');
-  assert.equal(machineState('busy', reading(1, 'warn', 10, swapping(0))), 'normal');
-  assert.equal(machineState('busy', reading(1, 'warn', 10, swapping(null))), 'normal', 'unread swapping holds nothing');
+const largest = async () => ({ name: 'fseventsd', bytes: 12 * GB });
+const LABEL = '(largest process: fseventsd, 12 GB)';
+const held = (rate, pressure = 'memory pressure warn') => `swapping ${rate}/min, ${pressure} ${LABEL}`;
+// A host the hub's tick reads every 15 seconds. tick(rate) takes the next reading, rate the MB a minute swapped out
+// since the one before, or null when the swap count can't be read; → why the gate then holds work, null when it doesn't.
+function ticking(t, { pressure = 'warn', stall = null, holder = largest } = {}) {
+  const home = fixture(t);
+  let swapped = 1000 * 1024 ** 2;
+  let n = 0;
+  const tick = async (rate, now = {}) => {
+    swapped += ((rate ?? 0) / 4) * 1024 ** 2;
+    await checkMachine({ home, reading: { load: 1, cores: 10, pressure, stall, swapped: rate === null ? null : swapped, ...now }, now: new Date(Date.parse('2026-12-04T05:00:00Z') + n++ * 15_000), holder });
+    return readMachineState(home).reason;
+  };
+  const ticks = async (rates, now) => {
+    const reasons = [];
+    for (const rate of rates) reasons.push(await tick(rate, now));
+    return reasons;
+  };
+  return { tick, ticks };
+}
+
+test('swapping at 200 MB a minute or more for a minute, 4 readings, holds work', async (t) => {
+  const burst = ticking(t, { holder: noHolder });
+  assert.deepEqual(await burst.ticks([0, 900, 900, 900, 199, 900, 900, 900]), Array(8).fill(null), 'under a minute holds nothing');
+  const { tick, ticks } = ticking(t);
+  assert.deepEqual(await ticks([0, 200, 200, 200]), Array(4).fill(null));
+  assert.equal(await tick(420), held('420 MB'));
+  assert.equal(await tick(null), `swapping, memory pressure warn ${LABEL}`, 'one failed swap read releases nothing');
+  const unread = ticking(t, { holder: noHolder });
+  assert.deepEqual(await unread.ticks([0, 400, 400, null, 400, 400, 400]), Array(7).fill(null), 'nor counts toward a hold');
+});
+
+test('a minute under 50 MB a minute, 4 readings, releases the swap hold', async (t) => {
+  const { tick, ticks } = ticking(t);
+  await ticks([0, 400, 400, 400, 400]);
+  assert.deepEqual(await ticks([49, 0, 49]), [held('49 MB'), held('0 MB'), held('49 MB')], 'held through a calm under a minute, reading the rate now');
+  assert.equal(await tick(50), held('50 MB'), 'a reading at the release line starts the minute over');
+  assert.deepEqual(await ticks([0, 0, 0]), Array(3).fill(held('0 MB')));
+  assert.equal(await tick(0), null);
+  assert.deepEqual(await ticks([900, 900, 900]), [null, null, null], 'and the next hold takes its own minute');
+});
+
+test('the swap rate reads in GB from 1 GB a minute, beside the pressure, and alone when nothing else is read', async (t) => {
+  const mac = ticking(t, { pressure: 'normal' });
+  assert.equal((await mac.ticks([0, 6600, 6600, 6600, 6600])).at(-1), held('6.4 GB', 'memory pressure normal'));
+  const bare = ticking(t, { pressure: null, holder: async () => null });
+  assert.equal((await bare.ticks([0, 420, 420, 420, 420])).at(-1), 'swapping 420 MB/min');
+});
+
+test('Linux words swapping with its memory stalls, and stalls of 10% hold at once until under 5%', async (t) => {
+  const swap = ticking(t, { pressure: null, stall: 3 });
+  assert.equal((await swap.ticks([0, 420, 420, 420, 420])).at(-1), held('420 MB', 'memory stalls 3%'));
+  const { tick } = ticking(t, { pressure: null, stall: 0 });
+  assert.equal(await tick(0, { stall: 9.9 }), null);
+  assert.equal(await tick(0, { stall: 10 }), `memory stalls 10% ${LABEL}`, 'PSI is already a minute average');
+  assert.equal(await tick(0, { stall: 5 }), `memory stalls 5% ${LABEL}`);
+  assert.equal(await tick(0, { stall: 4.9 }), null);
+});
+
+test('critical pressure holds at once and eases off critical, or after a calm minute when swapping went on under it', async (t) => {
+  // A warn level alone never holds, as this Mac reads warn on a normal day.
+  const calm = ticking(t);
+  assert.equal(await calm.tick(0), null);
+  assert.equal(await calm.tick(0, { pressure: 'critical' }), `memory pressure critical ${LABEL}`);
+  assert.equal(await calm.tick(0), null);
+  const busy = ticking(t);
+  await busy.tick(0);
+  assert.equal(await busy.tick(900, { pressure: 'critical' }), `memory pressure critical ${LABEL}`);
+  assert.deepEqual(await busy.ticks([0, 0, 0]), Array(3).fill(held('0 MB')));
+  assert.equal(await busy.tick(0), null);
+});
+
+test('a host busy on load is not kept busy by a swap burst', async (t) => {
+  const { tick } = ticking(t, { holder: noHolder });
+  await tick(0);
+  assert.equal(await tick(900, { load: 41 }), 'load high');
+  assert.equal(await tick(100, { load: 35 }), 'load high');
+  assert.equal(await tick(100), null);
 });
 
 test('vm_stat, /proc/vmstat and /proc/pressure/memory read as bytes swapped out and the stall share', () => {
@@ -93,7 +158,7 @@ test('the hub tick keeps the state file and audits each change and a reading eve
   await checkMachine({ home, reading: reading(16), now: at(1), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null });
   await checkMachine({ home, reading: reading(41.2, 'critical'), now: at(2), holder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'memory pressure critical, Activity Monitor holds 44 GB', since: at(2).toISOString() });
+  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'memory pressure critical (largest process: Activity Monitor, 44 GB)', since: at(2).toISOString() });
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(3), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'load high', since: at(2).toISOString() }, 'since stays while it stays busy');
   await checkMachine({ home, reading: reading(35, 'warn'), now: at(13), holder: noHolder });
@@ -110,35 +175,35 @@ test('the hub tick keeps the state file and audits each change and a reading eve
   assert.match(log[3].reason, /under 3× its 10 cores/);
   assert.deepEqual(log[1].inputs, {
     reading: { ...reading(41.2, 'critical'), swapping: null }, previous: 'normal', hold: 4, release: 3,
-    swapping: { hold: 200, release: 50 }, stall: { hold: 10, release: 5 },
+    swaps: [null, null, null], swapping:{ hold: 200, release: 50, readings: 4 }, stall: { hold: 10, release: 5 },
   });
 });
 
-test('the hub tick turns busy on swapping kept up across two readings, names the memory holder and reads it again every 10 minutes', async (t) => {
+test('the hub tick reads the memory holder while swapping holds the host busy, again every 10 minutes, and audits why', async (t) => {
   const home = fixture(t);
   const at = (seconds) => new Date(Date.parse('2026-11-30T05:00:00Z') + seconds * 1000);
-  const GB = 1024 ** 3;
   const holders = [];
   const holder = async () => { holders.push(holders.length); return { name: 'Activity Monitor', bytes: (43 + holders.length) * GB }; };
   // Swapped-out bytes since boot, read every 15 seconds: 100 MB is 400 MB a minute.
   const swappedAt = (mb) => reading(20, 'warn', 10, { swapped: mb * 1024 ** 2 });
-  await checkMachine({ home, reading: swappedAt(1000), now: at(0), holder: noHolder });
-  await checkMachine({ home, reading: swappedAt(1100), now: at(15), holder: noHolder });
-  assert.deepEqual(readMachineState(home), { state: 'normal', reason: null }, 'one reading over the line');
+  for (let i = 0; i < 4; i++) await checkMachine({ home, reading: swappedAt(1000 + i * 100), now: at(i * 15), holder: noHolder });
+  assert.deepEqual(readMachineState(home), { state: 'normal', reason: null }, 'three readings over the line');
   assert.equal(JSON.parse(fs.readFileSync(machineFile(home), 'utf8')).reading.swapping, 400);
-  await checkMachine({ home, reading: swappedAt(1200), now: at(30), holder });
-  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'memory thrashing, Activity Monitor holds 44 GB', since: at(30).toISOString() });
-  await checkMachine({ home, reading: swappedAt(1300), now: at(45), holder });
+  await checkMachine({ home, reading: swappedAt(1400), now: at(60), holder });
+  assert.deepEqual(readMachineState(home), { state: 'busy', reason: 'swapping 400 MB/min, memory pressure warn (largest process: Activity Monitor, 44 GB)', since: at(60).toISOString() });
+  await checkMachine({ home, reading: swappedAt(1500), now: at(75), holder: noHolder });
   assert.equal(holders.length, 1, 'the holder is kept between readings');
-  await checkMachine({ home, reading: swappedAt(5300), now: at(30 + 600), holder });
-  assert.deepEqual(readMachineState(home).reason, 'memory thrashing, Activity Monitor holds 45 GB', 'read again after 10 minutes');
-  await checkMachine({ home, reading: swappedAt(5310), now: at(645), holder: noHolder });
+  await checkMachine({ home, reading: swappedAt(5500), now: at(660), holder });
+  assert.match(readMachineState(home).reason, /\(largest process: Activity Monitor, 45 GB\)$/, 'read again after 10 minutes');
+  for (let i = 1; i <= 4; i++) await checkMachine({ home, reading: swappedAt(5500 + i * 10), now: at(660 + i * 15), holder: noHolder });
   assert.deepEqual(readMachineState(home), { state: 'normal', reason: null }, '40 MB a minute is under the release line');
   // A reboot resets the counter: the drop reads as unread, not as a rate.
-  await checkMachine({ home, reading: swappedAt(5), now: at(660), holder: noHolder });
+  await checkMachine({ home, reading: swappedAt(5), now: at(735), holder: noHolder });
   assert.equal(JSON.parse(fs.readFileSync(machineFile(home), 'utf8')).reading.swapping, null);
-  const log = readAudit(hubAudit(home), { now: at(700) });
-  assert.match(log.find((e) => e.call === 'machine-busy').reason, /memory is thrashing: 400 MB a minute swapped out/);
+  const log = readAudit(hubAudit(home), { now: at(800) });
+  const busy = log.find((e) => e.call === 'machine-busy');
+  assert.equal(busy.reason, 'The host is busy: swapping has been 200 MB a minute or more for a minute, now 400 MB a minute (largest process: Activity Monitor, 44 GB), so no new build or lander starts.');
+  assert.deepEqual(busy.inputs.swaps, [400, 400, 400, 400]);
   assert.match(log.find((e) => e.call === 'machine-eased').reason, /40 MB a minute swapped out/);
 });
 

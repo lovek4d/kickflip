@@ -1,5 +1,7 @@
 # Memory thrashing turns the host busy
 
+Its swapping lines and the reason's words are superseded by 2026-12-04-0305-a-minute-of-swapping-holds-work-and-the-reason-says-the-rate.md.
+
 The owner (11/30): "Does load banner also represent memory pressure? Should we do that? Is it Linux compatible?", and on whether thrashing holds work or only warns: "Hold, like high load". On 11/30 this Mac had 43 GB of swap in use on 16 GB of memory, every land's tests ran out their cutoff, and load read 22 to 30 on 10 cores while the CPU was only about 60% busy: the load was threads waiting on swap. macOS's pressure level read warn on almost every reading and critical once, and on Linux the gate read no memory at all.
 
 - **One busy rule** ([a busy Mac holds new work](2026-11-06-0106-a-busy-mac-holds-new-work.md), [test runs wait while the host is busy](2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md)): memory thrashing turns busy on, the same as high load, and holds what busy holds, lands' tests included. Lands get no separate memory check.

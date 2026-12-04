@@ -3710,6 +3710,14 @@ test("only written messages count toward a thread's newest 3: command lines and 
   assert.equal(ui.isMessage({ ts: at(6), who: 'love', kind: 'visual-request', text: 'Show it' }), true);
 });
 
+test('the busy Hub row says why while swapping holds work, and only then', () => {
+  const row = (reason) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, reason, since: new Date(NOW - 42 * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
+  const reason = 'swapping 420 MB/min, memory pressure warn (largest process: fseventsd, 12 GB)';
+  assert.match(row(reason), /<\/button><span>\(42m\)<\/span><span>swapping 420 MB\/min, memory pressure warn \(largest process: fseventsd, 12 GB\)<\/span><\/span>/);
+  assert.doesNotMatch(row('load high'), /load high/);
+  assert.doesNotMatch(row('memory pressure critical'), /memory pressure critical/);
+});
+
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
 test("the Hub row's status opens host load at any load: the load now and over its window, then every group collapsed and a held Stop on orphans alone", () => {

@@ -319,6 +319,8 @@
   // update: null | 'ready' | 'reloading'.  // now: the time a starting board's seconds count to.
   // Whether the Hub row reads busy: the hub's pause.machine.busy (hub/home.mjs sidebarPause).
   const hubBusy = (data) => Boolean(data?.pause?.machine?.busy);
+  // Why the host is busy, which the Hub row says while swapping holds work (shared/machine-gate.mjs causeWords).
+  const swappingWhy = (data) => (data.pause.machine.reason?.startsWith('swapping') ? data.pause.machine.reason : '');
   // The logo's one dot, the highest that applies (AGENTS.md colour order): 'down' (red) for a broken hub, Claude not listening on a
   // board, or this page unable to reach the host (offline, which only the page knows); 'busy' (orange); 'update' (blue, the page's
   // update is ready); 'paused' (grey); else ''
@@ -363,7 +365,7 @@
       : device === 'install' ? row({ href: '/_hub/#notifications', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
       : '';
     const usage = sidebarUsage(data?.usage, data?.pause?.week);
-    const hub = data?.hub?.tone === 'down' || data?.hub?.tone === 'wait' ? data.hub : paused ? { tone: 'paused', word: 'paused', detail: pauseUntilWords(data.pause.resets_at) } : busy ? { tone: 'wait', word: 'busy', detail: globalThis.BoardUI.liveFor(data.pause.machine.since, now) } : data?.hub;
+    const hub = data?.hub?.tone === 'down' || data?.hub?.tone === 'wait' ? data.hub : paused ? { tone: 'paused', word: 'paused', detail: pauseUntilWords(data.pause.resets_at) } : busy ? { tone: 'wait', word: 'busy', detail: globalThis.BoardUI.liveFor(data.pause.machine.since, now), why: swappingWhy(data) } : data?.hub;
     const n = data?.notifications || {};
     const lower = (text) => String(text || '').replace(/^\w/, (c) => c.toLowerCase());
     // Notifications that can't reach the owner need them now: red (AGENTS.md).
@@ -375,7 +377,7 @@
     const subs = {
       // The status word, whatever it says, is a button that opens host load (loadSheet; sidebar.js), as the footer's version is a
       // button beside its link; the detail beside it is plain text, and a tap there or on the rest of the row opens the hub page.
-      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([hub.word, hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}</span>` : '')
+      '/_hub/': (hub ? `<span class="sb-status"><button type="button" class="sb-load" data-load-sheet aria-label="${esc([hub.word, hub.detail].filter(Boolean).join(' '))}, host load" aria-haspopup="dialog">${iconText('dot', HUB_COLOURS[hub.tone], hub.word)}</button>${hub.detail ? `<span>${esc(hub.detail)}</span>` : ''}${hub.why ? `<span>${esc(hub.why)}</span>` : ''}</span>` : '')
         + (notify ? `<span class="sb-status">${notify}</span>` : ''),
     };
     const selected = here.startsWith('_hub') ? '/_hub' : `/${here.replace(/\/$/, '')}`;

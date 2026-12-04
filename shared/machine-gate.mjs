@@ -1,12 +1,12 @@
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md,
-// docs/adr/2026-11-30-2310-memory-thrashing-turns-the-host-busy.md
-// Whether this host is busy: its load is high or its memory thrashes. Busy turns on at a 1-minute load of HOLD_LOAD× its
-// cores, macOS memory pressure critical, HOLD_SWAPPING MB a minute swapped out two readings running, or Linux memory
-// stalls of HOLD_STALL%. A busy host stays busy until load is under RELEASE_LOAD× its cores, pressure is off critical,
-// swapping is under RELEASE_SWAPPING and stalls under RELEASE_STALL, so it doesn't flap. While memory turns it busy the
-// state names the process holding the most memory. The hub's tick reads the host and keeps
-// ~/.claude/kickflip/machine-state.json; every other reader reads that file through the one gate (usage-gate.mjs
-// readUsageGate), which holds new builds and landers while it reads busy.
+// docs/adr/2026-12-04-0305-a-minute-of-swapping-holds-work-and-the-reason-says-the-rate.md
+// Whether this host is busy: its load is high or memory holds it. Busy turns on at a 1-minute load of HOLD_LOAD× its
+// cores, macOS memory pressure critical, SWAP_READINGS readings running of HOLD_SWAPPING MB a minute or more swapped
+// out, or Linux memory stalls of HOLD_STALL%. A busy host stays busy until load is under RELEASE_LOAD× its cores,
+// pressure is off critical, a swap hold has read under RELEASE_SWAPPING for SWAP_READINGS readings and stalls are under
+// RELEASE_STALL, so it doesn't flap. While memory holds it busy the reason labels it with the process holding the most
+// memory. The hub's tick reads the host and keeps ~/.claude/kickflip/machine-state.json; every other reader reads that
+// file through the one gate (usage-gate.mjs readUsageGate), which holds new builds and landers while it reads busy.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,8 @@ export const RELEASE_LOAD = 3;
 // MB a minute swapped out (macOS vm_stat Swapouts, Linux /proc/vmstat pswpout).
 export const HOLD_SWAPPING = 200;
 export const RELEASE_SWAPPING = 50;
+// A minute of the hub's 15-second tick: the readings in a row that turn a swap hold on, or release it.
+const SWAP_READINGS = 4;
 // Linux PSI: the share of the last minute every runnable task stalled on memory (/proc/pressure/memory full avg60), %.
 export const HOLD_STALL = 10;
 export const RELEASE_STALL = 5;
@@ -124,21 +126,35 @@ function swappingRate(before, now, ms) {
   return Math.round(((now.swapped - before.swapped) / MB) * (60_000 / ms));
 }
 
-// Why the host is busy after reading now (with its swapping), from was, the state before, and before, the reading
-// before: memory pressure critical | memory thrashing | load high, or null for normal.
-export function busyCause(was, now, before = null) {
-  const swapping = now.swapping ?? 0;
-  const stall = now.stall ?? 0;
+// The swap rates of the last SWAP_READINGS readings, now's last; an unread one is null.
+const recentSwaps = (kept, now) => [...(kept?.swaps ?? []), now.swapping ?? null].slice(-SWAP_READINGS);
+
+// The causes under which memory holds the host busy.
+const MEMORY_CAUSES = ['memory pressure critical', 'swapping', 'memory stalls'];
+
+// Why the host is busy after reading now (with its swapping), from kept, what the state file held before it ({state,
+// cause, swaps}, null without a file): memory pressure critical | swapping | memory stalls | load high, or null for
+// normal. An unread swap rate is neither at HOLD_SWAPPING nor at RELEASE_SWAPPING.
+export function busyCause(kept, now) {
   if (now.pressure === 'critical') return 'memory pressure critical';
-  const thrashing = was === 'busy'
-    ? swapping >= RELEASE_SWAPPING || stall >= RELEASE_STALL
-    : (swapping >= HOLD_SWAPPING && (before?.swapping ?? 0) >= HOLD_SWAPPING) || stall >= HOLD_STALL;
-  if (thrashing) return 'memory thrashing';
-  return now.load >= (was === 'busy' ? RELEASE_LOAD : HOLD_LOAD) * now.cores ? 'load high' : null;
+  const swaps = recentSwaps(kept, now);
+  // Critical pressure releases by the swap line too: swapping that went on under it holds until it has been calm.
+  const swapping = kept?.cause === 'swapping' || kept?.cause === 'memory pressure critical'
+    ? swaps.some((rate) => rate >= RELEASE_SWAPPING)
+    : swaps.length === SWAP_READINGS && swaps.every((rate) => rate >= HOLD_SWAPPING);
+  if (swapping) return 'swapping';
+  if ((now.stall ?? 0) >= (MEMORY_CAUSES.includes(kept?.cause) ? RELEASE_STALL : HOLD_STALL)) return 'memory stalls';
+  return now.load >= (kept?.state === 'busy' ? RELEASE_LOAD : HOLD_LOAD) * now.cores ? 'load high' : null;
 }
 
-// The host's state after reading now. → busy | normal
-export const machineState = (was, now, before) => (busyCause(was, now, before) ? 'busy' : 'normal');
+// A cause as the reason words it: swapping says its rate now, then the memory pressure, or Linux's memory stalls.
+function causeWords(cause, { swapping, pressure, stall }) {
+  if (cause === 'memory stalls') return `memory stalls ${stall}%`;
+  if (cause !== 'swapping') return cause;
+  const rate = swapping == null ? '' : ` ${sizeWords(swapping * MB)}/min`;
+  const beside = pressure ? `, memory pressure ${pressure}` : stall == null ? '' : `, memory stalls ${stall}%`;
+  return `swapping${rate}${beside}`;
+}
 
 export const machineFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'machine-state.json');
 const readFile = (home) => { try { return JSON.parse(fs.readFileSync(machineFile(home), 'utf8')); } catch { return null; } };
@@ -158,26 +174,29 @@ const memoryWords = (r) => `Memory pressure is ${r.pressure ?? 'unread'}, ${r.sw
 // The hub's tick: reads the host, keeps the state file with its first reading of each minute over the last 24 hours as
 // samples, and puts each change and one reading every 10 minutes in the hub's audit log (shared/audit.mjs), so the
 // thresholds can be checked against what this host reads. While memory holds it busy it reads holder() once every
-// READING_EVERY and names it in the reason.
+// READING_EVERY and labels the reason with it.
 export async function checkMachine({ home = os.homedir(), reading = readMachine(), now = new Date(), holder = readMemoryHolder } = {}) {
   const previous = readFile(home);
   const was = previous?.state ?? 'normal';
   const current = { ...reading, swapping: swappingRate(previous?.reading, reading, now.getTime() - Date.parse(previous?.at)) };
-  const cause = busyCause(was, current, previous?.reading);
+  const cause = busyCause(previous, current);
+  const swaps = recentSwaps(previous, current);
   const state = cause ? 'busy' : 'normal';
-  const memory = cause?.startsWith('memory');
+  const memory = MEMORY_CAUSES.includes(cause);
   const keptHolder = memory && previous?.holder && now.getTime() - Date.parse(previous.holder.at) < READING_EVERY ? previous.holder : null;
   const held = memory ? keptHolder ?? { ...(await holder()), at: now.toISOString() } : null;
-  const reason = held?.name ? `${cause}, ${held.name} holds ${sizeWords(held.bytes)}` : cause;
-  const inputs = { reading: current, previous: previous?.state ?? null, hold: HOLD_LOAD, release: RELEASE_LOAD, swapping: { hold: HOLD_SWAPPING, release: RELEASE_SWAPPING }, stall: { hold: HOLD_STALL, release: RELEASE_STALL } };
+  const label = held?.name ? ` (largest process: ${held.name}, ${sizeWords(held.bytes)})` : '';
+  const reason = cause && `${causeWords(cause, current)}${label}`;
+  const inputs = { reading: current, previous: previous?.state ?? null, hold: HOLD_LOAD, release: RELEASE_LOAD, swaps, swapping: { hold: HOLD_SWAPPING, release: RELEASE_SWAPPING, readings: SWAP_READINGS }, stall: { hold: HOLD_STALL, release: RELEASE_STALL } };
   const load = `1-minute load ${current.load.toFixed(1)}`;
   const changed = state !== was;
   const due = !previous?.logged_at || now.getTime() - Date.parse(previous.logged_at) >= READING_EVERY;
   if (changed && state === 'busy') {
     const why = cause === 'memory pressure critical' ? 'memory pressure is critical'
-      : cause === 'memory thrashing' ? `memory is thrashing: ${current.swapping ?? 0} MB a minute swapped out${current.stall == null ? '' : `, memory stalls ${current.stall}%`}`
-        : `${load} is at least ${HOLD_LOAD}× its ${current.cores} cores`;
-    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${held?.name ? ` (${held.name} holds ${sizeWords(held.bytes)})` : ''}, so no new build or lander starts.`, inputs }, { now });
+      : cause === 'swapping' ? `swapping has been ${HOLD_SWAPPING} MB a minute or more for a minute, now ${current.swapping} MB a minute`
+        : cause === 'memory stalls' ? `memory stalls are ${current.stall}%, at least ${HOLD_STALL}%`
+          : `${load} is at least ${HOLD_LOAD}× its ${current.cores} cores`;
+    audit(hubAudit(home), { call: 'machine-busy', result: state, reason: `The host is busy: ${why}${label}, so no new build or lander starts.`, inputs }, { now });
   } else if (changed) {
     audit(hubAudit(home), { call: 'machine-eased', result: state, reason: `${memoryWords(current)} and ${load} is under ${RELEASE_LOAD}× its ${current.cores} cores, so new work starts again.`, inputs }, { now });
   } else if (due) {
@@ -187,7 +206,7 @@ export async function checkMachine({ home = os.homedir(), reading = readMachine(
   const minute = (at) => Math.floor(Date.parse(at) / 60_000);
   const kept = (previous?.samples ?? []).filter((s) => now.getTime() - Date.parse(s.at) < SAMPLES_FOR);
   const samples = kept.at(-1) && minute(kept.at(-1).at) === minute(now.toISOString()) ? kept : [...kept, { at: now.toISOString(), load: current.load }];
-  const next = { state, reason, since, at: now.toISOString(), reading: current, holder: held, logged_at: changed || due ? now.toISOString() : previous.logged_at, samples };
+  const next = { state, cause, reason, since, at: now.toISOString(), reading: current, swaps, holder: held, logged_at: changed || due ? now.toISOString() : previous.logged_at, samples };
   const file = machineFile(home);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
