@@ -12,3 +12,5 @@ Card #307. On Waiting on you, sending an answer is the owner resolving that ques
 The resolved badge used to send `reask-request` (docs/adr/2026-11-04-2001-a-resolved-question-is-read-only-and-can-be-asked-again.md). No page sends that now. The server still takes one, and the session still acts on it.
 
 Superseded in part by docs/adr/2026-11-15-1300-a-sent-questions-resolved-badge-is-plain.md: the Reopen bullet and the line "Sent. Tap Resolved to reopen it." are gone; the badge is plain and the line reads "Sent."
+
+Amended by docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md: a resolved card keeps every option's description, with the green border, and sits in the questions sheet's Resolved section.

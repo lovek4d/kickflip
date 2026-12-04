@@ -217,9 +217,11 @@
   }
   // A confirm says why it is asked; its View prototypes opens the viewer on its one take (?variant=).
   const confirmLine = (q) => q.confirm_of && q.state === 'open' ? `<div class="pr-rule">${RULE_ICON}A pick with a note gets a one-take confirm once Claude has updated the take.</div>` : '';
-  // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
-  // A sent or resolved question, read-only in a green tint: a plain Resolved badge, how Claude resolved it and when
-  // (resolved_at), its last pick checked among locked options, and its last note and Claude's reply. reask is a re-ask under way
+  // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md,
+  // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
+  // A sent or resolved question, read-only behind the resolved border: a plain Resolved badge, how Claude resolved it and
+  // when (resolved_at), its last pick checked among locked options, each with its description and a drawn take's diagram,
+  // and its last note and Claude's reply. reask is a re-ask under way
   // (docs/adr/2026-11-04-2001-a-resolved-question-is-read-only-and-can-be-asked-again.md).
   // sending: the answer outbox's entry for a question the board doesn't have the answer to yet (app-questions-sheet.js),
   // read-only with no badge, its sent line "<time> · sending…", "<time> · waiting for the host" while held (the board out
@@ -240,7 +242,7 @@
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.url)}
       ${outcome || acted ? `<div class="small muted resolved-line">${outcome}${acted}</div>` : ''}
-      ${q.options.map((o) => option(o, { name: 'c-' + q.id, checked: last?.choice === o.id, locked: true, links })).join('')}
+      ${drawn(q) ? takes(q, last?.choice, links, true) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: last?.choice === o.id, locked: true, links })).join('')}
       ${said}
       ${q.reask ? '<div class="small muted reask-line">re-ask requested</div>' : ''}
     </section>`;
@@ -250,7 +252,9 @@
   // round arrives (docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md).
   // A requested question takes the accent tint, as a sent one takes the green.
   // sending: the question's entry in the answer outbox, which draws it as resolvedCard does with that answer.
-  function questionCard(q, { n = 0, draft = {}, links = {}, sending = null } = {}) {
+  // settled: an open question's copy that has resolved since it drew (app-questions-sheet.js), drawn as it was with the
+  // resolved border and badge, and inert. fresh: one that arrived while the sheet was open, marked new.
+  function questionCard(q, { n = 0, draft = {}, links = {}, sending = null, settled = false, fresh = false } = {}) {
     if (sending) {
       const said = sending.request ? sending.request.data : sending.answer;
       return resolvedCard({ ...q, answers: [...q.answers, { ts: sending.ts, choice: said.choice, note: said.note, files: said.files, uploads: sending.uploads }] }, links, n, sending);
@@ -258,8 +262,9 @@
     if (isSent(q)) return resolvedCard(q, links, n);
     const locked = q.state === 'requested';
     const chosen = locked ? q.request.choice : choiceOf(q, draft);
-    return `<section class="q${q.urgent && q.state === 'open' ? ' urgent' : ''}${locked ? ' pr-busy' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}">
-      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${esc(q.source || '')}</span>${badge(QUESTION_STATE[q.state].tone, q.state === 'requested' && q.request.kind === 'grill-more' ? `${SPIN}Grilling deeper` : QUESTION_STATE[q.state].label)}</div>
+    const stateBadge = settled ? badge('ready', '✓ Resolved') : badge(QUESTION_STATE[q.state].tone, q.state === 'requested' && q.request.kind === 'grill-more' ? `${SPIN}Grilling deeper` : QUESTION_STATE[q.state].label);
+    return `<section class="q${q.urgent && q.state === 'open' ? ' urgent' : ''}${locked ? ' pr-busy' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
+      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${esc(q.source || '')}</span>${stateBadge}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}

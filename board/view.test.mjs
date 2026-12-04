@@ -3716,6 +3716,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     }
     if (u.pathname.endsWith('/api/board')) downloads.push(server.board.version);
     if (u.pathname.endsWith('/api/notes') && u.searchParams.has('all')) return { ok: true, status: 200, json: async () => structuredClone({ notes: server.notes || {} }) };
+    // A topic's resolved questions, as board/server.mjs GET /api/questions answers: server.resolvedOf(topic) lists them.
+    if (u.pathname.endsWith('/api/questions')) return { ok: true, status: 200, json: async () => ({ questions: server.resolvedOf?.(u.searchParams.get('topic')) ?? [] }) };
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
     // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
     if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) }) };
@@ -6294,6 +6296,7 @@ function questionsOnDom({ topics, questions, at = null, gate = null, items = [],
   };
   const b = boardOnDom({ board: boardBody(), threads: {}, send, stored });
   Object.defineProperty(b.server, 'board', { get: boardBody });
+  b.server.resolvedOf = (t) => structuredClone(server.questions.filter((q) => q.topic === t && q.state === 'resolved'));
   // moves: the history entries the questions sheet pushes and spends.
   const moves = [];
   const { replaceState } = b.page.win.history;
@@ -6456,6 +6459,104 @@ const rowQuestion = (id, topic, extra = {}) => ({ id, topic, source: '', questio
 const rowTap = (kind, key, word, more = {}) => ({ kind, key, title: `${key.split('/')[1]}: Card ${key.split('/')[1]}`, word, label: `Tap ${word}`, fault: false, since: '2026-11-02T10:00:00.000Z', progress: false, ...more });
 // A topic of no card, whose sheet a questions link opens over the board.
 const TRIAGE = [{ id: 'triage-1', title: 'Overnight triage' }];
+
+// docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
+const detailed = (id, topic, extra = {}) => rowQuestion(id, topic, { options: [{ id: 'A', label: 'Yes', detail: `Do ${id}` }, { id: 'B', label: 'No', detail: `Leave ${id}` }], ...extra });
+const answeredAt = (ts, choice = 'A', note = '') => [{ ts, choice, note, files: [], reply: null }];
+const questionsAsked = (v) => v.gets.filter((p) => p.endsWith('/api/questions')).length;
+
+test("the questions sheet opens oldest first under a Resolved section at the top, collapsed with its count and last submitted time; opened, its rows go oldest first and each opens its full card; with none resolved it reads zero and doesn't open", async () => {
+  const T = 'item:w/T1';
+  const v = questionsOnDom({ topics: [{ id: T, title: 'T1: Search' }, { id: 'triage-1', title: 'Triage' }], questions: [
+    detailed('q1', T, { state: 'resolved', answers: answeredAt('2026-11-14T09:00:00.000Z', 'B', 'Not now') }),
+    detailed('q2', T, { state: 'answered', answers: answeredAt('2026-11-14T08:00:00.000Z') }),
+    detailed('q3', T), detailed('q4', T), detailed('q5', 'triage-1')], at: 'q3' });
+  await v.settle();
+  const $ = (sel) => v.sheet().querySelector(sel);
+  const ago = (ts) => v.page.win.BoardUI.ago(ts);
+  assert.deepEqual(v.questionsShown(), ['q3', 'q4'], 'the open questions, oldest first, none resolved among them');
+  assert.equal(questionsAsked(v), 1, "the topic's resolved questions are fetched on open");
+  const head = () => $('.qs-resolved .qs-res-head');
+  assert.equal(v.sheet().querySelector('.qs-body').firstElementChild, $('.qs-resolved'), 'Resolved sits at the top');
+  assert.deepEqual([head().getAttribute('aria-expanded'), head().querySelector('b').textContent, head().querySelector('.when').textContent, head().disabled],
+    ['false', 'Resolved (2)', `last ${ago('2026-11-14T09:00:00.000Z')}`, false], 'collapsed, its count and when the last answer was submitted');
+  assert.equal($('.qs-resolved .qs-row'), null);
+
+  v.page.fire(v.sheet(), 'click', { target: head() });
+  const rows = () => v.sheet().querySelectorAll('.qs-resolved .qs-row');
+  assert.deepEqual(rows().map((r) => [r.dataset.qsRow, r.querySelector('.t').textContent, r.querySelector('.when').textContent, r.querySelector('.pick').textContent]),
+    [['q1', '1. Question q1?', ago('2026-11-14T09:00:00.000Z'), '→ B. No · Not now'], ['q2', '2. Question q2?', ago('2026-11-14T08:00:00.000Z'), '→ A. Yes']],
+    'creation order, each corner time when its answer was submitted');
+  assert.equal(head().getAttribute('aria-expanded'), 'true');
+  v.page.fire(v.sheet(), 'click', { target: rows()[0].querySelector('.t') });
+  const full = $('.qs-resolved section.q[data-q="q1"]');
+  assert.ok(full?.classList.contains('resolved'), 'the row opens its card, resolved');
+  assert.deepEqual(full.querySelectorAll('.opt .det').map((d) => d.textContent), ['Do q1', 'Leave q1'], 'with every description');
+  assert.match(full.textContent, /✓ Resolved/);
+  assert.deepEqual(v.questionsShown(), ['q1', 'q3', 'q4']);
+
+  await v.open('triage-1');
+  v.page.fire(v.sheet(), 'click', { target: $('[data-qs="close"]') });
+  v.page.runTimers();
+  await v.open('triage-1');
+  assert.deepEqual([head().querySelector('b').textContent, head().disabled, questionsAsked(v)], ['Resolved (0)', true, 1], 'none resolved: zero, nothing to open, nothing fetched');
+  v.unmount();
+});
+
+test("a question added while the sheet is open lands after the last open one, marked new, with nothing above it drawn again; the footer counts it until a pick on it or its note box takes its mark", async () => {
+  const T = 'item:w/T1';
+  const v = questionsOnDom({ topics: [{ id: T, title: 'T1: Search' }], questions: [detailed('q1', T)], at: 'q1' });
+  await v.settle();
+  const $ = (sel) => v.sheet().querySelector(sel);
+  const first = $('section.q[data-q="q1"]');
+  v.server.questions.push(detailed('q2', T), detailed('q3', T));
+  await v.change({});
+  assert.deepEqual(v.questionsShown(), ['q1', 'q2', 'q3']);
+  assert.equal($('section.q[data-q="q1"]'), first, 'the card above is the same node');
+  const marked = () => v.sheet().querySelectorAll('section.q.q-new').map((s) => s.dataset.q);
+  const below = () => $('.qs-foot .qs-below')?.textContent ?? null;
+  assert.deepEqual([marked(), below()], [['q2', 'q3'], '↓ 2 new below']);
+  assert.match($('section.q[data-q="q2"] .row').textContent, /^new/);
+
+  const radio = $('section.q[data-q="q2"] input[value="B"]');
+  radio.type = 'radio';
+  v.page.fire(v.sheet(), 'change', { target: radio });
+  assert.deepEqual([marked(), below()], [['q3'], '↓ 1 new below'], 'a pick takes its mark');
+  v.page.fire(v.sheet(), 'focusin', { target: $('section.q[data-q="q3"] textarea.note') });
+  assert.deepEqual([marked(), below(), $('#qstatus').textContent], [[], null, '1 of 3 answered'], 'so does its note box');
+  v.unmount();
+});
+
+test("a question resolved while the sheet is open stays where it is with its context, descriptions, pick and note, gaining only the resolved border and badge, and moves into Resolved at the next open", async () => {
+  const T = 'item:w/T1';
+  const v = questionsOnDom({ topics: [{ id: T, title: 'T1: Search' }], questions: [detailed('q1', T, { context: 'Why q1' }), detailed('q2', T)], at: 'q1' });
+  await v.settle();
+  const $ = (sel) => v.sheet().querySelector(sel);
+  v.page.win.BoardUI.setDraft('q1', { choice: 'B', note: 'Half typed' });
+  v.page.fire(v.sheet(), 'click', { target: $('[data-qs="close"]') });
+  v.page.runTimers();
+  await v.open('q1');
+  const before = $('section.q[data-q="q1"]').outerHTML;
+  const q1 = v.server.questions.find((q) => q.id === 'q1');
+  Object.assign(q1, { state: 'resolved', answers: answeredAt('2026-11-14T09:00:00.000Z', 'A', 'From the phone') });
+  await v.change({});
+  const card = $('section.q[data-q="q1"]');
+  assert.deepEqual(v.questionsShown(), ['q1', 'q2'], 'it keeps its place');
+  assert.ok(card.classList.contains('resolved'));
+  assert.match(card.querySelector('.row').textContent, /✓ Resolved/);
+  assert.equal(card.outerHTML.replace(/ resolved"/, '"').replace(/<span class="chip[^]*?<\/span>/, '').replace(/ inert=""/g, ''),
+    before.replace(/<span class="chip[^]*?<\/span>/, ''), 'nothing else about it changes');
+  assert.deepEqual([card.querySelector('.ctx').textContent.trim(), card.querySelectorAll('.opt .det').length, card.querySelector('textarea.note').textContent, card.querySelector('input[value="B"]').hasAttribute('checked')],
+    ['Why q1', 2, 'Half typed', true]);
+  assert.equal($('.qs-res-head b').textContent, 'Resolved (0)', 'Resolved takes it at the next open');
+  assert.equal(questionsAsked(v), 1, 'the resolved count changing fetches them again');
+
+  v.page.fire(v.sheet(), 'click', { target: $('[data-qs="close"]') });
+  v.page.runTimers();
+  await v.open('q2');
+  assert.deepEqual([v.questionsShown(), $('.qs-res-head b').textContent], [['q2'], 'Resolved (1)']);
+  v.unmount();
+});
 
 test("a link to a topic of no card opens its questions sheet over the board, which closes once Send has every one sent, and ✕ closes it with nothing sent", async () => {
   const v = questionsOnDom({ topics: [{ id: 'triage-1', title: 'Overnight triage' }, { id: 'triage-2', title: 'Older triage' }],
@@ -8231,7 +8332,7 @@ test("a thread's Questions added line keeps its words, orange while a question o
   assert.equal(s.sheet().open, false);
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
   assert.deepEqual([s.sheet().open, s.sheet().modal], [true, true], 'a phone gets the modal sheet');
-  assert.deepEqual(s.ids(), ['qb', 'qa'], "only card A1's open questions, the newest batch first");
+  assert.deepEqual(s.ids(), ['qa', 'qb'], "only card A1's open questions, the oldest batch first");
   assert.equal(s.sheet().querySelectorAll('h3.qs-round').length, 2, 'two batches each get a heading');
   assert.equal(s.sheet().querySelector('#readerTitle'), null);
   assert.equal(s.sheet().querySelectorAll('[data-proto]').length, 2, 'each question has its Prototype');
@@ -8245,7 +8346,7 @@ test("a thread with an older Questions added line that names no questions still 
   await s.settle();
   s.page.fire(s.root, 'click', { target: s.root.querySelector('.status-line button[data-questions]'), button: 0 });
   assert.equal(s.sheet().open, true);
-  assert.deepEqual(s.ids(), ['qb', 'qa'], 'the named batch, then the question no line names');
+  assert.deepEqual(s.ids(), ['qa', 'qb'], 'oldest first, the question no line names among them');
   s.view.unmount();
 });
 
@@ -8439,7 +8540,8 @@ test("on a wide board a Questions button opens the sheet beside the pane on the 
   s.view.unmount();
 });
 
-test("a card's Questions button opens the sheet on the latest answered batch once every question is answered, on a phone and from 900px, where opening the card by itself opens none", async () => {
+// docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
+test("a card's Questions button opens the sheet on its Resolved section, opened, once every question is answered, its first question's card open, on a phone and from 900px, where opening the card by itself opens none", async () => {
   const done = (id) => openQuestion(id, 'item:w/A1', { state: 'answered', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: '', files: [] }] });
   const base = questionsBoard([done('qa'), done('qb')], []);
   base.ownerTopics[0].answered = 2;
@@ -8453,7 +8555,8 @@ test("a card's Questions button opens the sheet on the latest answered batch onc
     }
     s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="qa"]'), button: 0 });
     await s.settle();
-    assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb']], `${width}px: the latest batch, answered`);
+    const rows = s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => [r.dataset.qsRow, r.getAttribute('aria-expanded')]);
+    assert.deepEqual([s.sheet().open, rows, s.ids()], [true, [['qa', 'true'], ['qb', 'false']], ['qa']], `${width}px: Resolved opened, the linked question's card open`);
     s.view.unmount();
   }
 });
@@ -8471,8 +8574,10 @@ test("a card's Questions button opens the sheet on its resolved questions, fetch
     s.page.win.fetch = async (url) => { asked.push(url); return { ok: true, status: 200, json: async () => ({ questions: [resolved('qa'), resolved('qb')] }) }; };
     s.page.fire(s.root, 'click', { target: s.root.querySelector('button.button[data-questions="item:w/A1"]'), button: 0 });
     await s.settle();
-    assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb']], `${width}px: the latest batch, resolved`);
+    assert.deepEqual([s.sheet().open, s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => r.dataset.qsRow)], [true, ['qa', 'qb']], `${width}px: Resolved opened on them`);
     assert.ok(asked.every((u) => u.endsWith('api/questions?topic=item%3Aw%2FA1')) && asked.length === 1, 'fetched by topic');
+    s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('.qs-row[data-qs-row="qb"]') });
+    assert.deepEqual(s.ids(), ['qb']);
     assert.equal(s.sheet().querySelectorAll('section.q input[type="radio"]:not([disabled])').length, 0, 'read-only');
     assert.match(s.sheet().textContent, /note qb/);
     s.view.unmount();
@@ -8529,7 +8634,7 @@ test("from 900px opening a card opens its questions sheet while none is open or 
   s.view.B.openQuestionsSheet('qa');
   s.view.B.focusQuestion;
   s.page.fire(s.root, 'click', { target: s.root.querySelector('details.item[data-key="w/B1"] > summary'), button: 0 });
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb', 'qa']], 'a sheet opened by hand stays when a card opens');
+  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], 'a sheet opened by hand stays when a card opens');
   s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('[data-qs="close"]') });
   s.page.runTimers();
   assert.equal(s.sheet().open, false, 'closing by hand leaves none');
@@ -8605,7 +8710,7 @@ test("opening a card whose questions sheet is already open leaves it alone, coll
   const marked = () => s.sheet().querySelector('form')?.marked === true;
   // 1: a card opening whose questions the sheet already shows leaves the sheet alone.
   tapCard('A1', false);
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb', 'qa']]);
+  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']]);
   mark();
   assert.equal(marked(), true, 'the mark takes');
   tapCard('A1', false);
@@ -8618,14 +8723,14 @@ test("opening a card whose questions sheet is already open leaves it alone, coll
   // Collapsing another card leaves an auto-opened sheet for the first.
   tapCard('A1', false);
   tapCard('B1', true);
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb', 'qa']], "collapsing a card the sheet isn't showing leaves it");
+  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], "collapsing a card the sheet isn't showing leaves it");
   // 3: Questions on the open auto sheet makes it the owner's, which stays.
   s.view.B.openQuestionsSheet('item:w/A1');
   tapCard('A1', true);
   s.page.runTimers();
   assert.equal(s.sheet().open, true, 'a sheet the owner opened stays through a collapse');
   tapCard('B1', false);
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qb', 'qa']], 'and when another card opens');
+  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], 'and when another card opens');
   s.view.unmount();
 });
 
@@ -8633,7 +8738,7 @@ test("a questions URL or push on an open question of a card opens the card with 
   const s = sheetOnDom({ width: 1280 });
   await s.settle();
   assert.equal(s.view.B.focusQuestion('qb'), true);
-  assert.deepEqual([s.sheet().open, s.ids(), s.page.win.location.hash], [true, ['qb', 'qa'], '#selectedCard=w%2FA1']);
+  assert.deepEqual([s.sheet().open, s.ids(), s.page.win.location.hash], [true, ['qa', 'qb'], '#selectedCard=w%2FA1']);
   s.view.B.focusQuestion('qc');
   assert.deepEqual([s.sheet().open, s.ids()], [true, ['qc']]);
   assert.equal(s.view.B.openQuestionsSheet('nope'), false);
@@ -8644,7 +8749,7 @@ test("a questions URL or push on an open question of a card opens the card with 
   await phone.settle();
   assert.equal(phone.view.B.focusQuestion('item:w/A1'), true);
   assert.deepEqual([phone.sheet().open, phone.sheet().modal, phone.ids(), phone.page.win.location.hash, phone.root.querySelector('details.item[data-key="w/A1"]').open],
-    [true, true, ['qb', 'qa'], '#selectedCard=w%2FA1', true], "on a phone a card's topic opens the card under its modal sheet");
+    [true, true, ['qa', 'qb'], '#selectedCard=w%2FA1', true], "on a phone a card's topic opens the card under its modal sheet");
   phone.view.unmount();
 });
 
@@ -9029,9 +9134,12 @@ test("the thread's Visual button, after Prototype and Grill, asks for a visual a
   b.view.unmount();
 });
 
-test('a resolved question card has no border or tint of its own; the Resolved badge alone marks it', () => {
+// docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md
+test('a resolved question card takes the green border beside its Resolved badge, with no tint, and hides no description', () => {
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  assert.doesNotMatch(css, /\.q\.resolved\s*\{/, 'no rule styles the resolved task itself');
+  assert.match(css, /\.view-questions \.q\.resolved \{ border-color: var\(--color-success\); box-shadow: inset 0 0 0 1px var\(--color-success\); \}/);
+  assert.doesNotMatch(css, /\.q\.resolved[^{]*\{[^}]*background/, 'no tint');
+  assert.doesNotMatch(css, /\.q\.resolved[^{]*\.det[^{]*\{[^}]*display: none/, 'every description shows');
 });
 
 // The board menu's Show row and its second level, driven as the owner taps them: the name opens the menu, Show its

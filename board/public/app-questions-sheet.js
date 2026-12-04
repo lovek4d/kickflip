@@ -2,10 +2,15 @@
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md): every way into a topic's
 // questions opens this one sheet with that topic's open questions, a card's or a topic of no card's, drawn by questionCard
 // (ui-questions.js) with each question's Prototype, Grill, Visual and attach, and answered with Send. A prototype question shows
-// its options and its View prototypes link. The questions group by the batch that asked them, the newest batch first,
-// where the thread is at hand; one batch shows no heading. It is the reader sheet's shape (app-reader.js): modal below
-// 900px, over the pane and not modal from it, closed by its ✕, Escape, the dim area and a swipe down. It makes no history entry
-// of its own; opened over another sheet it stacks on it with one (ui.js openSheet).
+// its options and its View prototypes link. The questions group by the batch that asked them, oldest first, as are the
+// questions in each, where the thread is at hand; one batch shows no heading.
+// docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md: above them the topic's sent and
+// resolved questions fold into a Resolved section, collapsed and stuck to the top until opened. A question that arrives
+// while the sheet is open is added after the last one, marked new until a pick on it or its note box; one that resolves
+// while it is open stays as it was, with the resolved border and badge, until the sheet next opens.
+// It is the reader sheet's shape (app-reader.js): modal below 900px, over the pane and not modal from it, closed by its
+// ✕, Escape, the dim area and a swipe down. It makes no history entry of its own; opened over another sheet it stacks on
+// it with one (ui.js openSheet).
 // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md: Send puts the answered questions in the answer
 // outbox as one set, sends it as one owner-answers and closes the sheet at once; the unanswered questions stay open
 // with their picks and notes. The set reads as one message in the card's thread, "sending…" at once, or "not sent" with
@@ -24,13 +29,21 @@
 // The answer outbox entries in flight, by sendId, so none is sent twice at once.
 const answersInFlight = new Set();
 globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, online, unreachable, toast, on, atUnmount, alive, store, changed = () => {}, siteRoot, fetchResolved }) => {
-  const { esc, time, questionCard, getDraft, setDraft, noteOf, choiceOf, linkContext, ANSWER_OUTBOX, idsOf, answerBox } = BoardUI;
+  const { esc, time, ago, questionCard, getDraft, setDraft, noteOf, choiceOf, choiceLabel, isSent, linkContext, ANSWER_OUTBOX, idsOf, answerBox } = BoardUI;
   const body = sheet.querySelector('.reader-body');
   let topic = null;
   // The view's timer: a close still playing when the view goes is dropped with it.
   const later = (ms, fn) => { const t = setTimeout(fn, ms); atUnmount(() => clearTimeout(t)); };
-  // The questions the sheet opened with, which it keeps drawing once sent.
+  // The questions the sheet opened with and those that arrived since, which it keeps drawing once sent.
   let kept = new Set();
+  // Of those, the ones that resolved while the sheet was open (settled), each drawn from its copy as it was while open
+  // (copies), and the ones that arrived while it was open, still marked new (fresh).
+  let settled = new Set();
+  let copies = new Map();
+  let fresh = new Set();
+  // Whether the Resolved section is opened, and which of its rows are.
+  let resolvedOpen = false;
+  let rowsOpen = new Set();
   let modal = true;
   // Whether the open sheet follows the opened card (autoOpen), as opposed to one the owner opened by hand.
   let autoOpen = false;
@@ -39,20 +52,30 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // The topic a question or topic id names on the board shown, else null.
   const topicOf = (id) => board()?.owner.find((q) => q.id === id)?.topic ?? (board()?.ownerTopics.some((t) => t.id === id) ? id : null);
   // The board download leaves resolved questions out (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md),
-  // so a topic with every question resolved is fetched when the sheet opens on it and held until the sheet closes.
+  // so a topic's resolved questions are fetched when the sheet opens on it and again once the topic's resolved count
+  // changes, and held until the sheet closes: {topic, count, questions}.
   let fetched = null;
+  const ownerTopic = (t) => board().ownerTopics.find((x) => x.id === t);
   const questionsOf = (t) => [...board().owner.filter((q) => q.topic === t), ...(fetched?.topic === t ? fetched.questions : [])];
   const openOf = () => questionsOf(topic).filter((q) => q.state === 'open');
-  const shownOf = () => questionsOf(topic).filter((q) => q.state === 'open' || kept.has(q.id));
-  // The topic's batches, newest first: each its questions-added line's questions; one no line names comes last, as
-  // those do of a line a thread kept from before the lines named their questions.
+  // A question's place among its topic's questions, in the order they were asked.
+  const byAsked = (a, b) => numberOf(a) - numberOf(b);
+  // A drawn question as the sheet draws it: a settled one from its copy.
+  const drawnOf = (id) => (settled.has(id) ? copies.get(id) : questionsOf(topic).find((q) => q.id === id));
+  const shownOf = () => [...new Set([...openOf().map((q) => q.id), ...kept])].map(drawnOf).filter(Boolean).sort(byAsked);
+  // The topic's batches, oldest first: each its questions-added line's questions, and the questions no line names, as
+  // those of a line a thread kept from before the lines named their questions.
   function batches() {
     const shown = shownOf();
-    const lines = (threads(keyOf(topic)) || []).filter((m) => m.line === 'questions-added' && m.questions).reverse();
-    const groups = lines.map((m) => ({ line: m, qs: shown.filter((q) => m.questions.includes(q.id)) }));
+    const lines = (threads(keyOf(topic)) || []).filter((m) => m.line === 'questions-added' && m.questions);
+    const groups = lines.map((m) => ({ line: m, qs: shown.filter((q) => m.questions.includes(q.id)) })).filter((g) => g.qs.length);
     const rest = shown.filter((q) => !groups.some((g) => g.qs.includes(q)));
-    return [...groups.filter((g) => g.qs.length), ...(rest.length ? [{ line: null, qs: rest }] : [])];
+    return [...groups, ...(rest.length ? [{ line: null, qs: rest }] : [])].sort((a, b) => byAsked(a.qs[0], b.qs[0]));
   }
+  // The Resolved section's questions: the topic's sent and resolved ones the sheet doesn't draw below, oldest first.
+  const resolvedOf = () => questionsOf(topic).filter((q) => isSent(q) && !kept.has(q.id)).sort(byAsked);
+  // When a question's answer was submitted, else when Claude resolved it.
+  const submittedAt = (q) => q.answers.at(-1)?.ts || q.resolved_at || '';
 
   // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?, failed?},
   // answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's
@@ -84,6 +107,53 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       ...(uploads?.[q.id] ? { uploads: { box: boxOf(m, q.id), list: BoardAttach.list(boxOf(m, q.id), siteRoot) } } : {}) };
   };
   const card = (q, links) => questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending: sendingOf(q) });
+  // A question drawn below the Resolved section: an open one's copy is kept, so it can draw as it was once it resolves
+  // elsewhere; one this sheet's answer outbox draws has none, and draws Sent. once the board has it.
+  const listedCard = (q, links) => {
+    const sending = settled.has(q.id) ? null : sendingOf(q);
+    if (sending) copies.delete(q.id);
+    else if (q.state === 'open' && !settled.has(q.id)) copies.set(q.id, q);
+    return questionCard(q, { n: numberOf(q), draft: getDraft(q.id), links, sending, settled: settled.has(q.id), fresh: fresh.has(q.id) });
+  };
+  const linksOf = () => linkContext(board().items, keyOf(topic), { base: './' });
+
+  // The Resolved section: its head the count and when the last answer of its questions was submitted, off with none;
+  // opened, a row for each, its question, that time and its pick and note, each opening its card below it.
+  function resolvedSection(links) {
+    const list = resolvedOf();
+    // Before the topic's resolved questions are here, the board's count stands in for them, less those drawn below.
+    const away = fetched?.topic === topic ? 0 : (ownerTopic(topic)?.resolved || 0) - [...settled].filter((id) => !board().owner.some((q) => q.id === id)).length;
+    const count = list.length + Math.max(0, away);
+    const last = list.map(submittedAt).sort().at(-1);
+    const open = resolvedOpen && count > 0;
+    const row = (q) => {
+      const a = q.answers.at(-1);
+      const shown = rowsOpen.has(q.id);
+      return `<button type="button" class="qs-row" data-qs-row="${esc(q.id)}" aria-expanded="${shown}"><span class="t">${numberOf(q)}. ${esc(q.question)}</span><span class="when">${submittedAt(q) ? esc(ago(submittedAt(q))) : ''}</span>${a ? `<span class="pick">→ ${esc([choiceLabel(q, a.choice), a.note].filter(Boolean).join(' · '))}</span>` : ''}</button>${shown ? `<div class="qs-full">${card(q, links)}</div>` : ''}`;
+    };
+    return `<div class="qs-resolved${open ? ' open' : ''}"><button type="button" class="qs-res-head" data-qs="resolved" aria-expanded="${open}"${count ? '' : ' disabled'}><span class="tri" aria-hidden="true">${open ? '▾' : '▸'}</span><b>Resolved (${count})</b><span class="when">${last ? `last ${esc(ago(last))}` : ''}</span></button>${open ? list.map(row).join('') : ''}</div>`;
+  }
+  // The Resolved section drawn again in place; with hold, the cards under it stay where they were on the screen.
+  function drawResolved({ hold = false } = {}) {
+    const el = body.querySelector('.qs-resolved');
+    if (!el) return;
+    const before = el.offsetHeight;
+    el.outerHTML = resolvedSection(linksOf());
+    if (hold && body.scrollTop > 0) body.scrollTop += body.querySelector('.qs-resolved').offsetHeight - before;
+  }
+  // The topic's resolved questions, fetched while the sheet holds none or fewer than the board counts.
+  let fetching = null;
+  function fetchResolvedOf() {
+    const t = topic;
+    const count = ownerTopic(t)?.resolved || 0;
+    if (!count || (fetched?.topic === t && fetched.count === count) || fetching === `${t}\n${count}`) return;
+    fetching = `${t}\n${count}`;
+    fetchResolved(t).then((questions) => {
+      if (!alive() || topic !== t) return;
+      fetched = { topic: t, count, questions };
+      drawResolved({ hold: true });
+    }, () => toast('Could not load the answers.')).finally(() => { fetching = null; });
+  }
 
   // The cards the sheet's rings name and their lanes then, so refresh knows when one has moved.
   let drawn = { keys: [], lanes: '' };
@@ -94,8 +164,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     sheet.querySelector('.reader-ref').textContent = it ? `${it.ref} · ${it.title}` : d.ownerTopics.find((t) => t.id === topic)?.title || '';
     const links = linkContext(d.items, key, { base: './' });
     const groups = batches();
-    body.innerHTML = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">
-      ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${esc(g.line.text)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => card(q, links)).join('')}`).join('')}
+    body.innerHTML = `<div class="view-questions qs-body" data-request-words="${BoardUI.requestShown(it) ? 'shown' : 'hidden'}">${resolvedSection(links)}
+      ${groups.map((g) => `${groups.length > 1 && g.line ? `<h3 class="qs-round">${esc(g.line.text)} <span class="muted">· ${esc(time(g.line.ts))}</span></h3>` : ''}${g.qs.map((q) => listedCard(q, links)).join('')}`).join('')}
     </div>`;
     const keys = BoardUI.ringKeys(body.innerHTML);
     drawn = { keys, lanes: BoardUI.ringLanes(keys, links) };
@@ -105,22 +175,50 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // One question's card drawn again in place, so a box being typed in elsewhere in the sheet keeps its focus.
   function drawOne(id) {
     const sec = body.querySelector(`section.q[data-q="${CSS.escape(id)}"]`);
-    const q = questionsOf(topic).find((x) => x.id === id);
+    const q = kept.has(id) ? drawnOf(id) : questionsOf(topic).find((x) => x.id === id);
     if (!sec || !q) return;
-    sec.outerHTML = card(q, linkContext(board().items, keyOf(topic), { base: './' }));
+    sec.outerHTML = kept.has(id) ? listedCard(q, linksOf()) : card(q, linksOf());
     BoardAttach.paintAll();
     updateBar();
   }
-  // Send is on once a question is answered, and the status counts those answered of the questions still to send.
+  // Send is on once a question is answered, and the status counts those answered of the questions still to send, and
+  // those still marked new under a button that brings the first of them into view.
   function updateBar() {
     const answered = pending().length;
     const left = openOf().filter((q) => !entryOf(q.id)).length;
     sheet.querySelector('#send').disabled = !answered;
-    status(left ? `${answered} of ${left} answered` : '');
+    const below = fresh.size ? `<button type="button" class="qs-below" data-qs="below">↓ ${fresh.size} new below</button>` : '';
+    sheet.querySelector('#qstatus').innerHTML = [left ? esc(`${answered} of ${left} answered`) : '', below].filter(Boolean).join(' · ');
+  }
+  // A new question picked on or its note box entered loses its new mark.
+  function seen(ev) {
+    const sec = ev.target.closest?.('section.q');
+    if (!sec || !fresh.delete(sec.dataset.q)) return;
+    sec.classList.remove('q-new');
+    sec.querySelector('.qs-new-chip')?.remove();
+    updateBar();
   }
   // After a recorded tap: the sheet draws the board it landed, or closes once the topic has no open question.
-  // After a board lands: the open sheet again when a lane its rings draw has changed.
-  const refresh = () => { if (sheet.open && openOf().length && BoardUI.ringLanes(drawn.keys, linkContext(board().items, keyOf(topic), { base: './' })) !== drawn.lanes) draw(); };
+  // After a board lands: a question of the sheet's that resolved draws as it was, resolved; one asked since is added
+  // after the last, marked new; the Resolved section fetches what the board resolved since; and the whole sheet draws
+  // again when a lane its rings draw has changed. A question the board no longer sends but its topic still lists is resolved.
+  function refresh() {
+    if (!isShowing()) return;
+    fetchResolvedOf();
+    const asked = ownerTopic(topic)?.questions || [];
+    const resolvedNow = (id) => { const q = questionsOf(topic).find((x) => x.id === id); return q ? isSent(q) : asked.includes(id); };
+    const settling = [...kept].filter((id) => copies.has(id) && !settled.has(id) && !entryOf(id) && resolvedNow(id));
+    for (const id of settling) settled.add(id);
+    const arriving = openOf().filter((q) => !kept.has(q.id)).sort(byAsked);
+    for (const q of arriving) { kept.add(q.id); fresh.add(q.id); }
+    if (openOf().length && BoardUI.ringLanes(drawn.keys, linksOf()) !== drawn.lanes) { draw(); return; }
+    for (const id of settling) drawOne(id);
+    if (!arriving.length) return;
+    const links = linksOf();
+    body.querySelector('.qs-body').insertAdjacentHTML('beforeend', arriving.map((q) => listedCard(q, links)).join(''));
+    BoardAttach.paintAll();
+    updateBar();
+  }
   const redraw = () => { if (!sheet.open) return; if (openOf().length) draw(); else close(); };
   // After entry m changed in the outbox: each of its questions' cards draws again, or the sheet closes once the board has
   // every question of the topic answered.
@@ -135,8 +233,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   // id: a question's or a topic's. auto: the sheet follows the opened card (followCard); otherwise the owner opened it,
   // and followCard leaves it. A sheet already open for that topic stays as it is, except that a tap that isn't auto makes
   // it the owner's. → false for one the board doesn't have; for a topic with no open question, false when auto or when
-  // none was ever answered, else the sheet opens on its latest batch, answered. A topic whose every question is resolved
-  // is fetched first, and the sheet opens on it read-only once it is here.
+  // none was ever answered, else the sheet opens on its Resolved section, opened. A topic whose every question is resolved
+  // is fetched first, and the sheet opens on it once it is here.
   function open(id, { auto = false } = {}) {
     const t = topicOf(id);
     if (!t) return false;
@@ -154,20 +252,26 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     autoOpen = auto;
     BoardUI.cutClose(sheet);
     if (t !== was || !sheet.open) {
-      // With nothing open, the sheet shows the topic's latest batch, answered.
-      if (live) kept = new Set(openOf().map((q) => q.id));
-      else { kept = new Set(answered); kept = new Set(batches()[0].qs.map((q) => q.id)); }
+      // With nothing open, the sheet opens on its Resolved section, a link to one of its questions opening that one.
+      kept = new Set(openOf().map((q) => q.id));
+      settled = new Set();
+      copies = new Map();
+      fresh = new Set();
+      resolvedOpen = !live;
+      rowsOpen = new Set(!live && answered.includes(id) ? [id] : []);
     }
     if (!sheet.open) { modal = !BoardUI.paneShows(); unfit ||= BoardDialogs.fitSheet(sheet); }
     if (!sheet.open || !auto) BoardUI.openSheet(sheet, { modal, auto });
     draw();
+    fetchResolvedOf();
     return true;
   }
   async function loadResolved(t, id) {
     try {
+      const count = ownerTopic(t)?.resolved || 0;
       const questions = await fetchResolved(t);
       if (!alive()) return;
-      fetched = { topic: t, questions };
+      fetched = { topic: t, count, questions };
     } catch { toast('Could not load the answers.'); return; }
     open(id);
   }
@@ -332,6 +436,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   }
 
   BoardUI.wireAnswerForm(on, sheet, updateBar);
+  on(sheet, 'change', seen);
+  on(sheet, 'focusin', (ev) => { if (ev.target.tagName === 'TEXTAREA') seen(ev); });
   // A pick or note saved on another device draws its card here, except the one whose note box is being typed in.
   atUnmount(BoardUI.questionDrafts.onTake((ids) => {
     if (!sheet.open) return;
@@ -351,6 +457,22 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   }));
   on(sheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest?.('[data-qs="close"]')) { close(); return; }
+    const head = ev.target.closest?.('[data-qs="resolved"]');
+    if (head && !head.disabled) {
+      resolvedOpen = !resolvedOpen;
+      if (resolvedOpen) body.scrollTop = 0;
+      drawResolved();
+      return;
+    }
+    const row = ev.target.closest?.('[data-qs-row]');
+    if (row) {
+      const id = row.dataset.qsRow;
+      if (!rowsOpen.delete(id)) rowsOpen.add(id);
+      drawResolved();
+      BoardAttach.paintAll();
+      return;
+    }
+    if (ev.target.closest?.('[data-qs="below"]')) { body.querySelector('section.q.q-new')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     const again = ev.target.closest?.('section.q [data-resend], section.q [data-unsend]');
     if (again) { if (again.hasAttribute('data-resend')) retry(again.dataset.resend); else drop(again.dataset.unsend); return; }
     const request = ev.target.closest?.('section.q [data-proto], section.q [data-grill], section.q [data-visual], section.q [data-review]');
