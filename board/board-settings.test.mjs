@@ -318,7 +318,7 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
     [['pr', 'comment', 'x7', '--body', 'Fixed.'], 'pr comment takes a PR number or owner/repo#<n>'],
     [['pr', 'reply', '7', 'abc', '--body', 'Fixed.'], 'pr reply takes the id of the review comment it answers'],
     [['pr', 'comment', '7'], 'pr comment needs --body "<what Claude says>"'],
-  ]) assert.deepEqual([(await cli(...args)).code, (await cli(...args)).err.split(' (node board')[0].trim()], [args.length === 3 ? 2 : 1, err]);
+  ]) assert.deepEqual([(await cli(...args)).code, (await cli(...args)).err.split('\n\n')[0].trim()], [args.length === 3 ? 2 : 1, err]);
   assert.equal(posts().length, 3);
 });
 

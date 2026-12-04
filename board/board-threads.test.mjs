@@ -116,7 +116,7 @@ test('a refusal exits non-zero with one line naming the bad flag, and changes no
     const r = await board(...args);
     assert.equal(r.code, code, args.join(' '));
     assert.match(r.err, err, args.join(' '));
-    assert.equal(r.err.trim().split('\n').length, 1, args.join(' '));
+    assert.equal(r.err.trim().split('\n\n')[0].split('\n').length, 1, args.join(' '));
   }
   assert.equal((await board('frobnicate')).code, 2);
   assert.deepEqual(read(at('waves', 'w', 'wave.json')), wave());
@@ -209,7 +209,8 @@ test('a push without an allowed kind is refused with one line, board.mjs allowin
   ]) {
     assert.equal(r.code, 2, r.err);
     assert.match(r.err, /a session pushes only --kind fault/);
-    assert.equal(r.err.trim().split('\n').length, 1, r.err);
+    assert.equal(r.err.trim().split('\n\n')[0].split('\n').length, 1, r.err);
+    assert.match(r.err, /\n\n  push --kind fault\|reminder/, 'the one-line refusal, then push\'s usage lines');
   }
   for (const r of [
     await webTs('--title', 'Orch board connected', '--now'),

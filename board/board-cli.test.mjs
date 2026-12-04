@@ -7,17 +7,42 @@ import { run, read, at, launched } from './board-fixture.mjs';
 // refusal (1) and a usage error (2).
 const board = (...args) => run('board.mjs', args);
 const usage = /\(node board\.mjs --help lists the commands\)\n$/;
+// A refusal of a known command prints its message, then that command's own usage lines.
+const own = (command) => new RegExp(`\\n\\n  ${command} `);
 
-test('board.mjs prints its usage for --help and no arguments, and exits 2 naming an unknown command', () => {
-  for (const args of [['--help'], []]) {
+test('board.mjs --help and no arguments print a one-line-per-command index, and exit 2 naming an unknown command', () => {
+  for (const args of [['--help'], [], ['help']]) {
     const r = board(...args);
     assert.equal(r.code, 0, r.err);
     assert.match(r.out, /^usage: node board\.mjs <command>/);
+    assert.match(r.out, /node board\.mjs <command> --help/);
+    for (const command of ['inbox read', 'reply', 'item set', 'builder done', 'settings set', 'push']) assert.match(r.out, new RegExp(`^  ${command}( |$)`, 'm'));
+    assert.ok(r.out.length < 12000, `the index is ${r.out.length} characters`);
+    assert.doesNotMatch(r.out, /^ {3}/m, 'the index has no continuation lines');
   }
   const unknown = board('nope', 'please');
   assert.equal(unknown.code, 2);
   assert.match(unknown.err, /^unknown command "nope please"/);
   assert.match(unknown.err, usage);
+});
+
+test('<command> --help prints only that command\'s usage block, and a group lists its subcommands', () => {
+  const set = board('--site', 'orch', 'item', 'set', '--help');
+  assert.equal(set.code, 0, set.err);
+  assert.match(set.out, /^  item set <file>\/<id>/);
+  assert.doesNotMatch(set.out, /^  (item add|reply|builder done) /m);
+  const reply = board('reply', 'abc', '--help');
+  assert.equal(reply.code, 0, reply.err);
+  assert.match(reply.out, /^  reply <eventId> \(--text/);
+  assert.match(reply.out, /^  reply <file>\/<id>/m, 'every block of the command');
+  assert.doesNotMatch(reply.out, /^  thread /m);
+  const builder = board('builder', '--help');
+  assert.equal(builder.code, 0, builder.err);
+  for (const sub of ['start', 'progress', 'done', 'call']) assert.match(builder.out, new RegExp(`^  builder ${sub} `, 'm'));
+  assert.doesNotMatch(builder.out, /^ {3}/m, 'a group prints its index lines, not their blocks');
+  const nope = board('nope', '--help');
+  assert.equal(nope.code, 2);
+  assert.match(nope.err, /^unknown command "nope"/);
 });
 
 test('item: a write exits 0, an unknown card 1, and missing arguments 2', () => {
@@ -27,8 +52,9 @@ test('item: a write exits 0, an unknown card 1, and missing arguments 2', () => 
   assert.deepEqual(board('item', 'set', 'w/Z9', '--site', 'orch', '--blocked'), { code: 1, out: '', err: 'item file "w" has no item "Z9"\n' });
   const bare = board('item', 'add');
   assert.equal(bare.code, 2);
-  assert.match(bare.err, /^item add takes <file\[\/id\]> /);
-  assert.match(bare.err, usage);
+  assert.match(bare.err, /^item add takes <file\[\/id\]>\n/);
+  assert.match(bare.err, own('item add'));
+  assert.doesNotMatch(bare.err, /^  item set /m);
 });
 
 test('builder: a start exits 0, an unknown card 1, and missing arguments 2', () => {
@@ -39,17 +65,22 @@ test('builder: a start exits 0, an unknown card 1, and missing arguments 2', () 
   assert.equal(board('builder', 'start', 'w/Z9', '--site', 'orch').code, 1);
   const bare = board('builder', 'progress');
   assert.equal(bare.code, 2);
-  assert.match(bare.err, usage);
+  assert.match(bare.err, own('builder progress'));
+  const valueless = board('--site', 'orch', 'builder', 'progress', 'w/A1', '--text');
+  assert.equal(valueless.code, 2);
+  assert.match(valueless.err, /^--text needs a value\n/);
+  assert.match(valueless.err, own('builder progress'), 'a refusal before the command is matched still names its lines');
 });
 
 test('land: missing arguments and a land without --text exit 2', () => {
   const bare = board('land');
   assert.equal(bare.code, 2);
-  assert.match(bare.err, /^land takes <file\/id> /);
+  assert.match(bare.err, /^land takes <file\/id>\n/);
   const untold = board('land', 'w/A1', '--site', 'orch');
   assert.equal(untold.code, 2);
   assert.match(untold.err, /^land needs --text/);
-  assert.match(untold.err, usage);
+  assert.match(untold.err, own('land'));
+  assert.doesNotMatch(untold.err, /^  land (stop|queue)/m);
 });
 
 test('settings: reading them exits 0 with JSON, an unknown setting 1, and a set without a value 2', () => {
@@ -61,5 +92,6 @@ test('settings: reading them exits 0 with JSON, an unknown setting 1, and a set 
   assert.match(unknown.err, /^no board setting "nope"/);
   const bare = board('--site', 'orch', 'settings', 'set', 'prs');
   assert.equal(bare.code, 2);
-  assert.match(bare.err, /^settings set takes <name> <value> /);
+  assert.match(bare.err, /^settings set takes <name> <value>\n/);
+  assert.match(bare.err, own('settings set'), 'the refusal prints settings set\'s lines in place of the --help pointer');
 });
