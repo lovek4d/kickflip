@@ -2384,6 +2384,12 @@ test("a request with text, a question's prototype request and an answer are the 
   const replied = ui.threadMessages([{ ...submit, answers: [submit.answers[0], { ...submit.answers[1], state: 'replied', reply: { html: 'Done B', at: ago(0) } }] }]);
   assert.match(replied, /<blockquote class="quote">a2\?\n→ B<\/blockquote>/);
   assert.doesNotMatch(replied, /<blockquote class="quote">a1/);
+  // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the first
+  // answer is the submission's, drawn under it with no quote, or quoting the whole submission once other lines came between.
+  const whole = { ...submit, answers: [{ ...submit.answers[0], state: 'replied', reply: { md: 'Both, then.', at: ago(0) } }, submit.answers[1]] };
+  assert.doesNotMatch(ui.threadMessages([whole]), /<blockquote class="quote">/);
+  const between = ui.threadMessages([whole, { ts: ago(0.5), who: 'claude', text: 'On it.', html: null }]);
+  assert.match(between, /<blockquote class="quote">a1\?\n→ A\n\na2\?\n→ B<\/blockquote>/);
   // An owner message with no tap behind it keeps its plain footer.
   assert.equal(foot(ui.threadMessages([msg({ kind: 'item-message', status: undefined })])), waiting);
 });

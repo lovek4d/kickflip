@@ -16,3 +16,5 @@ Amended by [a card reads thinking from its event's delivery until the orchestrat
 Amended by [the waits sheet lists one row per card for what the orchestrator owes now](2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md): limbo goes only on a card with no other wait and no block, and stays grey.
 
 Amended by [an ask keeps its intent on every path](2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md): limbo also covers a grilling or prototyping card nothing carries.
+
+Amended by [every answer submission waits on the orchestrator's reply under it](2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md): a submission of the owner's answers waits on the reply under it, in any lane.

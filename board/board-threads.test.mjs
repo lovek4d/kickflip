@@ -56,6 +56,29 @@ test('reply answers a known event in markdown, naming its card, and refuses an u
   assert.match((await board('reply', 'e1', '--site', 'orch', '--html', '<p>x</p>')).err, /reply does not take --html/);
 });
 
+// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
+test("a reply to the owner's answers goes under their submission, each --note quoting its note above its answer", async () => {
+  const ask = (id, question) => ({ id, topic: 'item:w/A1', question, options: [{ id: 'a', label: 'A' }] });
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [{ ...ask('q0', 'Elsewhere?'), topic: 'item:w/B1' }, ask('q1', 'Which?'), ask('q2', 'How?'), ask('q3', 'When?')] });
+  const answer = (id, q, note = '') => ({ id, ts: '2026-12-05T10:05:00.000Z', kind: 'owner-answer', data: { id: q, choice: 'a', note } });
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), [answer('a0', 'q0', 'another task'), answer('a1', 'q1', 'why not both?'), answer('a2', 'q2', 'line one\nline two'), answer('a3', 'q3')].map((e) => JSON.stringify(e) + '\n').join(''));
+  const rep = (n) => site('orch', 'data', 'replies', n);
+  const refused = async (args, pattern) => {
+    const r = await board('reply', ...args, '--site', 'orch');
+    assert.notEqual(r.code, 0, args.join(' '));
+    assert.match(r.err, pattern);
+  };
+  await refused(['a2', '--text', 'x', '--note', 'q3: y'], /q3 has no note in this submission; its notes are on q1, q2/);
+  await refused(['a2', '--text', 'x', '--note', 'no colon'], /--note takes "<question id>: <answer>"/);
+  await refused(['e1', '--text', 'x', '--note', 'q1: y'], /--note answers a note in the owner's answers; "e1" is not one/);
+  assert.equal(fs.existsSync(rep('a1.md')), false);
+  // A reply to any answer of the submission is written under its first.
+  const r = await board('reply', 'a2', '--site', 'orch', '--text', 'Both, then.', '--note', 'q1: Both cost the same.', '--note', 'q2:Fine.');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), 'Both, then.\n\n> why not both?\n\nBoth cost the same.\n\n> line one\n> line two\n\nFine.');
+  assert.equal(fs.existsSync(rep('a2.md')), false);
+});
+
 test('reply refuses a file path passed as --text, which would post the path itself', async () => {
   const r = await board('reply', 'e1', '--site', 'orch', '--text', '/tmp/scratch/answer.md');
   assert.equal(r.code, 2);

@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { BRIEF_KINDS, LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, BRIEF_KINDS, LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, eventId as newEventId, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -21,11 +21,29 @@ import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, re
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
-export async function writeReply(site, eventId, md, title) {
+// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
+// owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
+// together, and each of notes, [{question, answer}], quotes that question's note in the submission above its answer.
+export async function writeReply(site, eventId, md, title, notes = []) {
   needSite(site);
   domId(eventId, 'the event id');
-  const event = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === eventId);
+  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  let event = events.find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
+  if (event.kind === 'owner-answer') {
+    // Its submission is the answers sent with it to the same task's questions, as the task's thread folds them.
+    const topics = new Map(((await readJSON(ownerFile(site), { items: [] })).items || []).map((q) => [q.id, q.topic]));
+    const submission = events.filter((e) => e.kind === 'owner-answer' && e.ts === event.ts && topics.get(e.data?.id) === topics.get(event.data?.id));
+    // One from the cutoff on is answered as a whole, under its first answer; an older answer keeps its own reply.
+    if (String(event.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM) [event] = submission;
+    eventId = event.id;
+    const noted = submission.filter((e) => e.data?.note);
+    md = [text(md, 'the reply'), ...notes.map(({ question, answer }) => {
+      const answered = noted.find((e) => e.data.id === question);
+      if (!answered) fail(`${question} has no note in this submission; its notes are on ${noted.map((e) => e.data.id).join(', ') || 'no question'}`);
+      return `${answered.data.note.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text(answer, 'the note\'s answer')}`;
+    })].join('\n\n');
+  } else if (notes.length) fail(`--note answers a note in the owner's answers; "${eventId}" is not one`);
   // A reply to a Slack message posts into Slack, so it cites no task key (cards.mjs refuseCites).
   if (slackSourced(event)) await refuseCites(site, [md]);
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a reply to an ask answers the card

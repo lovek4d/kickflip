@@ -152,3 +152,41 @@ test("a close from the cutoff on leaves an unanswered message since the card's p
   assert.deepEqual(since([card({ lane: 'done', closed_at: at(6) })], [said(5)]), []);
   assert.deepEqual(since([card({ lane: 'done', closed_at: at(6) })], [said(7)]).map((w) => w[0]), ['reply'], 'one after it waits');
 });
+
+// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
+test("each answer submission from the cutoff on waits on the orchestrator's reply under it, in any lane, quoting its notes; nothing else ends it", () => {
+  const late = (minute) => `2026-12-05T10:${String(minute).padStart(2, '0')}:00.000Z`;
+  const ask = (id, question) => ({ id, topic: 'item:w/A1', question, options: [{ id: 'a', label: 'A' }], asked_at: late(0) });
+  const owner = { items: [ask('q1', 'Which?'), ask('q2', 'How?')] };
+  const answer = (id, q, minute, note = '', reply = null) => ({ id, ts: late(minute), kind: 'owner-answer', data: { id: q, choice: 'a', note }, reply });
+  const submission = [answer('a1', 'q1', 5, 'why not both?'), answer('a2', 'q2', 5)];
+  const NEXT = 'Reply under the owner\'s answers: reply a1 --text "<your reply to the answers>", with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: Which? (q1): "why not both?"';
+  const answerWaits = (extra) => waits({ items: [card()], owner, events: submission, ...extra }).filter((w) => w[1] === 'answer');
+  assert.deepEqual(answerWaits({}), [['w/A1', 'answer', late(5), NEXT]], 'one wait for the submission, quoting its note');
+  // A thread line, a command line, an agent start or a build don't end it.
+  for (const threads of [{ 'w/A1': [{ ts: late(8), who: 'claude', text: 'On it.' }] }, { 'w/A1': [{ ts: late(8), who: 'claude', command: 'notes', text: 'Notes updated' }] }]) {
+    assert.deepEqual(answerWaits({ threads }).map((w) => w[1]), ['answer'], JSON.stringify(threads));
+  }
+  assert.deepEqual(answerWaits({ agents: { A1: { grill: { kind: 'grill', started: late(9) } } } }).map((w) => w[1]), ['answer'], 'an agent start');
+  // Only a reply under the submission ends it.
+  assert.deepEqual(answerWaits({ events: [{ ...submission[0], reply: { at: late(9), md: 'Both, then.' } }, submission[1]] }), []);
+  // A Done card, or one the answer split, still owes it.
+  for (const lane of ['done', 'review']) {
+    assert.deepEqual(waits({ items: [card({ lane, closed_at: lane === 'done' ? late(6) : undefined })], owner, events: submission }).map((w) => w[1]), ['answer'], lane);
+  }
+  // Two submissions wait apart; a submission without notes still waits, its Next naming no notes.
+  const two = answerWaits({ events: [...submission, answer('a3', 'q1', 7)] });
+  assert.deepEqual(two.map((w) => w[2]), [late(5), late(7)]);
+  assert.equal(two[1][3], 'Reply under the owner\'s answers: reply a3 --text "<your reply to the answers>"');
+  // The thread shows the submission waiting until the reply, whatever the orchestrator writes meanwhile.
+  const state = (events, threads = {}) => built({ items: [card()], owner, events, threads }).threadViews['w/A1'].find((m) => m.kind === 'owner-answer').state;
+  assert.equal(state(submission, { 'w/A1': [{ ts: late(8), who: 'claude', text: 'On it.' }] }), 'waiting');
+  assert.equal(state([{ ...submission[0], reply: { at: late(9), md: 'Both, then.' } }, submission[1]]), 'replied');
+});
+
+test('an answer from before the cutoff keeps the old wait, ended by any write on its card', () => {
+  const question = { id: 'q1', topic: 'item:w/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }], asked_at: at(1) };
+  const events = [{ id: 'a1', ts: at(5), kind: 'owner-answer', data: { id: 'q1', choice: 'a', note: 'hm' }, reply: null }];
+  assert.deepEqual(waits({ items: [card()], owner: { items: [question] }, events }).filter((w) => w[1] === 'answer'), [['w/A1', 'answer', at(5), "Act on the owner's answer"]]);
+  assert.deepEqual(waits({ items: [card()], owner: { items: [question] }, events, threads: { 'w/A1': [line(8)] } }).filter((w) => w[1] === 'answer'), []);
+});

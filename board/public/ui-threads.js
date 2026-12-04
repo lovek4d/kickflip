@@ -65,11 +65,12 @@
   // posts to its Slack thread, carries slack: who it answered, '' for the owner's own
   // (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md).
   const withReplies = (msgs) => {
-    // A folded submit's answers each reply, quoting their own block.
+    // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
+    // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => [{ m, at: String(m.ts), i, part: 0 },
-      ...(m.answers || [m]).filter((a) => a.eventId && a.reply).flatMap((a) => (a.replies?.length ? a.replies : [a.reply]).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' ? { slack: m.by || '' } : {}) }, of: m, quoted: m.answers ? a.text : m.text, later: k > 0, at: String(reply.at || m.ts), i, part: 1 })))]);
+      ...(m.answers || [m]).filter((a) => a.eventId && a.reply).flatMap((a) => (a.replies?.length ? a.replies : [a.reply]).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' ? { slack: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, at: String(reply.at || m.ts), i, part: 1 })))]);
     out.sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
-    return out.map(({ m, of, quoted, later }, n) => (of ? { ...m, quote: later || out[n - 1]?.m === of && !(of.answers?.length > 1) ? '' : quoted || '' } : m));
+    return out.map(({ m, of, whole, quoted, later }, n) => (of ? { ...m, quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : m));
   };
   // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); style.css
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.

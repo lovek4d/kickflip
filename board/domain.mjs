@@ -501,6 +501,8 @@ function PR_COMMENT_NEXT(c, it) {
   const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${c.in_reply_to ?? c.id}` : `pr comment ${ref} --answers ${c.id}`;
   return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
 }
+const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
+  ? `, with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}`;
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
@@ -540,6 +542,10 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, picked: m.state === 'working' ? m.since : null })),
+    // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: each submission of
+    // the owner's answers still owed its reply, by its first answer's event, with its notes.
+    answers: said.filter((m) => owesReply(m) && (m.state === 'waiting' || m.state === 'working'))
+      .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
     prComments: prComments(it),
     // When the newest script run ended or was declined: the orchestrator owes its next line on it.
@@ -1413,6 +1419,9 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   const buildsFrom = agentsOf(agents, true).filter(builds).map((a) => String(a.started || '')).filter(Boolean);
   const acted = new Set(answers
     .filter((e) => actedBy(asked.get(e.data.id), e.ts) || rounded.has(e.data.id) || buildsFrom.some((s) => s > String(e.ts))).map((e) => e.id));
+  // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a submission from
+  // ANSWERS_WAIT_FOR_REPLY_FROM on is answered only by a reply under it, to any of its answers (they share a ts).
+  const repliedSubmits = new Set(answers.filter((e) => e.reply).map((e) => String(e.ts)));
   const agentList = agentsOf(agents, true);
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: a questions-added line is
   // open while any question it holds is, and carries their ids, which the page's sheet opens from and batches by.
@@ -1444,6 +1453,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     ...answers.map((e) => {
       const answer = [e.data.label || e.data.choice, e.data.note].filter(Boolean).join(' · ');
       return { ts: e.ts, who: 'love', via: 'questions', kind: e.kind, text: `${numbered(asked, asked.get(e.data.id))}\n→ ${answer}`, files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies, status: ANSWERS_SUBMITTED,
+        notes: e.data.note ? [{ id: e.data.id, question: asked.get(e.data.id).question, note: e.data.note }] : [],
         ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...byOf(e) };
     }),
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
@@ -1470,6 +1480,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // reply, which posts to its Slack thread, its no-reply mark (noReply, the card's no_reply) or the card's close.
     Object.assign(m, pendingState(m.via === 'slack'
       ? { replied: Boolean(m.reply), cleared: Boolean(routeRecord(noReply, m.eventId)) || String(clearedAt || '') > String(m.ts), picked: mark, listening, turn }
+      : owesReply(m) ? { replied: repliedSubmits.has(String(m.ts)), picked: mark, listening, turn }
       : { replied: Boolean(m.reply), cleared: linked || acted.has(m.eventId) || String(clearedAt || '') > String(m.ts),
         handed: m.handed, answeredAt: lastClaude, picked: mark, listening, turn }));
   }
@@ -1490,9 +1501,15 @@ function foldSubmits(msgs) {
     if (group[0] !== m) return [];
     return [{ ...m, text: group.map((a) => a.text).join('\n\n'), files: group.flatMap((a) => a.files),
       state: group.map((a) => a.state).sort((a, b) => STATE_ORDER.indexOf(a) - STATE_ORDER.indexOf(b))[0],
-      reply: undefined, answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
+      reply: undefined, notes: group.flatMap((a) => a.notes), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
   });
 }
+// docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md
+// Answers submitted from this time on wait for the orchestrator's reply under them; earlier ones end at its next write on
+// the card, as they did.
+export const ANSWERS_WAIT_FOR_REPLY_FROM = '2026-12-04T20:00:00.000Z';
+// Whether thread message m is a submission of the owner's answers that only a reply under it answers.
+const owesReply = (m) => m.kind === 'owner-answer' && String(m.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM;
 // The states of the events a message stands for: each answer of a folded submit, else the message itself.
 export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).map((a) => [a.eventId, a.state]);
 
@@ -1804,11 +1821,11 @@ export function buildBoard(snapshot) {
   }
   for (const it of items) {
     if (it.kind !== 'work') continue;
-    const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).sort().pop();
+    const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).filter((t) => String(t) < ANSWERS_WAIT_FOR_REPLY_FROM).sort().pop();
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -2593,6 +2610,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', since: answeredAt, next: "Act on the owner's answer" },
+    ...facts.answers.map((s) => ({ kind: 'answer', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
     facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: `Investigate ${it.key}: write its notes (item notes), then reply` },
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.

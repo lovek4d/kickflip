@@ -47,6 +47,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       ask answers the task it became, as reply <file>/<id> does, and resolves that task's answered questions, noting
       "Acted on: replied". A reply to overnight-triage ends that triage
     [--title <t>]   retitles the New or discussing task the ask became
+    [--note "<question id>: <answer>"]…   a reply to the owner's answers goes under their submission, ending its
+      answer wait; each --note quotes that question's note above its answer, after the reply's text
   reply <eventId> --no-reply   marks a Slack message on a task that needs no words (a thanks) on its card, ending its
       slack wait as a reply would and posting nothing. Every other Slack message waits on its reply, which posts to
       its Slack thread
@@ -794,8 +796,8 @@ const renderCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefin
 // file is checked before the message posts.
 // A reply names its task, so its questions default to that task's topic and may sit on no other.
 // A reply to an event, queued to its Slack thread when the event came from Slack (docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md).
-async function replyToEvent(site, id, md, title) {
-  const { slack, ...written } = await store.writeReply(site, id, md, title);
+async function replyToEvent(site, id, md, title, notes) {
+  const { slack, ...written } = await store.writeReply(site, id, md, title, notes);
   if (slack) await slackStore.queueSlackReply(site, slack.key, slack.name, slack.thread);
   return written;
 }
@@ -928,20 +930,27 @@ const COMMANDS = {
     if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
     return store.skipPRComment(site, key, id, f.why);
   }],
-  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply'], async (site, [id], f) => {
+  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note'], async (site, [id], f) => {
     if (f['no-reply']) {
-      if (id.includes('/') || [f.text, f.file, f.title, f.questions].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+      if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
       return store.markNoReply(site, id);
     }
     if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('reply takes --text or --file');
     if ((f.implement || f.close) && !id.includes('/')) throw new UsageError('reply --implement and --close mark a task: name it <file>/<id>');
+    if (f.note && id.includes('/')) throw new UsageError('reply --note answers a note in the owner\'s answers: name their event, as the answer wait does');
+    const notes = (f.note || []).map((n) => {
+      const [, question, answer] = /^\s*([^:\s]+)\s*:\s*(\S[\s\S]*)$/.exec(n) || [];
+      if (!question) throw new UsageError(`--note takes "<question id>: <answer>", not "${n}"`);
+      return { question, answer };
+    });
+    await store.refuseQuestionIds(site, notes.map((n) => n.answer));
     if (f.implement && f.close) throw new UsageError('reply takes --implement or --close, not both');
     const md = f.text ?? readInput(f.file);
     if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
     store.refuseUnflaggedTap(md, f);
     await store.refuseUnborn(site, md);
     await store.refuseUnreadEdit(site, id);
-    return withQuestions(site, f, () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined }) : replyToEvent(site, id, md, f.title)), id.includes('/') ? id : undefined);
+    return withQuestions(site, f, () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined }) : replyToEvent(site, id, md, f.title, notes)), id.includes('/') ? id : undefined);
   }],
   thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script'], async (site, [key], f) => {
     if ((f.who ?? 'claude') === 'claude' && f.via === undefined) {
