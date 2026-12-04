@@ -202,18 +202,20 @@ test('item set --next requires unfinished card ids and refs to be deps, and allo
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md
 const notesOf = (id) => at('waves', 'w', read(at('waves', 'w', 'wave.json')).items.find((it) => it.id === id).plan);
 const readOnly = (file) => (fs.statSync(file).mode & 0o222) === 0;
+// The notes item add writes for a task it relates to w/A1.
+const filedAfterOne = (title, triage) => `# ${title}\n\n## Original task\nFrom w/A1: feat: one\n\n## Orchestrator triage\n${triage}\n\n## Working notes\n`;
 
 test("item add makes the card's own read-only <id>-notes.md, from --notes-from or --notes, and --notes-file and --plan are gone", async () => {
   write(path.join(home, 'draft.md'), '# Two\n\nWhy it matters.\n');
   assert.equal((await board('item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes-from', path.join(home, 'draft.md'))).code, 0);
   const two = read(at('waves', 'w', 'wave.json')).items.at(-1);
   assert.deepEqual([two.plan, two.notes], ['b2-notes.md', undefined]);
-  assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), '# Two\n\nWhy it matters.\n');
+  assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), filedAfterOne('feat: two', 'Why it matters.'));
   assert.ok(readOnly(notesOf('B2')));
   assert.throws(() => fs.appendFileSync(notesOf('B2'), 'more'), { code: 'EACCES' });
   assert.throws(() => fs.writeFileSync(notesOf('B2'), 'over'), { code: 'EACCES' });
   assert.equal((await board('item', 'add', 'w/C3', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: three', '--notes', 'Short note')).code, 0);
-  assert.equal(fs.readFileSync(notesOf('C3'), 'utf8'), '# feat: three\n\nShort note\n');
+  assert.equal(fs.readFileSync(notesOf('C3'), 'utf8'), filedAfterOne('feat: three', 'Short note'));
   // docs/adr/2026-11-16-0200-item-add-refuses-a-task-with-no-notes.md
   const bare = run('board.mjs', ['--site', 'orch', 'item', 'add', 'w/D4', '--phase', 'grilling', '--relate', 'w/A1', '--title', 'feat: four']);
   assert.equal(bare.code, 1);
@@ -277,7 +279,7 @@ test('item notes --file - and item add --notes-from - read the draft from stdin'
   assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Piped\nFrom stdin.\n');
   const added = run('board.mjs', ['item', 'add', 'w/B2', '--phase', 'grilling', '--site', 'orch', '--relate', 'w/A1', '--title', 'feat: two', '--notes-from', '-'], '# Two\n\nPiped seed.\n');
   assert.equal(added.code, 0, added.err);
-  assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), '# Two\n\nPiped seed.\n');
+  assert.equal(fs.readFileSync(notesOf('B2'), 'utf8'), filedAfterOne('feat: two', 'Piped seed.'));
   assert.match(run('board.mjs', ['item', 'notes', 'w/A1', '--site', 'orch', '--heading', 'H', '--file', '-'], '\n \n').err, /- is empty/);
 });
 
@@ -303,9 +305,11 @@ test("a draft that is any card's notes file, live, done or archived, is refused 
   assert.match(own.err, /w\/B2 can't fold its own notes into itself/);
   const folded = await board('item', 'notes', 'w/A1', '--site', 'orch', '--from', 'w/B2');
   assert.equal(folded.code, 0, folded.err);
-  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), '# feat: one\n\n## Folded from B2 "feat: two"\n# feat: two\n\nWhy two.\n');
+  // B2's lead sections fold in below the section's heading, so A1's notes don't read as led by them.
+  const nestedTwo = filedAfterOne('feat: two', 'Why two.').replace(/^#+ /gm, '##$&');
+  assert.equal(fs.readFileSync(notesOf('A1'), 'utf8'), `# feat: one\n\n## Folded from B2 "feat: two"\n${nestedTwo}`);
   assert.equal((await board('item', 'notes', 'w/A1', '--site', 'orch', '--from', 'w/B2', '--heading', 'Merged in')).code, 0);
-  assert.match(fs.readFileSync(notesOf('A1'), 'utf8'), /\n## Merged in\n# feat: two\n\nWhy two\.\n$/);
+  assert.ok(fs.readFileSync(notesOf('A1'), 'utf8').endsWith(`\n## Merged in\n${nestedTwo}`));
   // Two cards that still name one file (from before the board named them) can't fold into each other.
   const items = read(at('waves', 'w', 'wave.json'));
   items.items[1].plan = 'b2-notes.md';

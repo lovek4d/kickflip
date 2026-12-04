@@ -112,7 +112,7 @@ export function fakeLinear(world) {
       if (!issue) return [200, { errors: [{ message: 'Entity not found: Issue', extensions: { type: 'not found' } }] }];
       const team = teamOf((t) => t.key === issue.team);
       const { id, name, type } = stateOf(team, issue.state);
-      return ok({ issue: { identifier: variables.id, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee } : null, state: { id, name, type } } });
+      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee } : null, state: { id, name, type } } });
     }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);

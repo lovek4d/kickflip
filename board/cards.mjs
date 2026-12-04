@@ -10,13 +10,13 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced } from './domain.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { resolveTicket, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from './tickets.mjs';
+import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from './tickets.mjs';
 import { citeFault, renderCites } from './cites.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -33,7 +33,7 @@ import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { pageServed, publishStaged, cardOfTopic, noteStamp, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
+import { pageServed, publishStaged, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // A route a board was renamed from is its current one's folder.
@@ -1846,6 +1846,13 @@ export async function askWordsOf(site, eventId) {
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   return edit ? edit.data.text : events.find((e) => e.id === eventId && e.kind === 'ask')?.data?.text || '';
 }
+// Who asked ask eventId and when, with its words, as its task's Original task holds them; undefined with no such ask.
+export async function originalAsk(site, eventId) {
+  const e = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((x) => x.id === eventId && x.kind === 'ask');
+  if (!e) return undefined;
+  const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slackSourced(e) ? `Asked on Slack${e.data.routed.by ? ` by ${e.data.routed.by}` : ''}` : 'Asked by the owner';
+  return { asked: `${asker}, ${noteStamp(new Date(e.ts))}`, words: await askWordsOf(site, eventId) };
+}
 // The issue numbers of the board's repo that words name, as #N, GH-N or the issue's URL; quoted words name none. A PR
 // is never an issue: a /pull/<n> URL isn't one, nor is a #N or GH-N the hub's GitHub state knows as a PR of the repo.
 async function issuesNamed(words, repo) {
@@ -2289,6 +2296,31 @@ export async function blockLines(site, added, blocked, deps, options) {
   }
 }
 
+// docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md
+// The Original task of a task filed from task key: "From" or, for a split, "Split from" it, over the words that task came
+// with: its ask's, its imported ticket's, or the quote its own Original task carries from the task it came from.
+async function sourcedOriginal(site, key, split) {
+  const { source, item } = await loadItem(site, key);
+  const ask = item.from_ask && await originalAsk(site, item.from_ask);
+  const under = ask ? quoted(askedOriginal(ask)) : item.plan && await carriedQuote(await planPath(source.dir, item.plan, { missingOk: true }));
+  return `${split ? 'Split from' : 'From'} ${key}: ${item.title}${under ? `\n\n${under}` : ''}`;
+}
+// An Original task with words under its head: an imported ticket's, quoted whole by a task filed from it, or a sourced
+// task's, whose quote passes on as it is.
+const CARRIED = /^## Original task\n((Ticket |From |Split from ).*\n\n((?:>.*\n)+))/m;
+async function carriedQuote(file) {
+  const found = existsSync(file) && CARRIED.exec(await fs.readFile(file, 'utf8'));
+  if (!found) return undefined;
+  const [, whole, head, quote] = found;
+  return head === 'Ticket ' ? quoted(whole) : quote.trimEnd();
+}
+// The Original task of an imported ticket's task: the ticket with its link, over its title and body quoted as the source
+// gives them.
+async function ticketOriginal(site, itemFile, ticket, options) {
+  const words = await ticketWords(await boardSource(site), ticket, { repo: boardRepoOf(site, itemFile) }, options).catch((e) => fail(e.message));
+  return askedOriginal({ asked: `Ticket ${ticket}, ${words.url}`, words: [words.title, words.body].filter(Boolean).join('\n\n') });
+}
+
 // → {file, key}. A new card starts in Todo, placed as it is made, as a task with no ticket unless ticket links one or
 // newTicket makes one (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md). key is <file>/<id>, or
 // <file> alone, which names the card from its ticket, or T-<n> for a task. parent is the card it was spun out of
@@ -2296,7 +2328,8 @@ export async function blockLines(site, added, blocked, deps, options) {
 // docs/adr/2026-11-05-0130-the-orchestrator-links-a-new-card-when-it-files-it.md: phase files the card at once, with
 // relate its Related to. docs/adr/2026-11-06-1700-a-boards-lessons-live-in-the-product.md: with intake and a site, phase
 // is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
-// orchestrator's item add on a board, which names where the task came from and links the tasks it names.
+// orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
+// task's notes in the lead sections.
 async function createItem(site, key, { title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
@@ -2311,10 +2344,11 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
   if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
   if (intake && site && parent !== undefined && !stagedSplit) fail(`a task filed from another comes in as an ask: item add ${slug} --ask "<the request>" --parent ${parent}${split ? ' --split' : ''}, which triage titles, notes and sorts`);
-  // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: a task of your own names
-  // the tasks it touches; the owner's (an ask's filing, an imported ticket) need not.
+  // docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md: a task of your own names the
+  // task it came from; an ask's filing and an imported ticket, which are someone's own words, need not.
   const imported = ticket !== undefined || (id !== undefined && Boolean(ticketNamed(await boardSource(site), id)));
-  if (filed && fromAsk === undefined && !imported && !stagedSplit && relate === undefined) fail(`${UNSOURCED}: pass --relate <the tasks it touches>, or file one from another task with item add ${slug} --ask "<the request>" --parent <that task>`);
+  const sourced = parent !== undefined || String(relate ?? '').split(',').some((r) => r.trim());
+  if (filed && fromAsk === undefined && !imported && !sourced) fail(`${UNSOURCED}: pass --parent <the task it came from> or --relate <the tasks it touches>. On a board --parent goes with --split --phase staging for a staged split, else with item add ${slug} --ask "<the request>"`);
   // docs/adr/2026-11-10-1100-item-add-files-an-ask-in-one-command.md: every refusal below comes before assignTicket, so it writes nothing.
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
@@ -2342,7 +2376,6 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   const body = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)
     : notes === undefined ? '' : text(notes, '--notes');
   if (notesFrom !== undefined && !body.trim()) fail(`--notes-from ${notesFrom} is empty`);
-  const seed = notesFrom !== undefined ? body : `# ${item.title}\n${body && `\n${body}\n`}`;
   setBuildChoice(item, { size, model });
   if (deps !== undefined) setBlockers(item, await blockerList(site, slug, deps));
   // before: each task listed gains the new one as a dep in the same write; checked before anything is written.
@@ -2371,6 +2404,13 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
     if (itemFile.items.some((it) => it.id === item.id)) fail(`item file "${slug}" already has an item "${item.id}"; link ${item.ticket} with item add ${slug}/<id> --ticket ${item.ticket}`);
   } else if (id === undefined) item.id = await nextTaskId(site);
   item.plan = freeNotesName(source.dir, item.id);
+  let seed = notesFrom !== undefined ? body : `# ${item.title}\n${body && `\n${body}\n`}`;
+  if (filed) {
+    const original = ask ? askedOriginal(await originalAsk(site, ask))
+      : imported ? await ticketOriginal(site, itemFile, item.ticket, options)
+        : await sourcedOriginal(site, item.parent || item.related[0], split);
+    seed = filedNotes(item.title, original, body);
+  }
   await writeNotesFile(path.join(source.dir, item.plan), seed);
   const added = `${slug}/${item.id}`;
   itemFile.items.push(item);

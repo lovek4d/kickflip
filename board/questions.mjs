@@ -642,7 +642,8 @@ const withSection = (notes, heading, body, level = 2) => `${notes.replace(/\n*$/
 function written(notes, key, section, heading, body) {
   if (!LED.test(notes)) {
     if (section === 'triage') fail(`${key}'s notes have no Orchestrator triage (item triage writes it on tasks triaged since the lead sections); add a section with --heading`);
-    return withSection(notes, notesHeading(heading), body);
+    // Another task's lead sections, folded in, sit below this section's heading, so these notes don't read as led.
+    return withSection(notes, notesHeading(heading), LED.test(body) ? nested(trimmed(body), 2) : body);
   }
   if (section === 'working') return withSection(notes, notesHeading(heading), nested(trimmed(body), 3), 3);
   const at = notes.search(LED);
@@ -673,20 +674,30 @@ export async function appendNotes(site, key, heading, body, { section = 'working
   });
 }
 
-// item triage's notes for the card it sorts: Original task, asked (who asked, and when) over the ask's words quoted
-// verbatim, Orchestrator triage holding summary, then Working notes, under which any notes the card was filed with stay
+// body as a markdown quote, each line behind "> ".
+export const quoted = (body) => trimmed(body).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
+// The Original task of a task an ask became: asked (who asked, and when) over the ask's words quoted verbatim.
+export const askedOriginal = ({ asked, words }) => `${asked}:\n\n${quoted(words)}`;
+// A task's notes in the lead sections: its title, Original task, Orchestrator triage, then Working notes.
+const ledNotes = (title, original, triage, working) => `# ${title}\n\n## Original task\n${original}\n\n## Orchestrator triage\n${triage ? `${triage}\n` : ''}\n## Working notes\n${working ? `${working}\n` : ''}`;
+// docs/adr/2026-12-04-2300-item-add-writes-the-lead-sections-and-names-the-source-task.md
+// item add's notes for the task it makes: body, the notes file or text it was filed with, under Orchestrator triage, its
+// opening title line dropped for the task's own and its headings one level down.
+export const filedNotes = (title, original, body) => ledNotes(title, original, nested(trimmed(trimmed(body).replace(/^# .*\n?/, '')), 1));
+
+// item triage's notes for the card it sorts: Original task holding original, Orchestrator triage holding summary, then
+// Working notes, under which any notes the card was filed with stay
 // (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Written as the card is triaged, they are not its
 // investigation, so its investigate wait stays.
-export async function leadNotes(site, key, { asked, words, summary }) {
+export async function leadNotes(site, key, { original, summary }) {
   const { source, item: { id } } = await loadItem(site, key);
   return notesLock(source.dir, id, async () => {
     const { source, itemFile, item } = await loadItem(site, key);
     item.plan ??= freeNotesName(source.dir, item.id);
     await writeJSON(source.file, itemFile);
-    const quoted = trimmed(words).split('\n').map((l) => (l.trim() ? `> ${l}` : '>')).join('\n');
     const file = path.join(source.dir, item.plan);
     const had = existsSync(file) ? trimmed((await fs.readFile(file, 'utf8')).replace(/^# .*\n?/, '')) : '';
-    await writeNotesFile(file, `# ${item.title}\n\n## Original task\n${asked}:\n\n${quoted}\n\n## Orchestrator triage\n${nested(trimmed(summary), 2)}\n\n## Working notes\n${had ? `${nested(had, 1)}\n` : ''}`);
+    await writeNotesFile(file, ledNotes(item.title, original, nested(trimmed(summary), 2), nested(had, 1)));
     return item.plan;
   });
 }

@@ -102,7 +102,7 @@ if (args[0] === 'issue' && args.includes('--repo')) {
   if (args[1] === 'create') {
     const n = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.startsWith('["issue","create"')).length;
     console.log('https://github.com/' + repo + '/issues/' + n);
-  } else if (args[1] === 'view') console.log(JSON.stringify(args[6] === 'number,url' ? { number: Number(args[2]), url: 'https://github.com/' + repo + '/issues/' + args[2] } : { state: 'OPEN', assignees: [] }));
+  } else if (args[1] === 'view') console.log(JSON.stringify(args[6] === 'state,assignees' ? { state: 'OPEN', assignees: [] } : { number: Number(args[2]), url: 'https://github.com/' + repo + '/issues/' + args[2], title: 'Issue ' + args[2], body: '' }));
   else if (args[1] !== 'close' && args[1] !== 'edit' && args[1] !== 'comment') fail();
   process.exit(0);
 }

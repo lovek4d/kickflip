@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, BRIEF_KINDS, LANES, askedBy, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, BRIEF_KINDS, LANES, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, eventId as newEventId, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -16,8 +16,8 @@ import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, noteStamp } from './questions.mjs';
-import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites } from './cards.mjs';
+import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal } from './questions.mjs';
+import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -459,14 +459,10 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   }
   const sorted = await setItem(site, key, { title, phase: implement ? 'staging' : phase === 'visual' ? 'discussing' : phase, relate, parent, split, deps, ticket, replyOn, triaged: true }, options);
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-  const asked = item.from_ask && (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === item.from_ask && e.kind === 'ask');
-  await leadNotes(site, key, asked
-    ? { asked: `${originalAsker(asked)}, ${noteStamp(new Date(asked.ts))}`, words: await askWordsOf(site, item.from_ask), summary }
-    : { asked: 'Added by an agent, with no ask; its title', words: item.title, summary });
+  const asked = item.from_ask && await originalAsk(site, item.from_ask);
+  await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary });
   return sorted;
 }
-// Who an ask came from, as its task's Original task names it.
-const originalAsker = (e) => (e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slackSourced(e) ? `Asked on Slack${e.data.routed.by ? ` by ${e.data.routed.by}` : ''}` : 'Asked by the owner');
 const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;
 export const IMPLEMENT_NOT_FILED = (ask) => `ask "${ask}" came with the owner's Implement, which stages its task: item triage stages its New card, never a --from-ask filing`;
 

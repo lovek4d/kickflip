@@ -36,7 +36,7 @@ const run = async (cmd, argv) => {
   const repo = argv[argv.indexOf('--repo') + 1];
   if (argv[1] === 'create') { created.push({ title: argv[argv.indexOf('--title') + 1], body: argv[argv.indexOf('--body') + 1] }); return { status: 0, stdout: `https://github.com/${repo}/issues/${++issues}\n` }; }
   if (argv[1] === 'view' && argv[2] === '404') return { status: 1, stderr: 'GraphQL: Could not resolve to an issue' };
-  if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: Number(argv[2]), url: `https://github.com/${repo}/issues/${argv[2]}` }) };
+  if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: Number(argv[2]), url: `https://github.com/${repo}/issues/${argv[2]}`, title: `Issue ${argv[2]}`, body: '' }) };
   return { status: 1, stderr: `no fake for gh ${argv.join(' ')}` };
 };
 const cli = (route, ...args) => main(withNotes(['--site', route, ...args]), { run, linearFetch: linear.fetch });

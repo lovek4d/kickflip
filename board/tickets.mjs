@@ -90,6 +90,7 @@ async function issueRunner(source, run) {
 // (unreached says why, to a link and to a move):
 // - link(id) → the stored id of an existing ticket; create({title, body}) → the stored id of a new one, assigned to
 //   the owner;
+// - words(id) → {title, body, url} of the ticket;
 // - read(id) → {open, assignee: 'mine', 'none' or 'other'}, plus what move needs;
 // - assign(id) to the owner;
 // - comment(id, body) posts a comment;
@@ -126,6 +127,7 @@ const PROVIDERS = {
           return inRepo(issue.url, n);
         },
         create: async ({ title, body }) => inRepo((await call(['issue', 'create', '--repo', repo, '--title', title, '--body', signed(body), '--assignee', '@me'])).trim()),
+        words: async (id) => JSON.parse(await call(['issue', 'view', id.slice(1), '--repo', repo, '--json', 'title,body,url'])),
         async read(id) {
           const issue = JSON.parse(await call(['issue', 'view', id.slice(1), '--repo', repo, '--json', 'state,assignees']));
           const open = issue.state === 'OPEN';
@@ -165,6 +167,7 @@ const PROVIDERS = {
           return issue.identifier;
         },
         create: async ({ title, body }) => (await refused(() => linear.createIssue({ team: source.team, project: source.project, title, description: body, assignee: me }))).identifier,
+        words: (id) => linear.issueWords(id),
         async read(id) {
           const issue = await linear.issue(id);
           if (!issue) throw new Error('Linear has no such issue');
@@ -193,6 +196,14 @@ export async function resolveTicket(source, { ticket, title, body = '', repo }, 
   const calls = (await provider.open(source, { repo, run, linearFetch })) || refuse(provider.unreached.link);
   if (ticket === undefined) return { ticket: await calls.create({ title, body }), created: true };
   return { ticket: await calls.link(ticket), created: false };
+}
+
+// → {title, body, url} of a ticket already linked, its body's line ends as \n.
+export async function ticketWords(source, ticket, { repo }, { run, linearFetch } = {}) {
+  const provider = PROVIDERS[source.source];
+  const calls = (await provider.open(source, { repo, run, linearFetch })) || refuse(provider.unreached.link);
+  const { title, body, url } = await calls.words(ticket);
+  return { title, body: body.replace(/\r\n/g, '\n'), url };
 }
 
 // The id of a card named from its ticket: the ticket, or GH-<n> for issue #n, since a card id names files and branches.

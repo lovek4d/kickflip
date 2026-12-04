@@ -48,7 +48,7 @@ test('a task the orchestrator files names where it came from: --ask and --title 
   assert.match(r.err, /a task you file names where it came from: pass --parent <the task it came from> or --relate <the tasks it touches>/);
   const direct = await own('--notes', 'Notes.');
   assert.notEqual(direct.code, 0);
-  assert.match(direct.err, /a task you file names where it came from: pass --relate <the tasks it touches>/);
+  assert.match(direct.err, /a task you file names where it came from: pass --parent <the task it came from> or --relate <the tasks it touches>/);
   assert.deepEqual([asks().length, items().length], [0, before]);
   // --blocked-by and --blocks order it; they don't say where it came from.
   assert.match((await ask('Cache it', '--blocked-by', 'A1')).err, /names where it came from/);

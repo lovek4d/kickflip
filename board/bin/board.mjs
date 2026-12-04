@@ -269,10 +269,13 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       a new task, unstarted; never hand-edit the item file to add one. Refuses an id the file has. A task with no
       ticket unless --ticket links one or --new-ticket makes one from the title and notes
     (--notes <t> | --notes-from <draft.md>)   required on a board, except with --from-ask; the board makes the task's
-      own notes, <id>-notes.md beside its item file, read-only: the draft verbatim, or "# <title>" then the --notes
-      text. Refuses a draft that is any task's notes file, live, done or archived, naming that task
+      own notes, <id>-notes.md beside its item file, read-only: "# <title>", Original task (the --from-ask words, an
+      imported ticket's link, title and body, else From or Split from the --parent or first --relate task, over the
+      words it came with), Orchestrator triage
+      holding the draft or --notes text, its title line dropped and headings one level down, and an empty Working
+      notes. Refuses a draft that is any task's notes file, live, done or archived, naming that task
     [--relate <id>,<file>/<id>]   the tasks it touches, shown as Related to on both. On a board a task of your own
-      needs it, bar --from-ask and an imported ticket, which are the owner's. Its title and notes must link each task
+      needs it or --parent, bar --from-ask and an imported ticket, which are someone's own words. Its title and notes must link each task
       they name (T-<n>, GH-<n>, #<ticket>, <file>/<id>; not inside "quotes"), by any link
     [--blocked-by <id>,<file>/<id>]   the tasks it waits on: its Blocked by, which may name <route>:<file>/<id>, #<n>
       or owner/repo#<n> as item set's

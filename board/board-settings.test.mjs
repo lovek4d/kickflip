@@ -20,7 +20,7 @@ test('tickets link or are made in the board source through the CLI and an inject
   const cli = (...args) => main(withNotes(['--site', 'audit', ...args]), { run: async (cmd, argv) => {
     calls.push([cmd, argv]);
     const repo = argv[argv.indexOf('--repo') + 1];
-    if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: 41, url: `https://github.com/${repo}/issues/41` }) };
+    if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: 41, url: `https://github.com/${repo}/issues/41`, title: 'Issue 41', body: '' }) };
     return { status: 0, stdout: `https://github.com/${repo}/issues/42\n` };
   } });
   assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--ticket', 'INT-19'), 1);
@@ -44,6 +44,8 @@ test('tickets link or are made in the board source through the CLI and an inject
   assert.equal(await cli('item', 'add', 'audit/github-follow', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: another follow', '--new-ticket'), 0);
   assert.deepEqual(calls, [
     ['gh', ['issue', 'view', '41', '--repo', 'o/r', '--json', 'number,url']],
+    // item add of an imported ticket reads its words for the notes; item set only links it.
+    ['gh', ['issue', 'view', '41', '--repo', 'o/r', '--json', 'title,body,url']],
     ['gh', ['issue', 'view', '41', '--repo', 'o/r', '--json', 'number,url']],
     // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md: the notes' T-1,
     // which never left the board, reads as an earlier task in the ticket's body.
@@ -248,9 +250,9 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   const report = await cli('pr', 'audit/C3');
   assert.equal(report.code, 0, report.err);
   const issues = tokens(dir).filter((c) => c.args[0] === 'issue').map(({ args, token }) => [args[1], args[args.indexOf('--repo') + 1], token]);
-  // C3's link views #9; B2's close reads #1 first, as every move does, then closes it.
+  // C3's link views #9, and its notes read #9's words; B2's close reads #1 first, as every move does, then closes it.
   assert.deepEqual(issues, [
-    ['create', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['close', 'someone/fork', 'token-lovek4d'],
+    ['create', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['view', 'someone/fork', 'token-lovek4d'], ['close', 'someone/fork', 'token-lovek4d'],
   ]);
   const prs = tokens(dir).filter((c) => c.args[0] === 'pr');
   assert.deepEqual(prs.map((c) => c.args[4]), ['someone/fork']);

@@ -107,6 +107,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
         return d.issue ? { identifier: d.issue.identifier, team: d.issue.team.key, assignee: d.issue.assignee?.id ?? null, state: d.issue.state } : null;
       } catch (e) { if (e.notFound) return null; throw e; }
     },
+    // What identifier's writer wrote, with its link. → {title, body, url}
+    async issueWords(identifier) {
+      const { issue } = await call('query($id: String!) { issue(id: $id) { title description url } }', { id: identifier });
+      return { title: issue.title, body: issue.description ?? '', url: issue.url };
+    },
     // Whether Linear has closed identifier (completed or canceled) or no longer has it.
     async issueClosed(identifier) {
       const issue = await this.issue(identifier);
