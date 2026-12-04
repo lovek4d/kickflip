@@ -1543,9 +1543,10 @@ const COMMANDS = {
     if (!next) return {};
     if (next.held) return { said: `${await store.cardName(site, key)} didn't land: ${next.held}` };
     if (next.waits.length) return { lines: [`${await store.cardName(site, key)} finishes once the owner answers ${next.waits.join(', ')}`] };
-    try { return await finishCard(site, key, { text: f.note ?? 'Judgment calls verified.', title: f.title }); } catch (e) {
+    // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a refusal resumes the build's own builder with it.
+    try { return await finishCard(site, key, { text: f.note ?? 'Judgment calls verified.', title: f.title, resume: true }); } catch (e) {
       if (!(e instanceof store.BoardError)) throw e;
-      throw Object.assign(new store.BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}`), { exitCode: e.exitCode });
+      throw Object.assign(new store.BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}${e.resumes ? '\nThe board resumes its builder with that; builder resume adds your words to it.' : ''}`), { exitCode: e.exitCode });
     }
   }],
   land: [['file/id'], ['repo', 'dir', 'text', 'owner-step', 'check'], async (site, [key], f) => {

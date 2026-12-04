@@ -139,7 +139,8 @@ export const SUMMARY_HINT = 'what you built, in a few plain sentences: what chan
 // held the words for what holds the server's launches of its kind now (shared/usage-gate.mjs launchHeldWords) or null,
 // and limited whether the entry's run ended on the usage limit, which spends no relaunch. skip is what runs.mjs
 // landable skips the card for, as landSkipOf gives it with what blocks the card, or null: {step: 'worktree-gone'},
-// {step: 'blocked', blocked: blockWordsOf's words} or {step: 'asking'} (a question on it is open).
+// {step: 'blocked', blocked: blockWordsOf's words}, {step: 'resuming'} (its build waits on the board to resume its
+// builder, after a failed land or the orchestrator's builder resume) or {step: 'asking'} (a question on it is open).
 // running: the lander launched for this verification lives. fault: a relaunched lander exited without landing too, or
 // the server already said so (handedBack). A skip: no lander launches while it stands. held: the launch waits for the
 // hold to clear. launch: the first launch for a verification resumes the card's builder, a relaunch takes a fresh
@@ -162,6 +163,7 @@ export const LAND_WORDS = {
   launch: { card: () => 'Lander starting', next: () => 'The board launches a lander within a minute to land the verified build' },
   held: { card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
   blocked: { card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board launches a lander once nothing blocks it` },
+  resuming: { card: () => 'Builder resuming to fix its land', next: () => 'The board resumes its builder with what its land hit, or with your builder resume; its builder done lands it' },
   asking: { card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
   'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${STALL_NEXT}` },
   fault: { card: () => 'Lander exited twice without landing', next: ({ key }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --ask "<the fix>" --parent ${key} --blocks ${key} (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${STALL_NEXT}` },

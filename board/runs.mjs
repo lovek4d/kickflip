@@ -706,15 +706,16 @@ async function resumeBuild(site, key, io, pass) {
 }
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
-// A handed-back build the orchestrator's builder resume marked rerun opens again (takeRerun) and its
-// builder's own session resumes with the news since its hand-back (resumeFor).
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+// A handed-back build marked rerun, by the orchestrator's builder resume or a failed land (landFailed), opens again
+// (takeRerun) and its builder's own session resumes with the news since its hand-back (resumeFor).
 async function rerunBuild(site, key, io, pass) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return;
   const { record } = build;
-  const entry = { call: 'rerun', key, reason: "The orchestrator's builder resume on its handed-back build.", inputs: { news: newsLines(key, record.news ?? []) } };
+  const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, record.news ?? []) } };
   await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), record, kind: 'claude',
-    brief: (facts, { news }) => rerunBrief({ ...facts, news }), why: ({ news }) => news.join(' ') });
+    brief: (facts, { news }) => rerunBrief({ ...facts, news, land: record.rerun.from === 'land' }), why: ({ news }) => news.join(' ') });
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
@@ -1361,10 +1362,10 @@ async function builderReply(site, key, { dir, agent = 'main' }) {
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // News is what reached a card In Progress for its builder after the build started: the orchestrator's builder resume,
 // the owner's words as the orchestrator relays them, a notes section added. It waits on the card's main build record, running or handed back,
-// as news [{at, from: orchestrator|owner|notes, text}], until it reaches the builder: a running one at its next command
+// as news [{at, from: orchestrator|owner|notes|land, text}] (land: what a failed land hit, landFailed), until it reaches the builder: a running one at its next command
 // (builderReply), its PostToolUse hook (hooks-plugin board-messages.mjs, through data/builder-news/<session id>.json,
 // which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (takeRerun).
-const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ' };
+const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ' };
 const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
 const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
@@ -1420,8 +1421,9 @@ async function ownerQuote(site, key, id) {
 
 // `builder resume <key> --text <t> [--quote <event id>]`, the orchestrator's: --quote puts the owner's message, word for
 // word, ahead of the text (the text may then be left out); on a running build the text is news for it, with a thread line
-// saying so; on a handed-back build it is news too, and the record is marked rerun {at, text} for the board server to
-// resume the builder's own session with it (takeRerun); so is an open build whose process is gone. → {running}
+// saying so; on a handed-back build it is news too, and the record is marked rerun {at, from, text} for the board server to
+// resume the builder's own session with it (takeRerun); so is an open build whose process is gone. A build already
+// marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with. → {running}
 export async function builderResume(site, key, said, quote) {
   needSite(site);
   const words = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
@@ -1441,12 +1443,35 @@ export async function builderResume(site, key, said, quote) {
   // A block holds the resume of a build that isn't running; its end opens the unblocked wait that asks for it.
   const blocked = blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${name} is blocked ${blocked}; resume its build once nothing blocks it`);
-  if (providerOf(record.kind ?? 'claude') !== 'claude' || !sessionIdOf(record.session)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
-  if (record.rerun) fail(`${name} already waits on the board to resume its builder`);
-  await passNews(site, key, { from: 'orchestrator', text: words });
-  if (record.session?.id) await remove(newsPointer(site, record.session.id));
-  await writeJSON(file, { ...(await readJSON(file, null)), rerun: { at: new Date().toISOString(), text: words } });
+  if (!resumable(record)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
+  await markRerun(site, key, file, { from: 'orchestrator', text: words });
   return { running: false };
+}
+
+// Whether the board can resume the build record's own session: a Claude one the board launched.
+const resumable = (record) => providerOf(record.kind ?? 'claude') === 'claude' && Boolean(sessionIdOf(record.session));
+
+// Adds news {from, text} to the card's build that isn't running, at file, and marks it rerun {at, from, text} for the board
+// server to resume (takeRerun), unless a mark already waits, whose resume the news joins.
+async function markRerun(site, key, file, news) {
+  await passNews(site, key, news);
+  const record = await readJSON(file, null);
+  if (record.session?.id) await remove(newsPointer(site, record.session.id));
+  if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text } });
+}
+
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+// A land of a handed-back, verified build that refused (builder verified's finish: failing tests, a conflict, any other
+// refusal), why its first line: the build's own builder resumes with it (markRerun), joining any words the orchestrator
+// queued, and keeps its verification, so its builder done lands it; landable skips the card meanwhile (resuming), so no
+// lander takes it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
+// (no Claude session it launched) is left to the land pass. → whether its builder resumes
+export async function landFailed(site, key, why) {
+  if (blockWordsOf(await shownCard(site, key))) return false;
+  const build = await newsBuild(site, key);
+  if (!build?.record.handed_back || !resumable(build.record)) return false;
+  await markRerun(site, key, build.file, { from: 'land', text: why });
+  return true;
 }
 
 // The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
@@ -2101,8 +2126,9 @@ async function cardLinks(site, key) {
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
 // The cards whose verified build waits to land: handed back (domain.mjs handedBackAt), every call on their records
 // verified. A lander lands one with no skip; skip says why one gets none (domain.mjs landStep reads it as the card's
-// step): {step: 'worktree-gone'}, else {step: 'asking'} while a question on it is open, else {step: 'running'} while a
-// land of it runs. unpushed is {base, error} when its land stopped with its commit on base and not on origin
+// step): {step: 'worktree-gone'}, else {step: 'resuming'} while its build waits on the board to resume its builder
+// (rerun: the orchestrator's builder resume, a failed land), else {step: 'asking'} while a question on it is open, else
+// {step: 'running'} while a land of it runs. unpushed is {base, error} when its land stopped with its commit on base and not on origin
 // (unpushedOf), or null. What blocks the card, and whether it has finished, are the built card's (domain.mjs landSkipOf, finished): the snapshot reader calls this
 // before any card is built (snapshot.mjs readSnapshot), so its callers apply them.
 // → [{key, verified, kind, model, skip, unpushed}], verified the newest verification's time, and kind and model the newest
@@ -2120,6 +2146,7 @@ export async function landable(site) {
       const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));
       const newest = builds.find((r) => r.worktree?.path);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
+        : records.some((r) => r.rerun) ? { step: 'resuming' }
         : (await cardQuestions(site, key)).asked.some((q) => q.state === 'open') ? { step: 'asking' }
         : runningLand(await cardName(site, key)) ? { step: 'running' } : null;
       const built = newest ?? builds[0];

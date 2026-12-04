@@ -9,7 +9,7 @@ import * as runs from './runs.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
-import { builderResume, handBackCalls, recordCall, threadFile, writeBrief } from './store.mjs';
+import { builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
 // A run's lifecycle through runs.mjs alone, with a fake launcher and no board server.
@@ -305,6 +305,7 @@ test('a builder resume whose last run still lives keeps its mark, news and hand-
   await b.gone(b.pid);
   assert.deepEqual(await b.tick(), { held: false, refused: false });
   assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
+  assert.match(b.launched[1].prompt, /^The orchestrator resumes your handed-back build of task R1 to change it\./);
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
   const { done, handed_back, rerun, news, session } = b.record();
   assert.deepEqual([done, handed_back, rerun, news, session.pid], [undefined, undefined, undefined, undefined, b.launched[1].pid]);
@@ -334,6 +335,59 @@ test('a builder resume whose spawn throws puts its mark, news and hand-back back
   await b.tick();
   assert.match(b.launched[1].prompt, /the orchestrator wrote: Make it a button/);
   assert.deepEqual(b.resumedLines(), ['Resumed: Make it a button']);
+});
+
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+// The same build handed back with a call, its calls verified, its process gone, and its land failed.
+const LAND_FAILED = 'tests failed in board/a.test.mjs';
+async function failedLand(t) {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', {});
+  await handBackCalls(b.site, 't/R1', {});
+  await verifyCalls(b.site, 't/R1', {});
+  await b.gone(b.pid);
+  assert.equal(await runs.landFailed(b.site, 't/R1', LAND_FAILED), true);
+  return b;
+}
+
+test("a failed land resumes its builder with the failure, not a lander, and the build stays verified", async (t) => {
+  const b = await failedLand(t);
+  // The whole snapshot, which reads landable's skips.
+  const card = buildBoard(await readSnapshot(b.site, await outsideData(b.site))).items.find((i) => i.key === 't/R1');
+  assert.deepEqual([card.land.step, card.land.words], ['resuming', 'Builder resuming to fix its land']);
+  await b.tick();
+  assert.deepEqual([b.launched.length, b.launched[1].resume], [2, 'sess-1']);
+  assert.match(b.launched[1].prompt, /^The board resumes your handed-back build of task R1: its land failed\. Carry on in /);
+  assert.match(b.launched[1].prompt, /^New on t\/R1 while you build: its land failed: tests failed in board\/a\.test\.mjs$/m);
+  assert.deepEqual(b.logged.filter((e) => e.call === 'lander'), []);
+  assert.equal(b.logged.find((e) => e.call === 'rerun').result, 'resumed');
+  const { done, handed_back, rerun, news, verified } = b.record();
+  assert.deepEqual([done, handed_back, rerun, news, typeof verified.at], [undefined, undefined, undefined, undefined, 'string']);
+  assert.deepEqual(b.resumedLines(), [`Resumed: Its land failed: ${LAND_FAILED}`]);
+});
+
+test("the orchestrator's builder resume after a failed land joins its words to the builder's resume, in the same tick", async (t) => {
+  const b = await failedLand(t);
+  assert.deepEqual(await builderResume(b.site, 't/R1', 'The flake is the wait in a.test.mjs'), { running: false });
+  await b.tick();
+  assert.equal(b.launched.length, 2, 'one run resumes, and no lander launches');
+  assert.equal(b.launched[1].resume, 'sess-1');
+  assert.match(b.launched[1].prompt, /its land failed: tests failed in board\/a\.test\.mjs/);
+  assert.match(b.launched[1].prompt, /the orchestrator wrote: The flake is the wait in a\.test\.mjs/);
+  assert.deepEqual(b.logged.map((e) => [e.call, e.result]).filter(([call]) => ['lander', 'rerun'].includes(call)), [['rerun', 'resumed']]);
+});
+
+test('a failed land on a blocked card is no try: it marks no resume, and the card lands once nothing blocks it', async (t) => {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', {});
+  await handBackCalls(b.site, 't/R1', {});
+  await verifyCalls(b.site, 't/R1', {});
+  const items = path.join(b.data, 'items.json');
+  const file = readJSON(items);
+  file.items[0].blocked_until = 'CI is green';
+  fs.writeFileSync(items, JSON.stringify(file));
+  assert.equal(await runs.landFailed(b.site, 't/R1', "R1 is blocked until CI is green, so it can't land"), false);
+  assert.equal(b.record().rerun, undefined);
 });
 
 const PAUSE = { cause: 'blocked', words: 'blocked by ENG-1', at: '2026-12-02T10:00:00.000Z', paused: '2026-12-02T10:01:00.000Z' };

@@ -515,10 +515,12 @@ export function runFailure(file) {
 export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again.`;
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
-// The words a handed-back builder's own session is resumed with on the orchestrator's builder resume: the news since its
-// hand-back (runs.mjs takeRerun's lines), the orchestrator's last.
-export const rerunBrief = ({ ref, worktree, news }) => [
-  `The orchestrator resumes your handed-back build of task ${ref} to change it. Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again. Your builder record is open again, so don't run builder start.`,
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+// The words a handed-back builder's own session is resumed with on the orchestrator's builder resume or a failed land:
+// the news since its hand-back (runs.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
+// land: the resume is a failed land's (its rerun mark from: land), else the orchestrator's.
+export const rerunBrief = ({ ref, worktree, news, land = false }) => [
+  `${land ? `The board resumes your handed-back build of task ${ref}: its land failed.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; with no new calls it lands your build. Your builder record is open again, so don't run builder start.`,
   ...news,
 ].join('\n');
 

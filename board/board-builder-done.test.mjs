@@ -350,8 +350,45 @@ test("builder verified leaves a card handed back while one of its questions is o
   const main = git(repo, 'rev-parse', 'main');
   const failed = await onOrch('builder', 'verified', 'w/A1');
   assert.equal(failed.code, 1);
-  assert.equal(failed.err, `judgment calls verified, but A1 didn't finish: rebasing me/orch/a1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again\n`);
+  const conflict = `rebasing me/orch/a1 onto main conflicts in shared/notes.md; resolve it in ${worktree()} and land again`;
+  assert.equal(failed.err, `judgment calls verified, but A1 didn't finish: ${conflict}\n`);
   assert.deepEqual([itemOf().lane, typeof record().handed_back, git(repo, 'rev-parse', 'main'), (await onOrch('builder', 'calls', 'w/A1')).out.includes('\nverified ')], ['progress', 'string', main, true]);
+  assert.equal(record().rerun, undefined, 'a session\'s own build has no session the board can resume');
+
+  // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a build the board launched resumes its builder with
+  // what the land hit, and stays verified.
+  const file = at('waves', 'w', 'agents', 'A1.json');
+  write(file, { ...record(), session: { id: 's9', pid: null, log: 's9.log' }, calls: [...record().calls, { at: new Date().toISOString(), text: 'Kept the old size' }] });
+  const resumes = await onOrch('builder', 'verified', 'w/A1');
+  assert.equal(resumes.code, 1, resumes.out);
+  assert.equal(resumes.err, `judgment calls verified, but A1 didn't finish: ${conflict}\nThe board resumes its builder with that; builder resume adds your words to it.\n`);
+  assert.deepEqual([record().rerun.text, record().news.map((n) => [n.from, n.text]), typeof record().verified.at], [`Its land failed: ${conflict}`, [['land', conflict]], 'string']);
+});
+
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+test("a failed land's resume mark is on disk before its landing marker goes, so no tick sees the build neither landing nor marked", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  commit(worktree(), 'shared/notes.md', 'branch\n', 'feat: work\n\nRefs: A1');
+  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
+  assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.')).code, 0);
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's9', pid: null, log: 's9.log' }, verified: { at: new Date().toISOString() } });
+  const items = read(at('waves', 'w', 'wave.json'));
+  write(at('waves', 'w', 'wave.json'), { ...items, items: items.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress' } : i)) });
+  commit(repo, 'shared/notes.md', 'main\n');
+  const seen = [];
+  const rmSync = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (file, ...rest) => {
+    if (String(file).includes(`${path.sep}landing${path.sep}`)) seen.push(record().rerun?.text ?? null);
+    return rmSync(file, ...rest);
+  });
+  const { finishCard } = await import('./finish.mjs');
+  const refused = await finishCard(site('orch'), 'w/A1', { text: 'Judgment calls verified.', resume: true }).catch((e) => e);
+  assert.match(refused.message, /^rebasing me\/orch\/a1 onto main conflicts in shared\/notes\.md/);
+  assert.equal(refused.resumes, true);
+  assert.equal(seen.length, 1, 'the landing marker went once');
+  assert.match(seen[0], /^Its land failed: rebasing me\/orch\/a1 onto main conflicts/);
 });
 
 test("with Auto-merge off, builder done on a local board verifies the build and holds it for the owner's Merge; merge after the tap rebases onto main as it is, lands it, closes the card and pushes main", async () => {

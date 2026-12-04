@@ -70,7 +70,11 @@ test('builder resume on a handed-back build marks it for the board to resume, it
   assert.deepEqual(rec.news.map((n) => [n.from, n.text]), [['orchestrator', 'Make it a button']]);
   assert.equal(fs.existsSync(pointer()), false, 'no session runs to read it');
   assert.ok(rec.done && rec.handed_back, 'it reads handed back until the board resumes it');
-  assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'Again')).err, /already waits on the board to resume its builder/);
+  // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a second resume joins the one waiting.
+  const again = await onOrch('builder', 'resume', 'w/A1', '--text', 'And blue');
+  assert.equal(again.code, 0, again.err);
+  assert.equal(record().rerun.text, 'Make it a button');
+  assert.deepEqual(record().news.map((n) => n.text), ['Make it a button', 'And blue']);
 });
 
 test('a resumed build that was a lander reads as a build again, so no land pass takes it for a finished landing', async (t) => {
