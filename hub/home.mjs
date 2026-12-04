@@ -91,16 +91,14 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
 
 // A board's context reads red (full) from this percent; the sidebar draws the ctx.full flag.
 export const CTX_FULL_PERCENT = 90;
-// The Hub row reads busy once the host has been busy this long and no usage pause reads first; busy past BUSY_BANNER_MS
-// adds the banner at the sidebar's top.
+// The Hub row reads busy once the host has been busy this long and no usage pause reads first.
 export const BUSY_MS = 60_000;
-export const BUSY_BANNER_MS = 30 * 60_000;
 
-// The usage gate as the sidebar carries it: machine gains busy and banner, from the host's busy-since and the clock here.
+// The usage gate as the sidebar carries it: machine gains busy, from the host's busy-since and the clock here.
 export function sidebarPause(gate, now) {
   const age = gate.machine.state === 'busy' ? now - Date.parse(gate.machine.since) : 0;
   const busy = age >= BUSY_MS && gate.state !== 'paused';
-  return { ...gate, machine: { ...gate.machine, busy, banner: busy && age > BUSY_BANNER_MS } };
+  return { ...gate, machine: { ...gate.machine, busy } };
 }
 
 // A board row under the hub's pause or its own (boardGate, the board's usage gate, else null) reads grey paused,

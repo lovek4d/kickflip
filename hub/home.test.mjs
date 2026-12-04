@@ -113,16 +113,15 @@ test("a board's ctx is full from 90%", () => {
   assert.deepEqual([full(89.9), full(90)], [false, true]);
 });
 
-test('the sidebar pause marks the host busy after a minute with no usage pause, and the banner after 30 minutes', () => {
+test('the sidebar pause marks the host busy after a minute with no usage pause', () => {
   const now = Date.parse('2026-11-15T12:00:00.000Z');
   const gate = (state, since) => ({ state, machine: since ? { state: 'busy', reason: 'load high', since: new Date(now - since).toISOString() } : { state: 'normal' } });
-  const flags = (g) => { const { busy, banner } = sidebarPause(g, now).machine; return [busy, banner]; };
-  assert.deepEqual(flags(gate('normal', 0)), [false, false]);
-  assert.deepEqual(flags(gate('normal', 59_000)), [false, false]);
-  assert.deepEqual(flags(gate('normal', 60_000)), [true, false]);
-  assert.deepEqual(flags(gate('normal', 30 * 60_000)), [true, false]);
-  assert.deepEqual(flags(gate('normal', 30 * 60_000 + 1)), [true, true]);
-  assert.deepEqual(flags(gate('paused', 40 * 60_000)), [false, false]);
+  const busy = (g) => sidebarPause(g, now).machine.busy;
+  assert.equal(busy(gate('normal', 0)), false);
+  assert.equal(busy(gate('normal', 59_000)), false);
+  assert.equal(busy(gate('normal', 60_000)), true);
+  assert.equal(busy(gate('paused', 40 * 60_000)), false);
+  assert.deepEqual(Object.keys(sidebarPause(gate('normal', 40 * 60_000), now).machine), ['state', 'reason', 'since', 'busy']);
 });
 
 test("a board row reads grey paused under the hub's pause or its own, unless a red fault is on it", () => {

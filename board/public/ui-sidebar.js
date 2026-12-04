@@ -335,13 +335,9 @@
     const sites = data?.sites || [];
     const keys = switching ? new Map(switchKeys(data).map((k) => [k.href, k])) : null;
     const paused = Boolean(data?.pause?.paused);
-    // A busy host holds every board's new builds and landers but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it;
-    // busy for a long while (pause.machine.banner) it also shows as a banner at the sidebar's top that opens the load sheet
+    // A busy host holds every board's new builds and landers but shows only on the Hub row and the logo's dot, never on a board, and a pause reads before it
     // (docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md).
     const busy = hubBusy(data);
-    const busyBanner = data?.pause?.machine?.banner
-      ? `<button type="button" class="sb-busy-banner" data-load-sheet aria-haspopup="dialog">${iconText('dot', HUB_COLOURS.wait, `Host busy ${globalThis.BoardUI.liveFor(data.pause.machine.since, now)}${data.pause.machine.reason ? `: ${esc(data.pause.machine.reason)}` : ''}`)}</button>`
-      : '';
     // A board under Pause board carries its own pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
     // The hub sends a held board's row already grey paused, a red fault keeping its word (hub/home.mjs heldSite).
     const siteRow = (s) => row({ href: siteHref(s), icon: s.icon, title: s.title, sub: s.sub ? siteLine(s.sub) : '', ctx: contextWords(s.ctx), on: s.route === here, key: keys?.get(siteHref(s)),
@@ -389,7 +385,7 @@
       leadAttrs: { 'aria-label': 'Hide boards', title: 'Hide boards', 'data-sidebar-close': '' } });
     const boardsLabel = `<div class="sb-label ks-label"><span class="ks-label-text">Boards</span>${hint}</div>`;
     return top
-      + `<div class="sb-scroll">${busyBanner}<section class="sb-utility" aria-label="Hub"><div class="sb-update" role="status">${updateRow(update)}</div><div class="sb-group">`
+      + `<div class="sb-scroll"><section class="sb-utility" aria-label="Hub"><div class="sb-update" role="status">${updateRow(update)}</div><div class="sb-group">`
       + UTILITY.map((f) => row({ ...f, on: f.href.replace(/\/$/, '') === selected, sub: subs[f.href], mark: f.href === '/_hub/' ? moon : '', ...(f.href === '/_hub/' && usage ? { extra: usage, cls: 'sb-hub-usage' } : {}), key: keys?.get(f.href) })).join('')
       + `</div>${turnOn}</section>`
       + (pages.length || courses ? `<section class="sb-pages" aria-label="Pages"><div class="sb-label">Pages</div><div class="sb-group">${pages.map(siteRow).join('')}${courses}</div></section>` : '')

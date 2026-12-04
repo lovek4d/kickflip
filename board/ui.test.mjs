@@ -2930,7 +2930,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   assert.match(down, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
   const staleDown = ui.sidebar({ pause, sites: [{ ...faulty[0], sub: { ...faulty[0].sub, stale: true } }], hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.match(staleDown, /it-grey"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">not listening<\/span><\/span><span class="stale-word">/, 'a stale fault keeps its word, grey');
-  const busyDown = ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, banner: false, since: new Date(NOW - 5 * 60_000).toISOString() } }, sites: [], hub: { tone: 'down', word: '1 site down', detail: 'x' } });
+  const busyDown = ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, since: new Date(NOW - 5 * 60_000).toISOString() } }, sites: [], hub: { tone: 'down', word: '1 site down', detail: 'x' } });
   assert.match(busyDown, /it-red"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">1 site down/);
   assert.doesNotMatch(busyDown, />busy</);
   const degradedPaused = ui.sidebar({ pause, sites: [], hub: { tone: 'wait', word: 'degraded', detail: 'x' } });
@@ -2963,14 +2963,14 @@ test('Pause hub reads paused on the Hub row and every board with Resume on its b
 
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md
 test('a busy host reads busy on the Hub row and the logo dot, not on a board or the header, a pause first, and Health has a Machine row', () => {
-  const machine = { state: 'busy', busy: true, banner: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
+  const machine = { state: 'busy', busy: true, reason: 'memory pressure critical', since: new Date(NOW - 42 * 60_000).toISOString() };
   const working = { status: { shape: 'pulse', colour: 'orange', word: 'working' }, stale: false, chips: [{ lane: 'todo', text: '3 todo' }] };
   const sites = [{ route: 'a', title: 'A', board: true, icon: '', sub: working }, { route: 'p', title: 'P', board: false, icon: '', sub: null }];
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.equal([...busy.matchAll(/it-orange"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">busy/g)].length, 1, 'the Hub row alone');
   assert.match(text(busy), /busy \(42m\)/);
   assert.doesNotMatch(text(busy), /the host is busy/);
-  const fresh = { state: 'busy', busy: false, banner: false, reason: 'load high', since: new Date(NOW - 59_000).toISOString() };
+  const fresh = { state: 'busy', busy: false, reason: 'load high', since: new Date(NOW - 59_000).toISOString() };
   assert.doesNotMatch(ui.sidebar({ pause: { state: 'normal', machine: fresh }, sites, hub: { tone: 'ok', word: 'healthy', detail: '' } }), />busy</, 'busy under a minute reads as not busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine: fresh }, hub: { tone: 'ok' } }), '');
   assert.match(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /it-green"><span class="it-i it-dot" aria-hidden="true"><\/span><span class="it-w">healthy<\/span><\/span><\/button><\/span>/, 'healthy reads alone');
@@ -2978,10 +2978,10 @@ test('a busy host reads busy on the Hub row and the logo dot, not on a board or 
   assert.match(busy, /<span class="it it-orange"><span class="it-i it-pulse" aria-hidden="true"><\/span><span class="it-w">working/, 'its working dot pulses');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'ok' } }), 'busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine }, hub: { tone: 'down' } }), 'down', 'a broken hub reads red before busy');
-  assert.equal(ui.hubDot({ pause: { paused: true, machine: { ...machine, busy: false, banner: false } }, hub: { tone: 'ok' } }), 'paused', 'a pause shows grey, not busy');
+  assert.equal(ui.hubDot({ pause: { paused: true, machine: { ...machine, busy: false } }, hub: { tone: 'ok' } }), 'paused', 'a pause shows grey, not busy');
   assert.equal(ui.hubDot({ pause: { state: 'normal', machine: { state: 'normal' } }, hub: { tone: 'ok' } }), '');
   const heldSites = [{ ...sites[0], sub: { ...working, status: { shape: 'dot', colour: 'grey', word: 'paused' } } }, sites[1]];
-  const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false, banner: false } }, sites: heldSites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
+  const both = ui.sidebar({ pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { ...machine, busy: false } }, sites: heldSites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
   assert.doesNotMatch(both, />busy</, 'a pause reads first');
   assert.equal([...both.matchAll(PAUSED)].length, 2);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal', reason: null } }, sites, hub: { tone: 'ok', word: 'healthy', detail: 'up' } });
@@ -3682,7 +3682,7 @@ test('the logo dot is the highest of red, orange, blue, grey: not listening or o
   assert.equal(ui.hubDot({ ...ok, sites: [{ route: 'b', board: true, listen: 'full' }] }), 'down');
   assert.equal(ui.hubDot({ ...ok, sites: [{ route: 'b', board: true, listen: 'asleep' }] }), '', 'asleep is not a fault');
   assert.equal(ui.hubDot(ok, { offline: true }), 'down', 'a page that cannot reach the host');
-  const busy = { ...ok, pause: { state: 'normal', machine: { state: 'busy', busy: true, banner: false, since: new Date(NOW - 5 * 60_000).toISOString() } } };
+  const busy = { ...ok, pause: { state: 'normal', machine: { state: 'busy', busy: true, since: new Date(NOW - 5 * 60_000).toISOString() } } };
   assert.equal(ui.hubDot({ ...busy, sites: [{ route: 'b', board: true, listen: 'deaf' }] }), 'down', 'red beats orange');
   assert.equal(ui.hubDot(busy, { update: 'ready' }), 'busy', 'orange beats blue');
   assert.equal(ui.hubDot(ok, { update: 'ready' }), 'update');
@@ -3710,25 +3710,10 @@ test("only written messages count toward a thread's newest 3: command lines and 
   assert.equal(ui.isMessage({ ts: at(6), who: 'love', kind: 'visual-request', text: 'Show it' }), true);
 });
 
-// docs/adr/2026-11-06-1305-a-busy-host-shows-only-on-the-hub-row-and-the-logo-dot.md
-test('a host busy for more than 30 minutes adds a banner at the sidebar top that opens the load sheet, gone when the host eases', () => {
-  // The hub sends busy (a minute, no usage pause) and banner (past 30 minutes); the sidebar draws them.
-  const busyFor = (minutes, extra = {}) => ui.sidebar({ pause: { state: 'normal', machine: { state: 'busy', busy: true, banner: minutes > 30, reason: 'load high', since: new Date(NOW - minutes * 60_000).toISOString() } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' }, ...extra });
-  assert.doesNotMatch(busyFor(29), /sb-busy-banner/, 'no banner at 29 minutes');
-  assert.match(busyFor(29), /data-load-sheet/, 'the Hub row still reads busy');
-  const banner = busyFor(31).match(/<button[^>]*sb-busy-banner[^>]*>.*?<\/button>/s)?.[0];
-  assert.ok(banner, 'a banner at 31 minutes');
-  assert.match(banner, /data-load-sheet/, 'it opens the load sheet');
-  assert.match(text(banner), /Host busy \(31m\): load high/);
-  assert.ok(busyFor(31).indexOf('sb-busy-banner') < busyFor(31).indexOf('sb-utility'), 'it sits above the Hub section');
-  assert.doesNotMatch(ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } }), /sb-busy-banner/, 'gone when idle');
-  assert.doesNotMatch(busyFor(31, { pause: { paused: true, resets_at: new Date(NOW + 3600_000).toISOString(), machine: { state: 'busy', busy: false, banner: false, reason: 'load high', since: new Date(NOW - 31 * 60_000).toISOString() } } }), /sb-busy-banner/, 'a usage pause reads first');
-});
-
 // docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
 test("the Hub row's status opens host load at any load: the load now and over its window, then every group collapsed and a held Stop on orphans alone", () => {
-  const machine = { state: 'busy', busy: true, banner: true, reason: 'load high', since: new Date(NOW - 42 * 60_000).toISOString() };
+  const machine = { state: 'busy', busy: true, reason: 'load high', since: new Date(NOW - 42 * 60_000).toISOString() };
   const busy = ui.sidebar({ pause: { state: 'normal', machine }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
   assert.match(busy, /<button type="button" class="sb-load" data-load-sheet aria-label="busy \(42m\), host load" aria-haspopup="dialog">/);
   const calm = ui.sidebar({ pause: { state: 'normal', machine: { state: 'normal' } }, sites: [], hub: { tone: 'ok', word: 'healthy', detail: '' } });
