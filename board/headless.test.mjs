@@ -1088,7 +1088,7 @@ function oneLaunchBoard(t, items) {
   const record = (id) => JSON.parse(fs.readFileSync(path.join(data, 'agents', `${id}.json`), 'utf8'));
   const item = (id) => JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items.find((i) => i.id === id);
   async function start() {
-    const board = await startBoard(t, { site, launch: agents.launch });
+    const board = await startBoard(t, { site, launch: made.launch });
     await board.settled();
     const send = async (kind, body) => {
       const answer = await fetch(`${board.base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, ...body }) }).then((r) => r.json());
@@ -1104,7 +1104,8 @@ function oneLaunchBoard(t, items) {
     };
     return { board, send, brief };
   }
-  return { home, site, data, clone, ...agents, events, thread, record, item, start };
+  const made = { home, site, data, clone, ...agents, events, thread, record, item, start };
+  return made;
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
@@ -1183,30 +1184,73 @@ test('on a busy host the pull starts a bumped ready task and leaves the unbumped
   assert.deepEqual([b.item('R1').lane, b.item('R1').phase, b.thread('R1')], ['todo', 'ready', []]);
 });
 
-test('on a busy host an Implement tap starts a bumped task and refuses an unbumped one', async (t) => {
+// docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: a hold refuses nothing.
+const readyAndUnrefused = (b, id) => assert.deepEqual([b.item(id).lane, b.item(id).phase, b.thread(id).filter((m) => m.line === 'build-refused')], ['todo', 'ready', []], id);
+
+test('on a busy host an Implement tap starts a bumped task and leaves an unbumped one ready, which the pull takes once the host eases', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'S1', title: 'feat: unbumped', phase: 'staging', size: 'large' }, { id: 'S2', title: 'feat: bumped', phase: 'staging', size: 'large' }]);
   bumpedBefore(b.data, 'S2');
   hostBusy(b.home);
-  const { send } = await b.start();
+  const { board, send } = await b.start();
   await send('card-build', { key: 't/S1' });
   assert.equal(b.runs.length, 0);
-  assert.equal(b.thread('S1').at(-1).line, 'build-refused');
-  assert.match(b.thread('S1').at(-1).text, /Work is held: the host is busy/);
+  readyAndUnrefused(b, 'S1');
   await send('card-build', { key: 't/S2' });
   assert.equal(b.runs.length, 1);
   assert.deepEqual([b.item('S2').lane, b.record('S2').dispatched], ['progress', 'tap']);
+  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
+  board.minute();
+  await board.settled();
+  assert.equal(b.runs.length, 2);
+  assert.deepEqual([b.item('S1').lane, b.record('S1').dispatched], ['progress', 'hub']);
 });
 
-test('a pause holds a bumped task\'s Implement tap, busy host or not', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'staging', size: 'large' }]);
-  fs.writeFileSync(path.join(b.site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't', paused_until: 'forever' }));
+const pauseBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't', paused_until: 'forever' }));
+const resumeBoard = (site) => fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 't' }));
+
+test("a pause leaves a bumped task's Implement tap ready, busy host or not, and clears an earlier refusal", async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'U1', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
+  pauseBoard(b.site);
   bumpedBefore(b.data, 'U1');
   hostBusy(b.home);
+  fs.writeFileSync(path.join(b.data, 'threads', 't__U1.jsonl'), `${JSON.stringify({ ts: '2026-11-01T00:00:00.000Z', who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: leftover" })}\n`);
   const { send } = await b.start();
   await send('card-build', { key: 't/U1' });
   assert.equal(b.runs.length, 0);
-  assert.match(b.thread('U1').at(-1).text, /Work is paused/);
+  assert.equal(b.item('U1').phase, 'ready');
+  assert.deepEqual(b.thread('U1').map((m) => m.line), ['build-refused', 'refusal-cleared']);
 });
+
+test('a bad title still refuses an Implement tap on a busy host', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'T1', title: 'Untitled work', phase: 'staging', size: 'large' }]);
+  hostBusy(b.home);
+  const { send } = await b.start();
+  await send('card-build', { key: 't/T1' });
+  assert.equal(b.item('T1').phase, 'staging');
+  assert.equal(b.thread('T1').at(-1).line, 'build-refused');
+  assert.match(b.thread('T1').at(-1).text, /title/);
+});
+
+// The hold begins between the pass's read of the gate and the second task's start: during the first one's launch.
+for (const [what, begin, lift] of [
+  ['a busy host', (b) => hostBusy(b.home), (b) => fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'))],
+  ['a pause', (b) => pauseBoard(b.site), (b) => resumeBoard(b.site)],
+]) {
+  test(`a task the pull picks as ${what} begins stays ready with no refusal, and the pull takes it once the hold lifts`, async (t) => {
+    const b = oneLaunchBoard(t, [{ id: 'P1', title: 'feat: first', phase: 'ready', size: 'large' }, { id: 'P2', title: 'feat: second', phase: 'ready', size: 'large' }]);
+    const launch = b.launch;
+    let held = false;
+    b.launch = (...args) => { if (!held) { held = true; begin(b); } return launch(...args); };
+    const { board } = await b.start();
+    assert.equal(b.runs.length, 1);
+    readyAndUnrefused(b, 'P2');
+    lift(b);
+    board.minute();
+    await board.settled();
+    assert.equal(b.runs.length, 2);
+    assert.equal(b.item('P2').lane, 'progress');
+  });
+}
 
 test('a bumped ready task waits for a slot on a busy host when In Progress is at the cap', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);
@@ -1216,6 +1260,24 @@ test('a bumped ready task waits for a slot on a busy host when In Progress is at
   await b.start();
   assert.equal(b.runs.length, 0);
   assert.deepEqual([b.item('C2').phase, b.thread('C2')], ['ready', []]);
+});
+
+// docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md
+test('an Implement tap on a busy host with In Progress at the cap leaves the task ready and bumped, which starts first once a slot frees, busy host or not', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: tapped', phase: 'staging', size: 'large' }]);
+  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tasksInProgress: 1 }));
+  hostBusy(b.home);
+  const { board, send } = await b.start();
+  await send('card-build', { key: 't/C2' });
+  assert.equal(b.runs.length, 0);
+  readyAndUnrefused(b, 'C2');
+  assert.ok(b.events().includes('card-bump'));
+  assert.deepEqual(b.thread('C2').map((m) => m.text), ['Bumped to top of lane']);
+  fs.writeFileSync(path.join(b.data, 'items.json'), JSON.stringify({ items: [{ ...b.item('C1'), lane: 'done' }, b.item('C2')] }));
+  board.minute();
+  await board.settled();
+  assert.equal(b.runs.length, 1);
+  assert.deepEqual([b.item('C2').lane, b.record('C2').dispatched], ['progress', 'hub']);
 });
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md

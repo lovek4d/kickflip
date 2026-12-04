@@ -203,8 +203,9 @@
 //                                card-build {key} is the owner's Build: the server starts the build itself (runs.mjs
 //                                startTappedBuild, board/worktree.mjs boardWorktree) and launches its builder, Claude
 //                                or Codex, headless in its worktree (headless.mjs launchBuilder), appending no event; a
-//                                refusal leaves its reason in the card's thread, and a launch that fails puts the card
-//                                back in Todo with the reason (runs.mjs abandonLaunch).
+//                                refusal leaves its reason in the card's thread, a pause or a busy host leaves a Todo
+//                                card ready with none, and a launch that fails puts the card back in Todo with the
+//                                reason (runs.mjs abandonLaunch).
 //                                On a card an unfinished dep blocks, or with every implementer slot taken (domain.mjs
 //                                pullOf), the tap bumps the card instead (card-bump, a thread line), leaving it in Todo
 //                                for the pull (runs.mjs bumpBlocked; docs/adr/2026-11-05-0802-todo-has-no-queue.md,
@@ -1054,7 +1055,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'build') {
         const full = !pullOf((await sharedBoard()).items, { cap: boardCap(readUsageGate({ dir: here })), pulled: await sentOf(PULL) }).free;
         // A build's launch wakes no session, so the tap answers with no event id.
-        await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full });
+        heldIf(await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full }));
         id = null;
       }
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
@@ -1614,8 +1615,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const held = pullable.filter((k) => hold.includes(k));
     if (held.length) logCall({ call: 'pull', result: 'held', reason: 'An overnight triage waits for the session\'s reply and names these tasks, so the pull leaves them until it is answered or quiet hours end.', inputs: { cards: held } });
     const startPull = async (key) => {
-      const { started } = await runs.start(here, key, 'build', { ...runIo, pull: true });
-      logCall({ call: 'pull', key, result: runs.startResult(started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable, waiting } });
+      const pass = await runs.start(here, key, 'build', { ...runIo, pull: true });
+      heldIf(pass);
+      logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable, waiting } });
+      // A start a hold kept isn't marked pulled, so a later pass takes the card again.
+      return !pass.held;
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns, a busy host only the
@@ -1774,13 +1778,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // A marker from before the cap holds one key instead. → the keys started.
   const markedOf = (marker) => marker.keys || (marker.key ? [marker.key] : []);
   const sentOf = async ({ file }) => markedOf(await readJSON(path.join(data, file), {}));
-  // Starts each of go (its start moves the card and writes the pull's thread line) and marks keep and go as started. The
-  // marker is written only when its keys move, since each write is itself a board change. → true while any is marked.
+  // Starts each of go (its start moves the card and writes the pull's thread line) and marks keep and go as started,
+  // but one whose start answers false. The marker is written only when its keys move, since each write is itself a board
+  // change. → true while any is marked.
   async function sendPulls({ file: name }, keep, go, start) {
     const file = path.join(data, name);
-    const keys = [...keep, ...go];
+    const keys = [...keep];
     for (const key of go) {
-      await start(key);
+      if (await start(key) !== false) keys.push(key);
     }
     if (JSON.stringify(markedOf(await readJSON(file, {}))) !== JSON.stringify(keys)) await writeJSON(file, { keys, at: now().toISOString() }, { told: false });
     return keys.length > 0;

@@ -142,8 +142,8 @@ export async function liveLogs(site) {
 
 // ---- Starting a run ----
 
-// What a start came to, for the audit log: started, bumped behind its blockers, or refused.
-export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : 'started');
+// What a start came to, for the audit log: started, bumped behind its blockers, left ready by a hold, or refused.
+export const startResult = (started) => (!started ? 'refused' : started.bumped ? 'bumped' : started.waits ? 'held' : 'started');
 
 // The record's own earlier spawn while it lives, {pid, log}, as which a launch refused its claim is tracked (a restart cut
 // the first launch off after it spawned), or null.
@@ -161,7 +161,7 @@ async function liveSpawn(site, key) {
 // same way, for revive to launch once the claim is free.
 async function handOff(site, started, io) {
   io.stale();
-  if (!started || started.bumped) return;
+  if (!started || started.bumped || started.waits) return;
   const entry = { kind: started.kind, model: started.model, relaunched: false };
   try {
     const gate = readUsageGate({ dir: site });
@@ -268,7 +268,7 @@ export async function start(site, key, kind, io) {
   if (kind === 'build') {
     const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull });
     await handOff(site, started, io);
-    return { held: pass.held, started };
+    return { held: Boolean(started?.waits), started };
   }
   io.stale();
   if (kind === 'helper') await launchHelper(site, key, io.name, io);
@@ -1002,6 +1002,9 @@ export async function cardOfWorktree(site, dir) {
 // which takes the stronger model.
 const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus' };
 
+// A start's refusal by a hold, a pause or a busy host, which a Todo card's pull or Implement tap waits out (leaveReady).
+const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
+
 // worktree, when given, makes the builder's worktree once every flag has passed (board/worktree.mjs makeWorktree), told
 // the worktrees the card's other open builder records keep ({busy: [path]}), and returns {path, branch, repo}, which the
 // record keeps for `board.mjs land`, and remade, the line saying it remade a leftover worktree, which goes in the output
@@ -1070,7 +1073,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // A busy host holds no bumped card's start (heldOn), and no planner's or architecture review's (review); a --dir
   // record has no board card to be bumped.
   const planner = review || plans({ kind: k });
-  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) throw new BoardError(pauseReasonFor(gate, k));
+  if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) throw holdError(pauseReasonFor(gate, k));
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
   if (askedModel !== undefined && k === 'codex') fail('--model is for kind claude; codex needs none');
@@ -1150,25 +1153,31 @@ async function keepPastRun(file, before) {
 // The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
 // else starts the build as `builder start --kind build --worktree` does, with the record marked dispatched: 'tap', so the
 // card is In Progress reading "starting" until its builder's first status line. A refusal is a status line
-// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. worktree makes the worktree, as
-// builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, or null when refused
-// (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
+// of kind BUILD_REFUSED, which the Todo card shows while it is the card's newest line. A pause or a busy host refuses no
+// Todo card: it is left ready, for the pull to take once the hold lifts (leaveReady,
+// docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). worktree makes the worktree, as
+// builder start's does (board/worktree.mjs boardWorktree). → {key, ref, kind, reason, worktree}, {key, waits: the hold's
+// words}, or null when refused (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
 // A card an unfinished dep blocks is bumped instead, with no record and no worktree (bumpBlocked), and so is a tap with
-// every implementer slot taken (full, domain.mjs pullOf), for the pull to take first once one frees. → {key, ref, bumped:
-// [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
+// every implementer slot taken (full, domain.mjs pullOf), a held one left ready too, for the pull to take first once one
+// frees. → {key, ref, bumped: [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // dispatch 'hub' is a pull the board server starts itself, or a resume on a card already In Progress.
 export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false } = {}) {
   try {
-    const { held, blockers } = await tapRefusals(site, key);
+    const { held, blockers, hold } = await tapRefusals(site, key);
     // The owner's Implement lifts their own block to start the build it held, so no block-ended step follows.
     if (held) await recordOwnerTap(site, 'card-hold', { key, hold: false }, { blockEnds: false });
     if (blockers.length) return await bumpBlocked(site, key, blockers);
+    const waiting = hold ? await leaveReady(site, key, hold) : null;
     if (full) return await bumpBlocked(site, key, ['a free implementer slot']);
+    if (waiting) return waiting;
     try {
       const started = await startBuilder(site, key, { kind: 'build', worktree, dispatch, pull });
       return { key, ref: await cardName(site, key), kind: started.kind, ...(started.model ? { model: started.model } : {}), reason: started.reason, worktree: started.worktree };
     } catch (e) {
+      // A hold that began since tapRefusals read the gate.
+      if (e.hold && !leftTodo((await loadItem(site, key)).item)) return await leaveReady(site, key, e.message);
       if (held) await restoreHold(site, key, held);
       throw e;
     }
@@ -1177,6 +1186,19 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
     return null;
   }
+}
+
+// A Todo card whose start a hold keeps reads ready, with any earlier refusal cleared, so the pull takes it once the
+// hold lifts. → {key, waits: why}
+async function leaveReady(site, key, why) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  if (item.phase !== 'ready') {
+    item.phase = 'ready';
+    item.ready_at = new Date().toISOString();
+    await writeJSON(source.file, itemFile);
+  }
+  await clearRefusal(site, key);
+  return { key, waits: why };
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
@@ -1254,19 +1276,24 @@ export const onlyRebased = (item, approved, head) => {
 };
 
 // The refusals of a build's start that the owner can act on, worded for the card; startBuilder still makes every check.
-// A busy host refuses no bumped card's tap or pull (heldOn), which a pause still does
+// A pause or a busy host refuses only a card past Todo: a Todo card waits it out (hold), unless its title is one
+// builder start would refuse. A busy host holds no bumped card's tap or pull (heldOn), which a pause still does
 // (docs/adr/2026-12-02-2210-a-bump-passes-only-a-busy-host-on-every-start.md).
 // A card the owner blocked that hasn't started is no refusal: the tap leaves the block (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md),
 // and nor is a blocked one: the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
-// → {held: the owner's block as stored, or null, blockers: the names of its unfinished deps and its blocked-until condition (blockerNames)}.
+// → {held: the owner's block as stored, or null, blockers: the names of its unfinished deps and its blocked-until condition
+// (blockerNames), hold: the words of the hold that keeps it, or null}.
 async function tapRefusals(site, key) {
   const gate = readUsageGate({ dir: site });
-  if (await heldOn(gate, site, key, 'claude')) fail(pauseReason(gate));
+  const hold = (await heldOn(gate, site, key, 'claude')) ? pauseReason(gate) : null;
   const { item } = await loadItem(site, key);
+  if (hold && leftTodo(item)) fail(hold);
   const held = item.held ? { held: item.held, pick_up_at: item.pick_up_at, held_at: item.held_at } : null;
   if (held && leftTodo(item)) fail("it's blocked. Unblock it, then tap Implement.");
   if (await unpickedPrototype(site, key)) fail('no take is picked on its prototypes, so it prototypes again. Pick a take from the next round, then tap Implement.');
-  return { held, blockers: blockerNames(await shownCard(site, key)) };
+  const untitled = hold && startTitleFault(key, item.title);
+  if (untitled) fail(untitled, startTitleBrief(item.title));
+  return { held, blockers: blockerNames(await shownCard(site, key)), hold };
 }
 
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md

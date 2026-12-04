@@ -179,6 +179,8 @@ export const pauseReason = (gate) => (gate.manual
   : gate.state === 'paused' ? usagePauseReason(gate) : busyReason(gate));
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: the refusal of a launch it holds.
 const busyReason = (gate) => `Work is held: the host is busy (${gate.machine.reason}). It starts again when the host eases.`;
+// Whether why is a hold's words, pauseReason's or pauseReasonFor's.
+export const isHoldReason = (why) => /^(Work is held|Work is paused|Codex is paused):/.test(why ?? '');
 // Whether gate holds a new build: a pause (usage or manual) or a busy Mac.
 export const holdsWork = (gate) => gate.state === 'paused' || gate.machine.state === 'busy';
 // The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub|board`.

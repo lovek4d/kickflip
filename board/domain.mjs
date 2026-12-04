@@ -10,6 +10,7 @@
 // it is the item's status lines in its thread.
 // A record with done is a finished agent: it stays for the thread's timeline and no longer counts as building.
 
+import { isHoldReason } from '../shared/usage-gate.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import { linkedTickets, ticketBadge, ticketIn } from './tickets.mjs';
@@ -378,9 +379,10 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waits.over.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const mergingNext = WAIT_LINES.includes(lastStatus?.line) ? `${OWNER_MERGE_NEXT.merging} · ${lastStatus.text[0].toLowerCase()}${lastStatus.text.slice(1)}` : OWNER_MERGE_NEXT.merging;
   // A Build tap the board refused: its reason stays on a Todo card while it is the card's newest line
-  // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
+  // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A line giving a hold's words is no
+  // refusal (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
-  const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED ? newest.text : null;
+  const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED && !isHoldReason(newest.detail) ? newest.text : null;
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
