@@ -470,7 +470,7 @@
   // the count away when the card opens), then stalled in red, rightmost
   // (docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md,
   // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
-  // docs/adr/2026-11-12-0600-action-needed-and-new-messages-get-their-own-row.md).
+  // docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
   const SEP = '<span class="sep"> · </span>';
   // A message of this browser's outbox failed to send (ui-snapshot.js tapped); app-threads.js scrolls to its Retry on a tap
   // (docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md).

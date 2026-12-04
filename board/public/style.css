@@ -865,9 +865,6 @@ main > * { transition: opacity .25s ease; }
 .view-settings .script-box textarea { width: 100%; resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto; font-family: ui-monospace, Menlo, monospace; line-height: 1.45; }
 .view-settings .script-add { display: flex; align-items: center; gap: 6px; }
 .view-settings .script-add input { flex: 1; min-width: 0; }
-.view-settings .share-level { display: flex; gap: 4px; margin-top: 6px; }
-.view-settings .share-level button { min-height: 32px; padding: 4px 12px; font-size: 13px; }
-.view-settings .share-level button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .view-settings .login-row { display: flex; gap: 6px; }
 .view-settings .login-row input { flex: 1; min-width: 0; }
 .view-settings .chip { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 14px; border: 1px solid var(--accent); font-size: 14px; }
@@ -1119,8 +1116,7 @@ main > * { transition: opacity .25s ease; }
 .tk-new { display: flex; gap: 6px; margin-top: 8px; }
 .tk-new input { flex: 1; min-width: 0; font-size: 16px; }
 .tk-detail > p { margin: 8px 0; }
-.tk-hublink { color: var(--accent); text-decoration: none; }
-.tk-hublink .sub, .tk-static .sub { display: block; margin-top: 2px; }
+.tk-static .sub { display: block; margin-top: 2px; }
 
 #newBoardSheet .tk-detail .who { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; margin: 6px 0; background: var(--panel); }
 

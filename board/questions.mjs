@@ -851,7 +851,7 @@ async function discuss(site, key) {
 // The owner's words from a thread message, text then any attached files, as one notes body, or '' when it carried none.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
-// docs/adr/2026-11-15-0100-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
+// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 // An Implement wins over whatever is in flight on the card: each open planner record (grill, prototype, visual) closes,
 // its staged and screening questions, its owed briefs and its questions not yet resolved go, the last as "Skipped: you
 // tapped Implement", which also ends their prototype chains (domain.mjs noTakePicked). → the closed planners' {pid, at},
@@ -1104,7 +1104,7 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered } 
   return file;
 }
 
-// docs/adr/2026-11-05-1000-a-question_for_several_cards_moves_to_the_card_built_first.md
+// docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md
 // The triage's merge of questions that ask one thing. ids are open questions, the first the one that stays: it moves
 // onto card `to` (topic item:<to>). The others resolve "Duplicate of <to's ref>'s question <first>". Each card in
 // `block`, in order, is then blocked by the one before it (the first by `to`) and related to `to`.

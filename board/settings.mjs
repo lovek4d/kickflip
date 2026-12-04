@@ -143,9 +143,6 @@ export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
 };
 // The Board defaults a board's board.json overrides: {key: its value} for each it sets.
 export const overridesOf = (cfg) => Object.fromEntries(BOARD_DEFAULT_KEYS.filter((k) => boardDefaultValue(k, cfg?.[k])).map((k) => [k, cfg[k]]));
-// docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: board.json's pull_issues_since, the ISO
-// time the owner chose to pull only new issues from (hub/issue-pull.mjs), or null for every open issue.
-export const pullSinceOf = (cfg) => (typeof cfg?.pull_issues_since === 'string' && Date.parse(cfg.pull_issues_since) ? cfg.pull_issues_since : null);
 const choiceWords = (key) => { const words = BOARD_DEFAULT_CHOICES[key]; return `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`; };
 // Pause board (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): a shared/usage-gate.mjs
 // pauseEnd choice, or off, saved as board.json's paused_until, which readUsageGate reads with the board's dir. It is no

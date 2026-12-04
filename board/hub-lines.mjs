@@ -50,7 +50,7 @@ const SOURCES = { github: 'GitHub', linear: 'Linear' };
 // A line's tone, by the colour rule (AGENTS.md): red a fault, orange build work, blue for the owner to read or a planner,
 // green done, purple merged, grey idle, held or a relation. A fault kind has no tone of its own: its fault flag is red,
 // and red outranks every other. The thread draws the line's icon, words and link in it (ui-threads.js tone).
-// docs/adr/2026-11-15-0010-every-thread-status-line-takes-its-colour-from-one-tone-map.md
+// docs/adr/2026-11-15-0100-every-thread-status-line-takes-its-colour-from-one-tone-map.md
 export const TONES = ['red', 'orange', 'blue', 'green', 'purple', 'grey'];
 
 export const HUB_LINES = {

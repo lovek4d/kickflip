@@ -7,7 +7,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('router-');
 process.env.HOME = home;
-const { routingBoards, boardsListing, routePrompt, parseRanking, routeRequest, drainRoutes, routedRows, dismissRow, answerUnplaced, answerPrompt, placeRow, haikuArgs, ROUTE_QUEUE, ROUTED_LOG, ROUTED_DISMISSED, ROUTE_TRIES } = await import('./router.mjs');
+const { routingBoards, boardsListing, routePrompt, parseRanking, queueRequest, drainRoutes, routedRows, dismissRow, answerUnplaced, answerPrompt, placeRow, haikuArgs, ROUTE_QUEUE, ROUTED_LOG, ROUTED_DISMISSED, ROUTE_TRIES } = await import('./router.mjs');
 const { passAsk } = await import('../board/asks.mjs');
 const { listBoards } = await import('./boards.mjs');
 
@@ -25,6 +25,8 @@ function board(route, { description, items = [], title } = {}) {
   return [route, { cmd: ['node', 'board/server.mjs'], dir, port: 1, ...(description ? { description } : {}) }];
 }
 const manifestOf = (...boards) => ({ sites: Object.fromEntries(boards) });
+// Queues a request, then drains the queue. → drainRoutes' answer
+const queueAndDrain = async (request, opts) => { await queueRequest(request); return drainRoutes(opts); };
 const item = (id, title, lane, at) => ({ id, title, lane, created: at, lane_at: at });
 
 beforeEach(() => {
@@ -77,7 +79,7 @@ test('a request is filed as an ask on the board Haiku picks, carrying the reason
   const hub = board('hub', { description: 'The hub' });
   const prompts = [];
   const ask = async (prompt) => { prompts.push(prompt); return { ranking: [{ route: 'shop', reason: 'checkout is the shop' }, { route: 'hub', reason: 'the hub next' }] }; };
-  const out = await routeRequest({ text: 'the checkout 500s', from: { via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1' } },
+  const out = await queueAndDrain({ text: 'the checkout 500s', from: { via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1' } },
     { manifest: manifestOf(shop, hub), ask, paused: () => false });
   assert.equal(prompts.length, 1);
   assert.deepEqual(out.routed.map((r) => r.route), ['shop']);
@@ -95,7 +97,7 @@ test('a request is filed as an ask on the board Haiku picks, carrying the reason
 test('with one board there is no call: the request goes there, a Slack request naming its thread on the ask', async () => {
   const only = board('only', {});
   const slack = { channel: 'D1', thread_ts: '1792801001.000100', ts: '1792801003.000100' };
-  const out = await routeRequest({ text: 'hello', from: { via: 'slack', by: 'Sam', slack } },
+  const out = await queueAndDrain({ text: 'hello', from: { via: 'slack', by: 'Sam', slack } },
     { manifest: manifestOf(only), ask: async () => assert.fail('no call with one board'), paused: () => false });
   assert.deepEqual(out.routed.map((r) => r.route), ['only']);
   assert.equal(events(only[1].dir)[0].data.routed.reason, 'the only board');
@@ -107,7 +109,7 @@ test('while usage is paused a request waits in the queue, and is routed on the f
   const manifest = manifestOf(a, b);
   let calls = 0;
   const ask = async () => { calls++; return { ranking: [{ route: 'b', reason: 'b fits' }] }; };
-  const held = await routeRequest({ text: 'later', from: { via: 'slack', by: 'Sam' } }, { manifest, ask, paused: () => true });
+  const held = await queueAndDrain({ text: 'later', from: { via: 'slack', by: 'Sam' } }, { manifest, ask, paused: () => true });
   assert.deepEqual(held, { routed: [], failed: [], waiting: 1 });
   assert.equal(calls, 0);
   assert.equal(read(ROUTE_QUEUE).queue[0].text, 'later');
@@ -119,7 +121,7 @@ test('a failed call keeps the request queued with its error; after the last try 
   const a = board('a', {}); const b = board('b', {});
   const manifest = manifestOf(a, b);
   const ask = async () => { throw new Error('claude -p timed out'); };
-  await routeRequest({ text: 'stuck', from: { via: 'slack', by: 'Sam' } }, { manifest, ask, paused: () => false });
+  await queueAndDrain({ text: 'stuck', from: { via: 'slack', by: 'Sam' } }, { manifest, ask, paused: () => false });
   assert.deepEqual(read(ROUTE_QUEUE).queue.map((q) => [q.tries, q.error]), [[1, 'claude -p timed out']]);
   for (let i = 1; i < ROUTE_TRIES; i++) await drainRoutes({ manifest, ask, paused: () => false });
   assert.deepEqual(read(ROUTE_QUEUE).queue, []);
@@ -203,7 +205,7 @@ test("a hub request's intent fields ride on its ask, and its uploads are copied 
   const uploads = path.join(home, '.claude', 'kickflip', 'data', 'uploads');
   fs.mkdirSync(uploads, { recursive: true });
   fs.writeFileSync(path.join(uploads, '1700-shot.png'), 'png');
-  await routeRequest({ text: 'fix the basket', fields: { quick: true }, files: [{ name: 'shot.png', url: 'uploads/1700-shot.png', type: 'image/png', size: 3 }], from: { via: 'hub', by: 'love' } },
+  await queueAndDrain({ text: 'fix the basket', fields: { quick: true }, files: [{ name: 'shot.png', url: 'uploads/1700-shot.png', type: 'image/png', size: 3 }], from: { via: 'hub', by: 'love' } },
     { manifest: manifestOf(shop), paused: () => false });
   const [e] = events(shop[1].dir);
   assert.equal(e.data.quick, true);
@@ -212,7 +214,7 @@ test("a hub request's intent fields ride on its ask, and its uploads are copied 
   assert.match(file.url, /^uploads\/\d+-shot\.png$/);
   assert.equal(fs.readFileSync(path.join(shop[1].dir, 'data', file.url), 'utf8'), 'png');
   assert.equal(fs.existsSync(path.join(uploads, '1700-shot.png')), false);
-  await routeRequest({ text: 'look into it', fields: { request: 'grill' }, from: { via: 'hub', by: 'love' } }, { manifest: manifestOf(shop), paused: () => false });
+  await queueAndDrain({ text: 'look into it', fields: { request: 'grill' }, from: { via: 'hub', by: 'love' } }, { manifest: manifestOf(shop), paused: () => false });
   assert.equal(events(shop[1].dir)[1].data.request, 'grill');
 });
 
@@ -238,7 +240,7 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   const manifest = manifestOf(a, b, c);
   const boards = listBoards(manifest);
   const slack = { channel: 'D1', thread_ts: '1792801001.000100', ts: '1792801003.000100' };
-  const { routed: [entry] } = await routeRequest({ text: 'keep my Mac awake', fields: { quick: true }, from: { via: 'slack', by: 'Maya', slack } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
+  const { routed: [entry] } = await queueAndDrain({ text: 'keep my Mac awake', fields: { quick: true }, from: { via: 'slack', by: 'Maya', slack } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
   const [first] = events(a[1].dir);
   await assert.rejects(passAsk(a[1].dir, first.id, '', { boards }), /--next needs/);
   await assert.rejects(passAsk(a[1].dir, first.id, 'x'.repeat(77), { boards }), /past 76/);

@@ -169,6 +169,10 @@ export function depPRsOf(files) {
       .map((d) => ({ file: slug, id: it.id, pr: d.number, repo: d.repo, dep: d.name }))));
 }
 
+// docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: board.json's pull_issues_since, the ISO
+// time the owner chose to pull only new issues from (hub/issue-pull.mjs), or null for every open issue.
+const pullSinceOf = (cfg) => (typeof cfg.pull_issues_since === 'string' && Date.parse(cfg.pull_issues_since) ? cfg.pull_issues_since : null);
+
 // defaults: Hub settings' Board defaults, which a board.json key overrides (board/settings.mjs settingsOf).
 function boardOf(route, s, defaults = readBoardDefaults()) {
   const cfg = readJSON(path.join(s.dir, 'board.json'), {});
@@ -179,7 +183,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
   return {
     route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), ...(kickflipHeld(cfg) ? { scripts: 'kickflip' } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (hub/issue-pull.mjs)
-    pullIssues: auto('pull_issues'), pullSince: typeof cfg.pull_issues_since === 'string' && Date.parse(cfg.pull_issues_since) ? cfg.pull_issues_since : null,
+    pullIssues: auto('pull_issues'), pullSince: pullSinceOf(cfg),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
     tickets: cfg.tickets, reviewers: names(cfg.reviewers), reviewerLogins: reviewerLogins(cfg.reviewers), owner: s.owner || null, watch: Array.isArray(s.watch) && s.watch.length ? s.watch : ['data/events.jsonl'], filter: s.filter || null,
   };

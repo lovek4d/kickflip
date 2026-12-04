@@ -1189,7 +1189,7 @@ test("noTakePicked reads each prototype question's chain of rounds on its own: a
   assert.deepEqual(unpicked([plain, header], [answer(5, 'head', 'A')], [request]), { id: 'where', note: 'on a phone' });
 });
 
-// docs/adr/2026-11-15-0100-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
+// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 test("a question skipped by an Implement tap ends its prototype chain, so the card is buildable, until a request after the tap prototypes again", () => {
   const proto = (id, more = {}) => ({ id, topic: 'item:w/A1', question: 'Sheet?', url: `prototype-sheet.html?q=${id}`, options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }], ...more });
   const request = (ts) => ({ id: `r${ts}`, ts, kind: 'prototype-request', data: { key: 'w/A1', question: 'sheet', note: 'again' } });

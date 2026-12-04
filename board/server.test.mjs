@@ -770,7 +770,7 @@ test("an Implement message stages a Todo card where it is, its words left out of
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-// docs/adr/2026-11-15-0100-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
+// docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 test("an Implement tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const stagedFile = path.join(site, 'data', 'staged-questions.json');

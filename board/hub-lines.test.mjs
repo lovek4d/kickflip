@@ -116,7 +116,7 @@ test('a fault line with an error keeps the whole error as its detail, up to MESS
   for (const [name, kind] of Object.entries(HUB_LINES)) if (kind.fault && kind.detail) assert.ok(kind.detail(longestInputs(kind)), name);
 });
 
-// docs/adr/2026-11-15-0010-every-thread-status-line-takes-its-colour-from-one-tone-map.md
+// docs/adr/2026-11-15-0100-every-thread-status-line-takes-its-colour-from-one-tone-map.md
 test('every status line kind has a tone: a fault is red from its fault flag, every other kind names one of the five others, so a new kind fails until it has a colour', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
     if (kind.fault) assert.equal(kind.tone, undefined, `${name} is red from its fault flag`);

@@ -198,12 +198,6 @@ export async function queueRequest(request) {
 // (docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md).
 export const holdsRequest = (id) => readQueue().some((q) => q.id === id) || readRouted().some((r) => r.id === id);
 
-// An incoming request, queued, then routed at once unless usage is paused. → drainRoutes' answer
-export async function routeRequest(request, opts = {}) {
-  await queueRequest(request);
-  return drainRoutes(opts);
-}
-
 export function answerPrompt(text, passed) {
   return `Every board the request below was sent to passed it on, so you answer it yourself. You have no tools and can't read any repo or board: answer from what you know, in plain words, at most ${ANSWER_LIMIT} characters. If it needs work on one of the boards, say so in a sentence; the person can still put it on a board.
 

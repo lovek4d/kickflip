@@ -401,7 +401,7 @@ BoardView.part((B) => {
   }
   B.keepSheet('reader', sheet, save, reopen);
 
-  Object.assign(B, { closeReader: closeAll, takeNotes, refreshNotes, fillNotes, openPage, followCardNotes, leaveCardNotes });
+  Object.assign(B, { takeNotes, refreshNotes, fillNotes, openPage, followCardNotes, leaveCardNotes });
 
   const plainTap = (ev) => !ev.defaultPrevented && ev.button === 0 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && !ev.altKey;
   B.on(B.root, 'click', (ev) => {
