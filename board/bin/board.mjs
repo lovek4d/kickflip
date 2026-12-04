@@ -531,48 +531,52 @@ moves every Linear board to no ticket source. If the source can't make a ticket,
   slack                                                 Slack identity as JSON; imports slack-bridge config once
   slack set [--self-dm D..] [--user U..]                 sets hub Slack identity in ~/.claude/kickflip/slack.json
             [--domain x] [--timezone Area/City]
-  slack signature                                       the sign-off line that ends every Slack message the hub and
-                                                         the orchestrator post, "- :<emoji>:", its emoji picked in
-                                                         Hub › Slack (:skateboard: by default)
-  slack thread <eventId>                                a slack-question event's day thread, read from Slack through
-                                                         Hub's token: one message a line, named board, you or the
-                                                         reviewer; → marks the event's message. On a message that
-                                                         expects no reply, ends the orchestrator's wait on it
-  slack answer <eventId> --text <t>                     posts the answer, signed off, at most 250 characters, as a reply
-                                                         in that thread, ending the orchestrator's wait on it.
-                                                         Refuses an owner's message that names no @kickflip, which
-                                                         expects no reply
+  slack signature                                       the sign-off line that ends every Slack message the hub
+                                                         posts, "- :<emoji>:", its emoji picked in Hub › Slack
+                                                         (:skateboard: by default)
+  slack owed                                            every Slack send the hub owes, one JSON line each, as its
+                                                         next call to Claude's Slack connector takes them: {id, what,
+                                                         channel, thread_ts? | thread_of?, text} with the text exactly
+                                                         as it posts, sign-off included, or {id, what, react:
+                                                         {channel, ts, name}}. Hub-wide; no session posts them
+  slack sent <id> --channel C --ts T [--thread-ts T]    records one of slack owed's sends as posted at channel and
+                                                         ts, so it never goes twice
+  slack thread <eventId>                                what the hub heard in a slack-question event's day thread:
+                                                         one message a line, named you or the reviewer; → marks
+                                                         the event's message. On a message that expects no reply,
+                                                         ends the orchestrator's wait on it
+  slack answer <eventId> --text <t>                     queues the answer, at most 250 characters, for the hub to post
+                                                         signed off as a reply in that thread on its next Slack call,
+                                                         ending the orchestrator's wait on it. Refuses an owner's
+                                                         message that names no @kickflip, which expects no reply
   slack skip <eventId>                                  ends the orchestrator's wait on a slack-question that needs
                                                          no answer, such as a thanks, posting nothing
-  slack say <reviewer> --text <t>                       posts the words, signed off, at most 250 characters, in the
-                                                         reviewer's day thread for today, opening it with the
-                                                         day's digest when none is open; only on the owner's
+  slack say <reviewer> --text <t>                       queues the words, signed off, at most 250 characters, for the
+                                                         hub's next Slack call: in the reviewer's day thread for
+                                                         today once it is open, else their DM; only on the owner's
                                                          explicit ask
-  slack link <pr> --to <reviewer>                       sends the PR's link, the one PR message format (a risk-coloured
-                                                         bar: title linking the PR, +N/-M · K files · risk, no @mention),
-                                                         in the reviewer's day thread through the hub's Slack; <pr> is
-                                                         owner/repo#n, a PR URL or a number in the board's repo, --to
-                                                         the reviewer's name or Slack user
+  slack link <pr> --to <reviewer>                       queues the PR's message, the one PR layout (ticket, title
+                                                         linking the PR, +N/-M · K files · risk, age), the same way,
+                                                         and records it as the PR's link so the board sends no
+                                                         second; <pr> is owner/repo#n, a PR URL or a number in the
+                                                         board's repo, --to the reviewer's name or Slack user
   slack task <eventId> <file> --title <t>            a request for work in that thread: a new task in item file
          (--notes <md> | --notes-from <draft.md>)       <file>, filed discussing for the owner's review, never ready;
                                                          the Slack message is its first thread line, by its writer;
                                                          ends the orchestrator's wait on the message
   integrations                                          readiness rows as one JSON line
-  review due                                            one JSON line of the Slack sends the hub owes, from local state
-                                                         and data/pr-slack.json: {date, links: [{pr, key, reviewer,
-                                                         slack_user, text, attachments}], reactions: [{pr, reviewer,
-                                                         reply?, channel, ts, kind, emoji?, remove?}], edits: [{pr,
-                                                         reviewer, reply?, channel, ts, text, attachments}], digest:
-                                                         review digest's answer while due, else null}. links: each
-                                                         open, non-draft PR's link to each reviewer without one, in
-                                                         the reviewer's thread for date; no other message about a PR
-                                                         is owed. reactions: on every posted link and reply, the
-                                                         PR's state (kind approved, merged or closed, its emoji
-                                                         picked in Hub › Slack, which only the hub's send names);
-                                                         remove: one the hub added for a state that no longer
-                                                         holds. edits: each message an earlier build gave a state
-                                                         line, again without it. The hub sends and records each.
-                                                         While Slack isn't ready: {waiting} and nothing owed
+  review due                                            one JSON line of the review's Slack sends the hub owes, from
+                                                         local state and data/pr-slack.json: {date, links: [{pr, key,
+                                                         reviewer, slack_user, text}], reactions: [{pr, reviewer,
+                                                         reply?, channel, ts, kind, emoji?}], digest: review digest's
+                                                         answer while due, else null}. links: each open, non-draft
+                                                         PR's link to each reviewer without one, in the reviewer's
+                                                         thread for date; no other message about a PR is owed.
+                                                         reactions: on every posted link and reply, the PR's state
+                                                         (kind approved, merged or closed, its emoji picked in Hub ›
+                                                         Slack), once; none is ever removed. The hub sends and
+                                                         records each. While Slack isn't ready: {waiting} and
+                                                         nothing owed
   review overlap <pr>                                   what a review of a teammate's PR (its link, owner/repo#n
                                                          or n in the board's repo) reads first: the open tasks
                                                          whose worktree changes its files, the tasks landed on
@@ -1425,6 +1429,17 @@ const COMMANDS = {
   'slack link': [['pr'], ['to'], (site, [pr], f) => {
     if (f.to === undefined) throw new UsageError('slack link needs --to <reviewer>');
     return slackStore.slackLink(needSite(site, 'slack link'), pr, f.to);
+  }],
+  'slack owed': [[], [], async () => {
+    const { slackOwed, sendShape } = await import('../../hub/slack-out.mjs');
+    const { sends, failed } = await slackOwed();
+    return { lines: [...sends.map((x) => JSON.stringify(sendShape(x))), ...failed.map((why) => `failed: ${why}`)] };
+  }],
+  'slack sent': [['id'], ['channel', 'ts', 'thread-ts'], async (site, [id], f) => {
+    if (!f.channel || !f.ts) throw new UsageError('slack sent needs --channel <id> --ts <ts>');
+    const { recordSent } = await import('../../hub/slack-out.mjs');
+    try { return { lines: [`recorded ${await recordSent(id, { channel: f.channel, ts: f.ts, ...(f['thread-ts'] ? { thread_ts: f['thread-ts'] } : {}) })}`] }; }
+    catch (e) { throw new store.BoardError(e.message); }
   }],
   'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from'], (site, [id, file], f) => {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');

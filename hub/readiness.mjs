@@ -27,15 +27,8 @@ const INTEGRATIONS = [
 // A ready integration can still lack a permission a feature needs: its row carries permissions, {missing: [{scope, effect}], fix},
 // which the hub page draws as amber degraded with a sheet saying what stops working and the one fix
 // (docs/adr/2026-11-15-0730-an-integration-missing-a-permission-reads-degraded.md). Each entry maps a flag its status
-// sets to the scope and what stops working without it. Slack's token sends on without these: without im:history
-// reviewers' replies in the day threads wait unheard (docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md),
-// and without search:read @kickflip DMs wait unfiled (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
-const PERMISSIONS = {
-  slack: {
-    scopes: [['unheard', 'im:history', "Review-thread replies aren't heard"], ['unsearched', 'search:read', "@kickflip in your DMs isn't found"]],
-    fix: 'Add these scopes to the Slack app, reinstall it, paste the new token',
-  },
-};
+// sets to the scope and what stops working without it.
+const PERMISSIONS = {};
 function permissionsOf(id, value) {
   const missing = (PERMISSIONS[id]?.scopes ?? []).filter(([flag]) => value[flag]).map(([, scope, effect]) => ({ scope, effect }));
   return missing.length ? { permissions: { missing, fix: PERMISSIONS[id].fix } } : {};
@@ -55,9 +48,12 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
       case 'linear': return !value.set ? { ready: false, missing: 'No Linear key set', keyButton: 'Add key' }
         : value.refused ? { ready: false, refused: true, missing: 'Linear refused the key', keyButton: 'Configure' }
         : { ready: true, detail: `Key set · ${value.workspace} workspace`, keyButton: 'Configure' };
-      case 'slack': return !value.set ? { ready: false, missing: 'No Slack token set', keyButton: 'Add key' }
-        : value.refused ? { ready: false, refused: true, missing: 'Slack refused the token', keyButton: 'Configure' }
-        : { ready: true, detail: `Token set · ${value.team} workspace, sending as ${value.user}`, keyButton: 'Configure' };
+      // value: slack.mjs slackStatus, how the hub's calls to Claude's Slack connector go
+      // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
+      case 'slack': return value.error && !(value.answered_at > value.failed_at)
+        ? { ready: false, refused: true, missing: `Claude's Slack connector didn't answer: ${value.error}`, fix: { text: 'Connect Slack in claude.ai, and sign in to claude.ai on the host' }, keyButton: 'Configure' }
+        : !value.answered_at ? { ready: false, missing: "Claude's Slack connector hasn't answered yet", keyButton: 'Configure' }
+        : { ready: true, detail: `Claude's Slack connector answers${value.read_at ? ` · DMs read ${clock(new Date(value.read_at), new Date(now))}` : ''}`, keyButton: 'Configure' };
       // value: {off: true} while the tailnet is off (../shared/tailnet.mjs), a grey row nothing waits on; else tailscaleState.
       case 'tailscale': {
         if (value.off) return { ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null };

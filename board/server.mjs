@@ -166,12 +166,12 @@
 //                                including owner-blocked cards, a record that wakes no session: the pull takes the card.
 //                                reviewers {add?: [{name, slack_user, github}], remove?: [name]} is Board settings' reviewers
 //                                Save: the server removes the names and adds the people itself (settings.mjs removeReviewers,
-//                                addReviewers, with each DM opened through the hub's Slack token and each login checked on
-//                                GitHub), and appends reviewers-removed {remove} and reviewers-added {add: [name]}, records the
-//                                session doesn't act on. An unknown name, a Slack or GitHub refusal or a malformed list → 400
+//                                addReviewers, each login checked on GitHub; the hub posts to each Slack member id, so
+//                                no DM is looked up), and appends reviewers-removed {remove} and reviewers-added {add: [name]}, records the
+//                                session doesn't act on. An unknown name, a GitHub refusal or a malformed list → 400
 //                                {error} and nothing recorded.
-//   GET  /api/reviewer-people    {slack: [{id, name}] | null, slackProblem?, github: [login], githubProblem?}: what Board
-//                                settings' Reviewers picks from, fetched with the hub's Slack token and gh.
+//   GET  /api/reviewer-people    {slack: null, slackProblem, github: [login], githubProblem?}: what Board settings'
+//                                Reviewers picks from, the repo's collaborators through gh; a Slack member id is typed.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
 //                                a bump moves the card's queued lands first, an unbump back in ask order (worktree.mjs
 //                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
@@ -426,7 +426,6 @@ import { kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts
 import { diedRuns, logTail, logsDir, readRunnerPid, scriptLogName, scriptSha } from './scripts.mjs';
 import { reviewerPeople } from './reviewer-people.mjs';
 import { permissionsView, setPermission } from './permissions.mjs';
-import { SlackError, SLACK_NEEDS_TOKEN, savedSlack, slackStatus } from '../hub/slack.mjs';
 import { collaborators, githubUser } from '../hub/pr-report.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
@@ -740,24 +739,19 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (ui-cards.js holdPicker).
   const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : durationEnd(new Date(0), value) - new Date(0) }));
 
-  // Board settings' Reviewers lists, from the hub's Slack and the board repo's GitHub (reviewer-people.mjs).
+  // Board settings' Reviewers lists: the board repo's GitHub collaborators (reviewer-people.mjs).
   function boardReviewerPeople() {
-    const slack = savedSlack();
     const repo = boardAt(here)?.github;
-    return reviewerPeople({
-      slackPeople: slack && !slackStatus().refused ? () => slack.people() : null,
-      githubPeople: repo ? () => collaborators(repo) : null,
-    });
+    return reviewerPeople({ githubPeople: repo ? () => collaborators(repo) : null });
   }
 
-  // Each person to add with their GitHub login as GitHub spells it and the DM the hub's Slack token opens with them.
+  // Each person to add with their GitHub login as GitHub spells it, and no DM: the hub posts to their Slack user id
+  // (hub/review-send.mjs).
   async function withDMs(people) {
-    const slack = savedSlack();
-    if (!slack) throw new BoardError(SLACK_NEEDS_TOKEN);
     return Promise.all(people.map(async (a) => {
       const github = await githubUser(a.github.trim());
       if (!github) throw new BoardError(`GitHub has no user ${a.github.trim()}.`);
-      return { name: a.name.trim(), slack_user: a.slack_user.trim(), dm: await slack.openDM(a.slack_user.trim()), github };
+      return { name: a.name.trim(), slack_user: a.slack_user.trim(), dm: '', github };
     }));
   }
 
@@ -1247,7 +1241,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               if (remove.length) await removeReviewers(here, remove.map((n) => n.trim()));
               if (add.length) await addReviewers(here, await withDMs(add));
             } catch (e) {
-              if (e instanceof BoardError || e instanceof SlackError) return json(res, 400, { error: e.message });
+              if (e instanceof BoardError) return json(res, 400, { error: e.message });
               throw e;
             }
             const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add: add.map((a) => a.name) }]] : [])]);

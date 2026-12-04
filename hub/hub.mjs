@@ -126,11 +126,8 @@
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (linear.mjs)
-//   /_hub/settings/slack POST token=<Slack user token, xoxp->, checked with Slack's auth.test and saved, as refused if
-//                     Slack refuses it, or remove=1 → /_hub/api/settings's JSON, whose `slack` names only the workspace
-//                     and user, or 400 {error}, 502 {error} when Slack can't be reached (slack.mjs)
 //   /_hub/api/slack-emoji GET Hub › Slack's emoji for each PR state's reaction and for the signature (views.mjs
-//                     prEmojiView), from the workspace's own emoji, none without a token
+//                     prEmojiView)
 //   /_hub/settings/slack-emoji POST state=approved|merged|closed|signature, emoji=<name>, empty for the default
 //                     (slack.mjs setPREmoji, setSignOff) → /_hub/api/slack-emoji's JSON, or 400 {error}
 //   /_hub/settings/quiet POST start=HH:MM, end=HH:MM, or set=hold with value=on (absent for off), one schedule.mjs editQuiet change → /_hub/api/settings's
@@ -154,7 +151,9 @@
 //   /_hub/api/place-row POST {id, route} puts the New row's ask no board took on the board at route (router.mjs placeRow)
 //                     → {placed}; 409 {error} for a row that isn't waiting for a board, 404 {error} for no such board
 //   /_hub/route     POST {text, files?, quick? | request?} (application/json) from that box: queues the task for the router
-//                     (from.via hub) and answers 202 {queued} at once; 400 {error} for no text or file, or another request
+//                     (from.via hub), routes it at once, and answers 202 {queued} at once; 400 {error} for no text or
+//                     file, or another request. `kickflip handoff` with no board posts {text, handoff: <label>} here
+//                     over loopback, queued from {via: handoff, by: label}; handoff from anywhere else → 403
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
 //   /_hub/build       POST {route, key, anyway?}, key <file>/<id> or main (retry failed tip), loopback only:
@@ -249,7 +248,8 @@
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
-// slack-intake.json, where each Slack poll's @kickflip DM search starts (slack-intake.mjs, slack-poll.mjs).
+// the Slack poll's slack-intake.json, where its @kickflip DM read starts (slack-intake.mjs), slack-queue.json, the
+// sends no board records (slack-queue.mjs), and slack-call.json, how its calls to Claude's Slack connector go (slack.mjs).
 import { sweepStaleTempsUnder } from './stale-tmp.mjs';
 import { sweepLeftovers } from './leftovers.mjs';
 import http from 'node:http';
@@ -325,8 +325,7 @@ import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, removeLinearKey, saveLinearKey, savedClient } from './linear.mjs';
-import { SlackError, slackStatus, removeSlackToken, saveSlackToken, savedSlack, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
-import { sendReviews } from './review-send.mjs';
+import { slackStatus, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
 
@@ -791,7 +790,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const ERROR_LOG_MS = 60 * 60_000;
   // running: the poll in progress; startedAt: when the last one began; last: its result; remaining: GitHub's points left
   // after its query, null when it made none.
-  const polls = { running: null, startedAt: 0, firstAt: clock() + FIRST_POLL_MS, last: null, remaining: null, errorLoggedAt: 0, ticketErrorLoggedAt: 0, slackErrorLoggedAt: 0 };
+  const polls = { running: null, startedAt: 0, firstAt: clock() + FIRST_POLL_MS, last: null, remaining: null, errorLoggedAt: 0, ticketErrorLoggedAt: 0 };
   const owner = ownerTracker();
 
   const nextPollAt = () => (polls.startedAt ? nextCheckAt({ last: new Date(polls.startedAt), ...owner.state(), remaining: polls.remaining }) : new Date(polls.firstAt));
@@ -801,8 +800,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (back && polls.startedAt && !polls.running) runPoll().catch((e) => log('poll failed:', e.message));
   }
 
-  // The GitHub and Linear poll, with the review sends, which the tick starts when nextPollAt says (schedule.mjs
-  // checkEvery). Every other Slack read and post is the Slack poll's (slack-poll.mjs).
+  // The GitHub and Linear poll, which the tick starts when nextPollAt says (schedule.mjs checkEvery). Every Slack read
+  // and post is the Slack poll's (slack-poll.mjs).
   // poll: github-poll
   function runPoll({ flush = true } = {}) {
     if (polls.running) return polls.running;
@@ -841,15 +840,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (result.tickets.failed.length && clock() - polls.ticketErrorLoggedAt > ERROR_LOG_MS) {
         polls.ticketErrorLoggedAt = clock();
         log(`ticket check: ${result.tickets.failed.length} step${result.tickets.failed.length === 1 ? '' : 's'} failed, first: ${result.tickets.failed[0]} (logged at most hourly)`);
-      }
-      // docs/adr/2026-11-05-0141-the-hub-sends-reviewer-slack-messages-with-its-own-token.md: the day threads are heard on
-      // the Slack poll.
-      try { result.slack = await sendReviews({ boards: listBoards(loadManifest()) }); }
-      catch (e) { result.slack = { sent: [], failed: [e.message] }; }
-      for (const line of result.slack.sent) log(`slack: sent ${line}`);
-      if (result.slack.failed.length && clock() - polls.slackErrorLoggedAt > ERROR_LOG_MS) {
-        polls.slackErrorLoggedAt = clock();
-        log(`slack sends: ${result.slack.failed.length} failed, first: ${result.slack.failed[0]} (logged at most hourly)`);
       }
       try { result.deaf = await checkListening({ manifest: loadManifest() }); }
       catch (e) { result.deaf = { pushed: [], failed: [e.message] }; }
@@ -1342,7 +1332,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), alerts: readAlerts(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards() };
   };
 
-  const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff(), customs: await savedSlack()?.workspaceEmoji() || {}, scopeMissing: await savedSlack()?.emojiScopeMissing() });
+  const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff() });
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
 
@@ -1746,17 +1736,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (p === '/_hub/settings/slack' && req.method === 'POST') {
-      const f = new URLSearchParams(await readBody(req, 4 * 1024));
-      try {
-        if (f.has('remove')) { removeSlackToken(); log('slack: token removed'); }
-        else log(`slack: token ${(await saveSlackToken(f.get('token'))).refused ? 'refused by Slack' : 'saved'}`);
-      } catch (e) {
-        if (!(e instanceof SlackError)) throw e;
-        return json ? sendJSON(e.status, { error: e.message }) : send(e.status, 'text/plain; charset=utf-8', e.message);
-      }
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#slack');
-    }
     if (p === '/_hub/api/slack-emoji' && req.method === 'GET') return sendJSON(200, await slackEmojiData());
     if (p === '/_hub/settings/slack-emoji' && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req, 4 * 1024));
@@ -1858,8 +1837,12 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (input.request !== undefined && !['prototype', 'grill', 'visual', 'reviewer'].includes(input.request)) return sendJSON(400, { error: 'request is prototype, grill, visual or reviewer.' });
       const fields = input.request ? { request: input.request } : input.quick === true ? { quick: true } : null;
       const sendId = typeof input.sendId === 'string' && /^[\w-]{1,64}$/.test(input.sendId) ? input.sendId : undefined;
-      await queueRequest({ text, files, ...(fields ? { fields } : {}), ...(sendId ? { sendId } : {}), from: { via: 'hub', by: 'love' } });
-      track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: hub request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message)));
+      // A handoff names its session only from this host: a page's request is always the owner's, from the hub.
+      if (input.handoff !== undefined && typeof input.handoff !== 'string') return sendJSON(400, { error: 'handoff is the session\'s label.' });
+      if (input.handoff !== undefined && !fromLoopback(req)) return sendJSON(403, { error: 'Only kickflip handoff on this host names a handoff, over loopback.' });
+      const from = input.handoff !== undefined ? { via: 'handoff', by: input.handoff.trim() || 'a session' } : { via: 'hub', by: 'love' };
+      await queueRequest({ text, files, ...(fields ? { fields } : {}), ...(sendId ? { sendId } : {}), from });
+      track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: ${from.via} request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message)));
       stream.refresh();
       return sendJSON(202, { queued: true });
     }
@@ -2184,7 +2167,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
     'peer-outbox': runOutbox, // poll: peer-outbox
     reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
-    'slack-poll': () => { const run = slackPoller.run(); if (run) track(run); }, // poll: slack-poll
+    'slack-poll': () => track(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
   };
   for (const p of POLLS) if (p.clock && !jobs[p.id]) throw new Error(`shared/polls.mjs names ${p.id} on the hub's ${p.clock} clock, which runs no such job`);
   if (ticks) {

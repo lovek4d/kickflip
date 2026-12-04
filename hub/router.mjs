@@ -2,14 +2,15 @@
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 // The hub's router: an incoming request that names no board (a Slack @kickflip, T-228, the hub's New task box, or a
 // `kickflip handoff` with no board) goes down a ranking of the boards it may fit. One `claude -p --model haiku` call per
-// request, with no tools, reads each board's route, title, manifest description and its 15 most recently changed open
-// card titles, and ranks the boards that may fit, best first, each with a reason. The request is filed on the first as
-// an ask with `routed {reason, via, by, link, slack, at, id, next}`, id the request's and next the rest of the ranking;
-// the board's thread draws it as a status line above the ask (domain.mjs), and routed-log.mjs keeps it for the hub
-// page's New rows. Its orchestrator takes it at triage, or passes it on with `ask move <id> --next "<why>"`
-// (board/asks.mjs passAsk), which files it on the next board in next. Past the last, it comes back to the hub unplaced,
-// and Haiku answers it itself (answerUnplaced), on its New row and in its Slack thread when it came from Slack; the
-// owner can still put it on a board from the row (placeRow). With one board there is no call.
+// request, with no tools and started stripped (haikuArgs), reads each board's route, title, manifest description and
+// its 15 most recently changed open card titles, and ranks the boards that may fit, best first, each with a reason.
+// The request is filed on the first as an ask with `routed {reason, via, by, link, slack, at, id, next}`, id the
+// request's and next the rest of the ranking; the board's thread draws it as a status line above the ask (domain.mjs),
+// and routed-log.mjs keeps it for the hub page's New rows. Its orchestrator takes it at triage, or passes it on with
+// `ask move <id> --next "<why>"` (board/asks.mjs passAsk), which files it on the next board in next. Past the last, it
+// comes back to the hub unplaced, and Haiku answers it itself (answerUnplaced), on its New row and in its Slack thread
+// when it came from Slack; the owner can still put it on a board from the row (placeRow). With one board there is no
+// call.
 // Every request waits in ~/.claude/kickflip/route-queue.json until it is routed: while usage is paused it stays there,
 // and the hub's 15-second tick routes it once the pause lifts. A failed call keeps it there with its error for the next
 // tick; after ROUTE_TRIES it goes down the boards in manifest order, the first reason saying why.
@@ -26,7 +27,8 @@ import { readUsageGate } from '../shared/usage-gate.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/asks.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';
-import { savedSlack, slackMrkdwn } from './slack.mjs';
+import { slackMrkdwn } from './slack.mjs';
+import { queueSlack } from './slack-queue.mjs';
 
 export { ROUTED_LOG };
 
@@ -81,11 +83,18 @@ Rank the boards the request could belong to, best fit first: each board's orches
 const RANKING = { type: 'object', properties: { ranking: { type: 'array', items: { type: 'object', properties: { route: { type: 'string' }, reason: { type: 'string' } }, required: ['route', 'reason'], additionalProperties: false } } }, required: ['ranking'], additionalProperties: false };
 const ANSWER = { type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'], additionalProperties: false };
 
-// One Haiku call with no tools and no session kept, its answer shaped by schema. → its structured answer
+// The claude -p arguments for one Haiku call with no tools and no session kept, its answer shaped by schema. It starts
+// stripped: --strict-mcp-config loads no MCP servers or connectors, --setting-sources '' reads no user, project or local
+// settings (so no hooks, plugins or permission rules), and --disable-slash-commands loads no skills, so the CLI starts on
+// a few thousand tokens of context and answers sooner.
+export const haikuArgs = (prompt, schema) => ['-p', prompt, '--model', 'haiku', '--output-format', 'json', '--tools', '',
+  '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands',
+  '--json-schema', JSON.stringify(schema), '--no-session-persistence'];
+
+// One Haiku call (haikuArgs), run from the temp folder. → its structured answer
 export async function askHaiku(prompt, { schema = RANKING, timeout = 120_000 } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
-  const { stdout } = await promisify(execFile)(claudeBin(), ['-p', prompt, '--model', 'haiku', '--output-format', 'json', '--tools', '',
-    '--json-schema', JSON.stringify(schema), '--no-session-persistence'], { env, cwd: os.tmpdir(), timeout, maxBuffer: 4 << 20 });
+  const { stdout } = await promisify(execFile)(claudeBin(), haikuArgs(prompt, schema), { env, cwd: os.tmpdir(), timeout, maxBuffer: 4 << 20 });
   const out = JSON.parse(stdout);
   if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));
   return out.structured_output ?? JSON.parse(out.result);
@@ -174,8 +183,8 @@ export function drainRoutes({ manifest = readManifest(), ask = askHaiku, paused 
 }
 
 // An incoming request {text, files?, fields?, from: {via, by, link?, slack?}} on the queue, for the next drain: the hub's tick
-// when another process or the hub's poll queued it, as `kickflip handoff` with no board and Slack intake
-// (slack-intake.mjs) do. → the queued request
+// when another process or the hub's poll queued it, as Slack intake (slack-intake.mjs) does, and `kickflip handoff` with
+// no board when the hub doesn't answer its /_hub/route post. → the queued request
 // A request with a sendId (the hub page's outbox, board/public/view-hub.js) takes it as its id, and one already queued or
 // routed under it is not queued again, so a resend never files a task twice.
 export async function queueRequest(request) {
@@ -208,10 +217,10 @@ ${text}
 }
 
 // Haiku answers each ask every board passed (an unplaced entry with no answer), once, unless usage is paused: the answer
-// goes on its New row, and into its Slack thread when it came from Slack, signed off as the orchestrator's replies are
-// (slack-intake.mjs postSlackReplies). A failed call is tried again each tick, up to ROUTE_TRIES; a failed Slack post
-// keeps the answer with why, and isn't tried again. → {answered: [request ids], failed: [why]}
-export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageGate().state === 'paused', slack = savedSlack } = {}) {
+// goes on its New row, and when it came from Slack, is queued for its Slack thread (slack-queue.mjs), which the hub's
+// next Slack call posts signed off. A failed call is tried again each tick, up to ROUTE_TRIES.
+// → {answered: [request ids], failed: [why]}
+export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageGate().state === 'paused' } = {}) {
   const answered = [];
   const failed = [];
   if (paused()) return { answered, failed };
@@ -226,12 +235,7 @@ export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageG
       continue;
     }
     const answer = { text, at: new Date().toISOString() };
-    if (e.slack) {
-      try {
-        const client = slack() || (() => { throw new Error('the hub has no Slack token'); })();
-        answer.slack = await client.post({ channel: e.slack.channel, thread_ts: e.slack.thread_ts, text: slackMrkdwn(text) });
-      } catch (err) { answer.slackError = err.message; }
-    }
+    if (e.slack) answer.slack = await queueSlack({ what: `the router's answer to ${e.id}`, channel: e.slack.channel, thread_ts: e.slack.thread_ts, text: slackMrkdwn(text) });
     await changeEntry(e.id, (x) => ({ ...x, answer }));
     answered.push(e.id);
   }

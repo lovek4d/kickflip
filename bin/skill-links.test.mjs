@@ -16,7 +16,9 @@ test('every ADR SKILL.md links is a file in docs/adr', () => {
 });
 
 // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 test('SKILL.md says how an @kickflip in a 1:1 Slack DM is filed, and what it needs', () => {
   assert.ok(skill.includes('](docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md)'));
-  for (const words of ['search:read', '1:1', 'no backfill', 'group DM']) assert.ok(skill.includes(words), words);
+  for (const words of ["Claude's Slack connector", '1:1', 'no backfill', 'group DM']) assert.ok(skill.includes(words), words);
+  assert.ok(!skill.includes('search:read'));
 });

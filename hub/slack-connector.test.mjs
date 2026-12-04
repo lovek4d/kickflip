@@ -1,0 +1,52 @@
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempDir } from '../shared/temp-dir.mjs';
+import { slackArgs, slackPrompt, slackConnector, SLACK_TOOLS } from './slack-connector.mjs';
+
+const batch = {
+  sends: [{ id: 'h', what: 'a header', channel: 'U1', text: 'Orch Digest\n- :skateboard:' }, { id: 'r', what: 'a reply', channel: 'U1', thread_of: 'h', text: '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files\n- :skateboard:' }],
+  reads: { asks_since: '1792800000.000100', threads: [{ channel: 'D1', thread_ts: '1.0', after: '1.0' }] },
+};
+
+test("the call is Haiku with no session, none of the host's settings or slash commands, and only the Slack connector's tools", () => {
+  const args = slackArgs('p');
+  const after = (flag) => args[args.indexOf(flag) + 1];
+  assert.deepEqual([after('--model'), after('--setting-sources'), after('--allowedTools')], ['haiku', '', SLACK_TOOLS]);
+  assert.equal(SLACK_TOOLS, 'mcp__claude_ai_Slack');
+  for (const flag of ['--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(flag), flag);
+  // Either would drop the claude.ai connectors with the rest.
+  for (const flag of ['--tools', '--strict-mcp-config', '--resume', '--continue']) assert.ok(!args.includes(flag), flag);
+  assert.ok(args.slice(args.indexOf('--disallowedTools') + 1).includes('Bash'));
+});
+
+test('the prompt carries each text exactly, and reads no DMs before intake has a mark', () => {
+  const prompt = slackPrompt(batch);
+  for (const s of batch.sends) assert.ok(prompt.includes(JSON.stringify(s.text)), s.id);
+  assert.match(prompt, /after Slack ts 1792800000\.000100/);
+  assert.match(slackPrompt({ sends: [], reads: { asks_since: null, threads: [] } }), /Read no direct messages/);
+});
+
+// A stand-in for claude that answers with answer as its JSON result. → the env to run it with
+function fakeClaude(answer) {
+  const dir = tempDir('slack-connector-');
+  const bin = path.join(dir, 'claude');
+  fs.writeFileSync(bin, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify(answer)}\nEOF\n`, { mode: 0o755 });
+  return bin;
+}
+
+test("the call's answer comes back as sent, failed, asks and threads; one with no Slack tools throws why", async () => {
+  const was = process.env.KICKFLIP_CLAUDE;
+  try {
+    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] } });
+    assert.deepEqual(await slackConnector(batch), { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] });
+    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [], failed: [], asks: [], threads: [], unreachable: 'no Slack tools' } });
+    await assert.rejects(slackConnector(batch), /^Error: no Slack tools$/);
+    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: true, result: 'Not logged in' });
+    await assert.rejects(slackConnector(batch), /Not logged in/);
+  } finally {
+    if (was === undefined) delete process.env.KICKFLIP_CLAUDE; else process.env.KICKFLIP_CLAUDE = was;
+  }
+});

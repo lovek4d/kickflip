@@ -1,66 +1,118 @@
-// docs/adr/2026-11-25-0200-slack-is-read-every-30-seconds-on-its-own-poll.md
-// The Slack poll: every Slack read and post the hub makes, but the review sends, which ride the GitHub poll
-// (review-send.mjs sendReviews). Each run files new @kickflip DMs, copies replies in Slack-filed tasks' threads, posts
-// the replies owed, swaps their status reactions, after the replies so a message whose reply just posted swaps on the
-// same run, and hears the reviewers' day threads, then sends the queued pushes when it queued any and pushes aren't
-// held. The hub runs it on its 15 s clock (shared/polls.mjs slack-poll); a run goes once slackEvery has passed since
-// the last began, give or take a tick, so every 30 s, here or away, and every 5 minutes in quiet hours. One run at a
-// time: a run asked for while one runs joins it, so no post goes twice. Every run uses one client per saved token
-// (slack.mjs heldSlack), so what a client asks once holds across runs.
-import { readSettings, flushQueue } from './push.mjs';
-import { heldUntil, slackEvery } from './schedule.mjs';
-import { heldSlack } from './slack.mjs';
-import { fileSlackAsks, followSlackAsks, postSlackReplies, reactSlackStatus } from './slack-intake.mjs';
-import { hearReviews } from './review-send.mjs';
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// The Slack poll: every Slack read and post the hub makes, in one call to Claude's Slack connector (slack-connector.mjs).
+// Each run gathers what is owed (slack-out.mjs slackOwed) and what to read (intake's mark, the Slack-filed tasks'
+// threads, the reviewers' day threads), runs the call, records each send it posted, and then files the asks it found,
+// routing them at once, copies the replies onto their tasks and hears the day threads. The hub runs it on its 15 s
+// clock (shared/polls.mjs slack-poll): a run goes once slackEvery has passed since the last began, give or take a tick,
+// so every minute, and every 5 minutes in quiet hours; and at once, on any tick, when something new waits to post. One
+// run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
+// which Hub › Integrations › Slack shows, and the first failure after a working call is pushed.
+import { readSettings, deliver } from './push.mjs';
+import { slackEvery } from './schedule.mjs';
+import { recordSlackCall, slackStatus } from './slack.mjs';
+import { slackConnector } from './slack-connector.mjs';
+import { slackOwed, sendShape } from './slack-out.mjs';
+import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
+import { hearReads, hearReviews } from './review-send.mjs';
+import { drainRoutes } from './router.mjs';
 import { CLOCKS } from '../shared/polls.mjs';
 
 const ERROR_LOG_MS = 60 * 60_000;
 
-// Each step in run order: its function, the result's list of what it did, how each line logs, and its failures' name.
-export const STEPS = Object.freeze([
-  { id: 'intake', run: fileSlackAsks, done: 'filed', line: (l) => `@kickflip from ${l}, queued for the router`, failures: 'slack intake' },
-  { id: 'follow', run: followSlackAsks, done: 'copied', line: (l) => `copied a reply onto ${l}`, failures: 'slack follow' },
-  { id: 'replies', run: postSlackReplies, done: 'posted', line: (l) => `posted ${l}`, failures: 'slack replies' },
-  { id: 'status', run: reactSlackStatus, done: 'reacted', line: (l) => `reacted on ${l}`, failures: 'slack status' },
-  { id: 'hear', run: hearReviews, done: 'sent', line: (l) => `heard ${l}`, failures: 'slack hearing' },
-]);
+// Each send's record runs in the order the call posted them; a reply's thread_of is read as the thread_ts its header
+// got. → {posted: [what], failed: [why]}
+async function recordSends(sends, answer) {
+  const posted = [];
+  const failed = [];
+  const byId = new Map(sends.map((s) => [s.id, s]));
+  const at = new Map(answer.sent.map((r) => [r.id, r]));
+  for (const r of answer.sent) {
+    const send = byId.get(r.id);
+    if (!send) continue;
+    const thread_ts = send.thread_ts || (send.thread_of && at.get(send.thread_of)?.ts);
+    try { await send.record({ channel: r.channel, ts: r.ts, ...(thread_ts ? { thread_ts } : {}) }); posted.push(send.what); } catch (e) { failed.push(`recording ${send.what}: ${e.message}`); }
+  }
+  for (const f of answer.failed) {
+    const send = byId.get(f.id);
+    if (!send) continue;
+    failed.push(`posting ${send.what}: ${f.error}`);
+    try { await send.fail?.(f.error); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
+  }
+  return { posted, failed };
+}
 
-// boards() → listBoards()'s boards; log(line). Each step's failures log at most hourly. → {run}: run() starts a run
-// when one is due and returns it, the running one while one runs, else null. A run resolves to {at, <step id>: its
-// result, flushed: {count, sent, ok} | null}.
-export function slackPoll({ boards, log, clock = Date.now, settings = readSettings, slack = heldSlack, flush = flushQueue, steps = STEPS }) {
+// boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer. Each part's failures log at most
+// hourly. → {run}: run() starts a run when one is due and returns it, the running one while one runs, else null; a run
+// resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
+export function slackPoll({ boards, log, clock = Date.now, settings = readSettings, call = slackConnector, push = deliver, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
-  const loggedAt = {};
-  async function runSteps(now) {
-    const result = { at: now.toISOString() };
-    const client = slack();
-    for (const step of steps) {
-      let out;
-      try { out = await step.run({ boards: boards(), slack: client, now }); } catch (e) { out = { [step.done]: [], failed: [e.message] }; }
-      result[step.id] = out;
-      for (const line of out[step.done]) log(`slack: ${step.line(line)}`);
-      if (out.failed.length && clock() - (loggedAt[step.id] || 0) > ERROR_LOG_MS) {
-        loggedAt[step.id] = clock();
-        log(`${step.failures}: ${out.failed.length} failed, first: ${out.failed[0]} (logged at most hourly)`);
+  // The ids of the sends the last run was handed: only a send not among them starts a run early, so one that keeps
+  // failing goes again on the minute, not every tick.
+  let handed = new Set();
+  let loggedAt = 0;
+  async function runOnce(now) {
+    const result = { at: now.toISOString(), posted: [], filed: [], copied: [], heard: [], failed: [] };
+    const all = boards();
+    const owed = await slackOwed({ boards: all, now, listening });
+    result.failed.push(...owed.failed);
+    const follow = await followReads(all).catch((e) => { result.failed.push(`reading Slack-filed tasks: ${e.message}`); return { reads: [], follows: [] }; });
+    const hear = await hearReads({ boards: all, now }).catch((e) => { result.failed.push(`reading day threads: ${e.message}`); return { reads: [], hears: [] }; });
+    const reads = { ...askReads(now), threads: [...follow.reads, ...hear.reads] };
+    handed = new Set(owed.sends.map((s) => s.id));
+    let answer;
+    const was = slackStatus();
+    try { answer = await call({ sends: owed.sends.map(sendShape), reads }); } catch (e) {
+      result.error = e.message;
+      recordSlackCall({ at: now.toISOString(), error: e.message });
+      if (!was.error || was.answered_at > was.failed_at) {
+        log(`slack: the connector call failed: ${e.message}`);
+        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${e.message}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
       }
+      return result;
     }
-    result.flushed = null;
-    if (steps.some((step) => result[step.id].queued) && heldUntil(now, settings()) === null) {
+    recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
+    const sent = await recordSends(owed.sends, answer);
+    result.posted = sent.posted;
+    result.failed.push(...sent.failed);
+    for (const [part, run] of [
+      ['filed', () => fileSlackAsks({ asks: answer.asks, boards: all, now })],
+      ['copied', () => followSlackAsks({ follows: follow.follows, threads: answer.threads })],
+      ['heard', () => hearReviews({ hears: hear.hears, threads: answer.threads })],
+    ]) {
       try {
-        const r = await flush();
-        if (r) { result.flushed = { count: r.count, sent: r.sent, ok: r.ok }; log(`push queue: sent ${r.sent} of ${r.count} queued`); }
-      } catch (e) { log('push queue flush failed:', e.message); }
+        const out = await run();
+        result[part] = out[part] || out.sent || [];
+        result.failed.push(...out.failed);
+      } catch (e) { result.failed.push(`${part}: ${e.message}`); }
+    }
+    // An ask found routes at once, not on the next tick.
+    if (result.filed.length) {
+      try { for (const e of (await route()).routed) log(`router: slack request → /${e.route}: ${e.reason}`); } catch (e) { log('router:', e.message); }
+    }
+    return result;
+  }
+  async function runLogged(now) {
+    const result = await runOnce(now);
+    for (const line of result.posted) log(`slack: posted ${line}`);
+    for (const line of result.filed) log(`slack: @kickflip from ${line}, routed`);
+    for (const line of result.copied) log(`slack: copied a reply onto ${line}`);
+    for (const line of result.heard) log(`slack: heard ${line}`);
+    if (result.failed.length && clock() - loggedAt > ERROR_LOG_MS) {
+      loggedAt = clock();
+      log(`slack: ${result.failed.length} failed, first: ${result.failed[0]} (logged at most hourly)`);
     }
     return result;
   }
   return {
-    run() {
+    async run() {
       if (running) return running;
       const now = new Date(clock());
-      if (startedAt && now - startedAt < slackEvery(now, settings()) - CLOCKS.quarter) return null;
+      const fresh = async () => (await slackOwed({ boards: boards(), now, listening })).sends.some((s) => !handed.has(s.id));
+      if (startedAt && now - startedAt < slackEvery(now, settings()) - CLOCKS.quarter && !(await fresh().catch(() => false))) return null;
+      if (running) return running;
       startedAt = now.getTime();
-      running = runSteps(now).finally(() => { running = null; });
+      running = runLogged(now).finally(() => { running = null; });
       return running;
     },
   };

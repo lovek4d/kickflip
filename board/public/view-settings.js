@@ -1,7 +1,8 @@
 // Board Settings, a modal the app shell (shell.js) mounts over its board for /<route>/settings.html.
 // Saving reviewers sends a `reviewers` event {add: [{name, slack_user, github}], remove: [name]}; the server writes both
-// itself and the list redraws from its answer. Add searches the Slack members the server fetches (GET api/reviewer-people), then
-// takes a GitHub login guessed from the name or typed, and stays off until a member and a login are there. Tickets save on each change, and Done, ✕,
+// itself and the list redraws from its answer. Add takes a reviewer's name and Slack member id, typed, or picked from the Slack
+// members the server lists when it has them (GET api/reviewer-people), then a GitHub login guessed from the name or typed,
+// and stays off until a member and a login are there. Tickets save on each change, and Done, ✕,
 // Escape and the backdrop wait for that save to land before closing. An unsaved edit marks [data-dirty], and the shell
 // asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
@@ -396,14 +397,16 @@
     function renderPick() {
       const taken = new Set([...current, ...add.keys()].map((n) => n.toLowerCase()));
       const list = $('#slackPeople');
-      $('#slackFilter').hidden = Boolean(picked.slack);
+      $('#slackFilter').hidden = Boolean(picked.slack) || Boolean(people && people !== 'failed' && !people.slack);
       $('#loginRow').hidden = !picked.slack;
       if (picked.slack) {
         list.innerHTML = `<span class="chip">${esc(picked.slack.name)} <button type="button" class="ghost" data-unpick aria-label="Choose someone else">✕</button></span>`;
         $('#pickStatus').textContent = people?.githubProblem ? `${people.githubProblem} Type their login.` : '';
       } else if (people === 'failed') list.innerHTML = problem("Couldn't load the list.");
       else if (!people) list.innerHTML = '<p class="muted small">Loading…</p>';
-      else if (!people.slack) list.innerHTML = `<p class="muted small">${esc(people.slackProblem || 'Slack members are not available.')} <a href="/_hub/settings">Hub settings</a></p>`;
+      // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: with no Slack list, the
+      // reviewer's name and Slack member id are typed.
+      else if (!people.slack) list.innerHTML = `<p class="muted small">${esc(people.slackProblem)}</p><div class="login-row"><input id="typedName" placeholder="Their name" autocomplete="off"><input id="typedSlack" placeholder="Slack member ID (U…)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" class="ghost" data-typed>Next</button></div>`;
       else list.innerHTML = people.slack.filter((p) => fits(p.name, $('#slackFilter').value) && !taken.has(p.name.toLowerCase()))
         .map((p) => `<button type="button" class="ghost" data-slack="${esc(p.id)}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join('') || '<p class="muted small">No one matches.</p>';
       $('#addBtn').disabled = !picked.slack || !$('#githubFilter').value.trim();
@@ -425,8 +428,13 @@
       if (!b) return;
       if (b.dataset.retry !== undefined) { loadPeople(); return; }
       if (b.dataset.unpick !== undefined) { picked.slack = null; $('#githubFilter').value = ''; renderPick(); return; }
-      if (!b.dataset.slack) return;
-      picked.slack = { id: b.dataset.slack, name: b.dataset.name };
+      if (b.dataset.typed !== undefined) {
+        const name = $('#typedName').value.trim();
+        const id = $('#typedSlack').value.trim().toUpperCase();
+        if (!name || !/^U[A-Z0-9]+$/.test(id)) { $('#pickStatus').textContent = 'Type their name and a Slack member ID starting with U.'; return; }
+        picked.slack = { id, name };
+      } else if (!b.dataset.slack) return;
+      else picked.slack = { id: b.dataset.slack, name: b.dataset.name };
       $('#githubFilter').value = guessLogin(picked.slack.name, people.github);
       renderPick();
       $('#pickStatus').textContent = $('#githubFilter').value ? 'Guessed from their name. Change it if it is wrong.' : $('#pickStatus').textContent;

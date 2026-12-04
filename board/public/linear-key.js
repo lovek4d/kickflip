@@ -1,4 +1,4 @@
-// Hub's token slots: Linear's key and Slack's user token. The Hub settings modals for Linear and Slack mount them, and the Tickets
+// Hub's token slot for Linear's key. The Hub settings modal for Linear mounts it, and the Tickets
 // control (dialogs.js) opens Linear's over Board settings or New board when Linear is tapped without a working key
 // (docs/adr/2026-11-02-1712-a-board-picks-linear-only-while-hubs-key-works.md). A token saves on paste, change or Enter
 // through POST /_hub/settings/<kind>, which checks it with the service; state is hub/views.mjs settingsView's `<kind>`.
@@ -10,9 +10,6 @@
     linear: { field: 'key', input: 'linearKey', checking: 'Checking the key with Linear…', first: 'Paste a Linear API key', replace: 'Paste a new key to replace it', label: 'Linear API key',
       note: 'Stays on the host. Boards use it to list teams and projects, create issues and move the ones that are yours. A board can pick Linear for its tickets only while this key works.',
       confirm: 'Boards on Linear fall back to internal tickets, and their tasks keep the Linear tickets they have. Remove the Linear key?' },
-    slack: { field: 'token', input: 'slackToken', checking: 'Checking the token with Slack…', first: 'Paste a Slack user token', replace: 'Paste a new token to replace it', label: 'Slack user token',
-      note: 'Stays on the host. The hub sends your reviewers their PR links, with each PR’s state as a reaction, and weekday digests as you, in your DMs with them.',
-      confirm: 'Reviewer links, reactions and digests stop until a token is back. Remove the Slack token?' },
   };
 
   function slot(kind, state, { checking, flash }) {

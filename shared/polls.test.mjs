@@ -49,7 +49,7 @@ test('entries are unique, each in a known group, run somewhere known, with a per
 test('the hub runs on one 15 s clock, each job every so many of its ticks', () => {
   assert.deepEqual(CLOCKS, { quarter: 15_000 });
   const jobs = (clock, n) => dueOn(clock, n).map((p) => p.id).sort();
-  assert.deepEqual(jobs('quarter', 1), ['hung-check', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'tick']);
+  assert.deepEqual(jobs('quarter', 1), ['hung-check', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
   assert.deepEqual(jobs('quarter', 2), ['hung-check', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
   assert.deepEqual(jobs('quarter', 4), ['hung-check', 'peer-outbox', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
   assert.deepEqual(jobs('quarter', 60), ['hung-check', 'nightly-suite', 'peer-outbox', 'reconcile', 'reminders', 'self-restart', 'sidebar-refresh', 'slack-poll', 'tick']);
@@ -65,7 +65,7 @@ test('a cadence reads as words, with a clock job’s ticks when it waits more th
   assert.equal(of('leftovers-sweep'), 'every 1 day (5760 × 15 s)');
   assert.equal(of('down-check'), 'every 15 s');
   assert.equal(of('review-digest'), 'quiet hours’ end');
-  assert.equal(of('slack-poll'), '30 s · 5 min in quiet hours');
+  assert.equal(of('slack-poll'), '1 min · 5 min in quiet hours');
 });
 
 test('the watcher and the CLI wait loops are in the registry, and a tick’s gates read as checked each tick', () => {

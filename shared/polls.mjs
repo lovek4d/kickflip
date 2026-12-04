@@ -38,14 +38,14 @@ const QUIET_END = 'quiet hours’ end';
 
 export const POLLS = Object.freeze([
   // GitHub and PRs
-  { id: 'github-poll', group: 'github', name: 'GitHub poll and checks', what: 'Looks at PRs, checks and merges, fetches each board’s branches and pulls Main, and files open issues no task names on a board that pulls in issues; the same poll reads Linear, sends the reviewers’ Slack links and digests, and sends queued pushes.',
+  { id: 'github-poll', group: 'github', name: 'GitHub poll and checks', what: 'Looks at PRs, checks and merges, fetches each board’s branches and pulls Main, and files open issues no task names on a board that pulls in issues; the same poll reads Linear and sends queued pushes.',
     every: MINUTE, cadence: PRESENCE, runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'review-digest', group: 'github', name: 'Review digest', what: 'Posts each reviewer’s day digest of PRs waiting on them, weekdays only.',
     every: DAY, cadence: QUIET_END, runs: 'Hub', where: 'hub/slack.mjs' },
 
   // Slack
-  { id: 'slack-poll', group: 'slack', name: 'Slack poll', what: 'Searches for new @kickflip asks (two searches while the workspace has a kickflip bot user), reads a Slack-filed task’s thread or a day thread only when its DM says it moved, posts the replies owed and swaps their reactions; on its own, here or away, whatever GitHub’s points.',
-    ...on('quarter', 2), cadence: '30 s · 5 min in quiet hours', runs: 'Hub', where: 'hub/hub.mjs' },
+  { id: 'slack-poll', group: 'slack', name: 'Slack poll', what: 'One headless Haiku call through Claude’s Slack connector, every minute and at once when something new waits to post: posts every reply, link, digest and reaction owed, as written, and reads new @kickflip asks in your DMs and the replies in Slack-filed tasks’ threads and the day threads; here or away, whatever GitHub’s points. Each 15 s tick checks for something new to post.',
+    ...on('quarter', 1), cadence: '1 min · 5 min in quiet hours', runs: 'Hub', where: 'hub/hub.mjs' },
 
   // Sessions and prompts
   { id: 'reconcile', group: 'sessions', name: 'Reconcile', what: 'The hub’s process supervisor: starts, stops and restarts board servers (crashed, removed or changed), ends a shared page whose share was taken away, and reconnects the hub to a board’s change stream that dropped and watches each board’s watcher file, while a page is open.',

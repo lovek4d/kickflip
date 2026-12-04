@@ -1,6 +1,8 @@
 // The hub's tokens, one file for every integration (docs/adr/2026-11-05-0141-the-hub-sends-reviewer-slack-messages-with-its-own-token.md):
-// ~/.claude/kickflip/secrets.json, mode 600, outside any repo, {linear?: {...}, slack?: {...}}. Each section belongs to
-// its integration's module (linear.mjs, slack.mjs), and only that module's status, never a token, leaves for a page.
+// ~/.claude/kickflip/secrets.json, mode 600, outside any repo, {linear?: {...}}. Each section belongs to its
+// integration's module (linear.mjs), and only that module's status, never a token, leaves for a page. Slack has no
+// token: the hub reaches it through Claude's Slack connector
+// (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
 // A linear.json from before this file moves in on the first read.
 import fs from 'node:fs';
 import path from 'node:path';

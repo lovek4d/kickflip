@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 // each the one module that exports its concept's functions. home keeps the imports off the real hub.
 void home;
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const SLACK = ['readPRSlack', 'postLink', 'recordReaction', 'recordEdit', 'reviewDue', 'recordHeader', 'reviewDigest', 'heardThreads', 'markHeard', 'boardPosts',
-  'followedSlackThreads', 'markSlackThreadHeard', 'slackOutbox', 'markSlackPost', 'slackThread', 'slackSkip', 'slackAnswer', 'slackSay', 'slackLink',
-  'slackTask', 'dayThread', 'postDigest'];
+const SLACK = ['readPRSlack', 'postLink', 'recordReaction', 'reviewDue', 'reviewDigest', 'heardThreads', 'markHeard', 'boardPosts',
+  'followedSlackThreads', 'markSlackThreadHeard', 'slackOutbox', 'markSlackPost', 'slackThread', 'slackSkip', 'slackAnswer',
+  'slackSay', 'slackLink', 'recordQueuedLink', 'slackTask', 'dayThread', 'digestSends', 'recordDigestPost'];
 const MIGRATIONS = ['migrateFollowups', 'migrateStatuses', 'migrateGates', 'migrateCreated', 'migratePhases', 'clearBuildPhases', 'discussNewCards',
   'stageImplementAsks', 'stripDeadFields', 'runMigrations', 'migrationsLeft'];
 

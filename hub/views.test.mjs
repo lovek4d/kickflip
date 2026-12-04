@@ -161,7 +161,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   const posts = [];
   const now = t(10);
   let linear = { set: false };
-  let slack = { set: false };
+  let slack = {};
   let checked = null;
   let pausedUntil = null;
   let alerts = { implement: false, merge: false };
@@ -202,11 +202,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
         linear = opts.body.has('remove') ? { set: false } : opts.body.get('key') === 'bad' ? { set: true, refused: true } : { set: true, workspace: 'Acme', url_key: 'acme' };
         return { ok: true, json: async () => data() };
       }
-      if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard', customs: {} }) };
-      if (url === '/_hub/settings/slack') {
-        slack = opts.body.has('remove') ? { set: false } : { set: true, team: 'Acme', user: 'love' };
-        return { ok: true, json: async () => data() };
-      }
+      if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard' }) };
       if (url === '/_hub/settings/notifications') {
         const choice = opts.body.get('snooze');
         const end = choice === 'off' ? null : snoozeEnd(now, choice, DEFAULTS);
@@ -460,32 +456,20 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(posts.at(-1).opts.body.toString(), 'remove=1');
   assert.equal(content.querySelector('[data-linear-remove]'), null);
 
+  // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: Slack is the connector's
+  // state, with no token, then the reactions and signature.
   await B.openSettings({ hash: '#slack' });
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Slack');
   const slackSlot = root.querySelector('.setting-content');
-  const appLink = slackSlot.querySelector('a[href^="https://api.slack.com/apps?new_app=1&manifest_json="]');
-  assert.equal(appLink.textContent, 'a new Slack app');
-  assert.deepEqual(JSON.parse(new URL(appLink.getAttribute('href')).searchParams.get('manifest_json')).oauth_config.scopes.user, ['chat:write', 'emoji:read', 'im:history', 'im:write', 'reactions:write', 'search:read', 'users:read']);
-  assert.match(slackSlot.textContent, /User OAuth Token \(xoxp-…\)/);
-  assert.match(slackSlot.textContent, /The hub sends your reviewers their PR links, with each PR’s state as a reaction, and weekday digests as you, in your DMs with them\./);
-  // The PR state emoji (slack-emoji.js) wait under the token slot until a token works.
-  const tokenSlot = slackSlot.querySelector('.slack-token');
-  assert.equal(slackSlot.querySelector('.slack-emoji').innerHTML, '');
-  await fire(tokenSlot, 'paste', { target: root.querySelector('#slackToken'), clipboardData: { getData: () => ' xoxp-secret-token ' } });
-  await settle();
-  const slackPosts = () => posts.filter((p) => p.url === '/_hub/settings/slack');
-  assert.equal(slackPosts().at(-1).opts.body.toString(), 'token=xoxp-secret-token');
-  assert.match(slackSlot.textContent, /sends as love/);
-  assert.doesNotMatch(root.innerHTML, /xoxp-secret/);
-  assert.equal(posts.at(-1).url, '/_hub/api/slack-emoji');
+  assert.match(slackSlot.querySelector('.slack-status').textContent, /Not reached yet\. The hub reaches Slack through Claude’s Slack connector, once a minute/);
+  assert.equal(slackSlot.querySelector('input'), null, 'no token to paste');
   await settle();
   assert.deepEqual(slackSlot.querySelectorAll('.slack-emoji .se-row .title').map((t) => t.textContent), ['Approved standard', 'Merged standard', 'Closed standard', 'Received standard', 'Thinking standard', 'Waiting on owner standard', 'Done standard', 'Signature standard']);
   assert.match(slackSlot.querySelector('.slack-emoji h2').textContent, /^Reactions and signature$/);
-  await fire(tokenSlot, 'click', { target: slackSlot.querySelector('[data-slack-remove]') });
-  await settle();
-  assert.equal(slackPosts().at(-1).opts.body.toString(), 'remove=1');
-  assert.equal(slackSlot.querySelector('[data-slack-remove]'), null);
-  assert.equal(slackSlot.querySelector('.slack-emoji').innerHTML, '');
+  slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
+  assert.deepEqual([data().slack.refused, data().slack.down, data().slack.sub.split('. ')[0]], [true, 'doesn’t answer', 'not signed in']);
+  slack = { answered_at: t(9, 45).toISOString(), read_at: t(9, 45).toISOString() };
+  assert.match(data().slack.sub, /^Answers · DMs read /);
 });
 
 test("the hub page lists Boards and Pages apart with each site's health and links, and says what the hub runs, polls and holds", () => {
@@ -1452,15 +1436,16 @@ test("the hub page's New task box sends through the page's outbox: its row leads
   assert.deepEqual([rows(), toasts], [[['y', 'failed']], ['no']], 'an answered error reads not sent and toasts why');
 });
 
-test("Hub › Slack's emoji rows: each PR state's reaction and the signature, its default from the workspace's customs or the standard one marked, and a changed pick naming what it changed from", () => {
-  const customs = { git_approved: 'https://emoji.example/git_approved.png', git_merged: 'https://emoji.example/git_merged.png', ship_it: 'https://emoji.example/ship_it.png' };
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: the connector lists no
+// workspace emoji, so each default is its standard one.
+test("Hub › Slack's emoji rows: each PR state's reaction and the signature, its standard default marked, and a changed pick naming what it changed from", () => {
   const rows = (view) => view.rows.map((r) => [r.kind, r.title, r.emoji.name, r.tag, r.sub, r.changed]);
-  const has = prEmojiView({ picks: {}, signOff: 'skateboard', customs });
+  const has = prEmojiView({ picks: {}, signOff: 'skateboard' });
   assert.equal(has.label, 'Reactions and signature');
-  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. A standard emoji stands in while the workspace lacks a custom one.");
+  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
   assert.deepEqual(rows(has), [
-    ['approved', 'Approved', 'git_approved', null, ':git_approved: · this workspace’s', false],
-    ['merged', 'Merged', 'git_merged', null, ':git_merged: · this workspace’s', false],
+    ['approved', 'Approved', 'white_check_mark', 'standard', ':white_check_mark: · standard', false],
+    ['merged', 'Merged', 'large_purple_circle', 'standard', ':large_purple_circle: · standard', false],
     ['closed', 'Closed', 'x', 'standard', ':x: · standard', false],
     ['received', 'Received', 'eyes', 'standard', ':eyes: · standard', false],
     ['thinking', 'Thinking', 'thinking_face', 'standard', ':thinking_face: · standard', false],
@@ -1470,25 +1455,13 @@ test("Hub › Slack's emoji rows: each PR state's reaction and the signature, it
   ]);
   assert.deepEqual(has.rows.at(-1).emoji, { name: 'skateboard', char: '🛹' });
   assert.deepEqual(has.rows.slice(3, 7).map((r) => r.emoji.char), ['👀', '🤔', '✋', '✅']);
-  assert.deepEqual(rows(prEmojiView({ picks: {}, signOff: 'ship_it', customs })).at(-1), ['signature', 'Signature', 'ship_it', null, ':ship_it: · changed from :skateboard:', true]);
-  assert.deepEqual(has.rows[0].emoji, { name: 'git_approved', url: customs.git_approved });
   assert.deepEqual(has.rows[2].emoji, { name: 'x', char: '❌' });
-  assert.deepEqual(has.customs, [['git_approved', customs.git_approved], ['git_merged', customs.git_merged], ['ship_it', customs.ship_it]].map(([name, url]) => ({ name, url })));
   assert.ok(has.standard.some((e) => e.name === 'white_check_mark' && e.char === '✅'));
   assert.ok(has.standard.some((e) => e.name === 'large_purple_circle' && e.char === '🟣'));
-
-  assert.deepEqual(rows(prEmojiView({ picks: {}, signOff: 'skateboard', customs: {} })), [
-    ['approved', 'Approved', 'white_check_mark', 'standard', ':white_check_mark: · standard, :git_approved: isn’t in this workspace', false],
-    ['merged', 'Merged', 'large_purple_circle', 'standard', ':large_purple_circle: · standard, :git_merged: isn’t in this workspace', false],
-    ['closed', 'Closed', 'x', 'standard', ':x: · standard', false],
-    ['received', 'Received', 'eyes', 'standard', ':eyes: · standard', false],
-    ['thinking', 'Thinking', 'thinking_face', 'standard', ':thinking_face: · standard', false],
-    ['waiting', 'Waiting on owner', 'raised_hand', 'standard', ':raised_hand: · standard', false],
-    ['done', 'Done', 'white_check_mark', 'standard', ':white_check_mark: · standard', false],
-    ['signature', 'Signature', 'skateboard', 'standard', ':skateboard: · standard', false],
-  ]);
-  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'ship_it' }, signOff: 'skateboard', customs })).filter((r) => r[5]), [
-    ['approved', 'Approved', 'tada', null, ':tada: · changed from :git_approved:', true],
+  // A workspace emoji picked before the connector keeps its name, with no picture to show.
+  assert.deepEqual(rows(prEmojiView({ picks: {}, signOff: 'ship_it' })).at(-1), ['signature', 'Signature', 'ship_it', null, ':ship_it: · changed from :skateboard:', true]);
+  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'ship_it' }, signOff: 'skateboard' })).filter((r) => r[5]), [
+    ['approved', 'Approved', 'tada', null, ':tada: · changed from :white_check_mark:', true],
     ['closed', 'Closed', 'ship_it', null, ':ship_it: · changed from :x:', true],
   ]);
 });

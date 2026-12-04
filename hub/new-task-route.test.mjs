@@ -31,6 +31,17 @@ test("the hub page's upload stores a file on the hub, and its route call queues 
   assert.equal((await post(hub, '/_hub/route', '{}', { 'content-type': 'text/plain' })).status, 403);
 });
 
+test("a route call from this host can name a handoff's session, which the queue carries as from; nothing else about from is taken", async (t) => {
+  const hub = await inProcessHub(t);
+  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'where does this go', handoff: '  stray idea ', from: { via: 'slack', by: 'x' } }))).status, 202);
+  assert.deepEqual(queue().at(-1).from, { via: 'handoff', by: 'stray idea' });
+  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'blank label', handoff: ' ' }))).status, 202);
+  assert.deepEqual(queue().at(-1).from, { via: 'handoff', by: 'a session' });
+  assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'odd label', handoff: 5 }))).status, 400);
+  const page = await post(hub, '/_hub/route', JSON.stringify({ text: 'from a page', handoff: 'me' }), { 'content-type': 'application/json', origin: hub.base });
+  assert.equal(page.status, 403, 'a page names no handoff');
+});
+
 // docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md
 test("the hub page's New task draft saves on the hub, at the hub's time, and every hub answer carries it as drafts; the hub keeps no other box's draft", async (t) => {
   const hub = await inProcessHub(t);

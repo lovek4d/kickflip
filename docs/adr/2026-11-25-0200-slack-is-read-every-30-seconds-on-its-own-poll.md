@@ -26,3 +26,5 @@ What a quiet run calls: `search.messages` once, twice with a bot user (Tier 2, 2
 - **`kickflip poll-now` running Slack too.** It stays the GitHub poll's: Slack is at most 30 s behind by day.
 
 Amends [the hub checks every minute while you're here and every 5 when away](2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md), whose cadence no longer covers Slack, and [every poll is in one registry, and the hub runs on two clocks](2026-11-17-0330-every-poll-is-in-one-registry-and-the-hub-runs-on-two-clocks.md), which gains the Slack poll at 2 ticks. Moves the day threads' hearing of [reviewers ask the board in the day thread](2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md) and the thread reads of [later replies in a Slack-filed task's thread land on the task](2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md) onto this poll.
+
+Superseded by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): one connector call a minute does every Slack read and post, the review sends included.

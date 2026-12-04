@@ -276,11 +276,11 @@ test('clock formats local times relative to today', () => {
   assert.equal(clock(t(0, 0), t(0, 0)), '12:00am');
 });
 
-test('Slack is read every 30 s, here or away, and every 5 minutes in quiet hours', () => {
+test('Slack is called once a minute, here or away, and every 5 minutes in quiet hours', () => {
   const s = quiet('22:00', '08:00');
-  assert.equal(slackEvery(t(14), s), 30_000);
-  assert.equal(slackEvery(t(21, 59), s), 30_000);
+  assert.equal(slackEvery(t(14), s), 60_000);
+  assert.equal(slackEvery(t(21, 59), s), 60_000);
   assert.equal(slackEvery(t(22), s), 300_000);
   assert.equal(slackEvery(t(3), s), 300_000);
-  assert.equal(slackEvery(t(8), s), 30_000);
+  assert.equal(slackEvery(t(8), s), 60_000);
 });

@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import http from 'node:http';
+import { execFile, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const CLI = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
@@ -93,12 +94,31 @@ test('kickflip handoff files the objective as a New ask on the named board, with
   assert.deepEqual([wrong.status, /--request takes grill, prototype, visual, reviewer/.test(wrong.stderr)], [2, true]);
 });
 
-test('kickflip handoff with no board queues the objective for the hub\'s router', () => {
+test('kickflip handoff with no board hands the objective to the running hub, which routes it at once', async (t) => {
+  const posts = [];
+  const hub = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => { posts.push({ url: req.url, body: JSON.parse(body) }); res.writeHead(202, { 'content-type': 'application/json' }).end('{"queued":true}'); });
+  });
+  await new Promise((resolve) => hub.listen(0, '127.0.0.1', resolve));
+  t.after(() => hub.close());
+  const queueFile = path.join(web, 'route-queue.json');
+  const before = fs.existsSync(queueFile) ? fs.readFileSync(queueFile, 'utf8') : null;
+  const r = await new Promise((resolve) => execFile(process.execPath, [CLI, 'handoff', '--text', 'Route me now', '--label', 'quick idea', '--request', 'grill'],
+    { cwd: home, env: { ...process.env, KICKFLIP_HUB_PORT: String(hub.address().port) } }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+  assert.equal(r.error, null, r.stderr);
+  assert.deepEqual(posts, [{ url: '/_hub/route', body: { text: 'Route me now', handoff: 'quick idea', request: 'grill' } }]);
+  assert.equal(fs.existsSync(queueFile) ? fs.readFileSync(queueFile, 'utf8') : null, before, 'the hub queued it, not the CLI');
+  assert.match(r.stdout, /handed to the hub's router, which is filing it now/);
+});
+
+test('kickflip handoff with no board queues the objective for the hub\'s router when no hub answers', () => {
   const r = cli('handoff', '--text', 'Where does this go?', '--label', 'stray idea');
   assert.equal(r.status, 0, r.stderr);
   const [req] = JSON.parse(fs.readFileSync(path.join(web, 'route-queue.json'), 'utf8')).queue;
   assert.deepEqual([req.text, req.from, req.tries], ['Where does this go?', { via: 'handoff', by: 'stray idea' }, 0]);
-  assert.match(r.stdout, /queued for the hub's router/);
+  assert.match(r.stdout, /queued for the hub's router, which files it on the board it fits within 15 seconds/);
   assert.equal(cli('handoff', '--text', 'Settle it', '--request', 'grill').status, 0);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(web, 'route-queue.json'), 'utf8')).queue.at(-1).fields, { request: 'grill' });
 });

@@ -237,115 +237,54 @@ export function fakePs(rows) {
   };
 }
 
-// A Slack call's arguments as Slack reads them: a read method only from a form-encoded body, so a JSON body to one
-// arrives with no arguments; other methods from JSON or a form.
-const SLACK_READS = ['users.list', 'emoji.list', 'search.messages', 'conversations.history', 'conversations.replies'];
-function slackArgs(method, contentType, body) {
-  if (String(contentType).startsWith('application/x-www-form-urlencoded')) return Object.fromEntries(new URLSearchParams(body));
-  return SLACK_READS.includes(method) ? {} : JSON.parse(body || '{}');
-}
-
-// Slack's Web API for one user token: auth.test, conversations.open, chat.postMessage, chat.update, reactions.add,
-// conversations.history, conversations.replies and search.messages, recording each call. world.dms maps a user id to the DM channel
-// conversations.open answers; posts land in world.messages as the token's user, with their attachments, and reactions
-// in world.reactions; an update keeps a message's attachments unless it passes new ones, as Slack does.
-// say({channel, user, text, thread_ts, attachments}) adds another person's message → its ts. world.unheard answers the two reads
-// missing_scope, as a token without im:history does. search.messages matches messages holding its query, newest first,
-// each with its channel's is_im (a D channel) and is_mpim (a G channel) and a permalink naming its thread;
-// world.unsearched answers it missing_scope, as a token without search:read does.
-export const slackWorld = () => ({
-  token: 'xoxp-test-token', team: 'Acme', team_id: 'T1', user: 'love', user_id: 'U0', url: 'https://acme.slack.com/',
-  dms: { U1: 'D1', U2: 'D2', U3: 'D3' }, messages: [], reactions: [],
-});
-export function fakeSlack(world) {
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// Claude's Slack connector as the hub's Slack call (hub/slack-connector.mjs slackConnector) uses it, over a world of
+// messages and reactions: world {owner: the owner's user id, dms: {user id: DM channel}, url, messages: [{channel,
+// user, name, text, thread_ts?, ts, files?, bot?}], reactions: [{channel, ts, name}]}. call(batch) posts each send as
+// the owner, in order, a send to a user id in their DM and a thread_of reply in the thread of that send's message; adds
+// each reaction; then answers asks and threads from the world. world.unreachable makes the call throw as one with no
+// working Slack tools does; world.failing [ids] fails those sends. say(message) adds another person's message → its ts.
+// calls: each batch handed to it.
+export function fakeConnector(world) {
   const calls = [];
   let next = 1000;
-  const say = ({ channel, user, text, thread_ts, attachments }) => {
+  const say = ({ channel, user, name, text, thread_ts, files, bot }) => {
     const ts = `${1792800000 + ++next}.000100`;
-    world.messages.push({ channel, user, text, ...(thread_ts ? { thread_ts } : {}), ts, ...(attachments ? { attachments } : {}) });
+    world.messages.push({ channel, user, ...(name ? { name } : {}), text, ...(thread_ts ? { thread_ts } : {}), ts, ...(files ? { files } : {}), ...(bot ? { bot } : {}) });
     return ts;
   };
   const top = (m) => !m.thread_ts || m.thread_ts === m.ts;
-  const repliesTo = (channel, ts) => world.messages.filter((m) => m.channel === channel && m.thread_ts === ts && m.ts !== ts);
-  function answer(method, body, auth) {
-    calls.push({ method, body });
-    if (auth !== `Bearer ${world.token}`) return { ok: false, error: 'invalid_auth' };
-    if (method === 'auth.test') return { ok: true, team: world.team, team_id: world.team_id, user: world.user, user_id: world.user_id, url: world.url };
-    if (method === 'users.list') {
-      if (world.missingScope) return { ok: false, error: 'missing_scope' };
-      return { ok: true, members: world.people || [], response_metadata: { next_cursor: '' } };
+  const permalink = (m) => `${world.url}archives/${m.channel}/p${m.ts.replace('.', '')}${top(m) ? '' : `?thread_ts=${m.thread_ts}&cid=${m.channel}`}`;
+  const shape = ({ ts, user, name, text, files, bot }) => ({ ts, user, name: name || user, text, ...(files ? { files } : {}), ...(bot ? { bot } : {}) });
+  async function call(batch) {
+    calls.push(structuredClone(batch));
+    if (world.unreachable) throw new Error(world.unreachable);
+    const sent = [];
+    const failed = [];
+    const posted = new Map();
+    for (const s of batch.sends) {
+      if (world.failing?.includes(s.id)) { failed.push({ id: s.id, error: 'channel_not_found' }); continue; }
+      if (s.react) {
+        if (!world.reactions.some((r) => r.channel === s.react.channel && r.ts === s.react.ts && r.name === s.react.name)) world.reactions.push({ ...s.react });
+        sent.push({ id: s.id, channel: s.react.channel, ts: s.react.ts });
+        continue;
+      }
+      const parent = s.thread_of && posted.get(s.thread_of);
+      if (s.thread_of && !parent) { failed.push({ id: s.id, error: 'its thread failed' }); continue; }
+      const channel = parent?.channel || world.dms[s.channel] || s.channel;
+      const ts = say({ channel, user: world.owner, text: s.text, thread_ts: parent?.ts || s.thread_ts });
+      posted.set(s.id, { channel, ts });
+      sent.push({ id: s.id, channel, ts });
     }
-    if (method === 'emoji.list') {
-      if (world.emojiMissingScope) return { ok: false, error: 'missing_scope' };
-      return { ok: true, emoji: world.noEmoji ? {} : Object.fromEntries(['claude_kickflip', 'git_approved', 'git_merged'].map((name) => [name, `https://emoji.example/${name}.png`])) };
-    }
-    if (method === 'conversations.open') {
-      const channel = world.dms[body.users];
-      return channel ? { ok: true, channel: { id: channel } } : { ok: false, error: 'user_not_found' };
-    }
-    if (method === 'chat.postMessage') return { ok: true, channel: body.channel, ts: say({ channel: body.channel, user: world.user_id, text: body.text, thread_ts: body.thread_ts, attachments: body.attachments }) };
-    if (method === 'chat.update') {
-      const message = world.messages.find((m) => m.channel === body.channel && m.ts === body.ts);
-      if (world.updateError) return { ok: false, error: world.updateError };
-      if (!message) return { ok: false, error: 'message_not_found' };
-      message.text = body.text;
-      if (body.attachments) message.attachments = body.attachments;
-      return { ok: true, channel: body.channel, ts: body.ts };
-    }
-    if ((method === 'conversations.history' || method === 'conversations.replies') && world.unheard) return { ok: false, error: 'missing_scope' };
-    if (method === 'conversations.history') {
-      const messages = world.messages.filter((m) => m.channel === body.channel && top(m) && Number(m.ts) >= Number(body.oldest || 0)).reverse().map((m) => {
-        const replies = repliesTo(m.channel, m.ts);
-        return { ...m, ...(replies.length ? { reply_count: replies.length, latest_reply: replies.at(-1).ts } : {}) };
-      });
-      return { ok: true, messages, has_more: false };
-    }
-    if (method === 'conversations.replies') {
-      const parent = world.messages.find((m) => m.channel === body.channel && m.ts === body.ts);
-      if (!parent) return { ok: false, error: 'thread_not_found' };
-      return { ok: true, messages: [parent, ...repliesTo(body.channel, body.ts).filter((m) => Number(m.ts) > Number(body.oldest || 0))], has_more: false };
-    }
-    if (method === 'search.messages') {
-      if (world.unsearched) return { ok: false, error: 'missing_scope' };
-      const permalink = (m) => `${world.url}archives/${m.channel}/p${m.ts.replace('.', '')}${top(m) ? '' : `?thread_ts=${m.thread_ts}&cid=${m.channel}`}`;
-      const matches = world.messages.filter((m) => String(m.text || '').toLowerCase().includes(String(body.query).toLowerCase()))
-        .sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, body.count || 20)
-        .map((m) => ({ ts: m.ts, text: m.text, user: m.user, channel: { id: m.channel, is_im: m.channel.startsWith('D'), is_mpim: m.channel.startsWith('G') }, permalink: permalink(m) }));
-      return { ok: true, messages: { matches } };
-    }
-    if (method === 'reactions.add') {
-      if (world.reactions.some((r) => r.channel === body.channel && r.timestamp === body.timestamp && r.name === body.name)) return { ok: false, error: 'already_reacted' };
-      world.reactions.push({ channel: body.channel, timestamp: body.timestamp, name: body.name });
-      return { ok: true };
-    }
-    if (method === 'reactions.remove') {
-      const at = world.reactions.findIndex((r) => r.channel === body.channel && r.timestamp === body.timestamp && r.name === body.name);
-      if (at < 0) return { ok: false, error: 'no_reaction' };
-      world.reactions.splice(at, 1);
-      return { ok: true };
-    }
-    return { ok: false, error: 'unknown_method' };
+    const asks = batch.reads.asks_since === null ? [] : world.messages.filter((m) => m.channel.startsWith('D') && /kickflip/i.test(m.text || '') && Number(m.ts) > Number(batch.reads.asks_since)).map((m) => ({
+      channel: m.channel, ts: m.ts, thread_ts: m.thread_ts || m.ts, user: m.user, name: m.name || m.user, text: m.text, permalink: permalink(m),
+      ...(top(m) ? {} : { before: world.messages.filter((x) => x.channel === m.channel && (x.ts === m.thread_ts || x.thread_ts === m.thread_ts) && Number(x.ts) < Number(m.ts)).map((x) => ({ name: x.name || x.user, text: x.text })) }),
+    }));
+    const threads = batch.reads.threads.map((t) => ({ channel: t.channel, thread_ts: t.thread_ts,
+      messages: world.messages.filter((m) => m.channel === t.channel && m.thread_ts === t.thread_ts && m.ts !== t.thread_ts && Number(m.ts) > Number(t.after)).map(shape) }));
+    return { sent, failed, asks, threads };
   }
-  return {
-    calls,
-    say,
-    async fetch(url, init) {
-      const method = String(url).split('/').at(-1);
-      return { ok: true, status: 200, json: async () => answer(method, slackArgs(method, init.headers['content-type'], init.body), init.headers.authorization) };
-    },
-    async serve() {
-      const http = await import('node:http');
-      const server = http.createServer(async (req, res) => {
-        let body = '';
-        for await (const chunk of req) body += chunk;
-        const method = req.url.split('/').at(-1);
-        const out = answer(method, slackArgs(method, req.headers['content-type'], body), req.headers.authorization);
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
-      });
-      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-      return { url: `http://127.0.0.1:${server.address().port}/api`, close: () => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }) };
-    },
-  };
+  return { call, calls, say };
 }
 
 // Replaces an item file's text under the file's lock, by a rename, as the server writes it, so a write the server makes

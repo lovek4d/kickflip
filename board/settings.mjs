@@ -43,8 +43,10 @@ export async function finishHandshake(site) {
   if (h && !h.done_at) await writeJSON(handshakeFile(site), { ...h, done_at: new Date().toISOString() });
 }
 
-// Board and item file reviewers share {name, slack_user, dm, github}.
-const REVIEWER_FIELDS = { name: /^[^\n]{1,40}$/, slack_user: /^U[A-Z0-9]+$/, dm: /^D[A-Z0-9]+$/, github: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ };
+// Board and item file reviewers share {name, slack_user, dm, github}; dm is '' for a reviewer added since the hub posts
+// through Claude's Slack connector, which posts to their Slack user id
+// (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
+const REVIEWER_FIELDS = { name: /^[^\n]{1,40}$/, slack_user: /^U[A-Z0-9]+$/, dm: /^(D[A-Z0-9]+)?$/, github: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ };
 export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function checkReviewers(list, name) {
   if (!Array.isArray(list)) fail(`${name} must be a JSON array of reviewers`);

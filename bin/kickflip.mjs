@@ -64,8 +64,9 @@
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
 //               files a session's objective on the board at route as an ask, which becomes a New task, carrying
 //               routed {via: handoff, by: --label (default "a session"), reason "<label> named this board"} for its
-//               thread's line, and prints "handed to <link>". With no route it queues the objective for the hub's router
-//               (../hub/router.mjs queueRequest), which files it on the board it fits on its next 15-second tick.
+//               thread's line, and prints "handed to <link>". With no route it posts the objective to the running hub's
+//               /_hub/route, whose router files it on the board it fits at once; when the hub doesn't answer, it queues
+//               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
 //               --request is the agent the task owes, as New task's Grill, Prototype, Visual or Review.
 //               Exit 2 for a route with no board or another --request
 //   kickflip start <route> [--repo <dir>] [--prompt <text>]
@@ -561,7 +562,7 @@ The bundle carries no secret and nothing tied to the old machine. Set these up o
 
 - GitHub sign-in: \`gh auth login\`.
 - Linear API key: Hub → Linear.
-- Slack user token: Hub → Slack. Digests follow the hub's Slack timezone, set with \`board.mjs slack set --timezone Area/City\`.
+- Slack: connect Slack in claude.ai and sign in to claude.ai on the new machine; the hub reaches Slack through Claude's Slack connector. Digests follow the hub's Slack timezone, set with \`board.mjs slack set --timezone Area/City\`.
 - Codex: \`codex login\`, if Codex builds.
 - Notifications: open the Hub page on each phone and tap Turn on.
 - Other hub settings, such as the pause line and Rules for every board, stay on the old machine.
@@ -790,6 +791,8 @@ const commands = {
     const intent = args.request === undefined ? {} : { request: args.request };
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {
+      const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/route`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, handoff: by, ...intent }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      if (r?.status === 202) return out("handed to the hub's router, which is filing it now on the board it fits; the Hub page's Routed section shows where");
       const { queueRequest } = await import(path.join(SKILL, 'hub', 'router.mjs'));
       await queueRequest({ text, from: { via: 'handoff', by }, ...(args.request === undefined ? {} : { fields: intent }) });
       return out("queued for the hub's router, which files it on the board it fits within 15 seconds; the Hub page's Routed section shows where");

@@ -288,7 +288,8 @@ export function reviewState() {
   `);
 }
 
-export const slackToken = (extra = {}) => write(at('kickflip', 'secrets.json'), { slack: { token: 'xoxp-test-token', team: 'Acme', user: 'love', ...extra } });
+// The hub's last call to Claude's Slack connector answered, or with failed, failed since.
+export const slackAnswered = (failed) => write(at('kickflip', 'slack-call.json'), { answered_at: '2026-11-02T00:00:00Z', ...(failed ? { failed_at: '2026-11-02T00:01:00Z', error: failed } : {}) });
 
 export function digestCommand(args, now) {
   const script = `import {main} from ${JSON.stringify(new URL('./bin/board.mjs', import.meta.url).href)};

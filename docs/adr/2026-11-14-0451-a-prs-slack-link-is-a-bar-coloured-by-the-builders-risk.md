@@ -14,3 +14,5 @@ The link is now the reviewer's mention as the message's text, then one Slack att
 **Risk is the builder's judgment.** `builder done --risk low|medium|high` keeps it on the card as `risk` before the task finishes or is handed back, and refuses any other word before anything else happens. The builder's brief asks for it, with one line on what it means and why it is asked. The card shows it as a chip in the same colours. Nothing works it out from the diff: a builder knows what its change touches and how well the tests cover it, which size alone doesn't say.
 
 `hub/slack.mjs` `post` and `update` pass `attachments` through, signed off as above; the states (approved, merged, closed) stay reactions on the message.
+
+Superseded by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): a PR's message is markdown lines with no attachment, its risk in the stats line.

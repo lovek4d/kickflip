@@ -1,0 +1,68 @@
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// The hub's one way into Slack: a fresh headless `claude -p --model haiku` call, no session kept, allowed only the
+// claude.ai Slack connector's tools. Each call is handed a batch, {sends, reads}, and does it all in one run:
+//   sends: [{id, channel, thread_ts?, thread_of?, text}] posts, in order, each text exactly as written; channel is a DM
+//     (D…) or a person (U…), whose DM with the owner it posts in; thread_of names an earlier send of this batch whose
+//     message it replies to. [{id, react: {channel, ts, name}}] adds a reaction.
+//   reads: {asks_since: ts | null, threads: [{channel, thread_ts, after}]}: the messages naming kickflip in the owner's
+//     1:1 DMs after asks_since (none when null), and each thread's replies after its ts.
+// → {sent: [{id, channel, ts}], failed: [{id, error}], asks: [{channel, ts, thread_ts, user, name, text, permalink,
+// before: [{name, text}]}], threads: [{channel, thread_ts, messages: [{ts, user, name, text, files?: [{name, permalink}],
+// bot?}]}], unreachable?: why}, unreachable when the call has no working Slack tools. kickflip writes every word that
+// posts; Haiku only carries it to Slack and back.
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { claudeBin, inherited } from './sessions.mjs';
+
+// The claude.ai Slack connector's tools: every tool of the connector, and no other.
+export const SLACK_TOOLS = 'mcp__claude_ai_Slack';
+// Claude Code's own tools, each refused by name: --tools '' would drop the connector's tools with them.
+const BUILT_IN = ['Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent', 'TodoWrite', 'Skill'];
+
+const message = { type: 'object', properties: { ts: { type: 'string' }, user: { type: 'string' }, name: { type: 'string' }, text: { type: 'string' }, bot: { type: 'boolean' },
+  files: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, permalink: { type: 'string' } }, required: ['name', 'permalink'] } } }, required: ['ts', 'user', 'text'] };
+export const ANSWER = {
+  type: 'object',
+  properties: {
+    sent: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, channel: { type: 'string' }, ts: { type: 'string' } }, required: ['id', 'channel', 'ts'] } },
+    failed: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, error: { type: 'string' } }, required: ['id', 'error'] } },
+    asks: { type: 'array', items: { type: 'object', properties: { channel: { type: 'string' }, ts: { type: 'string' }, thread_ts: { type: 'string' }, user: { type: 'string' }, name: { type: 'string' },
+      text: { type: 'string' }, permalink: { type: 'string' }, before: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'] } } },
+    required: ['channel', 'ts', 'user', 'text', 'permalink'] } },
+    threads: { type: 'array', items: { type: 'object', properties: { channel: { type: 'string' }, thread_ts: { type: 'string' }, messages: { type: 'array', items: message } }, required: ['channel', 'thread_ts', 'messages'] } },
+    unreachable: { type: 'string' },
+  },
+  required: ['sent', 'failed', 'asks', 'threads'],
+};
+
+export function slackPrompt({ sends, reads }) {
+  return `You carry messages between a program and Slack, using only your Slack tools. Do exactly the steps below and then answer with the JSON asked for; add nothing of your own. If you have no Slack tools, or Slack refuses them (signed out, not connected), do nothing and answer with "unreachable": why, and every list empty.
+
+1. Sends, in the order given. For each item with "text": post a Slack message whose text is exactly that text, character for character (it is Slack mrkdwn; don't reformat, shorten or add to it), in "channel" (a DM id starting with D, or a person's user id starting with U: post in your direct message with that person). With "thread_ts", post it as a reply in that thread; with "thread_of", as a reply in the thread of the message you posted for that earlier item's id. For each item with "react": add the reaction named "name" to the message at "channel" and "ts" (a reaction already there counts as added). Record each item done in "sent" with its id, the channel id it went to and the message's ts (for a reaction, its message's channel and ts); record each that failed in "failed" with its id and why, and skip any whose thread_of failed.
+2. ${reads.asks_since ? `Search the owner's one-to-one direct messages (not group DMs or channels) for messages containing the word kickflip posted after Slack ts ${reads.asks_since}. Put each in "asks": its channel id, ts, thread_ts (its thread's ts, or its own ts when it isn't a reply), user id, the user's name, text, permalink, and, when it is a reply, "before": the thread's earlier messages, oldest first, each {name, text}.` : 'Read no direct messages: "asks" is [].'}
+3. ${reads.threads.length ? `For each thread listed under "threads", read its replies posted after "after" and put them in "threads" as {channel, thread_ts, messages}, oldest first, each message {ts, user id, the user's name, text, files: [{name, permalink}] when it has files, bot: true when a bot or app posted it}. A thread with no new replies gets "messages": [].` : 'Read no threads: "threads" is [].'}
+
+Sends:
+${JSON.stringify(sends)}
+
+Threads:
+${JSON.stringify(reads.threads)}`;
+}
+
+// The call's command line: Haiku, a JSON answer shaped by ANSWER, no session kept, and none of the host's settings,
+// hooks, plugins or slash commands; the claude.ai connectors still load, and only the Slack connector's tools may run.
+export const slackArgs = (prompt) => ['-p', prompt, '--model', 'haiku', '--output-format', 'json', '--json-schema', JSON.stringify(ANSWER), '--no-session-persistence',
+  '--setting-sources', '', '--disable-slash-commands', '--allowedTools', SLACK_TOOLS, '--disallowedTools', ...BUILT_IN];
+
+// Runs one batch through the connector. A call that fails throws, and nothing of the batch counts as sent; one that
+// reaches no Slack tools throws why.
+export async function slackConnector(batch, { timeout = 240_000 } = {}) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  const { stdout } = await promisify(execFile)(claudeBin(), slackArgs(slackPrompt(batch)), { env, cwd: os.tmpdir(), timeout, maxBuffer: 8 << 20 });
+  const out = JSON.parse(stdout);
+  if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));
+  const answer = out.structured_output ?? JSON.parse(out.result);
+  if (answer.unreachable) throw new Error(answer.unreachable);
+  return { sent: answer.sent || [], failed: answer.failed || [], asks: answer.asks || [], threads: answer.threads || [] };
+}

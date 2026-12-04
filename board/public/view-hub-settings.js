@@ -1,10 +1,10 @@
 // HubSettings: summary rows open centred settings modals ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)), using
-// settingsView's words from GET /_hub/api/settings. Linear's key and Slack's token open the same modal from the button on their Integrations rows (view-hub.js),
+// settingsView's words from GET /_hub/api/settings. Linear's key and Slack open the same modal from the button on their Integrations rows (view-hub.js),
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
-// holds its PR state reactions and signature (slack-emoji.js) under the token. Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
+// says how Claude's Slack connector answers the hub, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
 // the Alerts sheet's, which Notifications' Alerts row opens stacked on the modal: its toggles post to /_hub/settings/alerts. The Reminders row
 // opens a sheet stacked the same way, each reminder's Cancel posting to /_hub/settings/reminders. Quiet
-// hours' times and hold to /_hub/settings/quiet, its Overnight work toggles to /_hub/settings/overnight, and saves at once, as Linear's key and Slack's token do through linear-key.js; Done waits for
+// hours' times and hold to /_hub/settings/quiet, its Overnight work toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
 // and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes every 30 seconds while nothing is being edited.
 // A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
@@ -195,18 +195,23 @@
           content.innerHTML = `<div class="group"><div class="row field"><label class="body"><span class="text"><span class="title">OLED mode</span><span class="sub wrap">Applies in dark mode. Saved on this device.</span></span><input type="checkbox" id="oledOn" class="toggle"${oled() ? ' checked' : ''}></label></div></div>`;
         } else if (active === 'quiet') {
           content.innerHTML = quietRows(last.quiet);
-        } else if (active === 'linear' || active === 'slack') {
-          if (tokenSlot) {
-            tokenSlot.set(last[active]);
-            emojiSlot?.set(LinearKey.works(last.slack));
-          } else {
-            // Slack's PR state reactions and signature sit under its token while it works (slack-emoji.js).
-            if (active === 'slack') content.innerHTML = '<div class="slack-token"></div><div class="slack-emoji"></div>';
-            tokenSlot = LinearKey.mount(active === 'slack' ? B.$('.slack-token') : content, { kind: active, state: last[active],
+        } else if (active === 'linear') {
+          if (tokenSlot) tokenSlot.set(last.linear);
+          else {
+            tokenSlot = LinearKey.mount(content, { kind: 'linear', state: last.linear,
               saved(out) { last = out; flash = null; paint(); ctx.sidebarChanged?.(); },
               busy: (on) => LinearKey.doneBusy(modal.querySelectorAll('[data-settings-dismiss]'), on) });
-            if (active === 'slack') emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { on: LinearKey.works(last.slack) });
           }
+        } else if (active === 'slack') {
+          // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: how Claude's Slack
+          // connector answers the hub (hub/views.mjs slackWords), then the reactions and signature (slack-emoji.js).
+          if (!emojiSlot) {
+            content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
+            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'));
+          }
+          const s = last.slack;
+          B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
+            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`, wrap: true })}</div>`;
         } else if (active === 'devices') {
           content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
         } else if (active === 'closed') {

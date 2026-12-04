@@ -1,91 +1,250 @@
-// docs/adr/2026-11-25-0200-slack-is-read-every-30-seconds-on-its-own-poll.md
-import { test } from 'node:test';
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fakeConnector } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-// push.mjs and boards.mjs read HOME as they load, so it is set before they are imported.
-process.env.HOME = tempDir('slack-poll-');
-const { slackPoll, STEPS } = await import('./slack-poll.mjs');
+// push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
+const home = tempDir('slack-poll-');
+process.env.HOME = home;
+const { slackPoll } = await import('./slack-poll.mjs');
+const { slackStatus } = await import('./slack.mjs');
+const { slackOwed, recordSent } = await import('./slack-out.mjs');
+const store = await import('../board/store.mjs');
+const { queueSlackReply, slackThread, slackAnswer, slackTask, slackSay, slackLink } = await import('../board/slack-store.mjs');
+const { queuedSlack } = await import('./slack-queue.mjs');
 
-const ON = { on: true, weekends_off: false, snoozed_until: null };
-const quiet = (start, end) => ({ quiet: { start, end, hold: true }, notifications: ON });
-// 2:00pm, outside quiet hours 10pm to 8am; plus s seconds.
-const day = new Date(2026, 10, 25, 14).getTime();
-const night = new Date(2026, 10, 25, 2).getTime();
+const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
+const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
+const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const jsonLines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+const site = kf('sites', 'orch');
+const boards = [{ route: 'orch', dir: site, title: 'Orch' }];
+const waveFile = path.join(home, '.claude', 'waves', 'w', 'wave.json');
+const eventsFile = path.join(site, 'data', 'events.jsonl');
+const addEvent = (e) => { fs.mkdirSync(path.dirname(eventsFile), { recursive: true }); fs.appendFileSync(eventsFile, JSON.stringify(e) + '\n'); };
+const ann = { name: 'Ann', slack_user: 'U1', dm: '', github: 'ann' };
+const pr = (over = {}) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', head: 'aaa0000000', title: 'Fix limiter', additions: 84, deletions: 12, files: 5, approved: false, ...over });
+const setPRs = (prs) => write(kf('github-state.json'), { prs });
+// Before the fake connector's first ts, so every message it holds is newer than intake's mark; a Sunday in Los Angeles.
+const START = 1792790000000;
 
-// A runner over steps that each record their run; gate: a promise the first step waits on. → {poll, runs, flushes, lines, at}
-function runner({ start = day, gate, queued = false, settings = quiet('22:00', '08:00') } = {}) {
-  const at = { now: start };
-  const runs = [];
-  const flushes = [];
+beforeEach(() => {
+  fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [ann] });
+  write(kf('slack.json'), { timezone: 'America/Los_Angeles', owner_slack_user: 'U0', slack_domain: 'acme' });
+  write(kf('settings.json'), { quiet: { start: '23:59', end: '00:00', hold: true } });
+});
+
+// A poll over a fake connector. → {poll, world, connector, at, lines, pushes, routes, tick()}: tick(s) moves the clock
+// s seconds on and runs the poll.
+function poller() {
+  const world = { owner: 'U0', dms: { U1: 'D1', U2: 'D2' }, url: 'https://acme.slack.com/', messages: [], reactions: [] };
+  const connector = fakeConnector(world);
+  const at = { now: START };
   const lines = [];
-  const steps = [
-    { id: 'one', done: 'did', line: (l) => `did ${l}`, failures: 'one', run: async (args) => { runs.push(args); await gate; return { did: ['a thing'], failed: [] }; } },
-    { id: 'two', done: 'did', line: (l) => l, failures: 'two', run: async () => ({ did: [], failed: [], ...(queued ? { queued: true } : {}) }) },
-  ];
-  const poll = slackPoll({ boards: () => ['b'], log: (...l) => lines.push(l.join(' ')), clock: () => at.now, settings: () => settings, slack: () => 'client', flush: async () => { flushes.push(at.now); return { count: 1, sent: 1, ok: true }; }, steps });
-  return { poll, runs, flushes, lines, at };
+  const pushes = [];
+  const routes = [];
+  const poll = slackPoll({ boards: () => boards, log: (...l) => lines.push(l.join(' ')), clock: () => at.now, call: connector.call,
+    push: async (p) => { pushes.push(p.title); return {}; }, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
+  return { poll, world, connector, at, lines, pushes, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
 }
+const SIGN = '\n- :skateboard:';
 
-test('a run asked for while one runs joins it, so each step runs once', async () => {
-  let open;
-  const gate = new Promise((resolve) => { open = resolve; });
-  const { poll, runs, at } = runner({ gate });
-  const first = poll.run();
-  at.now += 60_000;
-  assert.equal(poll.run(), first);
-  open();
-  const result = await first;
-  assert.equal(runs.length, 1);
-  assert.deepEqual(runs[0].boards, ['b']);
-  assert.equal(runs[0].slack, 'client');
-  assert.deepEqual(result.one, { did: ['a thing'], failed: [] });
+test("a reviewer's day thread opens with the digest, its PR's link as its reply, in one call; the digest has no count and nothing goes twice", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1, risk: 'low' }] });
+  setPRs({ 'o/r#1': pr() });
+  // The first call reads the connector; review sends wait until it has answered once.
+  await p.poll.run();
+  assert.deepEqual(p.connector.calls[0].sends, []);
+  assert.equal(p.connector.calls[0].reads.asks_since, null);
+  await p.tick();
+  const [header, link] = p.connector.calls[1].sends;
+  // The reviewer's DM is their user id until a post names it, and the link replies to the header posted in the same call.
+  assert.deepEqual([header.channel, header.text, link.thread_of, link.text], ['U1', `Orch Digest${SIGN}`, header.id, `*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk${SIGN}`]);
+  const [opener, reply] = p.world.messages;
+  assert.deepEqual([opener.channel, reply.channel, reply.thread_ts], ['D1', 'D1', opener.ts]);
+  const record = read(path.join(site, 'data', 'pr-slack.json'))['o/r#1'].links.Ann;
+  assert.deepEqual([record.channel, record.thread_ts, record.ts], ['D1', opener.ts, reply.ts]);
+  await p.tick();
+  assert.deepEqual(p.connector.calls[2].sends, []);
+  assert.equal(p.world.messages.length, 2);
+
+  // Each state's reaction is added once; the connector can't remove one, so approved stays beside merged.
+  setPRs({ 'o/r#1': pr({ reviewDecision: 'APPROVED', approved: true }) });
+  await p.tick();
+  setPRs({ 'o/r#1': pr({ reviewDecision: 'APPROVED', approved: true, state: 'MERGED' }) });
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(p.world.reactions.map((r) => [r.ts, r.name]), [[reply.ts, 'white_check_mark'], [reply.ts, 'large_purple_circle']]);
+  assert.deepEqual(p.connector.calls.at(-1).sends, []);
 });
 
-test('Slack is read every 30 s by day and every 5 minutes in quiet hours, on the 30 s job', async () => {
-  const count = async (start, minutes) => {
-    const { poll, runs, at } = runner({ start });
-    for (let s = 0; s < minutes * 60; s += 30) { at.now = start + s * 1000; await poll.run(); }
-    return runs.length;
-  };
-  assert.equal(await count(day, 10), 20);
-  assert.equal(await count(night, 10), 2);
+test("a reviewer's message in the day thread wakes the board with its words; slack thread shows them and slack answer queues the reply the hub posts", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1 }] });
+  setPRs({ 'o/r#1': pr() });
+  await p.poll.run();
+  await p.tick();
+  const opener = p.world.messages[0];
+  p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: 'Is the limit per key?', thread_ts: opener.ts });
+  await p.tick();
+  const [q] = jsonLines(eventsFile).filter((e) => e.kind === 'slack-question');
+  assert.deepEqual([q.data.reviewer, q.data.from, q.data.answer, q.data.name, q.data.text], ['Ann', 'reviewer', true, 'Ann', 'Is the limit per key?']);
+  assert.deepEqual((await slackThread(site, q.id)).lines, ['→ Ann: Is the limit per key?']);
+  assert.deepEqual((await slackAnswer(site, q.id, 'Yes, **per key**.')).lines, ["queued the answer for Ann's day thread; the hub posts it within a minute"]);
+  await p.tick(15);
+  assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Yes, *per key*.${SIGN}`, opener.ts]);
+  // The hub's own answer, signed off, wakes nobody.
+  await p.tick();
+  assert.equal(jsonLines(eventsFile).filter((e) => e.kind === 'slack-question').length, 1);
+  const filed = await slackTask(site, q.id, 'waves', { title: 'per-key limits', notes: 'From Ann.' }).catch((e) => e);
+  assert.ok(!(filed instanceof Error) || !/kept its words/.test(filed.message));
 });
 
-test('a run sends the queued pushes only when a step queued one and pushes are not held', async () => {
-  const sent = runner({ queued: true });
-  assert.deepEqual((await sent.poll.run()).flushed, { count: 1, sent: 1, ok: true });
-  assert.ok(sent.lines.includes('push queue: sent 1 of 1 queued'));
-  const none = runner();
-  assert.equal((await none.poll.run()).flushed, null);
-  assert.deepEqual(none.flushes, []);
-  const held = runner({ queued: true, start: night });
-  await held.poll.run();
-  assert.deepEqual(held.flushes, [], 'pushes held overnight wait for the hold to end');
+test("slack say queues the words, signed off, for the reviewer's day thread once it is open, else their DM; the next call posts them verbatim", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [] });
+  await p.poll.run();
+  const now = new Date(START);
+  assert.deepEqual((await slackSay(site, '@ann', 'Batching is **filed**.', { now })).lines, ["queued for Ann; the hub posts it within a minute"]);
+  assert.equal((await queuedSlack()).length, 1);
+  await p.tick(15);
+  // No day thread is open with nothing in review, so the words go in the DM itself.
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.channel, s.thread_ts, s.text]), [['U1', undefined, `Batching is *filed*.${SIGN}`]]);
+  assert.deepEqual([p.world.messages.at(-1).text, await queuedSlack()], [`Batching is *filed*.${SIGN}`, []]);
+
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1 }] });
+  setPRs({ 'o/r#1': pr() });
+  await p.tick();
+  const opener = p.world.messages.find((m) => m.text === `Orch Digest${SIGN}`);
+  await slackSay(site, 'Ann', 'Merged.', { now });
+  await p.tick(15);
+  assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Merged.${SIGN}`, opener.ts]);
+
+  await assert.rejects(slackSay(site, 'Ann', 'x'.repeat(251), { now }), /runs to 251 characters, past the orchestrator's 250/);
+  await assert.rejects(slackSay(site, 'Zed', 'hi', { now }), /no reviewer "Zed" on this board; its reviewers are Ann/);
+  assert.deepEqual(await queuedSlack(), []);
 });
 
-test("a step that throws fails its own step only, logged at most hourly, and each step's lines log", async () => {
-  const lines = [];
-  const at = { now: day };
-  const steps = [
-    { id: 'bad', done: 'did', line: (l) => l, failures: 'slack bad', run: async () => { throw new Error('boom'); } },
-    { id: 'good', done: 'posted', line: (l) => `posted ${l}`, failures: 'slack good', run: async () => ({ posted: ['orch T-1: a reply'], failed: [] }) },
-  ];
-  const poll = slackPoll({ boards: () => [], log: (...l) => lines.push(l.join(' ')), clock: () => at.now, settings: () => quiet('22:00', '08:00'), slack: () => null, steps });
-  const result = await poll.run();
-  assert.deepEqual(result.bad, { did: [], failed: ['boom'] });
-  assert.deepEqual(lines, ['slack bad: 1 failed, first: boom (logged at most hourly)', 'slack: posted orch T-1: a reply']);
-  at.now += 30_000;
-  await poll.run();
-  assert.equal(lines.filter((l) => l.startsWith('slack bad')).length, 1);
+test("slack link queues a PR's message in the one layout; the next call posts it verbatim and records it, so the board sends no second", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1, risk: 'low' }] });
+  await p.poll.run();
+  const now = new Date(START);
+  // A PR on no card, its size from GitHub.
+  const sizes = [];
+  const readPR = async (q) => { sizes.push(q); return { title: 'Retry <slow> jobs', additions: 3, deletions: 1, files: 1 }; };
+  assert.deepEqual((await slackLink(site, 'https://github.com/o/r/pull/2', 'Ann', { now, readPR })).lines, ["queued o/r#2 for Ann; the hub posts it within a minute"]);
+  assert.deepEqual(sizes.map((q) => [q.repo, q.pr]), [['o/r', 2]]);
+  await p.tick(15);
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => s.text), [`*<https://github.com/o/r/pull/2|Retry slow jobs>*\n+3/-1 · 1 file${SIGN}`]);
+  const posted = p.world.messages.at(-1);
+  const record = read(path.join(site, 'data', 'pr-slack.json'))['o/r#2'].links.Ann;
+  assert.deepEqual([record.channel, record.ts, 'posting_at' in record], ['D1', posted.ts, false]);
+  await assert.rejects(slackLink(site, 'o/r#2', 'Ann', { now, readPR }), /already sent o\/r#2 to Ann/);
+
+  // A card's PR the hub holds state for takes its size from that state and its risk from the card; once queued, the
+  // board owes no link of its own.
+  setPRs({ 'o/r#1': pr() });
+  await slackLink(site, 'o/r#1', 'U1', { now, readPR: () => assert.fail('read from the hub state') });
+  await p.tick(15);
+  await p.tick();
+  const queuedLink = p.connector.calls.flatMap((c) => c.sends).find((s) => s.id.startsWith('q-') && s.text.includes('pull/1|'));
+  assert.equal(queuedLink.text, `*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk${SIGN}`);
+  assert.deepEqual(p.connector.calls.flatMap((c) => c.sends).filter((s) => s.id.startsWith('link:')), [], 'the board sent no link of its own');
+  assert.ok(read(path.join(site, 'data', 'pr-slack.json'))['o/r#1'].links.Ann.ts);
+  await assert.rejects(slackLink(site, 'nope', 'Ann', { now, readPR }), /"nope" is no PR/);
 });
 
-test("every Slack read and post is the Slack poll's: the GitHub poll runs none of its steps, and only it hears the day threads", () => {
-  assert.deepEqual(STEPS.map((s) => s.id), ['intake', 'follow', 'replies', 'status', 'hear']);
-  const hub = fs.readFileSync(path.join(import.meta.dirname, 'hub.mjs'), 'utf8');
-  const runPoll = hub.slice(hub.indexOf('function runPoll('), hub.indexOf('\n  }\n', hub.indexOf('function runPoll(')));
-  assert.ok(runPoll.includes('sendReviews('), 'the review sends stay on the GitHub poll');
-  assert.deepEqual(STEPS.map((s) => s.run.name).filter((name) => hub.includes(`${name}(`)), [], 'the hub calls no Slack step itself');
+test('a kickflip in a 1:1 DM is filed once and routed at once, with its thread up to it; its 👀 goes on the next call', async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  const opener = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'the export button 500s' });
+  const ask = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip can you look?', thread_ts: opener });
+  p.connector.say({ channel: 'G5', user: 'U2', name: 'Bob', text: 'kickflip in a group DM' });
+  p.connector.say({ channel: 'D2', user: 'U0', text: `kickflip, our own post${SIGN}` });
+  await p.tick();
+  assert.ok(p.connector.calls[1].reads.asks_since);
+  const [queued] = read(kf('route-queue.json')).queue;
+  assert.deepEqual([queued.text, queued.from.by, queued.from.slack], ['Bob: the export button 500s\n\nBob: @kickflip can you look?', 'Bob', { channel: 'D2', thread_ts: opener, ts: ask, reacted: 'eyes' }]);
+  assert.equal(p.routes.length, 1, 'routed at once');
+  // The reaction was queued, so the next tick posts it at once.
+  await p.tick(15);
+  assert.deepEqual(p.world.reactions, [{ channel: 'D2', ts: ask, name: 'eyes' }]);
+  await p.tick();
+  assert.equal(read(kf('route-queue.json')).queue.length, 1, 'filed once');
+});
+
+test("a Slack-filed task's replies post into its thread once, signed off; later replies there land on the task", async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
+  const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
+  addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
+    routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
+  const written = await store.writeReply(site, 'ea', 'Looking: the export job times out at 30s.');
+  await queueSlackReply(site, written.slack.key, written.slack.name, written.slack.thread);
+  await p.poll.run();
+  await p.tick();
+  const inThread = () => p.world.messages.filter((m) => m.thread_ts === asked).map((m) => m.text);
+  assert.deepEqual(inThread(), [`Looking: the export job times out at 30s.${SIGN}`]);
+  p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'Still 500s', thread_ts: asked });
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(inThread().length, 2, 'posted once, and our own post is not copied back');
+  const copied = jsonLines(eventsFile).filter((e) => e.kind === 'item-message');
+  assert.deepEqual(copied.map((e) => [e.data.key, e.data.text, e.data.slack.by]), [['items/T-1', 'Still 500s', 'Bob']]);
+  assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
+});
+
+test("a call the connector can't answer reads red with why, is pushed once, and the next answer clears it; nothing it was handed counts as sent", async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  p.world.unreachable = 'not signed in to claude.ai';
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  const failed = await p.tick();
+  assert.equal(failed.error, 'not signed in to claude.ai');
+  assert.equal(slackStatus().error, 'not signed in to claude.ai');
+  await p.tick();
+  assert.deepEqual(p.pushes, ['Claude’s Slack connector didn’t answer']);
+  assert.equal((await slackOwed({ boards })).sends.length, 1, 'the send stays owed');
+  delete p.world.unreachable;
+  await p.tick();
+  assert.deepEqual(Object.keys(slackStatus()).sort(), ['answered_at', 'read_at']);
+  assert.deepEqual([p.world.messages.map((m) => m.text), (await slackOwed({ boards })).sends], [[`hello${SIGN}`], []]);
+});
+
+test('the poll calls every minute, at once on a tick when a new send waits, and a send that keeps failing waits for the minute', async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  assert.equal(await p.tick(15), null);
+  assert.equal(await p.tick(15), null);
+  assert.ok(await p.tick(15), 'a minute, give or take a tick');
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  p.world.failing = [(await slackOwed({ boards })).sends[0].id];
+  assert.ok(await p.tick(15), 'a new send goes at once');
+  assert.equal(await p.tick(15), null, 'a failed one waits');
+  delete p.world.failing;
+  await p.tick(45);
+  assert.deepEqual(p.world.messages.map((m) => m.text), [`hello${SIGN}`]);
+  assert.deepEqual((await slackOwed({ boards })).sends, []);
+});
+
+test('slack sent records one of slack owed by its id, as posted, so it never goes again', async () => {
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  const [send] = (await slackOwed({ boards })).sends;
+  assert.equal(send.text, `hello${SIGN}`);
+  assert.equal(await recordSent(send.id, { channel: 'D2', ts: '1.0' }, { boards }), 'a test');
+  assert.deepEqual((await slackOwed({ boards })).sends, []);
+  await assert.rejects(recordSent(send.id, { channel: 'D2', ts: '1.0' }, { boards }), /nothing owed to Slack has id/);
 });

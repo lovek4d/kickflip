@@ -12,3 +12,5 @@ The owner, after #475: "actually go back to modals for slack and linear keys, bu
 - Nothing sits between the boards and Hub settings.
 
 This replaces [Keep awake, Linear and Slack sit inline on the Hub page](2026-11-09-2152-keep-awake-linear-and-slack-sit-inline-on-the-hub-page.md), and again [hub settings open as modals](2026-11-01-1221-hub-settings-open-as-modals.md)'s modal list for Keep awake.
+
+Amended by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): Slack's modal has no key; it says whether the connector answers.

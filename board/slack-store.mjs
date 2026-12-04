@@ -1,6 +1,6 @@
 // Slack, from the board's side: each PR's link and reactions, each reviewer's day thread and digest, the Slack threads
-// a board's tasks were filed from, and the orchestrator's `slack` commands. The hub sends what these owe
-// (hub/review-send.mjs, hub/slack-intake.mjs) and records each send here. Its files are written through files.mjs.
+// a board's tasks were filed from, and the orchestrator's `slack` commands. The hub sends what these owe through Claude's
+// Slack connector (hub/slack-out.mjs) and records each send here. Its files are written through files.mjs.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { githubStateFile, appendEvent } from '../hub/boards.mjs';
@@ -11,7 +11,8 @@ import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { reviewLinks, reviewTime, topicItems, reviewersOf } from './review.mjs';
 import { readiness } from '../hub/readiness.mjs';
-import { SlackError, SLACK_NEEDS_TOKEN, isSignedOff, readSlack, savedSlack, slackDay, slackMrkdwn, slackUserId } from '../hub/slack.mjs';
+import { readSlack, slackDay, slackMrkdwn } from '../hub/slack.mjs';
+import { queueSlack } from '../hub/slack-queue.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
 import { addItem, appendMessage, askTaskOf, refsOf } from './cards.mjs';
 import { cardWords, refsIn } from './domain.mjs';
@@ -57,52 +58,36 @@ async function postOnce(file, find, post) {
   return ts;
 }
 
-// due: one of review due's links, or slack link's; thread: the reviewer's day thread {channel, ts}; post() → ts.
+// due: one of review due's links; thread: the reviewer's day thread {channel, ts}; post() → ts.
 export const postLink = (site, due, thread, post) => postOnce(prSlackFile(site), (all) => {
   const rec = all[due.pr] ||= { links: {}, replies: [] };
   return Object.assign(rec.links[due.reviewer] ||= { reactions: [] }, { channel: thread.channel, thread_ts: thread.ts });
 }, post);
-// The message one of review due's reactions or edits is for. due.reply is the reply's index in the PR's replies, and
+// The message one of review due's reactions is for. due.reply is the reply's index in the PR's replies, and
 // absent for the reviewer's link; a due whose message isn't there is a bug.
 function dueMessage(all, due) {
   const rec = all[due.pr];
   return (due.reply === undefined ? rec?.links[due.reviewer] : rec?.replies[due.reply]?.to[due.reviewer])
     || fail(`no recorded Slack message for ${due.reviewer} on ${due.pr}${due.reply === undefined ? '' : ` reply ${due.reply}`}`);
 }
-// due: one of review due's reactions, once Slack has added or removed it.
+// due: one of review due's reactions, once Slack has added it.
 export const recordReaction = (site, due) => editJSON(prSlackFile(site), (all) => {
   const message = dueMessage(all, due);
-  const kept = reactionsOf(message).filter((r) => r.name !== due.emoji);
-  message.reactions = due.remove ? kept : [...kept, { kind: due.kind, name: due.emoji }];
+  message.reactions = [...reactionsOf(message).filter((r) => r.name !== due.emoji), { kind: due.kind, name: due.emoji }];
 });
-// due: one of review due's edits, once Slack has it: the message no longer shows a state line.
-export const recordEdit = (site, due) => editJSON(prSlackFile(site), (all) => { delete dueMessage(all, due).state; });
 
-// docs/adr/2026-11-14-0451-a-prs-slack-link-is-a-bar-coloured-by-the-builders-risk.md
-// docs/adr/2026-11-14-2300-every-pr-message-is-the-bar-with-no-mention.md
-// A PR's message in a day thread, the one PR message format every sender uses (the first-day link, each digest reply, a
-// session's `slack link`): no text, and one attachment whose colour bar is the card's risk (grey with none), headed by
-// the card's ticket id linking its issue (the attachment's small author line; none without a ticket), titled by the
-// PR's title linking the PR, then “+N/-M · K files · <risk> risk”, the size from GitHub and the risk word repeating the
-// colour, then from two days old its own line, “_(N days old)_”. The Slack client signs off the attachment's text, so
-// the sign-off stays the message's last line. ticket: ticketBadge's {id, url}; old: whole days since the PR's first
-// link to that reviewer, when over two. → {text, attachments}
-const RISK_COLOURS = { low: '#2eb67d', medium: '#e8912d', high: '#e01e5a' };
-const NO_RISK_COLOUR = '#9e9e9e';
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// A PR's message in a day thread, the one PR message format every sender uses (the first-day link, each digest reply):
+// Slack mrkdwn text, one line each in this order: the card's ticket id linking its issue (none without a ticket), the
+// PR's title in bold linking the PR, “+N/-M · K files · <risk> risk”, the size from GitHub and the card's risk (each
+// part left out without it), then from two days old “_(N days old)_”. The sign-off follows as the hub sends it.
+// ticket: ticketBadge's {id, url}; old: whole days since the PR's first link to that reviewer, when over two. → {text}
 function prLink(pr, gh, item, { ticket, old } = {}) {
   const [repo, number] = pr.split('#');
-  const title = gh.title || item.title;
+  const title = String(gh.title || item.title || '').replace(/[<>|*]/g, '');
   const size = Number.isInteger(gh.additions) ? [`+${gh.additions}/-${gh.deletions}`, `${gh.files} file${gh.files === 1 ? '' : 's'}`] : [];
   const line = [...size, item.risk && `${item.risk} risk`].filter(Boolean).join(' · ');
-  const age = old && `(${old} days old)`;
-  return {
-    text: '',
-    attachments: [{
-      color: RISK_COLOURS[item.risk] || NO_RISK_COLOUR, ...(ticket ? { author_name: ticket.id, author_link: ticket.url } : {}),
-      title, title_link: prURL({ repo, number }), text: [line, age && `_${age}_`].filter(Boolean).join('\n'),
-      fallback: [ticket?.id, `${repo.split('/').pop()}#${number} ${title}`, line, age].filter(Boolean).join(' · '),
-    }],
-  };
+  return { text: [ticket && `<${ticket.url}|${ticket.id}>`, `*<${prURL({ repo, number })}|${title}>*`, line, old && `_(${old} days old)_`].filter(Boolean).join('\n') };
 }
 // docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md
 // The state a PR's message to the reviewer whose github login is github is reacted to with: merged, closed, or approved
@@ -113,8 +98,7 @@ function prKind(gh, github) {
   return approved(gh) || (github && gh.reviews?.[github] === 'APPROVED') ? 'approved' : null;
 }
 // The reactions the hub added to a recorded message, [{kind, name}]. An earlier build recorded each by its name alone:
-// these three, whose kind is known; it reacted with a standard emoji in their place while the workspace lacked them,
-// which removing the recorded name then misses.
+// these three, whose kind is known.
 const LEGACY_REACTIONS = { git_approved: 'approved', git_merged: 'merged', x: 'closed' };
 const reactionsOf = (message) => (message.reactions || []).map((r) => (typeof r === 'string' ? { kind: LEGACY_REACTIONS[r], name: r } : r)).filter((r) => r.kind);
 // A card's ticket for its PR's message, null without one.
@@ -122,7 +106,7 @@ const ticketOfCard = (cfg, item, repo) => (cfg.tickets ? ticketBadge(storedTicke
 // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: a PR is approved on
 // GitHub's review decision, which counts a code owner's approval when the branch asks for one; on a branch that asks
 // for no review (no decision) any human approval does (hub/pr-report.mjs leaves a bot's out of `approved`). The digest,
-// review due's headers and the approved reaction all ask this one test.
+// and the approved reaction both ask this one test.
 // A reviewer's digest holds a PR while GitHub still needs an approval for it (its decision is neither APPROVED nor empty,
 // as on a branch that asks for no review) and that reviewer, by their github login, has not approved it themselves; the
 // approval of a bot or another person takes it out of nobody else's digest.
@@ -133,15 +117,14 @@ const approved = (gh) => (gh?.reviewDecision ? gh.reviewDecision === 'APPROVED' 
 // `review due`: each Slack send still owed, from local state with no GitHub call; the hub sends them each poll.
 // date: the Slack day, whose thread a link goes in. links: a fresh link to each reviewer of a card's PR that the hub
 // last read open and out of draft, once per PR. reactions: on each posted link and reply to a reviewer of a card's PR,
-// the reaction of the state the PR is in now (prKind), and each the hub added for another state removed, removals
-// first; a PR the hub holds no state for is left as it is. edits: each posted link and digest reply an earlier build
-// put a state line in, as the whole message again without it. digest: review digest's answer while one is due, else
-// null. emojis() → {<state kind>: emoji name}, the hub's (hub/slack.mjs prEmojis), asked only when a reaction is owed,
-// so a quiet poll makes no Slack call for them. While Slack isn't ready → waiting and nothing owed.
+// the reaction of the state the PR is in now (prKind) once; the connector can't remove one, so an earlier state's stays
+// beside it. A PR the hub holds no state for is left as it is. digest: review digest's answer while one is due, else
+// null. emojis() → {<state kind>: emoji name}, the hub's (hub/slack.mjs prEmojis). While Slack isn't ready → waiting
+// and nothing owed.
 export async function reviewDue(site, options) {
   needSite(site);
   const waiting = await readiness.waiting('slack');
-  if (waiting) return { waiting, links: [], reactions: [], edits: [], headers: [], digest: null };
+  if (waiting) return { waiting, links: [], reactions: [], digest: null };
   const cfg = await boardConfig(site);
   const cache = await readJSON(githubStateFile(), {});
   const record = await readPRSlack(site);
@@ -173,7 +156,6 @@ export async function reviewDue(site, options) {
     }
   }
   const reactions = [];
-  const edits = [];
   for (const [pr, rec] of Object.entries(record)) {
     const gh = routeRecord(cache.prs, pr);
     const card = cards.get(pr);
@@ -182,34 +164,16 @@ export async function reviewDue(site, options) {
       if (!message.ts || !card.people.some((r) => r.name === name)) return;
       const at = { pr, reviewer: name, ...(reply === undefined ? {} : { reply }), channel: message.channel || rec.links[name].channel, ts: message.ts };
       const kind = prKind(gh, githubOf.get(name));
-      const added = reactionsOf(message);
-      for (const r of added.filter((r) => r.kind !== kind)) reactions.push({ ...at, kind: r.kind, emoji: r.name, remove: true });
-      if (kind && !added.some((r) => r.kind === kind)) reactions.push({ ...at, kind });
-      if (!message.state) return;
-      // A digest reply showed the link's age on the day it went.
-      const age = reply === undefined ? 0 : (Number(message.ts) - Number(rec.links[name]?.ts)) / 86400;
-      edits.push({ ...at, ...prLink(pr, gh, card.item, { ticket: card.ticket, old: age > 2 ? Math.floor(age) : null }) });
+      if (kind && !reactionsOf(message).some((r) => r.kind === kind)) reactions.push({ ...at, kind });
     };
     for (const [name, link] of Object.entries(rec.links)) follow(name, link);
     rec.replies.forEach((reply, at) => { for (const [name, sent] of Object.entries(reply.to)) follow(name, sent, at); });
   }
-  const adds = reactions.filter((r) => !r.remove);
-  const emojis = adds.length && options?.emojis ? await options.emojis() : {};
-  for (const r of adds) r.emoji = emojis[r.kind];
-  // headers: each posted digest header whose count of PRs now waiting on that reviewer (review digest's items) differs from the count it shows,
-  // with the header's text at the new count. A header an earlier build put in a reply carries that reply's lead and tail.
+  const emojis = reactions.length && options?.emojis ? await options.emojis() : {};
+  for (const r of reactions) r.emoji = emojis[r.kind];
   const digest = await reviewDigest(site, options);
-  const headers = [];
-  for (const d of (await readJSON(digestFile(site), {})).digests || []) {
-    const ts = d.live && (d.live.reply === undefined ? d.ts : d.replies?.[d.live.reply]?.ts);
-    if (!ts) continue;
-    const n = digest.reviewers.find((r) => r.name === d.reviewer)?.items.length ?? 0;
-    if (n !== d.live.shown) headers.push({ date: d.date, reviewer: d.reviewer, channel: d.channel, ts, n, text: `${d.live.lead ?? ''}${digestHeader(cfg.title, n)}${d.live.tail ?? ''}` });
-  }
-  return { date: slackDay(options?.now).date, links, reactions, edits, headers, digest: digest.due ? digest : null };
+  return { date: slackDay(options?.now).date, links, reactions, digest: digest.due ? digest : null };
 }
-// due: one of review due's headers, once Slack has its edit.
-export const recordHeader = (site, due) => editJSON(digestFile(site), (all) => { dayEntry(due.date, due.reviewer)(all).live.shown = due.n; });
 
 const digestFile = (site) => path.join(needSite(site), 'data', 'review-digests.json');
 
@@ -274,8 +238,8 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
   return { date, due: !waiting && list.some((r) => r.owed), ...(waiting ? { waiting } : {}), reviewers: list };
 }
 
-// The digest's top lines: “<board title> Digest”, then its count of PRs pending review.
-const digestHeader = (title, n) => `${title} Digest\n${n ? `${n} PR${n === 1 ? '' : 's'} pending review` : 'All reviewed'}`;
+// The digest's top line: “<board title> Digest”, with no count, which the connector couldn't keep up to date.
+const digestHeader = (title) => `${title} Digest`;
 
 const dayEntry = (date, name) => (all) => (all.digests || []).find((d) => d.date === date && d.reviewer === name);
 // The hub hears a day thread for HEARD_DAYS days, the day it opens included.
@@ -316,30 +280,24 @@ export async function boardPosts(site) {
 const slackThreadsFile = (site) => path.join(site, 'data', 'slack-threads.json');
 const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
 // The Slack threads this board's tasks follow: each ask routed from a Slack @kickflip whose card is not Done, as
-// {key, channel, thread_ts, ts, by, link, heard, failing}: routed.slack, the @kickflip's sender and permalink, heard, the
-// newest reply read, else the @kickflip's ts, since the replies up to it were its words, and failing, whether the last
-// read of the thread failed and the card says so.
+// {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the @kickflip's sender and permalink, and heard, the
+// newest reply read, else the @kickflip's ts, since the replies up to it were its words.
 export async function followedSlackThreads(site) {
   const asks = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
-  const { threads: heard = {}, follows = {} } = await readJSON(slackThreadsFile(site), {});
+  const { threads: heard = {} } = await readJSON(slackThreadsFile(site), {});
   const out = [];
   for (const e of asks) {
     const card = await askTaskOf(site, e.id);
     if (!card || card.item.lane === 'done') continue;
     const { slack, by, link } = e.data.routed;
-    out.push({ key: card.key, ...slack, by, link, heard: heard[slackThreadId(slack)] || slack.ts, failing: Boolean(follows[slackThreadId(slack)]) });
+    out.push({ key: card.key, ...slack, by, link, heard: heard[slackThreadId(slack)] || slack.ts });
   }
   return out;
 }
 // Records ts as the newest reply the hub has read in thread, one of followedSlackThreads.
 export const markSlackThreadHeard = (site, thread, ts) => editJSON(slackThreadsFile(site), (all) => { all.threads = { ...all.threads, [slackThreadId(thread)]: ts }; });
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-// Records whether the last read of thread, one of followedSlackThreads, failed, so the card says so once per failing run.
-export const markSlackFollow = (site, thread, failing) => editJSON(slackThreadsFile(site), (all) => {
-  const { [slackThreadId(thread)]: _, ...rest } = all.follows || {};
-  all.follows = failing ? { ...rest, [slackThreadId(thread)]: true } : rest;
-});
 // slack-threads.json's replies {"<reply file name>": {key, ts?, failed?}}, in the order written: each reply to post, with
 // the ts Slack gave it once posted and failed once a post failed and the card's fault line was written; and ends
 // {"<channel>:<thread_ts>": {ts?, failed?}}: each thread seen while its task was open, so its end line posts once.
@@ -426,9 +384,9 @@ function messageStatus(m, { posted, owner, listening }) {
 }
 // The status reactions owed to each Slack message on this board's tasks, which the hub sends each poll: the asks routed
 // from Slack, and the Slack replies copied onto their tasks as item-messages. Each message has one status reaction,
-// emojis[status] ({received, thinking, waiting, done} → emoji name); the hub's others on it are removed first.
-// listening() says whether the board's session hears its events, asked only while a task is open. Records each message
-// first seen while its task is open. → [{key, channel, ts, kind, emoji, remove?}]
+// emojis[status] ({received, thinking, waiting, done} → emoji name), added once; the connector can't remove one, so
+// the ones it had stay beside it. listening() says whether the board's session hears its events, asked only while a
+// task is open. Records each message first seen while its task is open. → [{key, channel, ts, kind, emoji}]
 export async function slackStatusDue(site, { emojis, listening }) {
   const events = await readLog(path.join(site, 'data', 'events.jsonl'));
   const asks = events.filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
@@ -465,20 +423,18 @@ export async function slackStatusDue(site, { emojis, listening }) {
       }
       const emoji = emojis[status];
       const had = reactions[id] || m.had;
-      for (const name of new Set(had.filter((r) => r.name !== emoji).map((r) => r.name))) out.push({ key, channel: m.channel, ts: m.ts, kind: had.find((r) => r.name === name).kind, emoji: name, remove: true });
       if (!had.some((r) => r.name === emoji)) out.push({ key, channel: m.channel, ts: m.ts, kind: status, emoji });
     }
   }
   if (seen.length) await editJSON(slackThreadsFile(site), (all) => { all.reactions = { ...Object.fromEntries(seen), ...all.reactions }; });
   return out;
 }
-// Records one of slackStatusDue's reactions, once Slack has added or removed it.
+// Records one of slackStatusDue's reactions, once Slack has added it.
 export const recordSlackStatus = (site, due) => editJSON(slackThreadsFile(site), (all) => {
   const id = `${due.channel}:${due.ts}`;
-  const kept = (all.reactions?.[id] || []).filter((r) => r.name !== due.emoji);
-  all.reactions = { ...all.reactions, [id]: due.remove ? kept : [...kept, { kind: due.kind, name: due.emoji }] };
+  all.reactions = { ...all.reactions, [id]: [...(all.reactions?.[id] || []).filter((r) => r.name !== due.emoji), { kind: due.kind, name: due.emoji }] };
 });
-// What the orchestrator posts in a day thread: its words, at most WORDS_LIMIT characters; the Slack client signs them off.
+// What the orchestrator posts in a day thread: its words, at most WORDS_LIMIT characters; the hub signs them off.
 const WORDS_LIMIT = 250;
 function orchestratorWords(words) {
   const body = text(words, '--text');
@@ -486,30 +442,28 @@ function orchestratorWords(words) {
   return body;
 }
 
-// A slack-question event's data: {reviewer, channel, thread_ts, ts, from: reviewer|owner, answer}.
+// A slack-question event: {id, data: {reviewer, channel, thread_ts, ts, from: reviewer|owner, answer, name?, text?}},
+// name and text as the hub heard them.
+async function slackQuestions(site) {
+  return (await readLog(path.join(needSite(site), 'data', 'events.jsonl'))).filter((x) => x.kind === 'slack-question');
+}
 async function slackQuestion(site, eventId) {
   domId(eventId, 'the event id');
-  const e = (await readLog(path.join(needSite(site), 'data', 'events.jsonl'))).find((x) => x.id === eventId && x.kind === 'slack-question');
-  return e?.data || fail(`no slack-question "${eventId}" in this site's data/events.jsonl`);
+  return (await slackQuestions(site)).find((x) => x.id === eventId)?.data || fail(`no slack-question "${eventId}" in this site's data/events.jsonl`);
 }
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack-handled {id, by}
 // event, record-only, ends the orchestrator's wait on slack-question id (domain.mjs eventWaits); by is the command.
 const slackHandled = (site, id, by) => appendEvent(boardTarget(site), 'slack-handled', { id, by });
-const throughSlack = (slack) => slack || fail(SLACK_NEEDS_TOKEN);
-const slackCall = (call) => call.catch((e) => (e instanceof SlackError ? fail(e.message) : Promise.reject(e)));
 
-// `slack thread`: the event's day thread, read from Slack, one message a line and continued lines indented, then each
-// attachment's fallback, such as a PR link's bar, indented too; each named board (the board's posts and answers), you
-// (the owner) or the reviewer; → marks the event's message.
-export async function slackThread(site, eventId, slack = savedSlack()) {
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// `slack thread`: what the hub heard in the event's day thread, one message a line and continued lines indented, each
+// named you (the owner) or the reviewer, the event's marked; → marks the event's message. No session reads Slack.
+export async function slackThread(site, eventId) {
   const q = await slackQuestion(site, eventId);
-  const ours = await boardPosts(site);
-  const owner = slackUserId();
-  const messages = await slackCall(throughSlack(slack).replies({ channel: q.channel, ts: q.thread_ts }));
-  const lines = messages.flatMap((m) => {
-    const who = ours.has(m.ts) || (m.user === owner && isSignedOff(m.text, m.attachments)) ? 'board' : m.user === owner ? 'you' : q.reviewer;
-    const [first = '', ...rest] = [...(m.text ? m.text.split('\n') : []), ...(m.attachments || []).map((a) => a.fallback)];
-    return [`${m.ts === q.ts ? '→ ' : ''}${who}: ${first}`, ...rest.map((l) => `    ${l}`)];
+  const heard = (await slackQuestions(site)).filter((e) => e.data.channel === q.channel && e.data.thread_ts === q.thread_ts);
+  const lines = heard.flatMap((e) => {
+    const [first = '', ...rest] = String(e.data.text ?? '(its words came before the hub kept them)').split('\n');
+    return [`${e.data.ts === q.ts ? '→ ' : ''}${e.data.from === 'owner' ? 'you' : q.reviewer}: ${first}`, ...rest.map((l) => `    ${l}`)];
   });
   // A message that expects no reply is acted on once read.
   if (!q.answer) await slackHandled(site, eventId, 'thread');
@@ -523,28 +477,15 @@ export async function slackSkip(site, eventId) {
   return { lines: [`no reply to ${q.reviewer}'s day thread`] };
 }
 
-// `slack answer`: the answer, signed off, posted as a reply in the event's day thread. Refuses an owner's message that
-// names no @kickflip, which expects no reply, and words past WORDS_LIMIT.
-export async function slackAnswer(site, eventId, words, slack = savedSlack()) {
+// `slack answer`: the answer queued for the hub, which posts it signed off as a reply in the event's day thread on its
+// next Slack call. Refuses an owner's message that names no @kickflip, which expects no reply, and words past WORDS_LIMIT.
+export async function slackAnswer(site, eventId, words) {
   const q = await slackQuestion(site, eventId);
   if (!q.answer) fail("that message is the owner's and names no @kickflip, so it expects no reply");
   const message = orchestratorWords(words);
-  await slackCall(throughSlack(slack).post({ channel: q.channel, thread_ts: q.thread_ts, text: slackMrkdwn(message) }));
+  await queueSlack({ what: `an answer in ${q.reviewer}'s day thread`, channel: q.channel, thread_ts: q.thread_ts, text: slackMrkdwn(message) });
   await slackHandled(site, eventId, 'answer');
-  return { lines: [`answered in ${q.reviewer}'s day thread`] };
-}
-
-// `slack say`: the words, signed off, posted in the reviewer's day thread for now's Slack day, opened with the day's
-// digest when none is open, as the hub opens one. The owner's explicit ask is its only use
-// (SKILL.md); a message in a thread is answered with slack answer. Refuses words past WORDS_LIMIT.
-export async function slackSay(site, name, words, { now = new Date() } = {}, slack = savedSlack()) {
-  needSite(site);
-  const message = orchestratorWords(words);
-  const reviewer = await reviewerNamed(site, name);
-  const client = throughSlack(slack);
-  const thread = await openDayThread(site, client, reviewer, now);
-  await slackCall(client.post({ channel: thread.channel, thread_ts: thread.ts, text: slackMrkdwn(message) }));
-  return { lines: [`said in ${reviewer.name}'s day thread`] };
+  return { lines: [`queued the answer for ${q.reviewer}'s day thread; the hub posts it within a minute`] };
 }
 
 // The board's reviewer called name or whose Slack user is name, a leading @ ignored.
@@ -556,29 +497,36 @@ async function reviewerNamed(site, name) {
   return [...reviewers.values()].find((r) => sameName(r.name, wanted) || r.slack_user === wanted)
     || fail(`no reviewer "${name}" on this board; its reviewers are ${[...reviewers.keys()].join(', ') || 'none'}`);
 }
-
-// The reviewer's day thread for now's Slack day, opened with the day's digest when none is open, as the hub opens one.
-// → {channel, ts}
-async function openDayThread(site, client, reviewer, now) {
-  const { date } = slackDay(now);
-  const open = dayEntry(date, reviewer.name)(await readJSON(digestFile(site), {}));
-  return open?.ts ? open : slackCall(postDigest(site, date, (await reviewDigest(site, { now })).reviewers.find((r) => r.name === reviewer.name) || { ...reviewer, items: [] }, {
-    channel: open?.channel || await slackCall(client.openDM(reviewer.slack_user)),
-    post: (m) => client.post(m),
-  }));
+// Where a message the orchestrator queues for a reviewer goes: in their day thread for now's Slack day once it is open,
+// else top-level in the owner's DM with them (their user id while the board knows no DM). → {channel, thread_ts?}
+async function reviewerPlace(site, reviewer, now) {
+  const thread = await dayThread(site, slackDay(now).date, reviewer.name);
+  return thread ? { channel: thread.channel, thread_ts: thread.ts } : { channel: reviewer.dm || reviewer.slack_user };
 }
 
-// `slack link`: a PR's link, the one PR message format (prLink), sent through the hub's Slack in the reviewer's day
-// thread as review due sends the board's own, and recorded so the PR's reactions follow it and the board sends no
-// second. pr: owner/repo#n, a PR URL or a number in the board's repo. The size is from GitHub (readPR), the risk from
-// the card holding the PR, none without one.
-export async function slackLink(site, pr, to, { now = new Date(), readPR = prSize } = {}, slack = savedSlack()) {
+// `slack say`: the words, signed off, queued for the hub's next Slack call to the reviewer (reviewerPlace). The owner's
+// explicit ask is its only use (SKILL.md); a message in a thread is answered with slack answer. Refuses words past
+// WORDS_LIMIT.
+export async function slackSay(site, name, words, { now = new Date() } = {}) {
+  needSite(site);
+  const message = orchestratorWords(words);
+  const reviewer = await reviewerNamed(site, name);
+  await queueSlack({ what: `the orchestrator's words to ${reviewer.name}`, ...(await reviewerPlace(site, reviewer, now)), text: slackMrkdwn(message) });
+  return { lines: [`queued for ${reviewer.name}; the hub posts it within a minute`] };
+}
+
+// `slack link`: a PR's message in the one PR layout (prLink), queued for the hub's next Slack call to the reviewer
+// (reviewerPlace). The PR's link to them is marked posting at once, so review due owes no second, and recorded with its
+// ts once posted (recordQueuedLink), so the PR's reactions follow it. pr: owner/repo#n, a PR URL or a number in the
+// board's repo. The size is the hub's last read of the PR, else from GitHub (readPR); the risk and ticket are the card's
+// holding the PR, none without one.
+export async function slackLink(site, pr, to, { now = new Date(), readPR = prSize } = {}) {
   needSite(site);
   const ref = parsePRRef(String(pr).replace(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/, '$1#$2')) || fail(`"${pr}" is no PR: give owner/repo#n, a PR URL or a number in the board's repo`);
   const repo = ref.repo || boardRepoOf(site, {}) || fail(`"${pr}" names no repo and this board has none: give owner/repo#n`);
   const key = prKeyOf({ repo, number: ref.number });
   const reviewer = await reviewerNamed(site, to);
-  const client = throughSlack(slack);
+  if (held((await readPRSlack(site))[key]?.links?.[reviewer.name])) fail(`already sent ${key} to ${reviewer.name}`);
   const cfg = await boardConfig(site);
   let card = {};
   let ticket = null;
@@ -587,30 +535,36 @@ export async function slackLink(site, pr, to, { now = new Date(), readPR = prSiz
     const found = (itemFile.items || []).find((i) => cardPRs(i, boardRepoOf(site, itemFile)).some((p) => prKeyOf(p) === key));
     if (found) { card = found; ticket = ticketOfCard(cfg, found, boardRepoOf(site, itemFile)); }
   }
-  let size;
-  try { size = await readPR({ repo, pr: ref.number, login: settingsOf(cfg).github_login }); } catch (e) { fail(e.message); }
-  const message = prLink(key, size, card, { ticket });
-  const linked = () => readPRSlack(site).then((record) => held(record[key]?.links?.[reviewer.name]));
-  const before = await linked();
-  const thread = await openDayThread(site, client, reviewer, now);
-  // The digest that opened the thread may have sent the link as its reply for the PR.
-  if (!before && await linked()) return { lines: [`sent ${key} to ${reviewer.name}'s day thread`] };
-  await slackCall(postLink(site, { pr: key, reviewer: reviewer.name }, thread, () => client.post({ channel: thread.channel, thread_ts: thread.ts, ...message })));
-  return { lines: [`sent ${key} to ${reviewer.name}'s day thread`] };
+  let gh = routeRecord((await readJSON(githubStateFile(), {})).prs, key);
+  if (!Number.isInteger(gh?.additions)) {
+    try { gh = await readPR({ repo, pr: ref.number, login: settingsOf(cfg).github_login }); } catch (e) { fail(e.message); }
+  }
+  const place = await reviewerPlace(site, reviewer, now);
+  await editJSON(prSlackFile(site), (all) => {
+    const rec = all[key] ||= { links: {}, replies: [] };
+    rec.links[reviewer.name] = { reactions: [], channel: place.channel, ...(place.thread_ts ? { thread_ts: place.thread_ts } : {}), posting_at: new Date().toISOString() };
+  });
+  await queueSlack({ what: `${key}'s link to ${reviewer.name}`, ...place, ...prLink(key, gh, card, { ticket }), link: { site, pr: key, reviewer: reviewer.name } });
+  return { lines: [`queued ${key} for ${reviewer.name}; the hub posts it within a minute`] };
 }
+// Records slack link's queued message as posted at channel and ts.
+export const recordQueuedLink = ({ site, pr, reviewer }, { channel, ts }) => editJSON(prSlackFile(site), (all) => {
+  const link = all[pr].links[reviewer];
+  Object.assign(link, { channel, ts });
+  delete link.posting_at;
+});
 
 // `slack task`: a request for work in a day thread, filed as a new card in item file `file`, discussing, for the owner
 // to review (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md); never ready, so never a Quick build. The Slack
-// message, read whole, is the card's first thread line, under its writer's name and linking to it when the Slack
-// identity has the workspace's domain.
-export async function slackTask(site, eventId, file, { title, notes, notesFrom }, slack = savedSlack()) {
+// message as the hub heard it is the card's first thread line, under its writer's name and linking to it when the
+// Slack identity has the workspace's domain.
+export async function slackTask(site, eventId, file, { title, notes, notesFrom }) {
   const q = await slackQuestion(site, eventId);
-  const messages = await slackCall(throughSlack(slack).replies({ channel: q.channel, ts: q.thread_ts }));
-  const message = messages.find((m) => m.ts === q.ts) || fail('that Slack message is gone from its thread');
+  if (typeof q.text !== 'string') fail('the hub heard that Slack message before it kept its words; file the task with item add');
   const filed = await addItem(site, file, { title, notes, notesFrom, phase: 'discussing', intake: true });
   const domain = readSlack().slack_domain;
   const link = domain ? `https://${domain}.slack.com/archives/${q.channel}/p${q.ts.replace('.', '')}?thread_ts=${q.thread_ts}&cid=${q.channel}` : undefined;
-  await appendMessage(site, filed.key, { text: message.text, who: q.from === 'owner' ? 'love' : q.reviewer, via: 'slack', link });
+  await appendMessage(site, filed.key, { text: q.text, who: q.from === 'owner' ? 'love' : q.reviewer, via: 'slack', link });
   await slackHandled(site, eventId, 'task');
   return { ...filed, lines: [`filed ${filed.key} discussing, for the owner's review`] };
 }
@@ -621,32 +575,34 @@ export async function dayThread(site, date, name) {
   return opened?.ts ? { channel: opened.channel, ts: opened.ts } : null;
 }
 
-// Posts a reviewer's owed digest for date, one of review digest's reviewers. Opening the day's thread, it is the
-// header, then one reply per PR, each the PR's bar (prLink) and nothing mentions the reviewer; a thread an earlier
-// build opened gets the replies alone. A digest already begun keeps the PRs it began with. The entry's live holds the
-// header's PRs and the count it shows, which review due finds to edit. post({channel, text, thread_ts?}) → ts.
-// → the day thread, {channel, ts}
-export async function postDigest(site, date, reviewer, { channel, post }) {
-  const file = digestFile(site);
+// The sends that post a reviewer's owed digest for date, one of review digest's reviewers, into channel: their DM, or
+// their Slack user id while the board knows no DM. Opening the day's thread, it is the header, then one reply per PR,
+// each the PR's message (prLink), and nothing mentions the reviewer; a thread an earlier build opened gets the replies
+// alone. A digest already begun keeps the PRs it began with. → [{part: 'header' | the reply's index, channel,
+// thread_ts?, text}], a reply with no thread_ts while the header is unposted: it replies to the header.
+export async function digestSends(site, date, reviewer, channel) {
   const entry = dayEntry(date, reviewer.name);
   const { title } = await boardConfig(site);
-  const header = (n) => digestHeader(title, n);
-  await editJSON(file, (all) => {
+  const sent = await editJSON(digestFile(site), (all) => {
     addDayEntry(all, date, reviewer.name, { channel });
     const opened = entry(all);
-    if (opened.replies) return;
-    opened.replies = reviewer.items.map((i) => ({ pr: i.pr, ...i.message }));
-    // A thread an earlier build opened has a header line that isn't the digest's, so it has no count to edit.
-    if (!opened.ts) opened.live = { shown: reviewer.items.length };
+    opened.replies ||= reviewer.items.map((i) => ({ pr: i.pr, ...i.message }));
+    return opened;
   });
-  const sent = entry(await readJSON(file, {}));
-  const top = sent.ts || await postOnce(file, entry, () => post({ channel: sent.channel, text: header(sent.live.shown) }));
-  // Each one-PR reply is recorded in the PR's messages as it posts, so a digest that fails part way counts what went.
-  for (const [i, reply] of sent.replies.entries()) {
-    const ts = reply.ts || (held(reply) ? null : await postOnce(file, (all) => entry(all).replies[i], () => post({ channel: sent.channel, thread_ts: top, text: reply.text, attachments: reply.attachments })));
-    if (reply.pr && ts) await recordDigestReply(site, date, reviewer.name, { pr: reply.pr, text: reply.text, channel: sent.channel, thread_ts: top, ts });
-  }
-  return { channel: sent.channel, ts: top };
+  return [...(sent.ts ? [] : [{ part: 'header', channel: sent.channel, text: digestHeader(title) }]),
+    ...sent.replies.flatMap((reply, i) => (held(reply) ? [] : [{ part: i, channel: sent.channel, ...(sent.ts ? { thread_ts: sent.ts } : {}), text: reply.text }]))];
+}
+// Records one of digestSends' posts, which Slack put at channel and ts. Each one-PR reply is recorded in the PR's
+// messages as it posts, so a digest that went part way counts what went.
+export async function recordDigestPost(site, date, name, part, { channel, ts }) {
+  const sent = await editJSON(digestFile(site), (all) => {
+    const opened = dayEntry(date, name)(all);
+    opened.channel = channel;
+    if (part === 'header') opened.ts = ts; else opened.replies[part].ts = ts;
+    return opened;
+  });
+  const reply = part === 'header' ? null : sent.replies[part];
+  if (reply?.pr) await recordDigestReply(site, date, name, { pr: reply.pr, text: reply.text, channel, thread_ts: sent.ts, ts });
 }
 // A digest reply is a message about its PR, so it gets the PR's reactions (the digest file keeps only the days still
 // heard). To a reviewer the PR's link hasn't gone to, it is that link, and review due owes none; otherwise it joins the

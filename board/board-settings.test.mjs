@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackToken, digestCommand } from './board-fixture.mjs';
+import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, digestCommand } from './board-fixture.mjs';
 
 test('tickets link or are made in the board source through the CLI and an injected GitHub runner, and a board with none has none', async (t) => {
   const { saveBoardSettings } = await import('./store.mjs');
@@ -725,7 +725,7 @@ test('slack signature prints the sign-off line, :skateboard: until Hub › Slack
 
 test('review digest lists one item per hub-checked PR awaiting review, dates old links and stays due until every reviewer has the day’s digest', async () => {
   const now = '2026-11-02T17:00:00Z';
-  slackToken();
+  slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   const ts = (hours) => String((Date.parse(now) - hours * 3600000) / 1000);
   write(site('orch', 'board.json'), { items: 'waves', reviewers: [bobReviewer] });
@@ -745,7 +745,7 @@ test('review digest lists one item per hub-checked PR awaiting review, dates old
   assert.deepEqual(digest.reviewers[0].items.map((i) => i.key), ['w/old', 'w/edge', 'w/recent', 'w/ci', 'w/liked']);
   const ann = digest.reviewers.find((r) => r.name === 'Ann');
   assert.deepEqual([ann.slack_user, ann.dm, ann.items.map((i) => i.key)], ['U1', 'D1', ['w/old', 'w/edge', 'w/recent', 'w/ci']]);
-  assert.deepEqual(ann.items[0], { key: 'w/old', pr: 'o/r#1', title: 'old', url: 'https://github.com/o/r/pull/1', sent_ts: ts(73), days_old: 3, message: { text: '', attachments: [{ color: '#9e9e9e', title: 'old', title_link: 'https://github.com/o/r/pull/1', text: '_(3 days old)_', fallback: 'r#1 old · (3 days old)' }] } });
+  assert.deepEqual(ann.items[0], { key: 'w/old', pr: 'o/r#1', title: 'old', url: 'https://github.com/o/r/pull/1', sent_ts: ts(73), days_old: 3, message: { text: '*<https://github.com/o/r/pull/1|old>*\n_(3 days old)_' } });
   for (const item of ann.items.slice(1)) assert.equal(Object.hasOwn(item, 'days_old'), false);
   // Before 09:00 and on a Sunday it is due as the owed links open the day's threads; past 17:00 the day still gets it.
   assert.equal(digestCommand([], '2026-11-02T16:59:00Z').due, true);
@@ -774,7 +774,7 @@ test("review due lists each PR's owed links, thread replies and reactions, and t
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  slackToken();
+  slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [
     { id: 'A1', title: 'Open', pr: 1 },
@@ -790,17 +790,16 @@ test("review due lists each PR's owed links, thread replies and reactions, and t
   });
   write(at('kickflip', 'github-state.json'), { prs: { 'o/r#1': { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', head: 'h1', title: 'Open PR', additions: 1, deletions: 2, files: 3 }, 'o/r#2': { state: 'OPEN', isDraft: true }, 'o/r#3': { state: 'MERGED' } } });
   const owed = due();
-  assert.deepEqual(owed.links, [{ pr: 'o/r#1', key: 'w/A1', reviewer: 'Bob', slack_user: 'U2', text: '',
-    attachments: [{ color: '#9e9e9e', title: 'Open PR', title_link: 'https://github.com/o/r/pull/1', text: '+1/-2 · 3 files', fallback: 'r#1 Open PR · +1/-2 · 3 files' }] }]);
+  assert.deepEqual(owed.links, [{ pr: 'o/r#1', key: 'w/A1', reviewer: 'Bob', slack_user: 'U2', text: '*<https://github.com/o/r/pull/1|Open PR>*\n+1/-2 · 3 files' }]);
   // A bump queued before bumps stopped is never owed.
   assert.equal('replies' in owed, false);
   // Ann's link already has the merge's reaction, recorded by an earlier build by its name; Bob's is owed it. With no
   // Slack to ask, the CLI names its state alone.
   assert.deepEqual(owed.reactions, [{ pr: 'o/r#3', reviewer: 'Bob', channel: 'D2', ts: '3.2', kind: 'merged' }]);
-  assert.deepEqual(owed.edits, []);
+  assert.equal('edits' in owed, false, 'the connector edits no message');
   assert.deepEqual([owed.digest.due, owed.digest.reviewers.map((r) => r.name)], [true, ['Ann', 'Bob']]);
-  slackToken({ refused_at: '2026-11-02T00:00:00Z' });
-  assert.deepEqual(due(), { waiting: 'Reviewer DMs and digests wait on Slack: Slack refused the token.', links: [], reactions: [], edits: [], headers: [], digest: null });
+  slackAnswered('not signed in');
+  assert.deepEqual(due(), { waiting: "Reviewer DMs and digests wait on Slack: Claude's Slack connector didn't answer: not signed in.", links: [], reactions: [], digest: null });
 });
 
 test("review due reacts approved once GitHub's review decision is APPROVED, or on any approval where the branch asks for no review", async () => {
@@ -811,7 +810,7 @@ test("review due reacts approved once GitHub's review decision is APPROVED, or o
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  slackToken();
+  slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2, 3, 4].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] } }, replies: [] }])));
@@ -834,7 +833,7 @@ test("review due reacts approved on a reviewer's messages once that reviewer app
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };
-  slackToken();
+  slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] }, Bob: { channel: 'D2', ts: `${pr}.2`, reactions: [] } }, replies: [] }])));
@@ -856,13 +855,13 @@ test('review digest waits without changing the record while Slack is not ready',
   write(file, record);
   const digest = digestCommand([], now);
   assert.equal(digest.due, false);
-  assert.equal(digest.waiting, 'Reviewer DMs and digests wait on Slack: No Slack token set.');
+  assert.equal(digest.waiting, "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");
   assert.equal(digest.date, '2026-11-02');
   assert.deepEqual(digest.reviewers, []);
   assert.deepEqual(read(file), record);
-  slackToken({ refused_at: '2026-11-02T00:00:00Z' });
-  assert.match(digestCommand([], now).waiting, /Slack refused the token/);
-  slackToken();
+  slackAnswered('not signed in');
+  assert.match(digestCommand([], now).waiting, /Claude's Slack connector didn't answer: not signed in/);
+  slackAnswered();
   assert.equal(digestCommand([], now).waiting, undefined);
   assert.deepEqual(read(file), record);
 });

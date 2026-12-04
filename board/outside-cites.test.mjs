@@ -15,7 +15,7 @@ test('a PR comment or reply, a review post and a Slack post that name a task key
     ['review', 'post', '7', '--file', review, '--read-at', '2026-11-24T10:00:00Z'],
     ['slack', 'answer', 'e1', '--text', 'Done in T-3.'],
     ['slack', 'say', 'ann', '--text', 'T-3 landed.'],
-  ]) assert.deepEqual(await onOrch(...args), { code: 1, out: '', err: fault }, args.join(' '));
+  ])assert.deepEqual(await onOrch(...args), { code: 1, out: '', err: fault }, args.join(' '));
 });
 
 test("a reply to a message that came from Slack goes into Slack, so it refuses a task key; a reply to one from the board doesn't", async () => {

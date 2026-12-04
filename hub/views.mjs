@@ -126,7 +126,7 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 // overnight is overnight.mjs overnightJobs, the Quiet hours modal's Overnight work rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
-export function settingsView({ now, st, rules = [], linear = { set: false }, slack = { set: false }, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] } }) {
+export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] } }) {
   const s = st.settings;
   const n = s.notifications;
   const until = snoozedUntil(n, now);
@@ -149,7 +149,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     reminders: remindersView(reminders, now),
     rules,
     linear: linearWords(linear),
-    slack: slackWords(slack),
+    slack: slackWords(slack, now),
   };
 }
 
@@ -186,47 +186,37 @@ function remindersView({ boards, timed }, now) {
   };
 }
 
-// The Slack app the owner makes once: a manifest with the user scopes the hub's sends need, opened on Slack's new-app
-// page, whose User OAuth Token goes in the slot (docs/adr/2026-11-05-0141-the-hub-sends-reviewer-slack-messages-with-its-own-token.md).
-// search:read finds @kickflip DMs (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
-const SLACK_MANIFEST = { display_information: { name: 'Kickflip' }, oauth_config: { scopes: { user: ['chat:write', 'emoji:read', 'im:history', 'im:write', 'reactions:write', 'search:read', 'users:read'] } } };
-const SLACK_APPS = { url: `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(SLACK_MANIFEST))}`, label: 'a new Slack app' };
-function slackWords(slack) {
-  const workspace = slack.team ? `${slack.team} workspace` : '';
-  const make = `Make ${SLACK_APPS.label}, install it to your workspace, then paste its User OAuth Token (xoxp-…) here.`;
-  if (!slack.set) return { set: false, title: 'No token', sub: make, keys: SLACK_APPS, summary: 'No token' };
-  if (slack.refused) {
-    return { set: true, refused: true, title: workspace || 'Slack token', down: 'doesn’t work', sub: `Slack refused the token. ${make}`,
-      keys: SLACK_APPS, summary: workspace ? `Token doesn’t work · ${workspace}` : 'Token doesn’t work' };
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// What Hub › Slack says of Claude's Slack connector, from the hub's calls to it (slack.mjs slackStatus): whether it
+// answers, and when the hub last read the owner's DMs through it.
+function slackWords(slack, now) {
+  const read = slack.read_at ? ` · DMs read ${clock(new Date(slack.read_at), now)}` : '';
+  const how = 'The hub reaches Slack through Claude’s Slack connector, once a minute, and posts as you through Claude’s app. Connect Slack in claude.ai, signed in on the host.';
+  if (slack.error && !(slack.answered_at > slack.failed_at)) {
+    return { set: true, refused: true, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${slack.error}. ${how}`, summary: 'Connector doesn’t answer' };
   }
-  return { set: true, title: workspace, sub: `Token •••••••• · sends as ${slack.user}`, summary: `Token set · ${workspace}` };
+  if (!slack.answered_at) return { set: false, title: 'Claude’s Slack connector', sub: `Not reached yet. ${how}`, summary: 'Not reached yet' };
+  return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}. ${how}`, summary: `Connector answers${read}` };
 }
 
 // docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md
 const EMOJI_TITLES = { approved: 'Approved', merged: 'Merged', closed: 'Closed', received: 'Received', thinking: 'Thinking', waiting: 'Waiting on owner', done: 'Done', signature: 'Signature' };
 // What Hub › Slack shows for the PR states' and task statuses' reactions (hub/slack.mjs PR_EMOJI) and the signature, the sign-off line's
-// emoji: a row each with its emoji, a custom one's {name, url} or a standard one's {name, char}, marked standard while
-// it is its standard default, and what it is: the workspace's own, the standard one (and which custom one the workspace
-// lacks), or a pick, changed from its default; then the picker's emoji, the workspace's own and the standard ones.
-// picks: readPREmoji's; signOff: readSignOff's; customs: the workspace's own emoji {name: url}.
-export function prEmojiView({ picks, signOff, customs, scopeMissing = false }) {
-  const emoji = (name) => (customs[name] ? { name, url: customs[name] } : { ...STANDARD_EMOJI.find((e) => e.name === name), name });
+// emoji: a row each with its emoji, a standard one's {name, char} or a custom pick's {name}, marked standard while it is
+// its default, and what it is: the standard one or a pick, changed from its default; then the picker's standard emoji.
+// picks: readPREmoji's; signOff: readSignOff's.
+export function prEmojiView({ picks, signOff }) {
+  const emoji = (name) => ({ ...STANDARD_EMOJI.find((e) => e.name === name), name });
   const kinds = { ...PR_EMOJI, signature: { standard: SIGN_OFF_DEFAULT } };
   const chosen = { ...picks, ...(signOff === SIGN_OFF_DEFAULT ? {} : { signature: signOff }) };
-  const rows = Object.entries(kinds).map(([kind, { custom, standard }]) => {
-    const fallback = customs[custom] ? custom : standard;
-    const name = chosen[kind] || fallback;
-    const sub = chosen[kind] ? `:${name}: · changed from :${fallback}:`
-      : !custom ? `:${name}: · standard`
-        : fallback === standard ? `:${name}: · standard, :${custom}: isn’t in this workspace` : `:${name}: · this workspace’s`;
-    return { kind, title: EMOJI_TITLES[kind], emoji: emoji(name), tag: !chosen[kind] && fallback === standard ? 'standard' : null, sub, changed: Boolean(chosen[kind]) };
+  const rows = Object.entries(kinds).map(([kind, { standard }]) => {
+    const name = chosen[kind] || standard;
+    return { kind, title: EMOJI_TITLES[kind], emoji: emoji(name), tag: chosen[kind] ? null : 'standard', sub: chosen[kind] ? `:${name}: · changed from :${standard}:` : `:${name}: · standard`, changed: Boolean(chosen[kind]) };
   });
   return {
     label: 'Reactions and signature',
-    note: "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. A standard emoji stands in while the workspace lacks a custom one.",
-    warning: scopeMissing ? 'Slack’s token lacks the emoji:read user scope, so the workspace’s own emoji aren’t listed. Add emoji:read under User Token Scopes, reinstall the app, and paste the token again.' : null,
+    note: "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.",
     rows,
-    customs: Object.entries(customs).map(([name, url]) => ({ name, url })),
     standard: STANDARD_EMOJI,
   };
 }

@@ -7,10 +7,11 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('router-');
 process.env.HOME = home;
-const { routingBoards, boardsListing, routePrompt, parseRanking, routeRequest, drainRoutes, routedRows, dismissRow, answerUnplaced, answerPrompt, placeRow, ROUTE_QUEUE, ROUTED_LOG, ROUTED_DISMISSED, ROUTE_TRIES } = await import('./router.mjs');
+const { routingBoards, boardsListing, routePrompt, parseRanking, routeRequest, drainRoutes, routedRows, dismissRow, answerUnplaced, answerPrompt, placeRow, haikuArgs, ROUTE_QUEUE, ROUTED_LOG, ROUTED_DISMISSED, ROUTE_TRIES } = await import('./router.mjs');
 const { passAsk } = await import('../board/asks.mjs');
 const { listBoards } = await import('./boards.mjs');
 
+const SLACK_QUEUE = path.join(home, '.claude', 'kickflip', 'slack-queue.json');
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const events = (dir) => fs.readFileSync(path.join(dir, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
@@ -261,52 +262,52 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   await assert.rejects(passAsk(c[1].dir, 'p1', 'not mine', { boards }), /wasn't routed by the hub/);
 });
 
-test("Haiku answers an ask every board passed, once, from the passes and the ask; a Slack one's answer also posts in its thread", async () => {
+test("Haiku answers an ask every board passed, once, from the passes and the ask; a Slack one's answer is queued for its thread", async () => {
   const a = board('a', {}); const b = board('b', {});
   const manifest = manifestOf(a, b);
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [
     { id: 'r1', at: '2026-11-21T09:00:00Z', text: 'keep my Mac awake?', via: 'slack', by: 'Maya', route: 'b', eventId: 'e2', reason: 'b might', unplaced: true, passed: [{ route: 'a', reason: 'not this repo' }, { route: 'b', reason: 'a macOS question' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } },
     { id: 'r2', at: '2026-11-21T09:10:00Z', text: 'fix the basket', via: 'hub', by: 'love', route: 'a', eventId: 'e3', reason: 'a' },
   ] }));
+  fs.rmSync(SLACK_QUEUE, { force: true });
   const prompts = [];
-  const posts = [];
   const ask = async (prompt) => { prompts.push(prompt); return { answer: '  Run your build under caffeinate -i.\n\nIt costs nothing. ' }; };
-  const slackClient = { post: async (m) => { posts.push(m); return '1.3'; } };
-  assert.deepEqual(await answerUnplaced({ manifest, ask, paused: () => true, slack: () => slackClient }), { answered: [], failed: [] });
-  const out = await answerUnplaced({ manifest, ask, paused: () => false, slack: () => slackClient });
+  assert.deepEqual(await answerUnplaced({ manifest, ask, paused: () => true }), { answered: [], failed: [] });
+  const out = await answerUnplaced({ manifest, ask, paused: () => false });
   assert.deepEqual(out, { answered: ['r1'], failed: [] });
   assert.equal(prompts.length, 1);
   assert.match(prompts[0], /keep my Mac awake\?/);
   assert.match(prompts[0], /\/a: not this repo/);
-  assert.deepEqual(posts, [{ channel: 'D1', thread_ts: '1.1', text: 'Run your build under caffeinate -i.\n\nIt costs nothing.' }]);
+  const queued = () => read(SLACK_QUEUE).sends.map(({ channel, thread_ts, text }) => ({ channel, thread_ts, text }));
+  assert.deepEqual(queued(), [{ channel: 'D1', thread_ts: '1.1', text: 'Run your build under caffeinate -i.\n\nIt costs nothing.' }]);
   const [logged] = read(ROUTED_LOG).routed;
-  assert.deepEqual({ ...logged.answer, at: 'x' }, { text: 'Run your build under caffeinate -i.\n\nIt costs nothing.', at: 'x', slack: '1.3' });
-  assert.deepEqual(await answerUnplaced({ manifest, ask, paused: () => false, slack: () => slackClient }), { answered: [], failed: [] }, 'answered once');
+  assert.deepEqual({ ...logged.answer, at: 'x' }, { text: 'Run your build under caffeinate -i.\n\nIt costs nothing.', at: 'x', slack: read(SLACK_QUEUE).sends[0].id });
+  assert.deepEqual(await answerUnplaced({ manifest, ask, paused: () => false }), { answered: [], failed: [] }, 'answered once');
   assert.match(answerPrompt('the words', []), /the words/);
   // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md: the Slack post is mrkdwn, the
   // logged answer the router's own markdown.
   const marked = async () => ({ answer: 'Run it under **caffeinate -i**.' });
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ ...read(ROUTED_LOG).routed[0], id: 'r3', answer: undefined }] }));
-  posts.length = 0;
-  await answerUnplaced({ manifest, ask: marked, paused: () => false, slack: () => slackClient });
-  assert.deepEqual(posts.map((p) => p.text), ['Run it under *caffeinate -i*.']);
+  fs.rmSync(SLACK_QUEUE, { force: true });
+  await answerUnplaced({ manifest, ask: marked, paused: () => false });
+  assert.deepEqual(queued().map((p) => p.text), ['Run it under *caffeinate -i*.']);
   assert.equal(read(ROUTED_LOG).routed[0].answer.text, 'Run it under **caffeinate -i**.');
 });
 
-test('a failed answer is retried each tick until the last try, which keeps the error; a failed Slack post keeps the answer and says so', async () => {
+test('a failed answer is retried each tick until the last try, which keeps the error', async () => {
   const a = board('a', {});
   const manifest = manifestOf(a);
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-21T09:00:00Z', text: 'q?', via: 'slack', by: 'Maya', route: 'a', eventId: 'e1', reason: 'a', unplaced: true, passed: [{ route: 'a', reason: 'no' }], slack: { channel: 'D1', thread_ts: '1.1', ts: '1.2' } }] }));
   const broken = async () => { throw new Error('claude -p timed out'); };
-  for (let i = 0; i < ROUTE_TRIES + 1; i++) await answerUnplaced({ manifest, ask: broken, paused: () => false, slack: () => null });
+  for (let i = 0; i < ROUTE_TRIES + 1; i++) await answerUnplaced({ manifest, ask: broken, paused: () => false });
   let [logged] = read(ROUTED_LOG).routed;
   assert.deepEqual([logged.answer, logged.answerTries, logged.answerError], [undefined, ROUTE_TRIES, 'claude -p timed out']);
   const { answerTries: _t, answerError: _e, ...fresh } = logged;
   fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [fresh] }));
-  const out = await answerUnplaced({ manifest, ask: async () => ({ answer: 'yes' }), paused: () => false, slack: () => ({ post: async () => { throw new Error('Slack: channel_not_found'); } }) });
+  const out = await answerUnplaced({ manifest, ask: async () => ({ answer: 'yes' }), paused: () => false });
   assert.deepEqual(out.answered, ['r1']);
   [logged] = read(ROUTED_LOG).routed;
-  assert.deepEqual([logged.answer.text, logged.answer.slack, logged.answer.slackError], ['yes', undefined, 'Slack: channel_not_found']);
+  assert.equal(logged.answer.text, 'yes');
 });
 
 test("the hub page's rows: a routed ask its board hasn't sorted reads trying with the passes so far; an unplaced one carries its passes, answer and the boards to put it on", async () => {
@@ -351,4 +352,13 @@ test("the owner puts an unplaced ask on a board: it's filed there with its words
   const row = (await routedRows({ manifest })).find((r) => r.id === 'r3');
   assert.deepEqual([row.placed, row.to.route, row.unplaced], [true, 'a', undefined]);
   await assert.rejects(placeRow('r3', 'b', { manifest }), /isn't waiting for a board/);
+});
+
+test("the router's Haiku call starts stripped: no MCP servers, settings files or slash commands, no tools, no session", () => {
+  const args = haikuArgs('the prompt', { type: 'object' });
+  assert.deepEqual(args.slice(0, 2), ['-p', 'the prompt']);
+  for (const [flag, value] of [['--model', 'haiku'], ['--tools', ''], ['--setting-sources', ''], ['--json-schema', '{"type":"object"}']]) {
+    assert.equal(args[args.indexOf(flag) + 1], value, flag);
+  }
+  for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(flag), flag);
 });

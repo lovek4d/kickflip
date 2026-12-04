@@ -6,3 +6,5 @@
 - **What could still lose a reply silently.** A thread read that fails (Slack error, a message that can't be written) was only logged, at most hourly, and the same message was retried while the card showed nothing. The owner's cards read as listening.
 - **The fix.** The first failed read of a thread writes one red `slack-follow-failed` line on the card; `slack-threads.json`'s `follows` records the thread as failing so it isn't written again each poll. The thread is read again every poll, and a successful read clears the mark, so a later failure says so anew.
 - **Not changed.** A missing `im:history` scope and a refused token already push a hub-level fault and stay there; a Done card stops being followed, as before.
+
+Superseded by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): one call reads every thread, and a failed call reads red on Hub › Slack, not on each card.

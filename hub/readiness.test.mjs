@@ -10,8 +10,8 @@ const CLI = { kind: 'cli', cli: 'tailscale' };
 
 const now = Date.parse('2026-11-02T17:00:00Z');
 const tailscale = { installed: true, signedIn: true, pointsAtHub: true, dns: 'host.ts.net', operatorChecked: true, operator: 'love', username: 'love' };
-const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { set: true, team: 'Acme', user: 'love' }, tailscale, notifications: { on: true, devices: DEVICES } });
-const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: { set: false }, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: [] } });
+const ready = () => ({ github: 'love', codex: { usable: true }, linear: { set: true, workspace: 'Work' }, slack: { answered_at: '2026-11-02T16:59:00Z' }, tailscale, notifications: { on: true, devices: DEVICES } });
+const off = () => ({ github: null, codex: { usable: false, words: "Codex isn't installed on the host.", fix: 'install codex' }, linear: { set: false }, slack: {}, tailscale: { ...tailscale, installed: false }, notifications: { on: false, devices: [] } });
 const DEVICES = [{ id: 'a1', kind: 'Mac', browser: 'Chrome', added: '2026-11-02T15:00:00Z', agent: 'x' }, { id: 'b2', kind: 'iPhone', browser: 'Safari', added: '2026-11-02T16:55:00Z' }];
 const probesOf = (checks) => Object.fromEntries(Object.entries(checks).map(([id, value]) => [id, () => value]));
 
@@ -21,7 +21,7 @@ test('readiness shares fixed row order, ready details, fixes, waits and waiting 
   assert.deepEqual(rows.map((r) => r.id), ['github', 'codex', 'linear', 'slack', 'tailscale', 'notifications']);
   assert.deepEqual(rows.map((r) => r.name), ['GitHub', 'Codex', 'Linear', 'Slack', 'Tailnet', 'Notifications']);
   assert.ok(rows.every((r) => r.ready));
-  assert.deepEqual(rows.map((r) => r.detail), ['gh logged in as love', 'Installed and logged in', 'Key set · Work workspace', 'Token set · Acme workspace, sending as love', 'Serving host.ts.net · operator love', 'Pushes on · 2 devices']);
+  assert.deepEqual(rows.map((r) => r.detail), ['gh logged in as love', 'Installed and logged in', 'Key set · Work workspace', "Claude's Slack connector answers", 'Serving host.ts.net · operator love', 'Pushes on · 2 devices']);
   assert.deepEqual(rows[5].devices, [{ id: 'a1', kind: 'Mac', browser: 'Chrome', added: '2026-11-02T15:00:00Z' }, { id: 'b2', kind: 'iPhone', browser: 'Safari', added: '2026-11-02T16:55:00Z' }]);
   for (const row of rows) assert.equal(await r.waiting(row.id), null);
   const reader = readinessReader({ now: () => now, tailnet: () => true, probes: probesOf(off()) });
@@ -32,18 +32,10 @@ test('readiness shares fixed row order, ready details, fixes, waits and waiting 
   assert.equal(missing[1].fix.command, 'install codex');
   assert.deepEqual([missing[2].fix, missing[2].keyButton], [undefined, 'Add key']);
   assert.equal(missing[5].fix.settings, 'notifications');
-  assert.equal(await reader.waiting('slack'), 'Reviewer DMs and digests wait on Slack: No Slack token set.');
+  assert.equal(await reader.waiting('slack'), "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");
   assert.equal(await reader.waiting('tailscale'), "Try builds wait on Tailnet: Tailscale isn't installed on the host.");
   for (const row of missing.filter((r) => r.waits)) assert.match(await reader.waiting(row.id), new RegExp(`wait on ${row.name}:`));
   assert.equal(await reader.waiting('linear'), null);
-});
-
-test('Slack is ready while Hub’s token is saved and Slack has not refused it, and its button opens its key modal: Add key or Configure', () => {
-  const row = (slack) => readinessRows({ slack })[0];
-  assert.deepEqual(row({ set: false }), { id: 'slack', name: 'Slack', ready: false, missing: 'No Slack token set', keyButton: 'Add key', waits: null });
-  assert.deepEqual([row({ set: true, refused: true, team: 'Acme', user: 'love' }).missing, row({ set: true, refused: true }).keyButton], ['Slack refused the token', 'Configure']);
-  assert.equal(row({ set: true, team: 'Acme', user: 'love' }).keyButton, 'Configure');
-  assert.equal(row({ set: true, team: 'Acme', user: 'love' }).detail, 'Token set · Acme workspace, sending as love');
 });
 
 test('Tailscale uses the first failing check and doctor fixes; Notifications ignore holds', () => {
@@ -96,16 +88,17 @@ test('file-backed checks see changes immediately while gh and tailscale stay cac
   const r = readinessReader({ home, env: { PATH: bin }, now: () => now, tailnet: () => true, probes: { github: () => 'love', tailscale: () => tailscale } });
   assert.deepEqual((await r.rows()).map((r) => r.ready), [true, false, false, false, true, false]);
   write(path.join(home, '.codex', 'auth.json'), {});
-  const slack = { token: 'xoxp-secret', team: 'Acme', user: 'love' };
-  write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office' }, slack });
+  write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office' } });
+  write(path.join(state, 'slack-call.json'), { answered_at: '2026-11-02T16:59:00Z' });
   write(path.join(state, 'settings.json'), { notifications: { on: true, weekends_off: true, snoozed_until: '2099-01-01T00:00:00Z' } });
   write(path.join(state, 'push', 'subs.json'), [{ endpoint: 'https://push.example/device' }]);
   assert.ok((await r.rows()).every((r) => r.ready));
-  write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office', refused_at: new Date(now).toISOString() }, slack });
+  write(path.join(state, 'secrets.json'), { linear: { key: 'secret', workspace: 'Office', refused_at: new Date(now).toISOString() } });
   const refused = (await r.rows())[2];
   assert.deepEqual([refused.ready, refused.refused, refused.missing, refused.keyButton], [false, true, 'Linear refused the key', 'Configure']);
   fs.rmSync(path.join(home, '.codex', 'auth.json'));
   write(path.join(state, 'secrets.json'), {});
+  fs.rmSync(path.join(state, 'slack-call.json'));
   write(path.join(state, 'push', 'subs.json'), []);
   const rows = await r.rows();
   assert.deepEqual(rows.map((r) => r.ready), [true, false, false, false, true, false]);
@@ -156,26 +149,6 @@ test("while GitHub's limit holds gh's account, the GitHub row reads rate limited
   fs.writeFileSync(gate, JSON.stringify({ primary: { graphql: new Date(now - 1000).toISOString() } }));
   assert.equal((await r.rows())[0].ready, true, 'the row is ready again once the limit resets');
   assert.equal(logins, 1, 'gh is asked only when the cache runs out, the gate on every read');
-});
-
-// docs/adr/2026-11-15-0730-an-integration-missing-a-permission-reads-degraded.md
-test('a ready integration missing a permission carries each missing scope with what stops working and one shared fix; none missing or refused carries none', async () => {
-  const row = (slack) => readinessRows({ slack: { set: true, team: 'Acme', user: 'love', ...slack } })[0];
-  const fix = 'Add these scopes to the Slack app, reinstall it, paste the new token';
-  const unheard = { scope: 'im:history', effect: "Review-thread replies aren't heard" };
-  const unsearched = { scope: 'search:read', effect: "@kickflip in your DMs isn't found" };
-  assert.equal(row({}).permissions, undefined);
-  assert.deepEqual(row({ unheard: true }).permissions, { missing: [unheard], fix });
-  assert.deepEqual(row({ unsearched: true }).permissions, { missing: [unsearched], fix });
-  assert.deepEqual(row({ unheard: true, unsearched: true }).permissions, { missing: [unheard, unsearched], fix });
-  assert.equal(row({ unheard: true }).ready, true);
-  assert.equal(row({ unheard: true }).note, undefined);
-  const refused = row({ refused: true, unheard: true, unsearched: true });
-  assert.deepEqual([refused.ready, refused.refused, refused.missing, refused.permissions], [false, true, 'Slack refused the token', undefined]);
-  // Sends go on while a permission is missing, so nothing waits on Slack.
-  const reader = readinessReader({ now: () => now, probes: probesOf({ ...ready(), slack: { set: true, team: 'Acme', user: 'love', unheard: true, unsearched: true } }) });
-  assert.equal(await reader.waiting('slack'), null);
-  for (const r of await reader.rows()) if (r.id !== 'slack') assert.equal(r.permissions, undefined);
 });
 
 test('Tailscale is checked against the port the hub listens on, not the env', async () => {

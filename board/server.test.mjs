@@ -9,7 +9,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePorts, until, boardListening, fakeSlack, slackWorld, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
+import { freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
 import { writeBrief } from './store.mjs';
@@ -21,7 +21,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 // docs/adr/2026-11-14-0013-server-test-runs-its-board-and-watchers-in-process.md
 // One board server for the file, in this process: a test that writes a file the server would hear
 // of has it hear the write (heard), and awaits settled() for the passes it started.
-let site, board, base, slackWorldOf, slackServer, ghDir;
+let site, board, base, ghDir;
 // How far from the real clock the server's clock reads; a test sets it back so what the server records is already old.
 let clockSkewMs = 0;
 const uploads = () => path.join(site, 'data', 'uploads');
@@ -36,20 +36,15 @@ before(async () => {
   // A held card's Merge runs this instead of board.mjs merge, recording its arguments.
   fs.writeFileSync(path.join(home, 'merge-stub.mjs'), `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(path.join(home, 'merges.jsonl'))}, JSON.stringify(process.argv.slice(2)) + '\\n');`);
   const mergeEnv = { KICKFLIP_MERGE_CMD: JSON.stringify([process.execPath, path.join(home, 'merge-stub.mjs')]) };
-  // The hub's Slack token is saved, Slack is a stand-in, and gh is a fixture one: Board settings' Reviewers fetches and adds through them.
-  slackWorldOf = slackWorld();
-  slackWorldOf.people = [{ id: 'U3', name: 'cy', real_name: 'Cy Doe' }, { id: 'U4', name: 'di', real_name: 'Di Poe' }];
-  slackServer = await fakeSlack(slackWorldOf).serve();
-  fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'secrets.json'), JSON.stringify({ slack: { token: slackWorldOf.token, team: 'Acme', user: 'love' } }));
+  // gh is a fixture one: Board settings' Reviewers fetches and adds through it.
   ghDir = path.join(home, 'gh-fixtures');
   const ghBin = fakeGh(ghDir);
   // Reviewers' lookups wait longer than the run's own per-file limit, so a loaded host can't give up on the stand-ins
   // (board/reviewer-people.test.mjs gives up by hand). It is read as board/reviewer-people.mjs loads, so it is set
   // before the server is imported.
-  const slackEnv = { KICKFLIP_SLACK_URL: slackServer.url, PATH: `${ghBin}:${process.env.PATH}`, KICKFLIP_PEOPLE_WAIT_MS: String(60 * 60_000) };
+  const ghEnv = { PATH: `${ghBin}:${process.env.PATH}`, KICKFLIP_PEOPLE_WAIT_MS: String(60 * 60_000) };
   // Builders and planners the server launches run `true`, which exits at once.
-  Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', ...pushEnv, ...mergeEnv, ...slackEnv });
+  Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', ...pushEnv, ...mergeEnv, ...ghEnv });
   const { startServer } = await import('./server.mjs');
   board = await startServer({ site, now: () => new Date(Date.now() + clockSkewMs), signedIn: () => true, changeQuiet: 0 });
   base = `http://127.0.0.1:${board.server.address().port}`;
@@ -100,7 +95,7 @@ afterEach(async () => {
     if (r.status === 400) fs.appendFileSync(file, JSON.stringify({ id: `ecleanup${id}`, ts: new Date().toISOString(), kind: 'ask-withdrawn', data: { id } }) + '\n');
   }
 });
-after(async () => { await board?.close(); await slackServer?.close(); });
+after(async () => { await board?.close(); });
 
 // Has the server hear writes to files, as a store write tells it of them, then waits for every pass they started.
 const heard = async (...files) => {
@@ -2208,7 +2203,8 @@ test('/api/scripts answers the scripts source, the repo’s scripts at main and 
 });
 
 // docs/adr/2026-11-05-2100-the-server-adds-reviewers-from-fetched-lists.md
-test("Save on the settings page's reviewers adds and removes in the server, opening the DM and checking the login, and records reviewers-added and reviewers-removed for the session", async () => {
+// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+test("Save on the settings page's reviewers adds and removes in the server, checking the login, with no DM, and records reviewers-added and reviewers-removed for the session", async () => {
   const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
   const ann = { name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }, bob = { name: 'Bob', slack_user: 'U2', dm: 'D2', github: 'bob' };
   const read = (file) => JSON.parse(fs.readFileSync(path.join(site, file), 'utf8'));
@@ -2218,9 +2214,8 @@ test("Save on the settings page's reviewers adds and removes in the server, open
   const wavePrev = fs.existsSync(waveFile) ? fs.readFileSync(waveFile) : null;
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewers: [ann, bob] }));
   await putWave(JSON.stringify({ reviewers: [ann, bob], items: [{ id: 'R1', title: 'R', lane: 'todo' }] }));
-  slackWorldOf.dms.U3 = 'D3';
   writeGithubUser(ghDir, 'cy-gh', { login: 'Cy-GH' });
-  const cy = { name: 'Cy Doe', slack_user: 'U3', dm: 'D3', github: 'Cy-GH' };
+  const cy = { name: 'Cy Doe', slack_user: 'U3', dm: '', github: 'Cy-GH' };
   try {
     const before = [(await events('reviewers-added')).length, (await events('reviewers-removed')).length];
     const r = await send({ add: [{ name: 'Cy Doe', slack_user: 'U3', github: 'cy-gh' }], remove: ['ann'] });
@@ -2235,7 +2230,7 @@ test("Save on the settings page's reviewers adds and removes in the server, open
     const refusedAdd = await send({ add: [{ name: 'Ghost', slack_user: 'U3', github: 'ghost' }] });
     assert.equal(refusedAdd.status, 400);
     assert.match((await refusedAdd.json()).error, /GitHub has no user ghost/);
-    assert.equal((await send({ add: [{ name: 'Di', slack_user: 'U404', github: 'cy-gh' }] })).status, 400, 'a Slack member with no DM is refused');
+    assert.equal((await send({ add: [{ name: 'Di', slack_user: 'di', github: 'cy-gh' }] })).status, 400, 'a Slack member id is U…');
     assert.equal((await send({ add: [{ name: 'Di', slack_user: 'U4' }] })).status, 400, 'an add needs both ids');
     assert.deepEqual([read('board.json').reviewers, (await events('reviewers-added')).length], [[bob, cy], before[0] + 1]);
 
@@ -2257,17 +2252,10 @@ test("Save on the settings page's reviewers adds and removes in the server, open
   }
 });
 
-test("Board settings' Reviewers lists the workspace's Slack people, and says what to fix when Slack has no token or the app lacks users:read", async () => {
-  const people = async () => (await fetch(`${base}/api/reviewer-people`)).json();
-  assert.deepEqual(await people(), { slack: [{ id: 'U3', name: 'Cy Doe' }, { id: 'U4', name: 'Di Poe' }], github: [] });
-  slackWorldOf.missingScope = true;
-  try { assert.deepEqual(await people(), { slack: null, github: [], slackProblem: 'Slack needs the users:read scope; update the app on Hub › Integrations › Slack.' }); }
-  finally { delete slackWorldOf.missingScope; }
-  const secrets = path.join(home, '.claude', 'kickflip', 'secrets.json');
-  const saved = fs.readFileSync(secrets);
-  fs.rmSync(secrets);
-  try { assert.deepEqual(await people(), { slack: null, github: [], slackProblem: 'Slack needs Hub’s Slack token; add it in Hub › Integrations › Slack first.' }); }
-  finally { fs.writeFileSync(secrets, saved); }
+test("Board settings' Reviewers has no Slack list, and says how to find a member id", async () => {
+  const people = await (await fetch(`${base}/api/reviewer-people`)).json();
+  assert.deepEqual([people.slack, people.github], [null, []]);
+  assert.match(people.slackProblem, /member ID/);
 });
 
 // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md

@@ -10,3 +10,5 @@ reviewer, failing checks included. The count always matches the links in the thr
 
 Considered: holding a failing PR's link until its checks pass. Refused: the owner asked that the digest line up with when
 the reviewer gets the DM.
+
+Superseded by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): the digest carries no count.

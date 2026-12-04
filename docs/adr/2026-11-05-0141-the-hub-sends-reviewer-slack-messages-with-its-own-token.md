@@ -14,3 +14,5 @@ Decision:
 This replaces the "Kickflip holds no Slack token" reason behind rejecting "`review due` sending to Slack itself" in [the board records what it knows](2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md), and the session report in [integrations show readiness](2026-11-02-1118-integrations-show-readiness-and-features-wait.md). `review due` still sends nothing itself: the hub calls it.
 
 Considered: a bot token (rejected above); the Keychain (one mode 600 file matches Linear's and the owner's single-file ask); keeping the connector as a fallback (the aim is to take Slack out of the session).
+
+Superseded by [Slack goes through Claude's Slack connector, once a minute](2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md): the hub has no Slack token; it posts as the owner through Claude's Slack connector.
