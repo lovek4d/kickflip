@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { BoardError } from './checks.mjs';
 import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from './tickets.mjs';
-import { readLandTests } from '../shared/hub-settings.mjs';
+import { readLandTests, readTestMinutes, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
@@ -349,7 +349,7 @@ export const testArgs = (testLimit, files, concurrency = testConcurrency()) => [
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
 // left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
-export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, report, every = REPORT_EVERY, concurrency } = {}) {
+export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, report, every = REPORT_EVERY, concurrency } = {}) {
   sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
@@ -397,6 +397,9 @@ export function nodeTests(dir, { files: chosen, limit = 15 * 60 * 1000, testLimi
     return result;
   });
 }
+// Hub settings' Test time limit in ms, read as each run starts
+// (docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md).
+const runLimit = () => readTestMinutes() * 60 * 1000;
 // A test's line in the runner's TAP, once it finished: "ok" or "not ok", its number and name.
 const TEST_DONE = /^(not )?ok \d+ /m;
 // How often a run's progress is reported.
@@ -410,15 +413,15 @@ export function killGroup(pgid) {
   try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
 }
 
-// argv run at background priority (background.mjs) in dir, in a process group of its own, killed with its group as it
-// exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
+// argv run at background priority (background.mjs), unless background is false, in dir, in a process group of its own,
+// killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
 // stdout line matching progress when that is given; or, when cutoff is given, once the promise cutoff({heard}) returns
 // resolves; heard(pattern) resolves once the run's stdout matches pattern
 // (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
 // null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit, cutoff, progress }) {
-  const [wrapper, ...wrapped] = backgroundArgv(argv);
+function inGroup(argv, { cwd, env, limit, cutoff, progress, background = true }) {
+  const [wrapper, ...wrapped] = background ? backgroundArgv(argv) : argv;
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
@@ -483,18 +486,19 @@ const testShown = (home) => (home.scripts === 'kickflip' ? 'scripts/test in kick
 const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
-// buildScriptError), under nodeTests' limit and process-group kill. report, when given, is told its start and result,
-// the result ending with its last line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
+// buildScriptError), under nodeTests' limit and process-group kill, at background priority unless Hub settings' Test
+// scripts at normal priority is on. report, when given, is told its start and result, the result ending with its last
+// line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
 // {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
 // test file, so passTests never reruns it on the base.
-async function scriptTests(dir, { home, file, args, limit = 15 * 60 * 1000, report }) {
+async function scriptTests(dir, { home, file, args, limit = runLimit(), report }) {
   const shown = testShown(home);
   const invalid = buildScriptError(file);
   if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup([file, ...args], { cwd: dir, env, limit });
+  const run = inGroup([file, ...args], { cwd: dir, env, limit, background: !readTestsNormalPriority() });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';

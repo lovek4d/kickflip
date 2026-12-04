@@ -317,6 +317,25 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
         assert.deepEqual([redirect.status, redirect.headers.get('location')], [303, '/_hub/']);
       });
     }
+    // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+    await t.test('the test-minutes route saves 5 to 240 in steps of 5 and tests-normal-priority on or off, each refusing anything else', async () => {
+      const post = (route, body) => fetch(`${base}/_hub/settings/${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body,
+      });
+      const before = await getHub();
+      assert.equal(before.capacity.testMinutes, 15);
+      assert.equal(before.capacity.testPriority.value, 'off');
+      assert.equal((await (await post('test-minutes', 'value=45')).json()).capacity.testMinutes, 45);
+      const refused = await post('test-minutes', 'value=7');
+      assert.deepEqual([refused.status, await refused.json()], [400, { error: 'test-minutes takes 5 to 240 minutes, in steps of 5' }]);
+      assert.equal((await (await post('tests-normal-priority', 'value=on')).json()).capacity.testPriority.value, 'on');
+      const bad = await post('tests-normal-priority', 'value=yes');
+      assert.deepEqual([bad.status, await bad.json()], [400, { error: 'tests-normal-priority takes on or off' }]);
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.deepEqual([saved.testMinutes, saved.testsNormalPriority], [45, true]);
+      await post('test-minutes', 'value=15');
+      await post('tests-normal-priority', 'value=off');
+    });
     await t.test('pause line routes save the gate, refuse bad values and redirect forms', async () => {
       const postGate = (name, body, json = true) => fetch(`${base}/_hub/settings/${name}`, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',

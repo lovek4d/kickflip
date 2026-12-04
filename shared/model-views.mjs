@@ -70,3 +70,11 @@ const AUTO = {
 // defaults: shared/hub-settings.mjs readBoardDefaults. → one view per Auto setting, named by its board.json key, its
 // value on or off, or the word a setting with choices holds.
 export const autoViews = (defaults) => Object.entries(AUTO).map(([key, [label, words]]) => view(key, label, words, typeof defaults[key] === 'boolean' ? (defaults[key] ? 'on' : 'off') : defaults[key]));
+
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+const TEST_PRIORITY = {
+  off: 'Test scripts run at background priority, as builds do. The Mac stays responsive while they run slower.',
+  on: 'Test scripts finish sooner, but the Mac slows while they run. Builds and node test runs stay at background priority.',
+};
+// on: hub-settings.mjs readTestsNormalPriority.
+export const testPriorityView = (on) => view('tests_normal_priority', 'Test scripts at normal priority', TEST_PRIORITY, on ? 'on' : 'off');

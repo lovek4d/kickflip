@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readPullOrder, setPullOrder, readInstall, setInstall } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readPullOrder, setPullOrder, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 
@@ -42,6 +42,22 @@ test('the setters refuse a bad value with a status and write nothing', async () 
   assert.equal(readLandTests(h), MAX_LAND_TESTS);
   assert.equal(await setLandTests('3', h), 3);
   assert.equal(readCodexShare({ usable: true }, h), 'auto');
+});
+
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+test('Test time limit reads 15 minutes until set, and saves 5 to 240 in steps of 5; normal priority for test scripts is off until turned on', async () => {
+  const h = home();
+  assert.equal(readTestMinutes(h), TEST_MINUTES);
+  assert.equal(TEST_MINUTES, 15);
+  for (const value of ['0', '7', '245', '1.5', 'x']) await assert.rejects(setTestMinutes(value, h), { status: 400, message: 'test-minutes takes 5 to 240 minutes, in steps of 5' });
+  assert.equal(await setTestMinutes('45', h), 45);
+  assert.equal(readTestMinutes(h), 45);
+  assert.equal(readTestsNormalPriority(h), false);
+  await assert.rejects(setTestsNormalPriority('yes', h), { status: 400, message: 'tests-normal-priority takes on or off' });
+  assert.equal(await setTestsNormalPriority('on', h), true);
+  assert.equal(readTestsNormalPriority(h), true);
+  assert.equal(await setTestsNormalPriority('off', h), false);
+  assert.deepEqual(read(h), { testMinutes: 45, testsNormalPriority: false });
 });
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md,

@@ -85,6 +85,34 @@ export async function setLandTests(value, home = os.homedir()) {
   return n;
 }
 
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+// Test time limit: the minutes a land's test run goes with no test finishing, or a board's test script runs at all,
+// before it is cut off (board/worktree.mjs nodeTests, scriptTests), 5 to 240 in steps of 5, TEST_MINUTES unless
+// settings.json says otherwise.
+export const TEST_MINUTES = 15;
+const validMinutes = (value) => Number.isInteger(value) && value >= 5 && value <= 240 && value % 5 === 0;
+export const readTestMinutes = (home = os.homedir()) => {
+  const stored = read(home).testMinutes;
+  return validMinutes(stored) ? stored : TEST_MINUTES;
+};
+// Throws {status: 400} for a value that isn't one.
+export async function setTestMinutes(value, home = os.homedir()) {
+  const n = /^\d+$/.test(String(value)) ? Number(value) : value;
+  if (!validMinutes(n)) throw Object.assign(new Error('test-minutes takes 5 to 240 minutes, in steps of 5'), { status: 400 });
+  await update((file) => ({ ...file, testMinutes: n }), home);
+  return n;
+}
+// Test scripts at normal priority: whether a board's test script runs without the background wrapper
+// (board/background.mjs). Off unless settings.json says true.
+export const readTestsNormalPriority = (home = os.homedir()) => read(home).testsNormalPriority === true;
+// value: on, off, or a boolean. Throws {status: 400} for another. → the value saved
+export async function setTestsNormalPriority(value, home = os.homedir()) {
+  const on = value === true || value === 'on' ? true : value === false || value === 'off' ? false : null;
+  if (on === null) throw Object.assign(new Error('tests-normal-priority takes on or off'), { status: 400 });
+  await update((file) => ({ ...file, testsNormalPriority: on }), home);
+  return on;
+}
+
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // Maximum tasks in progress: the cards In Progress at once across every board on the host, 1 to 99,
 // MAX_TASKS_IN_PROGRESS unless settings.json says otherwise. Boards take turns at it (board/build-turns.mjs).

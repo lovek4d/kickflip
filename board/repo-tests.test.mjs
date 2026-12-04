@@ -5,6 +5,7 @@ import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { passTests, repoRun } from './worktree.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { setTestMinutes } from '../shared/hub-settings.mjs';
 
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 function home(t) {
@@ -89,6 +90,20 @@ test('a test script still running at the limit is killed with its whole process 
   // The group was sent SIGKILL before the refusal, so its child is gone or only waits to be reaped.
   const state = spawnSync('ps', ['-o', 'stat=', '-p', String(child)], { encoding: 'utf8' }).stdout.trim();
   assert.ok(state === '' || state.startsWith('Z'), `the script's child still runs: ${state}`);
+});
+
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+test("a test script with no limit given runs to Hub settings' Test time limit, read as the run starts", async (t) => {
+  const dir = home(t);
+  await setTestMinutes(20, dir);
+  const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexec sleep 300\n' });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const run = repoRun({ home: repoHome, base: 'main', say: () => {} })(repo);
+  await new Promise((resolve) => setImmediate(resolve)); // the run starts, and its cutoff is set
+  t.mock.timers.tick(20 * 60_000);
+  const r = await run;
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.hung, { after: '20 minutes', files: ['.kickflip/test'] });
 });
 
 test("a repo with no test script and no test files refuses to land, naming where its script goes; a stub that exits 0 opts out and says so", async (t) => {

@@ -96,13 +96,14 @@
       + `<p class="u-share-desc">${esc(model.description)}</p></div>`;
   }
 
-  // A hub-wide number from 1 to 99, drawn as Pause work at's stepper: its form posts n's neighbour to action, which
-  // view-hub.js sends.
-  function countControl(title, n, action, desc) {
+  // A hub-wide number, 1 to 99 unless {step, min, max} say otherwise, drawn as Pause work at's stepper: its form posts n
+  // a step either way to action, which view-hub.js sends; unit, when given, follows n.
+  function countControl(title, n, action, desc, { step = 1, min = 1, max = 99, unit = '' } = {}) {
+    const words = step === 1 ? ['One fewer', 'One more'] : [`${step} fewer`, `${step} more`];
     return `<div class="block"><div class="ub-row"><span class="ub-label"><span class="title">${title}</span></span>`
-      + `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}"><button name="value" value="${n - 1}" aria-label="One fewer"${n <= 1 ? ' disabled' : ''}>−</button>`
-      + `<output aria-live="polite">${n}</output>`
-      + `<button name="value" value="${n + 1}" aria-label="One more"${n >= 99 ? ' disabled' : ''}>+</button></form></div>`
+      + `<form class="segments ub-step" method="post" action="${action}" role="group" aria-label="${title}"><button name="value" value="${n - step}" aria-label="${words[0]}"${n <= min ? ' disabled' : ''}>−</button>`
+      + `<output aria-live="polite">${n}${unit}</output>`
+      + `<button name="value" value="${n + step}" aria-label="${words[1]}"${n >= max ? ' disabled' : ''}>+</button></form></div>`
       + `<p class="u-share-desc">${desc}</p></div>`;
   }
 
@@ -123,6 +124,9 @@
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one card each.')
     + countControl('Maximum parallel serves', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each open task worktree keeps one serve up. Installs aren’t counted. A busy host asks before it starts another. Boards take turns, one card each.')
     + countControl('Maximum parallel land tests', capacity.landTests, '/_hub/settings/land-tests', 'Hub-wide. How many land test runs share half the Mac’s cores. Lands run the tests their change affects. Boards take turns, one card each.')
+    // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+    + countControl('Test time limit', capacity.testMinutes, '/_hub/settings/test-minutes', 'Hub-wide. A land’s test run is cut off once this passes with no test finishing, or a test script once it passes at all.', { step: 5, min: 5, max: 240, unit: ' min' })
+    + `<div class="block">${modelControl(capacity.testPriority, '/_hub/settings/tests-normal-priority')}</div>`
     + `<div class="block">${modelControl(capacity.pullOrder, '/_hub/settings/pull-order')}</div>`
     + '</div></section>';
 

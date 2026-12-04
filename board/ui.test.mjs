@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 import { toneOf } from '../hub/usage.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
-import { buildersView, orchestratorsView, pullOrderView } from '../shared/model-views.mjs';
+import { buildersView, orchestratorsView, pullOrderView, testPriorityView } from '../shared/model-views.mjs';
 import { footerOf } from './domain.mjs';
 
 // The one time every test here builds its data from and every renderer counts to: each sandbox's Date stands still at it
@@ -2846,9 +2846,9 @@ test('the sidebar shows Claude’s week as a second bar once it is within the ne
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
 test('Capacity, its own section, draws Maximum tasks in progress, Maximum parallel serves then Maximum parallel land tests, steppers posting one fewer or one more, from 1 to 99', () => {
-  const card = (tasksInProgress, landTests, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves, landTests, pullOrder: pullOrderView('oldest') });
+  const card = (tasksInProgress, landTests, serves = 10) => context.HubUI.capacityCard({ tasksInProgress, serves, landTests, testMinutes: 15, testPriority: testPriorityView(false), pullOrder: pullOrderView('oldest') });
   const both = card(4, 3, 6);
-  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each open task worktree keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\. Boards take turns, one card each\. Maximum parallel land tests − 3 \+ Hub-wide\. How many land test runs share half the Mac’s cores\. Lands run the tests their change affects\. Boards take turns, one card each\. Pull order Oldest first Newest first Each board pulls its topmost Ready task first, the oldest by creation\. Bumped tasks still go first\.$/);
+  assert.match(text(both), /^Capacity Maximum tasks in progress − 4 \+ Hub-wide\. Each counts from its build starting until it lands\. Boards take turns, one card each\. Maximum parallel serves − 6 \+ Hub-wide\. Each open task worktree keeps one serve up\. Installs aren’t counted\. A busy host asks before it starts another\. Boards take turns, one card each\. Maximum parallel land tests − 3 \+ Hub-wide\. How many land test runs share half the Mac’s cores\. Lands run the tests their change affects\. Boards take turns, one card each\. Test time limit − 15 min \+ Hub-wide\. A land’s test run is cut off once this passes with no test finishing, or a test script once it passes at all\. Test scripts at normal priority Off On Test scripts run at background priority, as builds do\. The Mac stays responsive while they run slower\. Pull order Oldest first Newest first Each board pulls its topmost Ready task first, the oldest by creation\. Bumped tasks still go first\.$/);
   assert.match(both, /action="\/_hub\/settings\/serves"[^]*value="5" aria-label="One fewer">[^]*value="7" aria-label="One more">/);
   assert.match(both, /<section class="capacity"><h2 class="label">Capacity<\/h2><div class="group"><div class="block">/);
   assert.match(both, /form class="segments ub-step" method="post" action="\/_hub\/settings\/tasks-in-progress" role="group" aria-label="Maximum tasks in progress"><button name="value" value="3" aria-label="One fewer">/);
@@ -2857,6 +2857,16 @@ test('Capacity, its own section, draws Maximum tasks in progress, Maximum parall
   assert.match(card(99, 1), /value="100" aria-label="One more" disabled/);
   const usage = context.HubUI.usageCard({ claude: { at: new Date(NOW).toISOString(), five_hour: null, seven_day: null } }, null, null, { model: 'auto', builder: 'Claude', builders: buildersView('auto'), orchestrators: orchestratorsView('opus') });
   assert.doesNotMatch(usage, /land-tests|tasks-in-progress/, 'Usage keeps no capacity row');
+});
+
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+test('Capacity draws Test time limit as a stepper of 5 minutes from 5 to 240, and the normal priority control posting on or off', () => {
+  const card = (testMinutes, on = false) => context.HubUI.capacityCard({ tasksInProgress: 5, serves: 10, landTests: 1, testMinutes, testPriority: testPriorityView(on), pullOrder: pullOrderView('oldest') });
+  assert.match(card(15), /action="\/_hub\/settings\/test-minutes" role="group" aria-label="Test time limit"><button name="value" value="10" aria-label="5 fewer">−<\/button><output aria-live="polite">15 min<\/output><button name="value" value="20" aria-label="5 more">/);
+  assert.match(card(5), /value="0" aria-label="5 fewer" disabled/);
+  assert.match(card(240), /value="245" aria-label="5 more" disabled/);
+  assert.match(card(15), /action="\/_hub\/settings\/tests-normal-priority"[^]*value="off" aria-pressed="true"[^]*value="on" aria-pressed="false"/);
+  assert.match(text(card(15, true)), /Test scripts at normal priority Off On Test scripts finish sooner, but the Mac slows while they run\. Builds and node test runs stay at background priority\./);
 });
 
 test('the pause line stepper, both tools’ ticks, banners and status slots follow the gate', () => {

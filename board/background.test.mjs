@@ -5,7 +5,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { backgroundArgv, onPath, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
-import { nodeTests } from './worktree.mjs';
+import { nodeTests, repoRun } from './worktree.mjs';
+import { setTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -88,4 +89,24 @@ test("a land's test run starts through the background wrapper", async (t) => {
   assert.deepEqual(await nodeTests(dir), { ok: true, pass: 1, fail: 0 });
   assert.deepEqual(wrapped().map((line) => line.split(' ')[0]), [wrapper]);
   assert.match(wrapped()[0], /--test .*one\.test\.mjs/);
+});
+
+// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
+test("with Hub settings' normal priority on, a board's test script starts without the background wrapper; node test runs keep it", async (t) => {
+  const wrapped = fakeWrapper(t);
+  const dir = tempDir('script-priority-');
+  const oldHome = process.env.HOME;
+  process.env.HOME = dir;
+  t.after(() => { process.env.HOME = oldHome; fs.rmSync(dir, { recursive: true, force: true }); });
+  fs.mkdirSync(path.join(dir, '.kickflip'));
+  fs.writeFileSync(path.join(dir, '.kickflip', 'test'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
+  const script = repoRun({ home: { scripts: 'repo' }, say: () => {} });
+  assert.equal((await script(dir)).ok, true);
+  assert.deepEqual(wrapped().map((line) => line.split(' ')[0]), [wrapper], 'off: the script runs at background priority');
+  await setTestsNormalPriority(true, dir);
+  assert.equal((await script(dir)).ok, true);
+  assert.equal(wrapped().length, 1, 'on: the script starts without the wrapper');
+  fs.writeFileSync(path.join(dir, 'one.test.mjs'), "import test from 'node:test';\ntest('runs', () => {});\n");
+  assert.deepEqual(await nodeTests(dir), { ok: true, pass: 1, fail: 0 });
+  assert.equal(wrapped().length, 2, 'a node test run keeps background priority');
 });
