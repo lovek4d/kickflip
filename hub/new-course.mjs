@@ -57,7 +57,7 @@ const learnFrom = (source, read) => (source.folder ? `the folder ${shownFolder(r
 
 // The course session's first prompt: /teach with what the owner wants to learn, then the source it reads, if any, at
 // read, then what makes its folder a page.
-export const coursePrompt = ({ title, learn, dir, source, read }) => `/teach ${learn}\n\n`
+const coursePrompt = ({ title, learn, dir, source, read }) => `/teach ${learn}\n\n`
   + (source ? `Learn from ${learnFrom(source, read)}: read it for the lessons, and never write to it; every lesson goes in this folder. ` : '')
   + `The kickflip hub started this session for the course "${title}" from its New sheet; this folder is its workspace. `
   + 'Once lesson 1 is written, write index.html here, linking the lessons and reference pages in the course\'s style, '

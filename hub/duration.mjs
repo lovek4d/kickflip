@@ -4,7 +4,7 @@ export const FOREVER = 'forever';
 
 // The chips as [value, label]; Custom, a date and time up to MAX_MS on, follows them.
 export const CHOICES = Object.freeze([['1h', '1h'], ['3h', '3h'], ['6h', '6h'], ['1d', '1d'], [FOREVER, 'Forever']]);
-export const MAX_MS = 30 * 86_400_000;
+const MAX_MS = 30 * 86_400_000;
 
 export const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/;
 const UNIT_MS = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 7 * 86_400_000 };

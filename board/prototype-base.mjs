@@ -20,12 +20,12 @@ const git = async (dir, ...args) => (await execFileAsync('git', ['-C', dir, ...a
 export const BASE_KEY = 'prototypes';
 export const baseWorktreeOf = (route) => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees', `${route}-prototypes`);
 // The listener a round's page loads: KickflipPrototype.on((take, state) => …).
-export const FRAME_SCRIPT = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'shared', 'prototype-frame.js');
+const FRAME_SCRIPT = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'shared', 'prototype-frame.js');
 
 // Makes the worktree, detached at ref, or moves it there with a plain checkout, which keeps the rounds' pages; when a
 // page's edit to a tracked file blocks the move, it stays where it is.
 // → {dir, sha, made: bool, blocked: [file] | null}
-export async function ensureBase({ repo, ref, dir }) {
+async function ensureBase({ repo, ref, dir }) {
   const target = await git(repo, 'rev-parse', '--verify', `${ref}^{commit}`);
   if (!fs.existsSync(dir)) {
     await git(repo, 'worktree', 'prune');

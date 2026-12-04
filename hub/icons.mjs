@@ -45,7 +45,7 @@ const KEYWORDS = [
   ['list', ['todo', 'todos', 'tasks', 'checklist', 'board']],
 ];
 
-export function iconKey(route, site = {}) {
+function iconKey(route, site = {}) {
   if (Object.hasOwn(ICONS, site.icon || '')) return site.icon;
   const words = new Set(`${route} ${site.title || ''}`.toLowerCase().split(/[^a-z0-9]+/));
   return KEYWORDS.find(([, ws]) => ws.some((w) => words.has(w)))?.[0] || null;

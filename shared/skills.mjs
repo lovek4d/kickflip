@@ -7,7 +7,7 @@ import path from 'node:path';
 export const SKILLS_SOURCE = 'mattpocock/skills';
 export const REVIEW_SKILLS = ['improve-codebase-architecture', 'codebase-design', 'grilling', 'prototype'];
 
-export const skillFile = (name, home = os.homedir()) => path.join(home, '.claude', 'skills', name, 'SKILL.md');
+const skillFile = (name, home = os.homedir()) => path.join(home, '.claude', 'skills', name, 'SKILL.md');
 export const missingSkills = (home = os.homedir()) => REVIEW_SKILLS.filter((name) => !fs.existsSync(skillFile(name, home)));
 
 export const addArgv = (names) => ['--yes', 'skills', 'add', SKILLS_SOURCE, '-g', '-y', '-a', 'claude-code', '--skill', ...names];

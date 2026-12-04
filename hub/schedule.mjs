@@ -24,11 +24,11 @@ export const NEVER = 'never';
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 // Seconds between Slack calls (hub/slack-poll.mjs): the same here or away, whatever GitHub's points, and slower in
 // quiet hours, the first job to slow there.
-export const SLACK_SECONDS = Object.freeze({ normal: 60, quiet: 300 });
+const SLACK_SECONDS = Object.freeze({ normal: 60, quiet: 300 });
 export const slackEvery = (t, s) => (quietAt(t, s) ? SLACK_SECONDS.quiet : SLACK_SECONDS.normal) * 1000;
 
 // Minutes between checks: while the owner is present, while away, and both while GitHub's points left read below LOW_POINTS.
-export const CHECK_MINUTES = Object.freeze({ present: 1, away: 5, lowPresent: 5, lowAway: 15 });
+const CHECK_MINUTES = Object.freeze({ present: 1, away: 5, lowPresent: 5, lowAway: 15 });
 export const LOW_POINTS = 1000;
 // The longest a check can take to follow the last one, for link grace periods.
 export const SLOWEST_CHECK_MINUTES = CHECK_MINUTES.lowAway;

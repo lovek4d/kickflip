@@ -22,7 +22,7 @@ import { queueSlack } from './slack-queue.mjs';
 import { appendMessage, appendStatus } from '../board/cards.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, markSlackWait, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
-export const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
+const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
 const NAMED = /\bkickflip\b/i;
 const KEEP_DAYS = 30;
 

@@ -92,7 +92,7 @@ export const haikuArgs = (prompt, schema) => ['-p', prompt, '--model', 'haiku', 
   '--json-schema', JSON.stringify(schema), '--no-session-persistence'];
 
 // One Haiku call (haikuArgs), run from the temp folder. → its structured answer
-export async function askHaiku(prompt, { schema = RANKING, timeout = 120_000 } = {}) {
+async function askHaiku(prompt, { schema = RANKING, timeout = 120_000 } = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
   const { stdout } = await promisify(execFile)(claudeBin(), haikuArgs(prompt, schema), { env, cwd: os.tmpdir(), timeout, maxBuffer: 4 << 20 });
   const out = JSON.parse(stdout);

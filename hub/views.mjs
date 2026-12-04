@@ -11,14 +11,14 @@ import { autoViews, buildersView, orchestratorsView, pullOrderView, testPriority
 import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI } from './slack.mjs';
 
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return clock(d, d); };
 
 // When pushes go now, for the device row.
 const deviceLine = (st, now) => (st.hold ? holdLine(st.hold, now) : 'pushes go out after each check');
-export const quietSummary = (s) => `${timeOfDay(s.quiet.start)} – ${timeOfDay(s.quiet.end)}${s.quiet.hold ? ' · pushes held' : ''}`;
+const quietSummary = (s) => `${timeOfDay(s.quiet.start)} – ${timeOfDay(s.quiet.end)}${s.quiet.hold ? ' · pushes held' : ''}`;
 // The muted hint under Quiet hours, in the owner's words.
-export const QUIET_HINT = "checks every minute while you're here, every 5 when away";
+const QUIET_HINT = "checks every minute while you're here, every 5 when away";
 
 // One site's row on the hub page: a word for the site, then each of its board links that isn't passing. links is the
 // board's boards.mjs linksOf, or undefined for a site that isn't a board. A broken link reads amber degraded, since the
@@ -116,7 +116,7 @@ const PAUSE_FOREVER = 'until you resume';
 
 const untilWords = (end, now, forever) => (end === FOREVER ? forever : `until ${clock(end, now)}`);
 // The shared duration picker's chips (duration.mjs), each with when it would end if chosen at `now`.
-export const durationChoices = (now, forever) => DURATIONS.map(([value, label]) => ({ value, label, until: untilWords(durationEnd(now, value), now, forever) }));
+const durationChoices = (now, forever) => DURATIONS.map(([value, label]) => ({ value, label, until: untilWords(durationEnd(now, value), now, forever) }));
 const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 
 // The hub page's hub settings: the on/off, snooze and weekend controls (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md),

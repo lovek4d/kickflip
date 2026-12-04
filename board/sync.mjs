@@ -13,7 +13,7 @@ import fs from 'node:fs/promises';
 import { replace } from './files.mjs';
 
 // Each list of records and the field that names a record in it.
-export const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
+const LISTS = { items: 'key', owner: 'id', ownerTopics: 'id' };
 // Fields of a page board that are neither records nor stamped parts.
 const OWN = new Set(['version', 'generatedAt', 'onHost', ...Object.keys(LISTS)]);
 // The removals kept; a since older than the newest one dropped gets the whole board.

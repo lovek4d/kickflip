@@ -32,7 +32,7 @@ export function peersOf(status) {
 
 // → peersOf this host's tailscale status, or null when tailscale isn't installed, isn't running, or another daemon
 // answers for the recorded one.
-export async function readPeers() {
+async function readPeers() {
   const tailscale = tailscaleDaemon();
   if (!tailscale) return null;
   try {
@@ -53,7 +53,7 @@ const TAILNET_OFF = 'asks between hubs ride the tailnet, which is off on this hu
 // Sends one request to peer's /_hub/peer/<what>: GET with no body, else a JSON POST.
 // → {status, body}: the peer's answer, or the line that says why it didn't come (502 for no answer, 501 for a hub
 // without these routes).
-export async function toPeer(peer, what, body, { peers = tailnetPeers, timeout = 10_000 } = {}) {
+async function toPeer(peer, what, body, { peers = tailnetPeers, timeout = 10_000 } = {}) {
   let r;
   try {
     r = await fetch(`${peers.url(peer)}/_hub/peer/${what}`, {

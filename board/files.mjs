@@ -102,7 +102,7 @@ const inside = (dir, file) => file === dir || file.startsWith(dir + path.sep);
 // A board server in this process is told of a write to its data/ before the write returns, so a read the writer makes
 // next builds the board with it. A board whose server isn't up reads the write as it starts, or its minute pass signals
 // it (signalMissedWrites).
-export function wrote(file) {
+function wrote(file) {
   file = path.resolve(file);
   const ports = new Map(Object.values(readManifest().sites || {}).filter(isBoardSite).map((s) => [path.resolve(s.dir), s.port]));
   for (const site of new Set([...servers.keys(), ...ports.keys()])) {
@@ -164,7 +164,7 @@ export async function appendLine(file, value, { told = true } = {}) {
 
 // The board's event log, which its orchestrator's watcher reads: every process appends to it here, with one id scheme,
 // e, the time in base 36, then five random base-36 characters.
-export const eventsFile = (site) => path.join(site, 'data', 'events.jsonl');
+const eventsFile = (site) => path.join(site, 'data', 'events.jsonl');
 export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Array.from(crypto.randomBytes(5), (b) => (b % 36).toString(36)).join('');
 // [[kind, data, id?]] → their ids, every line in one append at `at`, which tells the board as each write does.
 export async function appendEvents(site, list, at = new Date()) {

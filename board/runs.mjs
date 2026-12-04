@@ -1231,7 +1231,7 @@ async function endRebaseRun(site, key) {
 // main builder record opens dispatched 'hub', labelled Fix CI, in the worktree its last build kept, else the one worktree
 // makes from the PR's branch, and the card records fix_run {pr, fix, failing, at} until the run pushes or another build
 // starts. → {key, kind, model, worktree}, as startTappedBuild's
-export async function startFix(site, key, { pr, fix, failing }, worktree) {
+async function startFix(site, key, { pr, fix, failing }, worktree) {
   const { source, itemFile, item } = await loadItem(site, key);
   item.fix_run = { pr, fix, failing, at: new Date().toISOString() };
   await writeJSON(source.file, itemFile);
@@ -1244,7 +1244,7 @@ export async function startFix(site, key, { pr, fix, failing }, worktree) {
   }
 }
 // The label a fix run's builder record carries.
-export const FIX_LABEL = 'Fix CI';
+const FIX_LABEL = 'Fix CI';
 export async function endFixRun(site, key) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (!item.fix_run) return;

@@ -33,7 +33,7 @@ const realPath = (file) => { try { return fs.realpathSync(file); } catch { retur
 // Board clones in the places they lived before the clone home (../shared/repos.mjs reposDir): the running root's .repos
 // folder, and any other .repos folder that holds a repo the manifest records for an open, closed or starting board.
 // A folder with a .git entry is a clone. → the clones no board records, by path: a clone a board's repo is in is in use, so it is left out.
-export function oldBoardClones({ home = os.homedir(), cloneRoot = runningClone() } = {}) {
+function oldBoardClones({ home = os.homedir(), cloneRoot = runningClone() } = {}) {
   let manifest = {};
   try { manifest = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), 'utf8')); } catch {}
   const recorded = [

@@ -8,7 +8,7 @@ const TEMP = /\.(\d+)(?:\.\d+)?\.tmp$/;
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // Removes each temp file directly in a folder whose writer's pid is not running. → the paths removed.
-export function sweepStaleTemps(folder) {
+function sweepStaleTemps(folder) {
   let names;
   try { names = fs.readdirSync(folder); } catch { return []; }
   const removed = [];

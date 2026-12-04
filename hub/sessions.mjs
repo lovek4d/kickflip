@@ -53,7 +53,7 @@ const compactStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'c
 
 // Whether a Starting record didn't start: its start recorded an error, or it hasn't joined STARTING_WAIT (a course
 // COURSE_WAIT) after it was asked.
-export const startFailed = (rec, now = Date.now()) => Boolean(rec.error) || now - Date.parse(rec.asked_at || rec.since) >= (rec.kind === 'course' ? COURSE_WAIT : STARTING_WAIT);
+const startFailed = (rec, now = Date.now()) => Boolean(rec.error) || now - Date.parse(rec.asked_at || rec.since) >= (rec.kind === 'course' ? COURSE_WAIT : STARTING_WAIT);
 
 // A Starting record's step (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): cloning;
 // starting, the orchestrator's session, from the clone's end until it joins; or landing, from its join until the board
@@ -136,7 +136,7 @@ export function logStartPrompt(input, { manifest = readManifest(), now = new Dat
 // host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
 // The hub service's PATH may have no
 // node, hence a full path.
-export const PROMPT_HOOK_TIMEOUT_S = WAIT_MS / 1000 + 60;
+const PROMPT_HOOK_TIMEOUT_S = WAIT_MS / 1000 + 60;
 export const BG_SETTINGS = JSON.stringify({
   worktree: { bgIsolation: 'none' },
   permissions: { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
@@ -170,7 +170,7 @@ export function claudeBin() {
 export const inherited = (k) => k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k.startsWith('CLAUDE_CODE_');
 
 // tmux, for the hub board's foreground session. The hub service's PATH may lack Homebrew's or the system's bin.
-export function tmuxBin() {
+function tmuxBin() {
   if (process.env.KICKFLIP_TMUX) return process.env.KICKFLIP_TMUX;
   return ['/opt/homebrew/bin/tmux', '/usr/local/bin/tmux', '/usr/bin/tmux'].find((p) => fs.existsSync(p)) || 'tmux';
 }
@@ -302,7 +302,7 @@ export async function stopSession(owner, { live = liveSessions, stop = runSessio
 
 // Attaches this terminal to the route's tmux session, or switches to it from inside tmux, until the owner detaches.
 // → {status}
-export function attachTmux(route) {
+function attachTmux(route) {
   const target = `=${tmuxName(route)}`;
   return runForeground(tmuxBin(), process.env.TMUX ? ['switch-client', '-t', target] : ['attach-session', '-t', target]);
 }
@@ -465,7 +465,7 @@ export async function startSession(route, { manifest = readManifest(), repo, pro
 // Under the route's session lock: stops its recorded session and starts a fresh one in its folder (startSession), which
 // rejoins the board, then records it as the route's owner in place of the old one with the old one's watcher cursor
 // (moveOwner). → {route, session, previous}
-export function freshSession(route, { live = liveSessions, stop = runSessionStop, run = runClaude } = {}) {
+function freshSession(route, { live = liveSessions, stop = runSessionStop, run = runClaude } = {}) {
   return withSessionLock(route, async () => {
     const manifest = readManifest();
     const rec = sessionOf(manifest, route);
@@ -520,7 +520,7 @@ export const CACHE_TTL = 60 * 60_000;
 const PICKUP_GRACE = 60_000;
 // How long after a fresh start a session's turns count as its join and brief, not as work of its own.
 const JOIN_WINDOW = 15 * 60_000;
-export const freshStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'fresh-state.json');
+const freshStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'fresh-state.json');
 // Whether the hub started session fresh for route (fresh-state.json), so its join prints the board brief.
 export const freshFor = (route, session) => routeRecord(readJSON(freshStateFile(), {}), route)?.session === session;
 
@@ -636,7 +636,7 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
 // (hub.mjs /_hub/wake), which wakes it at once like an event landing. idle: its running session's record says idle.
 // held(): whether something holds a restart (auto-restarts.mjs restartHeld), asked only once one is due.
 // → {action: 'none' | 'resume' | 'restart' | 'push', entry: the record to keep, null once it listens}
-export async function resumeStep(entry, { listening, live, recorded, counts, waiting, asked = false, idle = false, held = async () => false, now }) {
+async function resumeStep(entry, { listening, live, recorded, counts, waiting, asked = false, idle = false, held = async () => false, now }) {
   if (listening) return { action: 'none', entry: null };
   const at = new Date(now).toISOString();
   let e = entry ? { ...entry } : { down_since: at };

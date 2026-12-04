@@ -18,8 +18,8 @@ import path from 'node:path';
 import { withFileLock } from '../hub/locks.mjs';
 
 export const SIGN_IN_COOKIE = 'kickflip_owner';
-export const PIN_MS = 60_000;
-export const TRIES = 3;
+const PIN_MS = 60_000;
+const TRIES = 3;
 // How stale a device's last seen may get before a request writes it again.
 const SEEN_MS = 5 * 60_000;
 // 400 days, the longest a browser keeps a cookie.

@@ -93,7 +93,7 @@ const KINDS = {
   },
 };
 
-export const CHECK_USAGE = Object.values(KINDS).map((k) => k.usage);
+const CHECK_USAGE = Object.values(KINDS).map((k) => k.usage);
 
 // "<name> <args>" → {name, args}, or throws naming what's wrong.
 export function parseCheck(text) {

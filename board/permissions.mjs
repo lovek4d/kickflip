@@ -86,7 +86,7 @@ export async function followScriptsHome(folder, site, from) {
   await writeJSON(file, settings);
 }
 
-export const readRefusals = (site) => readJSON(refusalsFile(site), {}, refusalsFile(site));
+const readRefusals = (site) => readJSON(refusalsFile(site), {}, refusalsFile(site));
 
 // The switch whose rule allows a Bash command, as Claude Code matches it: `*` stands for any run of characters.
 export function permissionFor(command, site) {

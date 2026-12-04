@@ -991,7 +991,7 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
 // fast-forwarded base to is answered as it is, for its land to finish
 // (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
 // check runs.
-export async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ home: scriptsOf(site), base, say }), report, found = () => {}, bumped = false } = {}) {
+async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ home: scriptsOf(site), base, say }), report, found = () => {}, bumped = false } = {}) {
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   onBase(repo, base);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
@@ -1090,7 +1090,7 @@ export async function land(tree, { hold = false, ...opts } = {}) {
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
 // (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
 // and the commit it landed, or false, changing nothing, when base moved past tested or the branch moved.
-export function landPrepared({ branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
+function landPrepared({ branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
   onBase(repo, base);
   if (git(repo, 'rev-parse', branch).out !== tested) return false;
   if (!git(repo, 'merge-base', '--is-ancestor', tested, base).ok) {

@@ -15,7 +15,7 @@ const executable = (file) => {
 };
 
 // Looks for a codex executable on env.PATH without running it.
-export const codexOnPath = (env = process.env) => (env.PATH || '').split(path.delimiter).some((dir) => dir && executable(path.join(dir, 'codex')));
+const codexOnPath = (env = process.env) => (env.PATH || '').split(path.delimiter).some((dir) => dir && executable(path.join(dir, 'codex')));
 
 // Codex is usable when installed and logged in (~/.codex/auth.json); running out of usage doesn't count.
 // → {usable, reason: null | 'not installed' | 'not logged in', words, fix}: words and fix say why and what to run.

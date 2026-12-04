@@ -11,7 +11,7 @@ import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mj
 // Each job: id; title; icon, a ui-hub.js tile; does({middle, end}), its line, given the start and end of the window as
 // words; and last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
 // links}, or null when it never ran.
-export const JOBS = [
+const JOBS = [
   {
     id: 'triage', title: 'Triage overnight', icon: 'moon',
     does: (w) => `Once a night from ${w.middle}, when two or more tasks wait on your answers, Claude merges their overlapping questions and duplicate tasks, and tidies Todo.`,

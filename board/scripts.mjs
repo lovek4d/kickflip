@@ -13,7 +13,7 @@ export const SCRIPT_LIMIT = 64 * 1024;
 // The most output a run keeps for its result, its tail; the whole of it goes in the run's log.
 export const OUTPUT_CAP = 64 * 1024;
 // How long a run may take before it is killed.
-export const SCRIPT_TIMEOUT = 10 * 60000;
+const SCRIPT_TIMEOUT = 10 * 60000;
 
 export const scriptSha = (body) => createHash('sha256').update(body).digest('hex');
 // The run's log in ~/.claude/kickflip/logs, which GET /api/log and log.html read by name.

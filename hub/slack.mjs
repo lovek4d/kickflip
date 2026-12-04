@@ -78,11 +78,6 @@ export function slackDay(now = new Date(), quietEnd = readSettings().quiet.end) 
   const [h, m] = quietEnd.split(':').map(Number);
   return { date: `${parts.year}-${parts.month}-${parts.day}`, open: !['Sat', 'Sun'].includes(parts.weekday) && now >= new Date(+parts.year, +parts.month - 1, +parts.day, h, m) };
 }
-// now's 24-hour time in the Slack timezone, “HH:MM”.
-export function slackClock(now = new Date()) {
-  const parts = slackParts(now);
-  return `${parts.hour}:${parts.minute}`;
-}
 function slackParts(now) {
   const timezone = readSlack().timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   return Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -122,7 +117,7 @@ export const PR_EMOJI = {
   waiting: { standard: 'raised_hand' },
   done: { standard: 'white_check_mark' },
 };
-export const STATUS_KINDS = ['received', 'thinking', 'waiting', 'done'];
+const STATUS_KINDS = ['received', 'thinking', 'waiting', 'done'];
 // Each status's reaction, {received, thinking, waiting, done} → emoji name: its pick, else its standard emoji.
 export function statusEmojis() {
   const picks = readPREmoji();

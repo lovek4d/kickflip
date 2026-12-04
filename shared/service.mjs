@@ -4,8 +4,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ghSync } from './gh.mjs';
 
-export const LOGIN_LABEL = 'local.claude.kickflip-hub';
-export const UNIT = 'kickflip-hub.service';
+const LOGIN_LABEL = 'local.claude.kickflip-hub';
+const UNIT = 'kickflip-hub.service';
 
 // gh runs through GitHub's limit gate (shared/gh.mjs).
 export function runCommand(command, argv, { env = process.env, timeout = 10000 } = {}) {

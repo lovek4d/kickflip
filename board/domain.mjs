@@ -62,7 +62,7 @@ export const LANES = Object.freeze({ todo: 'Todo', progress: 'In Progress', revi
 export const MOVE = 'move';
 // How long a run may go without a status line or transcript movement before it reads stale
 // (docs/adr/2026-11-13-2030-stale-is-a-footer-word-after-15-minutes.md).
-export const BUILDER_STALE_AFTER = 15 * 60000;
+const BUILDER_STALE_AFTER = 15 * 60000;
 // The status line kind (hub-lines.mjs) for a Build tap the board server refused (runs.mjs startTappedBuild).
 export const BUILD_REFUSED = 'build-refused';
 // The thread line kinds of a builder's ask and the orchestrator's answer or deferral of it (runs.mjs askOrchestrator).
@@ -158,7 +158,7 @@ export function landStep({ verified, entry, alive = false, held = null, limited 
   return { step: 'launch', fresh: again, relaunched: again && !limited ? count + 1 : count };
 }
 // What each land step says: on the card's status line (card), and as the Next of the orchestrator's wait on it (next).
-export const LAND_WORDS = {
+const LAND_WORDS = {
   running: { card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
   launch: { card: () => 'Lander starting', next: () => 'The board launches a lander within a minute to land the verified build' },
   held: { card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
@@ -476,7 +476,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
 
 // docs/adr/2026-11-28-1200-a-close-leaves-an-unanswered-message-waiting.md
 // Closes from this time on leave an unanswered message waiting; an earlier close keeps answering every message before it.
-export const CLOSE_KEEPS_WAITS_FROM = '2026-11-29T00:00:00.000Z';
+const CLOSE_KEEPS_WAITS_FROM = '2026-11-29T00:00:00.000Z';
 // The time before which a card's closing answers its messages: a close from CLOSE_KEEPS_WAITS_FROM on answers those from
 // before the card's previous close (its last reopen, its stored last_reopened_at once Done again, none if never reopened);
 // an earlier close answers every message before it.
@@ -491,7 +491,7 @@ const answersOwner = (m) => (m.who || 'claude') === 'claude' && !m.command && ![
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // A card's Slack messages (threadOf's, via slack) still owed a reply: waiting or working, since only a reply, a no-reply
 // mark or the card's close answers one. The orchestrator owes each a reply carrying the outcome (SLACK_NEXT).
-export const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'));
+const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'));
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a reply goes where its comment was
 // written, an inline one in its thread, which GitHub names by its first comment.
 const PR_COMMENT = 'pr-comment';
@@ -594,7 +594,7 @@ export const OWES_IMPLEMENT = ['new', 'discussing'];
 // contradicts. A mark from before marks held them stands as it was. An item with no phase or lane yet reads new in
 // Todo, as the board's settle pass writes it.
 export const markedState = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
-export function ownerWaitOf(it) {
+function ownerWaitOf(it) {
   const mark = it.waits_on_owner;
   if (!mark) return null;
   const now = markedState(it);
@@ -822,7 +822,7 @@ export const PLANNER_WORD = { grill: 'grilling', prototype: 'prototyping', [VISU
 // The kinds of agent the board launches only from the orchestrator's brief, and a card's status word while the
 // orchestrator owes that brief (a reviewer's has none).
 export const BRIEF_KINDS = ['grill', 'prototype', VISUAL, REVIEWER];
-export const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [VISUAL]: 'planning visual' };
+const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [VISUAL]: 'planning visual' };
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
@@ -1320,7 +1320,7 @@ const claudeAtOf = (msgs) => [...msgs.filter((m) => m.who === 'claude' && !['sta
 // them all: byKey the item events by card key, answers the owner-answer events by their question's topic, asks the
 // ask events by id, edits each ask-edited event's text and editFiles their files by the event they edit, questions
 // owner.json's questions by topic, and order each event's place in the log. Each list keeps the log's order.
-export function threadIndex(events, owner = {}) {
+function threadIndex(events, owner = {}) {
   const questions = new Map();
   const topicOf = new Map();
   for (const q of owner.items || []) { add(questions, q.topic, q); topicOf.set(q.id, q.topic); }
@@ -2014,7 +2014,7 @@ const pullableCard = (i) => i.buildable && i.phase === 'ready' && !i.blocked && 
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
 // A board's Maximum tasks in progress when board.json sets none.
-export const MAX_IMPLEMENTERS = 5;
+const MAX_IMPLEMENTERS = 5;
 
 // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
@@ -2093,7 +2093,7 @@ export function rebasesDue(items, sent, baseOf) {
 // in In Review), not blocked and with no reply of the owner's unanswered, each keyed on the PR's head and its failing
 // checks ({key: fix} in sent is the run already started for it, so a head is fixed once).
 // → [{key, pr, branch, failing, fix}]
-export const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
+const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
 export function fixesDue(items, sent) {
   return items.filter((i) => i.kind === 'work' && i.redCI && !i.blocked && !closedLane(i)).flatMap((i) => {
     const fix = fixOf(i.redCI);
@@ -2771,7 +2771,7 @@ export const REQUEST_REWAKE_AFTER = 1 * 60000;
 export const DAILY_REWAKE_AFTER = 24 * 60 * 60000;
 // docs/adr/2026-11-16-1200-each-orchestrator-wait-carries-its-tone-from-the-server.md
 // How long a wait goes before it reads red.
-export const RED_AFTER = 30 * 60000;
+const RED_AFTER = 30 * 60000;
 // The colour a wait draws in at now (AGENTS.md's colour priority): grey under REWAKE_AFTER, orange past it, red past
 // RED_AFTER. A limbo wait is the orchestrator's backlog, so it stays grey
 // (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
@@ -2837,7 +2837,7 @@ export function waitsAgainLine(again, at) {
 
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
 // How long a wait goes unpicked before the audit names it.
-export const WAIT_AUDIT_AFTER = 15 * 60000;
+const WAIT_AUDIT_AFTER = 15 * 60000;
 // The audit of the waits the event log records (waitsStep's opened and cleared, in orchestrator-waits and waits-history
 // events), each wait being its key, kind and since, kept when its since is at or after from and before to (ms) and its
 // kind is kind, each null for any. A wait still open counts to now, taking its pickup from open, the current waits
@@ -2888,7 +2888,7 @@ export function longWaitsLine({ day, waits }) {
   return `waits that sat ${spanWords(WAIT_AUDIT_AFTER)} or more unpicked on ${day}: ${waits.map((w) => `${w.kind} ${w.ref} ${spanWords(w.unpicked)}`).join(' · ')} (the owner audits them with waits history; act on any still in your waits lines)`;
 }
 // How long a board stays strictly idle before the idle notification pushes.
-export const IDLE_MINUTES = 15;
+const IDLE_MINUTES = 15;
 // One idle check for state, data/idle.json {last, since?, pushed?}: last is when the last idle push went out, or the
 // first check's time before any, since when this idle stretch began, pushed whether it pushed. Busy ends the stretch;
 // a stretch pushes once, IDLE_MINUTES in. → {state, push}

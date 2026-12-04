@@ -117,7 +117,7 @@ export const hubGate = ownerGate();
 
 // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
 // status: `tailscale status --json`, ip: a tailnet address → the first label of the node's MagicDNS name, or ''
-export function nodeNameOf(status, ip) {
+function nodeNameOf(status, ip) {
   const node = [status?.Self, ...Object.values(status?.Peer || {})].find((n) => n?.TailscaleIPs?.includes(ip));
   return node ? String(node.DNSName || node.HostName || '').split('.')[0].toLowerCase() : '';
 }

@@ -10,10 +10,10 @@ import { askCardOf } from './cards.mjs';
 import { boardTarget, readBoardJSON, writeBoardJSON } from './settings.mjs';
 
 // The shortest `every`, so a schedule can't flood the board with tasks.
-export const MIN_EVERY_MINUTES = 15;
+const MIN_EVERY_MINUTES = 15;
 const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const WEEKDAYS = [1, 2, 3, 4, 5];
-export const CADENCE_WORDS = '"every <n>m", "every <n>h" or "at HH:MM [daily|weekdays|mon,wed,…]"';
+const CADENCE_WORDS = '"every <n>m", "every <n>h" or "at HH:MM [daily|weekdays|mon,wed,…]"';
 
 // A cadence's words → {every: minutes} or {at: 'HH:MM', days: [0–6, Sunday 0]}. Refuses anything else, and cron.
 export function parseCadence(words) {
@@ -48,7 +48,7 @@ export function nextDue(words, after) {
 // A new or re-cadenced schedule's first fire: an `every` at once, an `at` at its next time.
 const firstDue = (words, now) => (parseCadence(words).every ? now : nextDue(words, now));
 
-export const schedulesOf = (cfg) => (Array.isArray(cfg?.schedules) ? cfg.schedules : []);
+const schedulesOf = (cfg) => (Array.isArray(cfg?.schedules) ? cfg.schedules : []);
 export const readSchedules = async (site) => schedulesOf(await readBoardJSON(site));
 
 // change(list) → the new list; refuses an unknown id.

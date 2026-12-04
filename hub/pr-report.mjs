@@ -126,7 +126,7 @@ export async function markReady({ repo, pr }) {
 // rerun's replaced ones too, and a check is only its newest run, as GitHub's checks view reads it. A check run is its
 // workflow and name, a status its context; the newest is the latest startedAt, a run not yet started newest of all.
 const startOf = (c) => (c.startedAt ? Date.parse(c.startedAt) : Infinity);
-export function latestRuns(rollup) {
+function latestRuns(rollup) {
   const newest = new Map();
   for (const c of rollup) {
     const check = JSON.stringify([c.workflowName ?? '', c.name || c.context || '']);
@@ -196,7 +196,7 @@ function restRun({ checkSuite, createdAt, ...c }) {
 }
 
 // A PR's CI for the board's badges, from each check's newest run: {total, fail, pending, state: fail | pending | pass | none}.
-export function checksOf(rollup) {
+function checksOf(rollup) {
   const latest = latestRuns(rollup);
   const fail = latest.filter(failed).length, pending = latest.filter(pendingRun).length;
   return { total: latest.length, fail, pending, state: fail ? 'fail' : pending ? 'pending' : latest.length ? 'pass' : 'none' };

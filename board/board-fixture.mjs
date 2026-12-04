@@ -25,7 +25,7 @@ export const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').
 // process, so a build's builder start on the board at route has a launch to take up.
 export const launched = (route, key, agent = 'main') => write(site(route, 'data', 'launches', encodeURIComponent(`${key}~${agent}`)), { owner: process.pid });
 
-export const pushStub = () => path.join(home, 'push-stub.mjs');
+const pushStub = () => path.join(home, 'push-stub.mjs');
 const cliEnv = (env) => {
   write(pushStub(), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(2)) + '\\n'); console.log(process.env.STUB_SAY || 'sent'); process.exit(Number(process.env.STUB_EXIT || 0));");
   const pushEnv = { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, pushStub(), 'push']), STUB_CALLS: path.join(home, 'push-calls.jsonl') };
@@ -135,7 +135,7 @@ export const addPrototypeQuestion = (url = 'prototype-site.html?q=q1', extra = {
   write(path.join(home, 'q.json'), question('q1', { url, ...extra }));
   return board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'));
 };
-export const confirmFor = (id, take = 'A') => ({ id: `${id}-confirm`, question: 'Is this it?', url: `prototype-site.html?q=${id}-confirm`, options: [{ id: take, label: 'Keep' }], round: 1, confirm_of: id });
+const confirmFor = (id, take = 'A') => ({ id: `${id}-confirm`, question: 'Is this it?', url: `prototype-site.html?q=${id}-confirm`, options: [{ id: take, label: 'Keep' }], round: 1, confirm_of: id });
 export function addConfirm(id, answered) {
   const file = site('orch', 'data', 'owner.json');
   const owner = read(file);
@@ -261,7 +261,7 @@ export function boardsManifest() {
 }
 export const addEvents = (...events) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
 
-export function reviewProbe(source) {
+function reviewProbe(source) {
   const urls = Object.fromEntries(['store', 'slack-store', 'domain', 'review', 'snapshot'].map((name) => [name, new URL(`./${name}.mjs`, import.meta.url).href]));
   const script = `import * as store from ${JSON.stringify(urls.store)};
     import { readPRSlack } from ${JSON.stringify(urls['slack-store'])};

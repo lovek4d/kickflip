@@ -18,14 +18,14 @@ import { openBoardBuilders } from '../board/runs.mjs';
 import { readMachine, readMachineSamples, readMachineHold } from '../shared/machine-gate.mjs';
 import { audit as writeAudit, hubAudit } from '../shared/audit.mjs';
 
-export const ORPHAN_AGE = 86400;
+const ORPHAN_AGE = 86400;
 const HOT_AGE = 3600;
 const HOT_CPU = 50;
 const OTHER_CPU = 10;
 const OTHER_ROWS = 5;
 const COMMAND_LENGTH = 80;
 const PS_COLUMNS = ['-axo', 'pid=,ppid=,uid=,tty=,etime=,pcpu=,command='];
-export const GROUPS = [['orphan', 'Looks orphaned'], ['suite', 'Test suites'], ['session', 'Claude sessions'], ['builder', 'Builders and planners'], ['other', 'Other']];
+const GROUPS = [['orphan', 'Looks orphaned'], ['suite', 'Test suites'], ['session', 'Claude sessions'], ['builder', 'Builders and planners'], ['other', 'Other']];
 const NO_OWNER = 'no board or session';
 
 // ps's elapsed time, [[dd-]hh:]mm:ss → seconds.

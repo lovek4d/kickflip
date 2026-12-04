@@ -19,7 +19,7 @@ export const writeMergeBase = (dir, n, sha) => write(dir, 'merge-base', n, { sha
 // {error}: gh pr merge <n> fails, printing error.
 export const writeMerge = (dir, n, value) => write(dir, 'merge', n, value);
 // What gh pr view <n> --json title,body,commits answers, for a merge's squash message.
-export const SQUASH_SOURCE = { title: 'feat: the work', body: 'Checked it.', commits: [{ messageBody: 'Refs: A1\nCo-Authored-By: Claude <noreply@anthropic.com>' }] };
+const SQUASH_SOURCE = { title: 'feat: the work', body: 'Checked it.', commits: [{ messageBody: 'Refs: A1\nCo-Authored-By: Claude <noreply@anthropic.com>' }] };
 // {error}: gh pr ready <n> fails, printing error.
 export const writeReady = (dir, n, value) => write(dir, 'ready', n, value);
 // [{number, headRefName, isCrossRepository}]: the open PRs the GraphQL query lists for repo (owner/name).

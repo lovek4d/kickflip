@@ -22,7 +22,7 @@ const BUILT_IN = ['Bash', 'Edit', 'Write', 'Read', 'Glob', 'Grep', 'NotebookEdit
 
 const message = { type: 'object', properties: { ts: { type: 'string' }, user: { type: 'string' }, name: { type: 'string' }, text: { type: 'string' }, bot: { type: 'boolean' },
   files: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, permalink: { type: 'string' } }, required: ['name', 'permalink'] } } }, required: ['ts', 'user', 'text'] };
-export const ANSWER = {
+const ANSWER = {
   type: 'object',
   properties: {
     sent: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, channel: { type: 'string' }, ts: { type: 'string' } }, required: ['id', 'channel', 'ts'] } },

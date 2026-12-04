@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 
-export const sessionsDir = () => path.join(os.homedir(), '.claude', 'sessions');
+const sessionsDir = () => path.join(os.homedir(), '.claude', 'sessions');
 const START_SLACK = 2000;
 
 const utc = (lstart) => Date.parse(`${String(lstart).trim().replace(/\s+/g, ' ')} UTC`);
@@ -30,7 +30,7 @@ const running = (pid) => {
 // The records in dir, and whether the read can't be trusted (torn). Claude Code rewrites a record in place, so a read
 // between its truncate and its write sees an empty or half-written file: a record file for a pid that still runs that
 // won't parse, or a folder that can't be listed, leaves which sessions run unknown. A folder that isn't there has none.
-export function readSessionRecords(dir = sessionsDir()) {
+function readSessionRecords(dir = sessionsDir()) {
   let files = [];
   let torn = false;
   try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch (e) { torn = e.code !== 'ENOENT'; }

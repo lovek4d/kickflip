@@ -5,9 +5,9 @@
 import { ITEM_EVENTS } from './domain.mjs';
 
 // Status lines without a run belong to one span while each comes within this of the last (builders report every 10 minutes).
-export const RUN_GAP = 10 * 60000;
+const RUN_GAP = 10 * 60000;
 // The four waits the summary reports, with idle, the time nobody owed the task a step, making up the rest of its life.
-export const WAITS = ['you', 'orchestrator', 'builder', 'held'];
+const WAITS = ['you', 'orchestrator', 'builder', 'held'];
 const BUCKET = { you: 'you', orchestrator: 'orchestrator', builder: 'builder', planner: 'builder', held: 'held', blocked: 'held', queued: 'held', idle: 'idle' };
 const WAIT_WORDS = { you: 'on you', orchestrator: 'on the orchestrator', builder: 'on a builder or planner', held: 'held or queued', idle: 'idle' };
 const LABEL_WORDS = { you: 'on you', orchestrator: 'on the orchestrator', builder: 'builder run', planner: 'planner run', held: 'held', blocked: 'blocked', queued: 'queued', idle: 'idle' };
@@ -15,7 +15,7 @@ const LABEL_WORDS = { you: 'on you', orchestrator: 'on the orchestrator', builde
 const ASKS_OWNER = ['questions-added', 'new-question'];
 
 // A span of ms as whole minutes: "40m", "2h", "26h 5m".
-export const spanWords = (ms) => {
+const spanWords = (ms) => {
   const minutes = Math.floor(ms / 60000);
   const h = Math.floor(minutes / 60);
   return h ? `${h}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${minutes}m`;

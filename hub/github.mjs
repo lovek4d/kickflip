@@ -40,7 +40,7 @@ import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from './issue-pull.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
-export const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
+const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
 
 const known = (v) => (v && v !== 'UNKNOWN' ? v : null);
 

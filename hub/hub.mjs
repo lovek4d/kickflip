@@ -359,7 +359,7 @@ const VALUE_SETTINGS = {
 const stampedLog = (...a) => console.log(new Date().toISOString(), ...a);
 
 // A User-Agent → "<browser> on <OS>", what a device with no tailnet node name reads in Devices, or '' for one it can't read.
-export function browserOf(ua = '') {
+function browserOf(ua = '') {
   const os = [['iPhone', /iPhone/], ['iPad', /iPad/], ['Android', /Android/], ['Mac', /Macintosh/], ['Windows', /Windows/], ['Linux', /Linux/]].find(([, re]) => re.test(ua))?.[0];
   const browser = [['Edge', /Edg\//], ['Firefox', /Firefox\/|FxiOS/], ['Chrome', /Chrome\/|CriOS/], ['Safari', /Safari\//]].find(([, re]) => re.test(ua))?.[0];
   return os && browser ? `${browser} on ${os}` : os || browser || '';

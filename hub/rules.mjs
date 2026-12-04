@@ -7,9 +7,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { read as readSettingsFile, update as updateSettings, settingsFile } from '../shared/hub-settings.mjs';
 
-export const RULE_BY = ['owner', 'claude'];
+const RULE_BY = ['owner', 'claude'];
 export const RULE_MAX = 400;
-export const RULES_MAX = 50;
+const RULES_MAX = 50;
 
 export class RuleError extends Error {
   status = 400;

@@ -52,7 +52,7 @@ const RELAUNCH_GRACE = 2 * 60_000;
 // for at most this long: a session stuck busy (a permission prompt, a rate limit) must not read listening forever.
 const BUSY_GRACE = 20 * 60_000;
 // An event waiting this long while the board isn't listening pushes the owner once (checkListening).
-export const DEAF_AFTER = 15 * 60_000;
+const DEAF_AFTER = 15 * 60_000;
 
 export const readJSON = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fallback; } };
 export function saveJSON(file, value) {
@@ -163,7 +163,7 @@ export function prsOf(files, github) {
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
 // [{slug, itemFile}] → every PR an unfinished card is blocked by whose end the card hasn't recorded: [{file, id, pr, repo, dep}],
 // dep being the card's deps entry, owner/repo#<n>.
-export function depPRsOf(files) {
+function depPRsOf(files) {
   return files.flatMap(({ slug, itemFile }) => itemFile.items.filter((it) => it && it.lane !== 'done')
     .flatMap((it) => (it.deps || []).map((d) => parseDep(d, slug)).filter((d) => d?.kind === 'pr' && d.repo && !it.deps_ended?.[d.name])
       .map((d) => ({ file: slug, id: it.id, pr: d.number, repo: d.repo, dep: d.name }))));
@@ -425,7 +425,7 @@ export async function checkListening({ manifest, now = new Date(), running = liv
 // ---------- handshake ----------
 // data/handshake.json {ping: {id, at, session}, ack: {id, at} | null, done_at?}: board/settings.mjs
 // ackPing records the session's answer, and the board shows its setup checklist until that and the GitHub link pass.
-export const handshakeFile = (dir) => path.join(dir, 'data', 'handshake.json');
+const handshakeFile = (dir) => path.join(dir, 'data', 'handshake.json');
 
 // A new board's test of its links: a `ping` event its session's watcher answers (it never wakes the session) (bin/wait-events.mjs). The owner's
 // watcher cursor is set first when the session has none, so its first watcher prints the ping rather than starting
@@ -444,7 +444,7 @@ export async function handshake(route, manifest = readManifest()) {
 // ---------- links ----------
 // Notifications are no board link: whether a device gets pushes is the hub's, in Integrations (readiness.mjs;
 // docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
-export const LINKS = ['github', 'repo-fetch', 'events', 'wakes', 'slack'];
+const LINKS = ['github', 'repo-fetch', 'events', 'wakes', 'slack'];
 
 // A board on another git remote has no PRs, so nothing to poll (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
 function githubLink(board, state) {
@@ -538,7 +538,7 @@ export const hubCodeState = () => ({ running: runningHubCode(), onDisk: hubCode(
 // it at once so the session can fix it (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md). every is the
 // slowest check cadence's minutes (schedule.mjs SLOWEST_CHECK_MINUTES), so a link never turns red between two checks.
 const MIN = 60_000;
-export const GRACE = {
+const GRACE = {
   github: (every) => (every + 10) * MIN,
   'repo-fetch': (every) => (every + 10) * MIN,
   events: () => 2 * MIN,

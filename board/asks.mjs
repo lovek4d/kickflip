@@ -338,7 +338,7 @@ export async function refuseFiled(site, eventId, key) {
 // The messages on card key nobody has answered, each {id, from}: its ask and the owner's or Slack's messages on it,
 // with no reply file and no plain orchestrator message after it, a Slack one with no no-reply mark whatever came after
 // it (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md). from reads "Slack · <name>" or "board".
-export async function unansweredOn(site, key, item) {
+async function unansweredOn(site, key, item) {
   const links = await readAskLinks(site);
   const events = (await readLog(path.join(site, 'data', 'events.jsonl')))
     .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));

@@ -8,8 +8,8 @@
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
 
-export const DRAFT_ID = /^(ask|item:\S{1,200}|q:\S{1,200})$/;
-export const DRAFT_TEXT_MAX = 100_000;
+const DRAFT_ID = /^(ask|item:\S{1,200}|q:\S{1,200})$/;
+const DRAFT_TEXT_MAX = 100_000;
 const UPLOAD_URL = /^uploads\/\d+-[\w.-]+$/;
 
 export const draftsFile = (site) => path.join(site, 'data', 'drafts.json');

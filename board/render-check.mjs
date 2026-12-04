@@ -23,7 +23,7 @@ import { boardAt } from '../hub/boards.mjs';
 import { backgroundArgv } from './background.mjs';
 
 const board = path.dirname(fileURLToPath(import.meta.url));
-export const WIDTHS = [390, 1280];
+const WIDTHS = [390, 1280];
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const PORT_MS = 120_000;
 // Resolves once the page has drawn, read after its load event: a take page once the kit's first take has drawn

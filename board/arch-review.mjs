@@ -24,7 +24,7 @@ export const readReviews = async (site) => (await readJSON(recordsFile(site), { 
 
 // A board whose repo is the running kickflip clone reviews kickflip's own code, the board template and the model, and
 // reads the live data only for its shapes.
-export const HUB_SCOPE = {
+const HUB_SCOPE = {
   paths: ['hub/', 'board/', 'shared/', 'CONTEXT.md', 'docs/adr/'],
   data: ['~/.claude/kickflip/manifest.json', '~/.claude/kickflip/sites/*/data/items.json', '~/.claude/kickflip/sites/*/data/owner.json', '~/.claude/kickflip/sites/*/data/events.jsonl'],
 };

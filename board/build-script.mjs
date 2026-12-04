@@ -26,7 +26,7 @@ export const buildNameOf = (target) => (target ? `build-${target}` : 'build');
 // → the repo's build script relative to a worktree, `.kickflip/build` or `.kickflip/build-<target>`
 export const buildScriptOf = (target) => `.kickflip/${buildNameOf(target)}`;
 // The scripts a board runs: build, build-<target>, release and test.
-export const validScriptName = (name) => name === 'build' || name === 'release' || name === 'test' || (typeof name === 'string' && name.startsWith('build-') && validBuildTarget(name.slice(6)));
+const validScriptName = (name) => name === 'build' || name === 'release' || name === 'test' || (typeof name === 'string' && name.startsWith('build-') && validBuildTarget(name.slice(6)));
 
 // Where a board's scripts live, board.json scripts
 // (docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md): 'kickflip' runs the board's own

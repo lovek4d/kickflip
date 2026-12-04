@@ -14,16 +14,16 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { audit, hubAudit } from './audit.mjs';
 
-export const HOLD_LOAD = 4;
-export const RELEASE_LOAD = 3;
+const HOLD_LOAD = 4;
+const RELEASE_LOAD = 3;
 // MB a minute swapped out (macOS vm_stat Swapouts, Linux /proc/vmstat pswpout).
-export const HOLD_SWAPPING = 200;
-export const RELEASE_SWAPPING = 50;
+const HOLD_SWAPPING = 200;
+const RELEASE_SWAPPING = 50;
 // A minute of the hub's 15-second tick: the readings in a row that turn a swap hold on, or release it.
 const SWAP_READINGS = 4;
 // Linux PSI: the share of the last minute every runnable task stalled on memory (/proc/pressure/memory full avg60), %.
-export const HOLD_STALL = 10;
-export const RELEASE_STALL = 5;
+const HOLD_STALL = 10;
+const RELEASE_STALL = 5;
 const READING_EVERY = 10 * 60_000;
 // How far back the load samples reach: the Host load sheet draws windows up to 24hr (board/public/ui-sidebar.js loadSheet).
 const SAMPLES_FOR = 24 * 60 * 60_000;
@@ -113,7 +113,7 @@ const HOLDER_TIMEOUT = 15_000;
 
 // → {name, bytes} of the process holding the most memory, or null when it can't be read. macOS's top takes about 3 s,
 // so the hub's tick reads it only while memory holds the host busy, once every READING_EVERY.
-export async function readMemoryHolder({ platform = process.platform } = {}) {
+async function readMemoryHolder({ platform = process.platform } = {}) {
   if (platform === 'linux') {
     const pids = fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name));
     return procHolder(pids.flatMap((pid) => {

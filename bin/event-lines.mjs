@@ -10,7 +10,7 @@ import { routeRecord } from '../hub/routes.mjs';
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
-export const OWNER_WORDS = ['item-message', 'ask', 'ask-edited'];
+const OWNER_WORDS = ['item-message', 'ask', 'ask-edited'];
 // Whether event e is the owner's own words: an ask the orchestrator filed (item add --ask, data.asked) is not
 // (docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md).
 export const ownerWords = (e) => OWNER_WORDS.includes(e?.kind) && !(e.kind === 'ask' && e.data?.asked);
@@ -132,7 +132,7 @@ export async function plainLine(dir, line) {
 
 // The card key event e of the owner's words is on: a thread message's card, or the card an ask became; null for an ask
 // that became none.
-export async function requestKey(dir, e) {
+async function requestKey(dir, e) {
   if (e.kind === 'item-message') return typeof e.data?.key === 'string' ? e.data.key : null;
   return (await askCardOf(dir, e.kind === 'ask' ? e.id : e.data?.id))?.key ?? null;
 }

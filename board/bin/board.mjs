@@ -28,7 +28,7 @@ import { readScript, scriptFileOf, scriptsOf, writeScript } from '../build-scrip
 import { readInbox } from '../../bin/event-lines.mjs';
 import { reviewOverlap } from '../review-overlap.mjs';
 
-export const USAGE = `usage: node board.mjs <command> [--site <route>] ...
+const USAGE = `usage: node board.mjs <command> [--site <route>] ...
 
 Writes a kickflip board's data files. --site <route> picks ~/.claude/kickflip/sites/<route>, and its
 board.json says where the board's item files live. Without --site, they come from ~/.claude/waves.

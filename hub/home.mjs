@@ -62,7 +62,7 @@ export function statusLine(state, needs, listen, lessons) {
   return { status, stale: needs?.stale === true, chips };
 }
 
-export const NEEDS_STALE_MS = 15_000;
+const NEEDS_STALE_MS = 15_000;
 // A board's needs read against its last good answer: a failed read (null) keeps the last good one, marked stale from
 // NEEDS_STALE_MS after that good read. → {good: {at, needs} or null, needs: what the row shows}
 export function holdNeeds(good, read, readAt, now) {
@@ -90,9 +90,9 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
 }
 
 // A board's context reads red (full) from this percent; the sidebar draws the ctx.full flag.
-export const CTX_FULL_PERCENT = 90;
+const CTX_FULL_PERCENT = 90;
 // The Hub row reads busy once the host has been busy this long and no usage pause reads first.
-export const BUSY_MS = 60_000;
+const BUSY_MS = 60_000;
 
 // The usage gate as the sidebar carries it: machine gains busy, from the host's busy-since and the clock here.
 export function sidebarPause(gate, now) {

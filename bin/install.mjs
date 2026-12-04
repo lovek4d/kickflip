@@ -25,7 +25,7 @@ export const installPrefix = (cloneRoot = runningClone()) => {
   return layout.some((name, i) => folders.at(i - layout.length) !== name) ? null : path.resolve(root, ...layout.map(() => '..'));
 };
 // The node in the prefix that holds the install, null for a clone or a prefix with no node.
-export const owningNode = (cloneRoot = runningClone()) => {
+const owningNode = (cloneRoot = runningClone()) => {
   const prefix = installPrefix(cloneRoot);
   const node = prefix && path.join(prefix, 'bin', 'node');
   return node && fs.existsSync(node) ? node : null;

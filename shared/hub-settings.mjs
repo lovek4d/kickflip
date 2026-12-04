@@ -55,7 +55,7 @@ export async function setAutoUpdate(on, home = os.homedir()) {
 
 // Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
 // recorded; null before any choice.
-export const INSTALL_CHOICES = ['fork', 'base'];
+const INSTALL_CHOICES = ['fork', 'base'];
 export const readInstall = (home = os.homedir()) => {
   const { install } = read(home);
   return INSTALL_CHOICES.includes(install) ? install : null;
@@ -132,7 +132,7 @@ export async function setTasksInProgress(value, home = os.homedir()) {
 // docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md
 // Pull order: which ready card the pull takes first, after bumped cards and the cards blocking one In Progress. oldest is
 // Todo's order by creation, newest the last readied. A missing or unknown stored value is oldest.
-export const PULL_ORDER_VALUES = ['oldest', 'newest'];
+const PULL_ORDER_VALUES = ['oldest', 'newest'];
 export const readPullOrder = (home = os.homedir()) => {
   const stored = read(home).pullOrder;
   return PULL_ORDER_VALUES.includes(stored) ? stored : 'oldest';
@@ -191,7 +191,7 @@ export async function setBoardDefault(key, value, home = os.homedir()) {
 // Which Claude model builds a card that Claude builds (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md),
 // Hub settings' Builders: opus or sonnet forces it, auto leaves it to the card (usage-gate.mjs builderPick), on every
 // board. A missing or unknown stored value is auto.
-export const CLAUDE_MODEL_VALUES = ['opus', 'auto', 'sonnet'];
+const CLAUDE_MODEL_VALUES = ['opus', 'auto', 'sonnet'];
 export const readClaudeModel = (home = os.homedir()) => {
   const stored = read(home).claudeModel;
   return CLAUDE_MODEL_VALUES.includes(stored) ? stored : 'auto';
@@ -205,7 +205,7 @@ export async function setClaudeModel(value, home = os.homedir()) {
 }
 
 // Hub settings' Orchestrators: the model every board's own session runs on (hub/sessions.mjs startArgv). Auto has no say here. A missing or unknown stored value is opus.
-export const ORCHESTRATOR_MODEL_VALUES = ['opus', 'sonnet'];
+const ORCHESTRATOR_MODEL_VALUES = ['opus', 'sonnet'];
 export const readOrchestratorModel = (home = os.homedir()) => {
   const stored = read(home).orchestratorModel;
   return ORCHESTRATOR_MODEL_VALUES.includes(stored) ? stored : 'opus';

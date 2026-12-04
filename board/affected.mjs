@@ -61,7 +61,7 @@ const repoFiles = (dir) => new Set(git(dir, 'ls-files', '--cached', '--others', 
   .filter((f) => !/(^|\/)(\.repos|node_modules)\//.test(f) && fs.existsSync(path.join(dir, f))));
 
 // The repo files a module imports by a relative specifier, statically or with import().
-export function importPaths(file, source, files) {
+function importPaths(file, source, files) {
   const here = path.posix.dirname(file);
   return new Set([...source.matchAll(IMPORT)].map((m) => path.posix.join(here, m[2])).filter((f) => files.has(f)));
 }

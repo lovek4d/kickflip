@@ -11,8 +11,8 @@ import { deliver } from './push.mjs';
 import { loggedOutText, openRunLogs, runLoggedOut } from './login-error.mjs';
 
 export { LOGIN_TEXT, loggedOutText } from './login-error.mjs';
-export const HEADLESS_RECENT_MS = 10 * 60_000;
-export const loggedOutFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'logged-out-state.json');
+const HEADLESS_RECENT_MS = 10 * 60_000;
+const loggedOutFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'logged-out-state.json');
 export const loggedOutRoutes = (file = loggedOutFile()) => new Set(Object.keys(readJSON(file, {})));
 
 // Whether a log written in the last HEADLESS_RECENT_MS, other than those in skip (the logs a board's open runs name),

@@ -36,7 +36,7 @@ export class BuildError extends Error {
 const execFileAsync = promisify(execFile);
 const gitBy = (run) => async (dir, ...args) => (await run('git', ['-C', dir, ...args], { encoding: 'utf8' })).stdout.trim();
 const KEYCHAIN = /errSecInternalComponent|keychain[^\n]*\blocked\b|\blocked\b[^\n]*keychain/i;
-export const TRY_PORTS = { first: 8500, last: 8599 };
+const TRY_PORTS = { first: 8500, last: 8599 };
 export const isTryPort = (port) => /^\d+$/.test(String(port)) && Number(port) >= TRY_PORTS.first && Number(port) <= TRY_PORTS.last;
 // A card's serve that exits on its own after it was up starts again, up to RESTARTS times in RESTART_WINDOW_MS, and then
 // reads Serve failed (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
@@ -44,7 +44,7 @@ const RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
 // The base prototype serve stays up this long after a viewer last asked for it or loaded through it, with no open served round.
 const IDLE_MS = 30 * 60_000;
-export const BUSY_ASK = 'The host is busy, start this serve anyway?';
+const BUSY_ASK = 'The host is busy, start this serve anyway?';
 // How long a relay waits for its try port while another process holds it: the hub a restart replaces closes its relays
 // as it stops.
 const PORT_HELD_MS = 15_000;
@@ -1077,7 +1077,7 @@ const originGit = originGitBy(execFileAsync);
 // Makes branch in repo, a clone kickflip owns (repos.mjs), exactly origin's: fetched first with originGit, then checked
 // out forced onto it and cleaned, so a clone never diverges. Throws "can’t pull: <reason>" when the fetch or the reset fails.
 // → {from, to, commits}, from being the branch before the reset (origin's old tip when the clone had no branch yet)
-export async function resetBranch(repo, branch, { run = originGit } = {}) {
+async function resetBranch(repo, branch, { run = originGit } = {}) {
   const git = async (...args) => (await run(...args)).trim();
   const tip = (ref) => git(repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).catch(() => '');
   const origin = `refs/remotes/origin/${branch}`;
@@ -1096,7 +1096,7 @@ export async function resetBranch(repo, branch, { run = originGit } = {}) {
 // it checked out, refusing while that worktree has uncommitted changes, or moved in place when no worktree has it. A
 // branch ahead of origin stays as it is. Throws "can’t pull: <reason>" when it can't fast-forward or the fetch fails.
 // → {from, to, commits}, commits 0 when nothing is new, or null when repo has no origin
-export async function pullBranch(repo, branch, { run = originGit } = {}) {
+async function pullBranch(repo, branch, { run = originGit } = {}) {
   const git = async (...args) => (await run(...args)).trim();
   const refuse = (reason) => { throw new Error(`can’t pull: ${reason}`); };
   try { await git(repo, 'config', '--get', 'remote.origin.url'); } catch { return null; }

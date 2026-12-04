@@ -6,7 +6,7 @@
 // and the release script write to it.
 
 export const TYPES = ['feat', 'fix', 'refactor', 'docs', 'test', 'chore', 'perf', 'build', 'ci', 'style', 'revert'];
-export const SUBJECT_MAX = 100;
+const SUBJECT_MAX = 100;
 // A scope is a lowercase area, or a comma list of them for a change across several: (board), (api,web), (api, web).
 const SCOPE = '\\([a-z][a-z0-9-]*(?:, ?[a-z][a-z0-9-]*)*\\)';
 const SHAPE = new RegExp(`^(${TYPES.join('|')})(${SCOPE})?!?: \\S`);

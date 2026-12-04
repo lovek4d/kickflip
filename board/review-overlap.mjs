@@ -60,7 +60,7 @@ const indent = (text) => String(text).trim().split('\n').map((l) => `    ${l}`).
 
 // The command's lines. pr: prForReview's answer with number and repo; overlap: overlapOf's; cite: key → the task's
 // external form or null; readAt: when the PR was read, for review post's --read-at.
-export function overlapLines({ pr, overlap, cite, readAt }) {
+function overlapLines({ pr, overlap, cite, readAt }) {
   const named = (t) => `${t.key}${cite(t.key) ? ` (${cite(t.key)})` : ''} "${t.title}"`;
   const lines = [`PR #${pr.number} "${pr.title}" by ${pr.author}, read at ${readAt}: pass that to review post --read-at`];
   lines.push('Overlap with this board\'s work (lead the review with it):');

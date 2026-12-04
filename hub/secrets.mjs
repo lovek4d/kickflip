@@ -9,7 +9,7 @@ import path from 'node:path';
 import os from 'node:os';
 
 const dirOf = (home = os.homedir()) => path.join(home, '.claude', 'kickflip');
-export const secretsFile = (home) => path.join(dirOf(home), 'secrets.json');
+const secretsFile = (home) => path.join(dirOf(home), 'secrets.json');
 
 function write(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

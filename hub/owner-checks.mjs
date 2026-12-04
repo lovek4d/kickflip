@@ -8,7 +8,7 @@ import { wavesDir } from './boards.mjs';
 import { parseCheck, runCheck } from '../shared/owner-check.mjs';
 import { passOwnerCheck, breakOwnerCheck } from '../board/cards.mjs';
 
-export const BROKEN_AFTER = 3;
+const BROKEN_AFTER = 3;
 
 // boards: boards.mjs listBoards. state: github-state.json, whose ownerChecks keeps each check's can't-run count by
 // [item file folder, file, id, check] until it runs or breaks. failed: the check's failure list, for a write that failed.

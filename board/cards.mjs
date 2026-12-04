@@ -1415,7 +1415,7 @@ export async function tagItem(site, key, { tag, untag, who = 'claude', sendId })
 // The owner's link (on) between card key and other, a card on the same board, or its removal, whichever card stores
 // it, with a Related to or Unrelated from line in both threads from who, key's with the tap's sendId. A card in any lane
 // takes it, Done included. → {related, unrelated} with the key changed, or null when nothing changed.
-export async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
+async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
   if (!other.trim()) fail('a link names the card to link');
   if (depKey(parseKey(key).file, other.trim()) === key) fail("a card can't be related to itself");
   const [target] = await relatedKeys(site, key, other, on ? 'relate' : 'unrelate');
@@ -1434,7 +1434,7 @@ export async function relateItem(site, key, other, on, { who = 'love', sendId } 
 // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
 // The board's archived tags, data/tags.json {archived: [names]}: tags the Tags search no longer offers, still on their cards.
 // Names match whatever their case; a tag no card carries can be archived too. Writes run one at a time.
-export const tagsFile = (site) => path.join(site, 'data', 'tags.json');
+const tagsFile = (site) => path.join(site, 'data', 'tags.json');
 export const readArchivedTags = async (site) => (await readJSON(tagsFile(site), { archived: [] })).archived || [];
 let tagWrites = Promise.resolve();
 // Archives tag name (archived true) or restores it. → true, or false when it already was so.

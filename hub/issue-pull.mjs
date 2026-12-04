@@ -14,12 +14,12 @@ import { overridesOf, readBoardJSON, storedTickets } from '../board/settings.mjs
 
 // The repo a board can pull issues from: its own, while its ticket source is GitHub and its tasks live in one item file.
 // → owner/name, or null
-export function issueRepo(board) {
+function issueRepo(board) {
   if (board.kind !== 'file' || storedTickets(board.tickets)?.source !== 'github') return null;
   return board.github || board.files[0]?.itemFile.repo || null;
 }
 // The repo the poll lists issues of for board: issueRepo while its Pull in issues is on. → owner/name, or null
-export const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board));
+const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board));
 
 // The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket}].
 const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
@@ -71,7 +71,7 @@ export async function closeGone(board, listed, failed) {
 }
 
 // The project a Linear board can pull issues from: its ticket source's, while its tasks live in one item file. → {team, project}, or null
-export function linearProject(board) {
+function linearProject(board) {
   const source = board.kind === 'file' ? storedTickets(board.tickets) : null;
   return source?.source === 'linear' ? { team: source.team, project: source.project } : null;
 }
@@ -86,7 +86,7 @@ export const githubIssue = (issue, me) => ({
   mine: Boolean(me) && (issue.assignees?.nodes || []).some((a) => a.login?.toLowerCase() === me.toLowerCase()),
 });
 // me: the id of Linear's viewer, the owner of the Linear key
-export const linearIssue = (issue, me) => ({
+const linearIssue = (issue, me) => ({
   id: issue.identifier, ticket: issue.identifier, title: issue.title, url: issue.url, createdAt: issue.createdAt, author: issue.creator,
   mine: Boolean(me) && issue.assignee === me,
 });
