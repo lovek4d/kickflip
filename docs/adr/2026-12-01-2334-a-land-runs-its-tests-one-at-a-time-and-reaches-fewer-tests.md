@@ -43,3 +43,5 @@ Wall time moves with the host's load, and builder-done's rose while its CPU fell
 - A page or CSS change reruns about a sixth fewer test files at the median and about half as many at the 25th percentile.
 - Two lands no longer split the host between their runs. The second waits for the first, so lands finish one after the other instead of both slowly. A land's run can wait up to a whole other run before it starts.
 - A test that starts a board server imports shared/start-board.mjs, not shared/test-helpers.mjs.
+
+Superseded in part by [the land tests setting is how many land runs share half the cores](2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md): as many lands run their tests at once as the setting says, splitting half the cores.

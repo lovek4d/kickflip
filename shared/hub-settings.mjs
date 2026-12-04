@@ -68,7 +68,8 @@ export function setInstall(value, home = os.homedir()) {
   updateSync((file) => ({ ...file, install: value }), home);
 }
 
-// docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md
+// docs/adr/2026-11-16-0700-land-test-runs-take-turns-on-the-host.md,
+// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
 // Land test runs at once on the host: the hub's one number, 1 to 99, MAX_LAND_TESTS unless settings.json says otherwise.
 export const MAX_LAND_TESTS = 1;
 const validCount = (value) => Number.isInteger(value) && value >= 1 && value <= 99;

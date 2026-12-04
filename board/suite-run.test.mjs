@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, failingOnBase, landTurn, nodeTests, passTests, testArgs, testConcurrency } from './worktree.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, passTests, repoRun, testArgs, testConcurrency } from './worktree.mjs';
+import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { until } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -181,6 +182,40 @@ test('a suite run starts at most half the cores of test files at once, and at le
   assert.ok(testArgs(1000, ['a.test.mjs']).includes(`--test-concurrency=${testConcurrency()}`));
 });
 
+// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
+test('land test runs sharing the host split the half of the cores one run takes, each at least one file at a time', () => {
+  const half = Math.max(2, Math.floor(os.availableParallelism() / 2));
+  assert.equal(testConcurrency(1), half);
+  assert.equal(testConcurrency(2), Math.max(1, Math.floor(half / 2)));
+  assert.equal(testConcurrency(99), Math.max(1, Math.floor(half / 99)));
+  assert.ok(testArgs(1000, ['a.test.mjs'], 1).includes('--test-concurrency=1'));
+});
+
+// A test that passes only when the runner that started it runs one file at a time.
+const ONE_AT_A_TIME = `import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+test('one at a time', () => assert.match(execFileSync('ps', ['-ww', '-o', 'args=', '-p', String(process.ppid)], { encoding: 'utf8' }), /--test-concurrency=1 /));
+`;
+
+test("a run's concurrency reaches the node runner, in a land's affected run and its rerun on the base", async (t) => {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'T');
+  git('config', 'user.email', 't@t');
+  git('commit', '--quiet', '--allow-empty', '-m', 'base');
+  git('switch', '--quiet', '-c', 'change');
+  fs.writeFileSync(path.join(repo, 'one.test.mjs'), ONE_AT_A_TIME);
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'change');
+  const run = await repoRun({ home: { scripts: 'repo' }, base: 'main', nodeRun: affectedRun('main', () => {}) })(repo, { concurrency: 1 });
+  assert.equal(run.ok, true, run.failures?.join('\n'));
+  assert.deepEqual((await failingOnBase(repo, 'change', ['one.test.mjs'], { concurrency: 1 })).failedFiles, []);
+});
+
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 test('a failing run names the test files holding a failing test', async (t) => {
   const dir = home(t);
@@ -269,7 +304,7 @@ test('a test run waits while the host reads busy, saying so on its line, and sta
 });
 
 // docs/adr/2026-12-01-2334-a-land-runs-its-tests-one-at-a-time-and-reaches-fewer-tests.md
-test("one land runs its tests at a time: a second waits for the first's run to end, saying so once on its line", async (t) => {
+test("at the default setting one land runs its tests at a time: a second waits for the first's run to end, saying so once on its line", async (t) => {
   const dir = home(t);
   let release;
   const first = landTurn(() => new Promise((resolve) => { release = resolve; }), { home: dir, inTest: false });
@@ -281,6 +316,58 @@ test("one land runs its tests at a time: a second waits for the first's run to e
   await landTurn(async () => { steps.push('ran'); }, { home: dir, inTest: false, say: (l) => steps.push(`said: ${l}`), report, wait });
   assert.deepEqual(steps, [`said: ${TEST_TURN}`, `line: ${TEST_TURN}, busy`, 'waited', 'waited', 'ran']);
   assert.equal(TEST_TURN, 'waiting: another land is running its tests');
+});
+
+// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
+// A land's run that holds its turn until released; started resolves with what the turn handed it.
+function turnHeld(dir) {
+  let release, begin;
+  const started = new Promise((r) => { begin = r; });
+  const done = landTurn((turn) => new Promise((resolve) => { release = resolve; begin(turn); }), { home: dir, inTest: false, wait: () => assert.fail('a free turn is taken at once') });
+  return { started, release: () => release(), done };
+}
+
+test('with the setting at two, two lands run their tests at once on split cores and a third waits for either to end', async (t) => {
+  const dir = home(t);
+  await setLandTests(2, dir);
+  const one = turnHeld(dir);
+  const two = turnHeld(dir);
+  for (const turn of [await one.started, await two.started]) assert.deepEqual(turn, { concurrency: testConcurrency(2) });
+  const steps = [];
+  let waits = 0;
+  // The second run, not the first, ends during the third's second wait.
+  const wait = async () => { steps.push('waited'); if (++waits === 2) { two.release(); await two.done; } };
+  await landTurn(async () => { steps.push('ran'); }, { home: dir, inTest: false, say: (l) => steps.push(`said: ${l}`), wait });
+  assert.deepEqual(steps, [`said: ${TEST_TURN}`, 'waited', 'waited', 'ran']);
+  one.release();
+  await one.done;
+});
+
+test("a turn whose holder is gone is taken over at once, whichever of the setting's turns it is", async (t) => {
+  const dir = home(t);
+  await setLandTests(2, dir);
+  const one = turnHeld(dir);
+  await one.started;
+  const gone = path.join(dir, '.claude', 'kickflip', 'land-tests.2.lock');
+  fs.mkdirSync(gone);
+  fs.writeFileSync(path.join(gone, 'pid'), String(2 ** 22 + 1));
+  const two = turnHeld(dir);
+  await two.started;
+  one.release();
+  two.release();
+  await Promise.all([one.done, two.done]);
+});
+
+test("a land's run and its rerun on the base take its turn's concurrency; a run with no turn takes the runner's own", async (t) => {
+  const dir = home(t);
+  await setLandTests(2, dir);
+  const seen = [];
+  const failing = { ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, touched: [], failures: ['x'] };
+  const runTests = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
+  const onBaseRun = async (_, { concurrency }) => { seen.push(concurrency); return failing; };
+  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, bumped: true, turn: (fn) => landTurn(fn, { home: dir, inTest: false }) });
+  await passTests('/wt', { say: () => {}, runTests, outcome: 'nothing landed', onBaseRun, bumped: true });
+  assert.deepEqual(seen, [testConcurrency(2), testConcurrency(2), undefined, undefined]);
 });
 
 test("a land inside a test run takes no turn, since the run around it holds it", async (t) => {
