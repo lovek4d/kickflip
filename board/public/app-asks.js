@@ -11,7 +11,9 @@ BoardView.part((B) => {
   // ask the owner deleted reads deleting… on its own row (app-threads.js deletingIn), unless its own send failed.
   function renderNew(d) {
     const deleting = B.deletingIn(d);
-    const entries = [...BoardUI.newEntries(d, seen), ...B.unsentAsks(d)]
+    const unsent = B.unsentAsks(d);
+    $('#compose').classList.toggle('pulsing', BoardUI.noOpenTasks(d, unsent));
+    const entries = [...BoardUI.newEntries(d, seen), ...unsent]
       .map((e) => ((e.ask || e.withdraw) && deleting(e.id) ? { ...e, deleting: deleting(e.id) } : e));
     const el = $('#newStrip');
     el.hidden = !entries.length;

@@ -605,6 +605,11 @@
   const readsAt = (e) => `data-dismiss-new="${esc(e.key)}" data-at="${esc(e.at)}"`;
   // A New entry's footer opens with its time, as a thread message's does (ui-threads.js msgFooter), then the state words.
   const newTime = (iso) => `<span class="new-time">${esc(globalThis.BoardUI.time(iso))}</span>`;
+  // docs/adr/2026-12-04-1501-the-new-task-button-knocks-while-a-board-has-no-open-tasks.md
+  // Whether the board d, with the New strip's unsent rows (app-threads.js unsentAsks), has no open task: every card is
+  // Done, none is a New ask, and no New task waits to reach the board.
+  const noOpenTasks = (d, unsent) => d.items.every((it) => it.lane === 'done' && !it.isNew) && !unsent.some((e) => e.task);
+
   // docs/adr/2026-11-14-2350-a-new-task-shows-at-once-in-the-new-strip-as-sending.md: a task the page hasn't sent yet
   // (app-threads.js unsentAsks) reads its request's words (e.status) when it has one, then sending…, or not sent with
   // Retry and X, as a thread message's footer does, with
@@ -799,5 +804,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
 })();

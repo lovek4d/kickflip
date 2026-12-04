@@ -279,7 +279,18 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
   width: 75px; height: 75px; padding: 0; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent);
   display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
 .fab:active { transform: scale(.96); }
-.view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + 83px + var(--fab-edge)); }
+/* The board's + knocks while the board has no open tasks, a blue ring running out from it, and rests as a still ring
+   under reduced motion; the keyframes repeat the +'s own shadow, and swell it by scale, so :active's transform holds
+   (docs/adr/2026-12-04-1501-the-new-task-button-knocks-while-a-board-has-no-open-tasks.md). */
+.fab.pulsing { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .fab.pulsing { box-shadow: 0 6px 18px rgba(0,0,0,.25); animation: fab-knock-grow 3s ease-out infinite, fab-knock-ring 3s ease-out infinite; }
+}
+@keyframes fab-knock-grow { 0% { scale: 1; } 11.667% { scale: 1.1; } 23.333% { scale: .98; } 33.333%, 100% { scale: 1; } }
+@keyframes fab-knock-ring { 0% { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 40%, 100% { box-shadow: 0 6px 18px rgba(0,0,0,.25), 0 0 0 22px color-mix(in srgb, var(--accent) 0%, transparent); } }
+/* While it pulses the toasts sit higher, clear of the ring's reach. */
+.view-board:has(.fab.pulsing) { --fab-reach: 16px; }
+.view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + 83px + var(--fab-reach, 0px) + var(--fab-edge)); }
 /* A phone sheet pads its content above the keyboard (--kb, dialogs.js fitSheet) and stays on the screen's bottom
    edge while the keyboard covers the bar: iOS reports its height late, so moving the sheet up leaves a strip below. */
 .sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: 100%; max-width: 560px;
@@ -740,7 +751,7 @@ mark { background: var(--accent-soft); color: inherit; border-radius: 2px; }
   :root { --search-bar-h: 61px; }
   :root:has(#searchBar:not([hidden])) { --search-lift: var(--search-bar-h); }
   .fab { bottom: calc(var(--app-bottom, 0px) + var(--search-lift, 0px) + var(--fab-edge)); }
-  .view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + var(--search-lift, 0px) + 83px + var(--fab-edge)); }
+  .view-board .toast-stack { bottom: calc(var(--app-bottom, 0px) + var(--search-lift, 0px) + 83px + var(--fab-reach, 0px) + var(--fab-edge)); }
 }
 @media (min-width: 900px) {
   .search-bar { top: calc(-1 * var(--edge)); margin-top: calc(-1 * var(--edge)); }

@@ -4100,6 +4100,30 @@ test("Implement or Discuss in the New task box closes it at once, its button nev
   b.view.unmount();
 });
 
+// docs/adr/2026-12-04-1501-the-new-task-button-knocks-while-a-board-has-no-open-tasks.md
+test("the board's + takes the pulsing class while Todo, In Progress and In Review are empty, a done-only board included; filing a task clears it at once, before the board has it", async () => {
+  const sends = heldSends();
+  const done = workCard('D1', { lane: 'done' });
+  const b = boardOnDom({ board: boardOf([]), threads: {}, send: sends.send });
+  const pulsing = () => b.root.querySelector('#compose').classList.contains('pulsing');
+  await b.settle();
+  assert.equal(pulsing(), true, 'an empty board');
+  for (const lane of ['todo', 'progress', 'review']) {
+    await b.change({ board: boardOf([done, workCard('O1', { lane })]) });
+    assert.equal(pulsing(), false, lane);
+  }
+  await b.change({ board: boardOf([done]) });
+  assert.equal(pulsing(), true, 'a done-only board');
+  b.page.fire(b.root.querySelector('#compose'), 'click');
+  b.page.fire(b.root.querySelector('#sheetClose'), 'click');
+  b.page.runTimers(180);
+  await b.settle();
+  assert.equal(pulsing(), true, 'opening and closing the New task box');
+  await askTap(b, 'Fix the header', 'discuss');
+  assert.equal(pulsing(), false, 'the task is in the New strip, sending');
+  b.view.unmount();
+});
+
 test("a New task the board didn't take reads <time> · not sent with Retry and X in its strip row, each after a confirm: Retry sends it again under the same send id, and X drops the row and reopens the New task box with its text before the draft and its files back", async () => {
   const sends = heldSends();
   const b = boardOnDom({ board: boardOf([]), threads: {}, send: sends.send, confirm: true });

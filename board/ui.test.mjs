@@ -4016,6 +4016,27 @@ test('a card with PR comments waiting shows an orange count beside its PR badges
   assert.doesNotMatch(workLines({ ...workCard, queuedComments: 0 }), /comment/);
 });
 
+// docs/adr/2026-12-04-1501-the-new-task-button-knocks-while-a-board-has-no-open-tasks.md
+test('a board has no open tasks while it is empty or done-only: an open card, a New ask or an unsent New task each count as one, another board\'s question does not', () => {
+  const none = (items, entries = []) => ui.noOpenTasks({ items }, entries);
+  assert.equal(none([]), true);
+  assert.equal(none([{ lane: 'done' }, { lane: 'done' }]), true);
+  for (const lane of ['todo', 'progress', 'review']) assert.equal(none([{ lane: 'done' }, { lane }]), false, lane);
+  assert.equal(none([{ lane: 'todo', isNew: true }]), false);
+  assert.equal(none([], [{ id: 's1', task: true }]), false);
+  assert.equal(none([], [{ id: 'q1', question: {} }]), true);
+});
+
+test("the + knocks in blue every 3 s while pulsing, rests as a still ring under reduced motion, and the board's toasts lift clear of it", () => {
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /^\.fab\.pulsing \{ box-shadow: 0 6px 18px rgba\(0,0,0,\.25\), 0 0 0 4px color-mix\(in srgb, var\(--accent\) 45%, transparent\); \}/m);
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.fab\.pulsing \{[^}]*animation: fab-knock-grow 3s ease-out infinite, fab-knock-ring 3s ease-out infinite;/);
+  assert.match(css, /@keyframes fab-knock-grow \{[^\n]*scale: 1\.1/);
+  assert.match(css, /@keyframes fab-knock-ring \{[^\n]*0 6px 18px rgba\(0,0,0,\.25\), 0 0 0 22px/);
+  assert.match(css, /^\.view-board:has\(\.fab\.pulsing\) \{ --fab-reach: 16px; \}/m);
+  assert.equal(css.match(/\.view-board \.toast-stack \{[^}]*var\(--fab-reach, 0px\)[^}]*\}/g)?.length, 2, 'with and without the search bar');
+});
+
 test('a thread message clamps at 16 lines and a New strip row at 8, each with a Show more button that fitClamp shows only on overflow', () => {
   const thread = ui.threadMessages([{ ts: ago(1), who: 'love', text: 'A long message', eventId: 'e1' }]);
   assert.match(thread, /<div class="clamp"><div class="clamp-text" style="-webkit-line-clamp:16"><div class="body md">/);

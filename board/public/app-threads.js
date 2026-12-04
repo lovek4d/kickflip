@@ -128,7 +128,7 @@ BoardView.part((B) => {
   function unsentAsks(d) {
     const have = new Set(d.items.map((it) => it.ask?.sendId).filter(Boolean));
     return queuedFor(undefined).filter((m) => !have.has(m.sendId) && m.kind !== 'ask-withdrawn')
-      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? m.text, files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) },
+      .map((m) => ({ id: m.sendId, sent: m.ts, text: m.said ?? m.text, files: m.files, unsent: { sendId: m.sendId, state: pendingOf(m) }, task: m.kind === 'ask',
         ...(m.kind === 'ask' && m.fields?.request ? { status: requestBy('brief', m.fields.request).words } : {}),
         ...(m.kind === 'ask' && !m.failed ? { withdraw: true } : {}), ...(m.uploads ? { uploads: uploadsOf(m) } : {}) }));
   }
