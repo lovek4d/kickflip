@@ -24,3 +24,5 @@ Already in both, so only SKILL.md's copy went: `recheck`, `grill`, `prototype`, 
 Stays background, outside any one moment: the board's mechanics (lanes, pull, phases, refusals), why each rule exists (the ADR links), and the builder's side of judgment calls and asks.
 
 `bin/event-lines.test.mjs` still checks the Watch step names every wait kind; `board/wait-next.test.mjs` checks each moved rule is in its wait's Next. The calls wait appends its how-to to the card's Next ("Verify the builder's judgment calls", "Answer the builder's questions"), which the card itself shows unchanged.
+
+Amended by [a wait's next step can be read again](2026-12-04-1409-a-waits-next-step-can-be-read-again.md): an open wait's Next is reprinted on demand.

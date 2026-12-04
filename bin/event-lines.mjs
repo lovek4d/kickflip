@@ -1,6 +1,7 @@
 // What each event kind tells the session that bin/wait-events.mjs wakes: a record-only kind wakes nothing, and every
 // other kind the board writes has an action line here and an entry in SKILL.md
 // (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md; bin/event-lines.test.mjs keeps it so).
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { askedBy, longWaitsLine, slackSourced, NOT_THE_OWNER, waitsAgainLine } from '../board/domain.mjs';
@@ -30,6 +31,21 @@ export const RECORD_ONLY = ['main-pulled', 'settings', 'reviewers-removed', 'rev
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared,
   // and those that opened already picked up; and the day's long waits, whose line the next wake prints.
   'waits-history', 'long-waits'];
+// The waits on the orchestrator (board/domain.mjs orchestratorWaits) on the board in dir, none while the board server
+// hasn't written the list.
+export function waitsOf(dir) {
+  try { return JSON.parse(fsSync.readFileSync(path.resolve(dir, 'data', 'orchestrator-waits.json'), 'utf8')).waits || []; } catch { return []; }
+}
+// Wait w as its line, which bin/wait-events.mjs prints on a wake and board.mjs waits prints again.
+export const waitLine = (w) => `waits ${w.kind} ${w.ref} ${w.key}${w.bumpedAt ? ' bumped' : ''} since ${w.since}${w.picked ? `, picked up ${w.picked}` : ''}: ${w.kind === 'intake' && w.title ? `The ask, whole: ${String(w.title).trim().replace(/\n+/g, ' | ')}. Next: ` : ''}${w.next}`;
+// board.mjs waits [<key or ref>…]: each wait open now in full, or the named tasks' alone, for a session that no longer
+// holds a line the watcher has since collapsed (docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md).
+export function waitsAgain(dir, tasks = []) {
+  const waits = waitsOf(dir).filter((w) => !tasks.length || tasks.includes(w.key) || tasks.includes(w.ref));
+  if (waits.length) return { lines: waits.map(waitLine) };
+  return { lines: [tasks.length ? `no wait on you for ${tasks.join(', ')}` : 'nothing waits on you'] };
+}
+
 const kindOf = (line) => { try { return JSON.parse(line).kind; } catch { return null; } };
 export const recordOnly = (line) => RECORD_ONLY.includes(kindOf(line));
 

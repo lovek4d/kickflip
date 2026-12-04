@@ -18,7 +18,8 @@
 //   waits <kind> <ref> <key>[ bumped] since <iso>[, picked up <iso>]: <next>
 //                             each wait on the orchestrator, a line for each of a card's waits, bumped cards first, then the owner's replies and answers, New, Todo, In Progress and In Review, oldest first in each, from data/orchestrator-waits.json,
 //                             (in full when new or changed since the last wake, the rest on one
-//                             `waits still waiting: <kind> <ref>, … · <kind> …` line naming each),
+//                             `waits still waiting: <kind> <ref>, … · <kind> …` line naming each and the board.mjs waits
+//                             command that prints them in full again),
 //                             which the board server keeps (board/server.mjs checkWaits): handle each one on every wake
 //                             (docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md), then
 //   rule hub <text>           each hub rule (settings.json `rules`), then
@@ -55,7 +56,7 @@ import { boardAt, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, pausedLine } from '../shared/usage-gate.mjs';
-import { ownerWords, plainLine, recordOnly, signalLine, wasRead } from './event-lines.mjs';
+import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
   try { return routeRecord(JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites, route) || null; } catch { return undefined; }
@@ -91,18 +92,12 @@ async function ackPings(dir, lines, log) {
   }
 }
 
-// The cards idle on the orchestrator (board/domain.mjs orchestratorWaits), none while the board server hasn't written
-// the list.
-function waitsOf(dir) {
-  try { return JSON.parse(fs.readFileSync(path.resolve(dir, 'data', 'orchestrator-waits.json'), 'utf8')).waits || []; } catch { return []; }
-}
-const waitLine = (w) => `waits ${w.kind} ${w.ref} ${w.key}${w.bumpedAt ? ' bumped' : ''} since ${w.since}${w.picked ? `, picked up ${w.picked}` : ''}: ${w.kind === 'intake' && w.title ? `The ask, whole: ${String(w.title).trim().replace(/\n+/g, ' | ')}. Next: ` : ''}${w.next}`;
-
 // The lines for the waits on the orchestrator: a wait prints in full when it is new since the last wake that printed
 // it or its line changed (picked up, bumped, re-owed, a new next step); the rest collapse into one
 // `waits still waiting: <kind> <ref>, <ref> · <kind> …` line naming every one, grouped by kind in the list's order, so
-// `rg '^waits'` still reads them all. shownFile holds the line each wait last printed as.
-function waitLines(dir, shownFile) {
+// `rg '^waits'` still reads them all, and naming the command that prints them in full again, since a compacted session
+// no longer holds them. shownFile holds the line each wait last printed as.
+function waitLines(route, dir, shownFile) {
   const waits = waitsOf(dir);
   let before = {};
   try { before = JSON.parse(fs.readFileSync(shownFile, 'utf8')); } catch {}
@@ -114,7 +109,7 @@ function waitLines(dir, shownFile) {
     if (before[id] === lines[id]) still.set(w.kind, [...(still.get(w.kind) || []), w.ref]);
     else out.push(lines[id]);
   }
-  if (still.size) out.push(`waits still waiting: ${[...still].map(([kind, refs]) => `${kind} ${refs.join(', ')}`).join(' · ')}`);
+  if (still.size) out.push(`waits still waiting: ${[...still].map(([kind, refs]) => `${kind} ${refs.join(', ')}`).join(' · ')} (their next steps again: board.mjs --site ${route} waits)`);
   writeAtomic(shownFile, JSON.stringify(lines));
   return out;
 }
@@ -258,7 +253,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (board) await ackPings(s.dir, pings, log);
       // A failure writing the shown file prints every wait in full, so none is dropped.
       if (board) {
-        try { for (const line of waitLines(s.dir, path.resolve(s.dir, 'data', `.waits-shown-${session}.json`))) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
+        try { for (const line of waitLines(route, s.dir, path.resolve(s.dir, 'data', `.waits-shown-${session}.json`))) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
       }
       if (board) for (const line of ruleLines(readHubRules(), rulesOf(board))) log(`rule ${line}`);
       if (board) for (const line of settingsLines(settingsOf(board))) log(line);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
 import { until, ownSession, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { watch as watchInProcess, confirmed } from './wait-events.mjs';
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
@@ -354,14 +355,52 @@ test('a wait prints in full once, then a repeat collapses into one still-waiting
   const first = await wake(1);
   assert.equal(first.length, 3);
   assert.ok(first.every((l) => !l.startsWith('waits still')));
-  assert.deepEqual(await wake(2), ['waits still waiting: calls T-373, T-368 · staging T-245']);
+  const again = ' (their next steps again: board.mjs --site shop waits)';
+  assert.deepEqual(await wake(2), [`waits still waiting: calls T-373, T-368 · staging T-245${again}`]);
   // A pick-up changes one wait's line, and a new wait is new; the others stay collapsed.
   write(waitsFile, { waits: [wait('calls', 'T-373', { picked: '2026-11-04T11:00:00.000Z' }), wait('calls', 'T-368'), wait('staging', 'T-245'), wait('answer', 'T-9')] });
   assert.deepEqual(await wake(3), [
     'waits calls T-373 w/T-373 since 2026-11-04T10:00:00.000Z, picked up 2026-11-04T11:00:00.000Z: Act',
     'waits answer T-9 w/T-9 since 2026-11-04T10:00:00.000Z: Act',
-    'waits still waiting: calls T-368 · staging T-245',
+    `waits still waiting: calls T-368 · staging T-245${again}`,
   ]);
+});
+
+// docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md
+test('board waits prints every open wait in full again, or the named tasks\' alone, and leaves the watcher\'s repeats collapsed', async (t) => {
+  const home = tempDir('reprint-waits-');
+  const dir = path.join(home, '.claude', 'kickflip', 'sites', 'shop');
+  const events = path.join(dir, 'data', 'events.jsonl');
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, watch: ['data/events.jsonl'], owner: { session: 's1' } } } });
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  write(path.join(dir, 'data', 'orchestrator-waits.json'), { waits: [
+    { key: 'w/T-1', ref: '#7', title: 'Fix it\nAlso prototype', kind: 'intake', since: '2026-11-04T10:00:00.000Z', picked: null, next: 'Triage it.' },
+    { key: 'w/T-2', ref: 'T-2', title: 'Two', kind: 'calls', since: '2026-11-04T10:05:00.000Z', picked: '2026-11-04T10:06:00.000Z', next: 'Verify the calls', bumpedAt: '2026-11-04T09:00:00.000Z' },
+    { key: 'w/T-2', ref: 'T-2', title: 'Two', kind: 'reply', since: '2026-11-04T10:07:00.000Z', picked: null, next: 'Answer it' },
+  ] });
+  write(path.join(dir, 'data', '.watch-cursor-s1.json'), { 'data/events.jsonl': 0 });
+  write(events, '');
+  const wake = async (n) => {
+    fs.appendFileSync(events, JSON.stringify({ id: `e${n}`, kind: 'item-message', ts: new Date().toISOString() }) + '\n');
+    const w = inProcess(t, home, { pid: 900300 + n });
+    await w.run();
+    return w.out().split('\n').filter((l) => l.startsWith('waits'));
+  };
+  const board = (...args) => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../board/bin/board.mjs', import.meta.url)), '--site', 'shop', ...args], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    return { code: r.status, lines: r.stdout.split('\n').filter(Boolean), err: r.stderr };
+  };
+  const full = await wake(1);
+  assert.equal(full.length, 3);
+  assert.deepEqual(board('waits'), { code: 0, lines: full, err: '' });
+  // A task is named by its key or its ref, and every wait it has prints.
+  assert.deepEqual(board('waits', 'w/T-2').lines, full.slice(1));
+  assert.deepEqual(board('waits', '#7').lines, full.slice(0, 1));
+  assert.deepEqual(board('waits', '#7', 'T-2').lines, full);
+  assert.deepEqual(board('waits', 'w/T-9').lines, ['no wait on you for w/T-9']);
+  assert.match((await wake(2)).join('\n'), /^waits still waiting: intake #7 · calls T-2 · reply T-2 /);
+  write(path.join(dir, 'data', 'orchestrator-waits.json'), { waits: [] });
+  assert.deepEqual(board('waits').lines, ['nothing waits on you']);
 });
 
 test('an intake wait line carries its whole text on the one line ahead of the next step, line breaks as " | "', async (t) => {

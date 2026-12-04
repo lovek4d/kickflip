@@ -25,7 +25,7 @@ import { briefLines, memoryFile } from '../brief.mjs';
 import { prototypeBase } from '../prototype-base.mjs';
 import { detachedIn } from '../detached.mjs';
 import { readScript, scriptFileOf, scriptsOf, writeScript } from '../build-script.mjs';
-import { readInbox } from '../../bin/event-lines.mjs';
+import { readInbox, waitsAgain } from '../../bin/event-lines.mjs';
 import { reviewOverlap } from '../review-overlap.mjs';
 
 const USAGE = `usage: node board.mjs <command> [--site <route>] ...
@@ -372,6 +372,9 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   brief   what a fresh orchestrator session reads after its join: the cards In Progress with their builder state, the
       cards waiting on the owner, the owner's messages, asks and answers of the last 24 h, and the memory index of the
       board session's folder. The open waits print on the watcher's first wake
+  waits [<file>/<id>…]   prints each wait open on the orchestrator in full, as the watcher's waits line, with its next
+      step, or those of the named tasks alone (a key or a ref): the watcher prints an unchanged wait in full once, so
+      this is how a session that has compacted reads it again
   waits history [--since <date>] [--kind <k>]   audits the waits on the orchestrator events.jsonl records (each wait's
       open and clear): per kind, its count and the median and longest wait to pickup and to clear, then each wait 15m
       or more unpicked, worst first, intake (a task stuck in New) first. --since keeps the waits from a date (local
@@ -1058,6 +1061,8 @@ const COMMANDS = {
       memory: file ? { file, exists: fs.existsSync(file) } : { file: 'none, since the board session has no folder recorded', exists: true }, now: new Date(),
     }) };
   }],
+  // docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md
+  waits: [['...file/id?'], [], (site, tasks) => waitsAgain(needSite(site, 'waits'), tasks)],
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
   'waits history': [[], ['since', 'kind'], async (site, _, f) => {
     // A bare date is the host's local midnight.
