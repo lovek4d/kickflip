@@ -24,7 +24,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOf } from './hub-lines.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
-import { parseDep, outsideLink } from './deps.mjs';
+import { parseDep, outside, outsideLink } from './deps.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1191,6 +1191,9 @@ export const COMMANDS = {
   'tag-archived': 'Archived tag', 'tag-restored': 'Restored tag',
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell set or taken off.
   belled: 'Bell on', unbelled: 'Bell off',
+  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
+  // blocker's own card, and a condition set or cleared, its line naming it.
+  'blocker-removed': 'Removed blocker', 'blocks-removed': 'No longer blocks', 'blocked-until': 'Blocked until', 'until-cleared': 'Cleared blocked until',
 };
 // Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's own lines.
 export const COMMAND_TONES = {
@@ -1199,6 +1202,7 @@ export const COMMAND_TONES = {
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'grey', unblocks: 'grey',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
   tagged: 'grey', untagged: 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
+  'blocker-removed': 'grey', 'blocks-removed': 'grey', 'blocked-until': 'grey', 'until-cleared': 'grey',
 };
 export const REQUEST_COMMANDS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': 'visual', 'review-request': REVIEWER, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
@@ -1718,6 +1722,9 @@ export function buildBoard(snapshot) {
     const outsideDeps = parsed.filter((d) => d.kind !== 'card').map((d) => ({ link: outsideLink(d), ended: Boolean(it.depsEnded[d.name]) }));
     it.blockers = it.kind === 'work' ? [...deps.map(linkOf), ...outsideDeps.map((d) => d.link)] : [];
     it.blockedBy = open ? [...deps.filter((d) => !d.finished).map(linkOf), ...outsideDeps.filter((d) => !d.ended).map((d) => d.link)] : [];
+    // condition: the stored blocked-until on any lane, which the open card's Blocked by row draws as a chip
+    // (docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md); blockedUntil: the one that blocks it.
+    it.condition = it.kind === 'work' ? it.blockedUntil ?? null : null;
     it.blockedUntil = open ? it.blockedUntil ?? null : null;
     it.blockReason = open ? it.blockReason ?? null : null;
     it.blocked = it.blockedBy.length > 0 || Boolean(it.blockedUntil) || Boolean(it.ownerBlock);
@@ -2273,7 +2280,7 @@ export const DONE_KEPT = 100;
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
 export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'linear', 'pr', 'prs', 'commit',
   'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'builder', 'working', 'waitsOn',
-  'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
+  'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'condition', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
 
 // The built board's Done cards that move to the archive (cards.mjs archiveCards): past the newest `keep` by when they
@@ -2338,7 +2345,7 @@ const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-
 // A tap that asks for a planner, and the brief it owes.
 const REQUEST_BRIEFS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': VISUAL, 'review-request': REVIEWER };
 // The event kinds tapPlan decides.
-export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-tag', 'card-relate', 'card-bell', 'tag-archive', ...Object.keys(REQUEST_BRIEFS)]);
+export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-tag', 'card-relate', 'card-block', 'card-bell', 'tag-archive', ...Object.keys(REQUEST_BRIEFS)]);
 
 // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
 // What the owner's tap of kind, with its event's data body, does to card (the built card its key names, or undefined
@@ -2425,6 +2432,19 @@ export function tapPlan(card, kind, body) {
   if (kind === 'card-relate') {
     const other = String(body.other || '');
     return [{ do: 'record', nothing: `${card?.ref || key} ${body.on ? 'is already related to' : 'isn’t related to'} ${other.slice(other.indexOf('/') + 1)}, so nothing changed.`, stops: false }];
+  }
+  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's pick or × in the open card's
+  // Blocked by row, or its condition's (card-block {key, dep or until, on}), is written to the item file with the
+  // owner's line; only a condition put on records an event, which wakes the orchestrator once to check it.
+  if (kind === 'card-block') {
+    const ref = card?.ref || key;
+    if (body.until !== undefined) {
+      const record = { do: 'record', nothing: body.on ? `${ref} is already blocked until ${String(body.until).trim()}, so nothing changed.` : `${ref} has no condition to clear, so nothing changed.`, stops: false };
+      return body.on ? [record, event] : [record];
+    }
+    const dep = String(body.dep || '').trim();
+    const named = outside(dep) ? dep : dep.slice(dep.indexOf('/') + 1);
+    return [{ do: 'record', nothing: `${ref} ${body.on ? 'is already blocked by' : 'isn’t blocked by'} ${named}, so nothing changed.`, stops: false }];
   }
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md: an Archive or Restore on the tag banner
   // (tag-archive {key, tag, on}, on archiving) is written to the board's data/tags.json, wakes no session.

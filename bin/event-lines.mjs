@@ -101,6 +101,8 @@ export const ON_CARD = {
   'card-reopen': (c) => `${c} reopened to Todo, discussing`,
   'card-hold': (c, e) => `${c} ${e.data?.hold ? 'blocked' : 'unblocked'}`,
   'card-unblocked': (c) => `${c} unblocked`,
+  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: only a condition put on records the event.
+  'card-block': (c, e) => `${c}: the owner added the condition "${e.data?.until}" to its Blocked by: check it now; if it already holds, clear it with item set ${e.data?.key} --blocked-until ""; if you can't tell how to check it, say so in its thread; after that, check it on your usual passes`,
   'prototype-request': (c) => `prototype asked on ${c}`,
   // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
   'visual-request': (c) => `visual asked on ${c}: the board launches its visual agent`,

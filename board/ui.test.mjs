@@ -1150,7 +1150,7 @@ test("the open card's details list ends with Notes, Install and GitHub links in 
   const open = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', action: null, deps: [], manualSteps: [], kind: 'work', holdable: true, hasNotes: true, notes: 'Old short note', summary: 'A stored summary' };
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
   const pushed = { ...open, ref: 'INT-12', next: 'merge INT-12 into main', branch: 'INT-12', pushed: { branch: 'INT-12', at: new Date(NOW - 25 * 60_000).toISOString(), host: 'gitlab.com' } };
-  assert.deepEqual(rows(pushed), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Branch', 'INT-12'], ['Next', 'merge INT-12 into main'], ['Links', 'Pushed INT-12 to gitlab.com · 25m ago']]);
+  assert.deepEqual(rows(pushed), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '+ Add blocker'], ['Branch', 'INT-12'], ['Next', 'merge INT-12 into main'], ['Links', 'Pushed INT-12 to gitlab.com · 25m ago']]);
   assert.doesNotMatch(B.detail(pushed), /github\.com|gitlab\.com\/|<button[^>]*data-copy/);
   // Notes is a button at the end of the workflow row, after Block, and has no ↗.
   assert.match(B.detail(open), /<div class="action-row workflow">.*<a class="button" href="notes\.html\?item=w%2FA1">Notes<\/a><\/div>/s);
@@ -1164,7 +1164,7 @@ test("the open card's details list ends with Notes, Install and GitHub links in 
   assert.deepEqual([copied, link.textContent, prevented], [['INT-12'], 'Copied the branch name', true]);
   later.at(-1)[1]();
   assert.equal(link.textContent, 'Pushed INT-12 to gitlab.com · 25m ago');
-  assert.deepEqual(rows(open), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Next', 'Waiting for PR reviewers']]);
+  assert.deepEqual(rows(open), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '+ Add blocker'], ['Next', 'Waiting for PR reviewers']]);
   assert.doesNotMatch(B.detail(open), /Old short note|A stored summary|view more|<summary[^>]*>Notes/);
   assert.doesNotMatch(B.detail({ ...open, hasNotes: false }), /Notes|notes\.html/);
   const install = { url: 'https://m/app.apk', older: false };
@@ -1193,10 +1193,10 @@ test("an open PR's card reads its merge state in a Merge row, after the card lin
   const pr = { ...openPR, mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED', checks: { state: 'fail', fail: 2 } };
   const card = { ...workCard, key: 'w/A1', ref: 'A1', lane: 'review', action: null, deps: [], kind: 'work', pr, prs: [pr], reviewers: ['Jamie'], review: { Jamie: { state: 'approved' } },
     related: [{ key: 'w/A2', ref: 'A2' }], risk: 'medium', branch: 'A1', manualSteps: ['Restart the hub'] };
-  assert.deepEqual(rows(card).map(([label]) => label), ['Tags', 'Related to', 'Risk', 'Merge', 'Branch', 'Manual steps', 'Next', 'Links']);
+  assert.deepEqual(rows(card).map(([label]) => label), ['Tags', 'Related to', 'Blocked by', 'Risk', 'Merge', 'Branch', 'Manual steps', 'Next', 'Links']);
   assert.deepEqual(rows(card).find(([label]) => label === 'Merge'), ['Merge', 'blocked']);
   for (const unread of [{ ...pr, mergeStateStatus: undefined }, { ...pr, mergeStateStatus: undefined, reviewDecision: undefined, checks: null }]) {
-    assert.deepEqual(rows({ ...card, pr: unread, prs: [unread] }).map(([label]) => label), ['Tags', 'Related to', 'Risk', 'Branch', 'Manual steps', 'Next', 'Links']);
+    assert.deepEqual(rows({ ...card, pr: unread, prs: [unread] }).map(([label]) => label), ['Tags', 'Related to', 'Blocked by', 'Risk', 'Branch', 'Manual steps', 'Next', 'Links']);
   }
   for (const state of ['MERGED', 'CLOSED']) assert.equal(rows({ ...card, pr: { ...pr, state }, prs: [{ ...pr, state }] }).some(([label]) => label === 'Merge'), false);
 });
@@ -1242,7 +1242,7 @@ test("a card with a worktree opens it in VS Code from its Links line, live on th
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 // docs/adr/2026-11-15-0840-the-open-card-rows-start-at-its-links-and-drop-status-review-and-ci.md
-test("the open card's details list shows Parent, Children, Related to, Blocked by and Blocks as rows of tappable labels, leaving out empty rows and drawing no Status row; the workflow row has no follow-up Build", () => {
+test("the open card's details list shows Parent, Children, Related to, Blocked by and Blocks as rows of tappable labels, leaving out empty rows but those with an add chip and drawing no Status row; the workflow row has no follow-up Build", () => {
   const app = vm.createContext({ Date: PageDate, document: { addEventListener() {} }, CSS: { escape: (s) => s }, matchMedia: () => ({ matches: false }) });
   for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), app);
   // The linked cards are on the board, so each label reads the ref its card has now.
@@ -1254,7 +1254,7 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
   const card = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/GH-93', ref: '#93', lane: 'todo', action: null, storedLane: 'todo', next: null, deps: ['GH-80'], manualSteps: [], holdable: true,
     parent: link('#53'), children: [link('#94'), link('#95')], related: [link('#75')], blockedBy: [link('#80')], blockers: [link('#80')], blocks: [link('#99')] };
   const rows = (it) => [...B.detail(it).matchAll(/<dt[^>]*>(.*?)<\/dt><dd[^>]*>(.*?)<\/dd>/g)].map(([, k, v]) => [text(k), text(v)]);
-  assert.deepEqual(rows(card), [['Parent', '#53'], ['Children', '#94 , #95'], ['Tags', '+ Add tag'], ['Related to', '#75 × + Add link'], ['Blocked by', '#80'], ['Blocks', '#99']]);
+  assert.deepEqual(rows(card), [['Parent', '#53'], ['Children', '#94 , #95'], ['Tags', '+ Add tag'], ['Related to', '#75 × + Add link'], ['Blocked by', '#80 × + Add blocker'], ['Blocks', '#99']]);
   // The builder's risk is a Risk row under the card links, its word in the colour the PR's Slack bar has.
   for (const [risk, tone] of [['low', 'ready'], ['medium', 'notice'], ['high', 'danger']]) {
     assert.deepEqual(rows({ ...card, risk }).slice(-2), [['Blocks', '#99'], ['Risk', risk]]);
@@ -1264,17 +1264,18 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
     [['#selectedCard=w%2FGH-53', '#53'], ['#selectedCard=w%2FGH-94', '#94'], ['#selectedCard=w%2FGH-95', '#95'], ['#selectedCard=w%2FGH-75', '#75'], ['#selectedCard=w%2FGH-80', '#80'], ['#selectedCard=w%2FGH-99', '#99']]);
   // The links are text joined by a comma and a space, with nothing else between them.
   assert.match(B.detail(card), /<\/a>, <a class="card-link" href="#selectedCard=w%2FGH-95"/);
-  // No row repeats the card's status: a card with nothing to list has only its Tags and Related to rows, for their add
-  // chips, whatever its lane or agent (docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md,
-  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md).
+  // No row repeats the card's status: a card with nothing to list has only its Tags, Related to and Blocked by rows, for
+  // their add chips, whatever its lane or agent (docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md,
+  // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md,
+  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md).
   const bare = { ...card, parent: null, children: [], related: [], blockedBy: [], blockers: [], blocks: [] };
   for (const extra of [{ lane: 'todo' }, { lane: 'progress', builder: { progress: 'Building · x', words: 'Building · x', phase: 'building', at: null } }, { lane: 'review' }, { lane: 'done' }]) {
-    assert.deepEqual(rows({ ...bare, ...extra }), [['Tags', '+ Add tag'], ['Related to', '+ Add link']], JSON.stringify(extra));
+    assert.deepEqual(rows({ ...bare, ...extra }), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '+ Add blocker']], JSON.stringify(extra));
   }
   // A blocker stays in Blocked by once it is Done, drawn with its done ring, while the footer drops it.
   const doneBlocker = { ...bare, blockers: [{ ...link('#80'), lane: 'done' }] };
-  assert.deepEqual(rows(doneBlocker), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '#80']]);
-  assert.match(B.detail(doneBlocker), /<dt>Blocked by<\/dt><dd><a class="card-link" href="#selectedCard=w%2FGH-80">#80<span class="status link-lane done"><\/span><\/a><\/dd>/);
+  assert.deepEqual(rows(doneBlocker), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '#80 × + Add blocker']]);
+  assert.match(B.detail(doneBlocker), /<dt>Blocked by<\/dt><dd><span class="add-chip"><a class="card-link" href="#selectedCard=w%2FGH-80">#80<span class="status link-lane done"><\/span><\/a><button type="button" data-chip-remove="w\/GH-80"/);
   assert.doesNotMatch(app.BoardUI.workLines({ ...doneBlocker, footer: footerOf(doneBlocker), linear: [], ticket: null }), /blocked by/);
   assert.doesNotMatch(B.detail(card), /data-confirm="build"|Filed from|Waits on/);
   assert.deepEqual(lines(app.BoardUI.workLines({ ...card, footer: footerOf(card), linear: [], ticket: null })).slice(0, 2), ['#93 Five', 'blocked by #80']);
@@ -3278,6 +3279,89 @@ test("a link's pick or × in the outbox draws on both cards at once, until the b
   assert.deepEqual(plain(ui.tapped(items, [tap('w/A1', 'w/B1', true)])[0].related.at(-1)), { key: 'w/B1', ref: 'B1', lane: 'review' });
   assert.deepEqual(keys(ui.tapped(items, [tap('w/A1', 'w/B1', true, { failed: true })])), [['w/C1'], [], ['w/A1']]);
   assert.equal(ui.tapped(items, [tap('w/A1', 'w/B1', true)])[0].sending, undefined, 'a link tap disables no button');
+});
+
+test("a search can name its hot hit or none, and an off hit is drawn disabled and never hot; a fault note reads red", () => {
+  const hits = [{ value: 'x', html: 'X', off: true }, { value: 'y', html: 'Y' }];
+  assert.equal(ui.addHits({ hits }), '<button type="button" role="option" class="add-hit" data-add-pick="x" disabled>X</button><button type="button" role="option" class="add-hit" data-add-pick="y">Y</button>');
+  assert.match(ui.addHits({ hits, hot: 1 }), /class="add-hit hot" data-add-pick="y"/);
+  assert.doesNotMatch(ui.addHits({ hits: hits.slice(1), hot: -1 }), /hot/);
+  assert.equal(ui.addHits({ hits: [], note: 'No.', fault: true }), '<p class="add-note fault">No.</p>');
+});
+
+// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+test("the open card's Blocked by row draws every blocker as a chip, a card with its lane ring, an outside one linking out, then the condition, each with a ×, then + Add blocker", () => {
+  const it = { key: 'w/B5', ref: 'B5', condition: 'Apple approves <build> 214', blockers: [{ key: 'w/B6', ref: 'T-6', lane: 'done' }, { key: 'o/r#12', ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }] };
+  const row = ui.blockedRow(it);
+  const chips = [...row.matchAll(/<span class="add-chip([^"]*)">(.*?)<button type="button" data-chip-remove="([^"]*)" data-add-row="blocked" data-key="w\/B5" aria-label="([^"]*)">×<\/button><\/span>/g)].map((m) => m.slice(1));
+  assert.deepEqual(chips, [
+    ['', '<a class="card-link" href="#selectedCard=w%2FB6">T-6<span class="status link-lane done"></span></a>', 'w/B6', 'Remove the blocker T-6'],
+    [' outside', '<a class="card-link" href="https://github.com/o/r/pull/12" target="_blank" rel="noopener">o/r#12</a>', 'o/r#12', 'Remove the blocker o/r#12'],
+    [' cond', '<span><span class="word">until</span> Apple approves &lt;build&gt; 214</span>', 'until ', 'Clear the condition']]);
+  assert.match(row, /data-add-open="blocked" data-key="w\/B5">\+ Add blocker<\/button>$/);
+  assert.equal(ui.blockedRow({ key: 'w/B5', ref: 'B5', blockers: [], condition: null }), '<button type="button" class="add-open" data-add-open="blocked" data-key="w/B5">+ Add blocker</button>');
+});
+
+test("the Blocked by search groups tasks, then a typed pull request or other board's task as the board checked it, then a condition, last; Enter takes a task first, an outside one only with no task, a condition only for words that match nothing and replace nothing", () => {
+  const card = (id, title, lane = 'todo', extra = {}) => ({ kind: 'work', key: `w/${id}`, id, ref: id, title, lane, blockers: [], ...extra });
+  const it = card('T-1', 'This card', 'todo', { blockers: [{ key: 'w/T-2', ref: 'T-2', lane: 'todo' }] });
+  const items = [it, card('T-2', 'Rate limit, blocking already'), card('T-3', 'Rate limit retries', 'progress'), card('T-4', 'Rate limit docs', 'done'),
+    card('T-5', 'Rate limit waits on it', 'todo', { blockers: [{ key: 'w/T-1', ref: 'T-1' }] }), card('T-6', 'Rate limit waits through T-5', 'review', { blockers: [{ key: 'w/T-5', ref: 'T-5' }] }),
+    card('T-12', 'Twelve'), { kind: 'ask', key: 'ask:1', ref: 'rate limit ask', title: 'rate limit' }];
+  const asked = [];
+  const answers = {};
+  const search = (typed, over = {}) => ui.blockHits({ ...it, ...over }, items, typed, (ref) => { asked.push(ref); return answers[ref] ?? null; });
+  const read = (typed, over) => {
+    const found = search(typed, over);
+    const html = ui.addHits(found);
+    return { picks: [...html.matchAll(/data-add-pick="([^"]*)"/g)].map((m) => m[1]), hot: /class="add-hit[^"]* hot" data-add-pick="([^"]*)"/.exec(html)?.[1] ?? null,
+      groups: [...html.matchAll(/<div class="add-group">([^<]*)<\/div>/g)].map((m) => m[1]), note: found.note || '', fault: Boolean(found.fault), html };
+  };
+  assert.equal(read('').note, 'Type a task, #12, owner/repo#12, another board’s route:file/T-5, or what must happen first.');
+  // Tasks: its blockers, itself and the cards waiting on it, through any chain, are left out; open first, then Done.
+  const tasks = read('rate limit');
+  assert.deepEqual(tasks.picks, ['w/T-3', 'w/T-4', 'until rate limit']);
+  assert.deepEqual([tasks.groups, tasks.hot], [['Tasks', 'Condition'], 'w/T-3']);
+  assert.match(tasks.html, /Blocked until “rate limit”/);
+  // A phrase that matches no task is a condition, Enter's; one word is a tap, with a note; a condition there already is replaced only by a tap.
+  assert.deepEqual([read('the API ships').picks, read('the API ships').hot, read('the API ships').note], [['until the API ships'], 'until the API ships', '']);
+  assert.deepEqual([read('relaese').hot, read('relaese').note], [null, 'No task matches “relaese”. Enter does nothing here: tap the row to block until that.']);
+  const replace = read('the API ships', { condition: 'Apple approves' });
+  assert.deepEqual([replace.hot, replace.picks], [null, ['until the API ships']]);
+  assert.match(replace.html, /Replace “until Apple approves” with “until the API ships”<span class="add-sub">A task holds one condition. Tap to replace it.<\/span>/);
+  // A ref is checked by the board: checking, then found or refused; it offers no condition.
+  const checking = read('o/r#7');
+  assert.deepEqual([checking.picks, checking.hot, checking.groups], [[''], null, ['Pull request or other board']]);
+  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="add-spin"><\/span><span class="add-name wrap">Checking o\/r#7…<\/span><\/button>/);
+  answers['o/r#7'] = { name: 'o/r#7', kind: 'pr', ended: null };
+  assert.deepEqual([read('o/r#7').picks, read('o/r#7').hot], [['o/r#7'], 'o/r#7']);
+  assert.match(read('o/r#7').html, /o\/r#7<span class="add-sub">Open pull request. Blocks until it merges or closes<\/span>/);
+  answers['ios:hub/T-5'] = { name: 'ios:hub/T-5', kind: 'task', route: 'ios', ended: 'done' };
+  assert.match(read('ios:hub/T-5').html, /Task on ios, done already: it adds as a chip and blocks nothing/);
+  answers['nowhere:w/A1'] = { error: 'nowhere:w/A1: no board at route nowhere' };
+  assert.deepEqual([read('nowhere:w/A1').picks, read('nowhere:w/A1').note, read('nowhere:w/A1').fault], [[], 'nowhere:w/A1: no board at route nowhere', true]);
+  // A lone number lists tasks, then the PR it names, and Enter takes the task.
+  answers['#12'] = { name: 'o/r#12', kind: 'pr', ended: 'merged' };
+  const twelve = read('12');
+  assert.deepEqual([twelve.picks, twelve.hot, twelve.groups], [['w/T-12', 'o/r#12'], 'w/T-12', ['Tasks', 'Pull request or other board']]);
+  assert.equal(read('12', { blockers: [{ key: 'o/r#12', ref: 'o/r#12', url: 'x' }] }).note, 'o/r#12 is already on this task.');
+  // A half-typed ref offers no condition.
+  assert.deepEqual([read('o/r#').picks, read('o/r#').note], [[], 'Finish it as #12, owner/repo#12 or route:file/T-5.']);
+  assert.deepEqual(read('ios:').picks, []);
+  assert.deepEqual([...new Set(asked)], ['o/r#7', 'ios:hub/T-5', 'nowhere:w/A1', '#12']);
+});
+
+test("a blocker's or a condition's pick or × in the outbox draws on its card at once, until the board answers; a failed one leaves the card as the board has it", () => {
+  const items = [{ key: 'w/A1', ref: 'A1', lane: 'todo', blockers: [{ key: 'w/C1', ref: 'C1', lane: 'done' }], condition: null }, { key: 'w/B1', ref: 'B1', lane: 'review' }];
+  const tap = (fields, extra = {}) => ({ kind: 'card-block', key: 'w/A1', fields, ...extra });
+  const drawn = (outbox) => plain(ui.tapped(items, outbox)[0]);
+  assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }), tap({ dep: 'w/C1', on: false })]).blockers, [{ key: 'w/B1', ref: 'B1', lane: 'review' }]);
+  assert.deepEqual(drawn([tap({ dep: 'o/r#12', on: true }), tap({ dep: 'ios:hub/T-5', on: true })]).blockers.slice(1), [
+    { key: 'o/r#12', ref: 'o/r#12', url: 'https://github.com/o/r/pull/12' }, { key: 'ios:hub/T-5', ref: 'ios:hub/T-5', url: '/ios/#selectedCard=hub%2FT-5' }]);
+  assert.equal(drawn([tap({ until: ' The API ships ', on: true })]).condition, 'The API ships');
+  assert.equal(ui.tapped([{ ...items[0], condition: 'x' }], [tap({ until: '', on: false })])[0].condition, null);
+  assert.deepEqual(drawn([tap({ dep: 'w/B1', on: true }, { failed: true })]).blockers, [{ key: 'w/C1', ref: 'C1', lane: 'done' }]);
+  assert.equal(drawn([tap({ dep: 'w/B1', on: true })]).sending, undefined, 'a blocker tap disables no button');
 });
 
 test("the Tags search offers the board's tags holding the words typed, most used first with their counts as numbers, leaving out the card's own, then New tag for a name no tag has", () => {

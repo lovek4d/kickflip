@@ -203,7 +203,6 @@ BoardView.part((B) => {
     // card's state, CI and reviewers, so the rows start at the card links; a row with nothing to say is left out.
     const rows = [];
     // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md: each link row is comma-separated text links that open their cards, oldest first.
-    // Blocked by lists every blocker, a Done one with its done ring, while the footer's "blocked by" names only the unfinished.
     for (const [label, list] of [['Parent', it.parent ? [it.parent] : []], ['Children', it.children], ['Related to', it.related], ['Blocked by', it.blockers], ['Blocks', it.blocks]]) {
       // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: the Tags row, always shown for its + Add tag, sits
       // above Related to.
@@ -211,6 +210,10 @@ BoardView.part((B) => {
       // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md: Related to, always shown for
       // its + Add link, draws its links as chips, as Tags does.
       if (label === 'Related to') rows.push([label, BoardUI.relatedRow(it, searchOn('related', it))]);
+      // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: Blocked by, always shown for its
+      // + Add blocker, draws every blocker as a chip, a Done one with its done ring, and the condition, while the
+      // footer's "blocked by" names only what still blocks.
+      else if (label === 'Blocked by') rows.push([label, BoardUI.blockedRow(it, searchOn('blocked', it))]);
       else if (list?.length) rows.push([label, list.map(cardLink).join(', ')]);
     }
     // The builder's risk (builder done --risk), its word coloured as its PR's Slack bar.
@@ -528,8 +531,9 @@ BoardView.part((B) => {
   // An open card's + Add tag or + Add link turns into a search field in its row (ui-cards.js searchAddChip), the hits under
   // it narrowed as the field changes; a hit's tap, or Enter for the first, picks it and closes the field, which Esc, its ×
   // or a tap anywhere else closes too. A chip's × asks to confirm, then takes it off. ADD_ROWS is what each row's hits,
-  // picks and ×s are: a tag is a card-tag {key, tag, on}, a link a card-relate {key, other, on}, each through the card's
-  // outbox, drawn at once (ui-snapshot.js tapped). An archived tag's hit opens its banner, where Restore is.
+  // picks and ×s are: a tag is a card-tag {key, tag, on}, a link a card-relate {key, other, on}, a blocker or a
+  // condition a card-block {key, dep or until, on}, each through the card's outbox, drawn at once (ui-snapshot.js
+  // tapped). An archived tag's hit opens its banner, where Restore is.
   const drawnItems = () => BoardUI.tapped(state.board.items, store.get('outbox', []));
   const ADD_ROWS = {
     tags: {
@@ -547,17 +551,55 @@ BoardView.part((B) => {
       asks: (key, other) => `Unlink ${menuCard(key).ref} and ${menuCard(other).ref}? Both cards drop the link.`,
       remove: (key, other) => B.enqueue(key, { kind: 'card-relate', fields: { other, on: false } }),
     },
+    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+    blocked: {
+      hits: (it, typed) => BoardUI.blockHits(it, drawnItems(), typed, checkedBlocker),
+      pick: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value.startsWith(BoardUI.UNTIL) ? { until: value.slice(BoardUI.UNTIL.length), on: true } : { dep: value, on: true } }),
+      asks: (key, value) => {
+        const it = menuCard(key);
+        return `${value === BoardUI.UNTIL ? `Clear “until ${it.condition}” on ${it.ref}?` : `Remove ${it.blockers.find((b) => b.key === value).ref} from what blocks ${it.ref}?`} If nothing else blocks it, a paused build resumes when a slot is free.`;
+      },
+      remove: (key, value) => B.enqueue(key, { kind: 'card-block', fields: value === BoardUI.UNTIL ? { until: '', on: false } : { dep: value, on: false } }),
+    },
   };
+  // The board's answers to the PRs and other boards' tasks typed in the open Blocked by search (GET api/blocker, cards.mjs
+  // checkBlocker), by ref as typed: {name, kind, route?, ended} or {error}, null while asked. A ref is asked once typing
+  // has rested CHECK_WAIT ms, and once per open search, so a board that didn't answer is asked again by reopening it;
+  // its answer redraws the hits.
+  const CHECK_WAIT = 300;
+  let blockerChecks = new Map();
+  let checkLater = () => {};
+  function checkedBlocker(ref) {
+    if (blockerChecks.has(ref)) return blockerChecks.get(ref);
+    checkLater();
+    checkLater = B.later(CHECK_WAIT, () => askBlocker(addSearch.key, ref));
+    return null;
+  }
+  async function askBlocker(key, ref) {
+    blockerChecks.set(ref, null);
+    const checks = blockerChecks;
+    let answer;
+    try {
+      const r = await fetch(B.site.url(`api/blocker?key=${encodeURIComponent(key)}&dep=${encodeURIComponent(ref)}`), { cache: 'no-store' });
+      answer = await r.json();
+    } catch { answer = { error: 'The board didn’t answer. Close the search and type it again.' }; }
+    if (checks !== blockerChecks) return;
+    checks.set(ref, answer);
+    drawHits();
+  }
   // The one open search: {row, key, typed}, or null.
   let addSearch = null;
   const searchOn = (row, it) => (addSearch?.row === row && addSearch.key === it.key ? { typed: addSearch.typed, hits: ADD_ROWS[row].hits(it, addSearch.typed) } : null);
   function openSearch(row, key) {
     addSearch = { row, key, typed: '' };
+    blockerChecks = new Map();
     B.render();
     $(`[data-add-field="${row}"][data-key="${CSS.escape(key)}"]`).focus();
   }
   function closeSearch() {
     addSearch = null;
+    checkLater();
+    blockerChecks = new Map();
     B.render();
   }
   function pickHit(value) {
@@ -575,15 +617,20 @@ BoardView.part((B) => {
     if (remove) removeChip(remove.dataset.addRow, remove.dataset.key, remove.dataset.chipRemove);
     if (add) { openSearch(add.dataset.addOpen, add.dataset.key); return; }
     if (!addSearch) return;
-    const pick = ev.target.closest('[data-add-pick]');
+    const pick = ev.target.closest('[data-add-pick]:not([disabled])');
     if (pick) pickHit(pick.dataset.addPick);
     else if (!ev.target.closest('.add-field, .add-hits') || ev.target.closest('[data-add-cancel]')) closeSearch();
   });
   B.on(B.root, 'input', (ev) => {
     if (!addSearch || !ev.target.matches('[data-add-field]')) return;
     addSearch.typed = ev.target.value;
-    BoardUI.setHTML(ev.target.closest('dd').querySelector('.add-hits'), BoardUI.addHits(ADD_ROWS[addSearch.row].hits(menuCard(addSearch.key), addSearch.typed)));
+    drawHits();
   });
+  // The open search's hits, drawn again for what is typed now; a card closed since has none to draw.
+  function drawHits() {
+    const field = $(`[data-add-field="${addSearch.row}"][data-key="${CSS.escape(addSearch.key)}"]`);
+    if (field) BoardUI.setHTML(field.closest('dd').querySelector('.add-hits'), BoardUI.addHits(ADD_ROWS[addSearch.row].hits(menuCard(addSearch.key), addSearch.typed)));
+  }
   B.on(B.root, 'keydown', (ev) => {
     if (!addSearch || !ev.target.matches('[data-add-field]')) return;
     if (ev.key === 'Escape') { ev.preventDefault(); closeSearch(); }

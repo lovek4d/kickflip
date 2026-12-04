@@ -110,6 +110,10 @@
     // disables nothing either; both cards draw with the link made or gone at once, as a link shows on both.
     const relinks = new Map();
     const relink = (key, other, on) => relinks.set(key, [...(relinks.get(key) || []), { other, on }]);
+    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker's or a condition's pick or ×
+    // (card-block) disables nothing either; its card's Blocked by row draws it put on or taken off at once, and its
+    // footer as the board answers.
+    const reblocks = new Map();
     // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a bell (card-bell) disables
     // nothing; its card draws with the bell lit or gone at once.
     const bells = new Map();
@@ -120,6 +124,7 @@
       if (m.failed && key) failed.add(key);
       if (m.kind === 'card-tag' && !m.failed) picks.set(key, [...(picks.get(key) || []), m.fields]);
       if (m.kind === 'card-bell' && !m.failed) bells.set(key, m.fields.on ? 'every-stage' : null);
+      if (m.kind === 'card-block' && !m.failed) reblocks.set(key, [...(reblocks.get(key) || []), m.fields]);
       if (m.kind === 'card-relate' && !m.failed) {
         relink(key, m.fields.other, m.fields.on);
         relink(m.fields.other, key, m.fields.on);
@@ -128,7 +133,7 @@
       if (!act) continue;
       sending.set(key, [...new Set([...(sending.get(key) || []), act])]);
     }
-    if (!sending.size && !picks.size && !relinks.size && !bells.size && !failed.size) return items;
+    if (!sending.size && !picks.size && !relinks.size && !reblocks.size && !bells.size && !failed.size) return items;
     const { BUTTON, resolvedByOf } = globalThis.BoardUI;
     const resolves = { finish: BUTTON.done, build: BUTTON.implement, merge: BUTTON.merge };
     const same = (a, b) => a.toLowerCase() === b.toLowerCase();
@@ -139,12 +144,25 @@
       const card = byKey.get(other);
       return on && card ? [...kept, { key: other, ref: card.ref, lane: card.lane }] : kept;
     };
+    // A blocker as the Blocked by row draws it: a PR or another board's task linking where board/deps.mjs outsideLink
+    // does, else a card, with its lane when it is among items.
+    const blockerOf = (dep) => {
+      const pr = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(dep);
+      const task = /^([\w-]+):(.+)$/.exec(dep);
+      if (pr) return { key: dep, ref: dep, url: `https://github.com/${pr[1]}/pull/${pr[2]}` };
+      if (task) return { key: dep, ref: dep, url: `/${task[1]}/#selectedCard=${encodeURIComponent(task[2])}` };
+      const card = byKey.get(dep);
+      return card ? { key: dep, ref: card.ref, lane: card.lane } : { key: dep, ref: dep.slice(dep.indexOf('/') + 1) };
+    };
+    const reblocked = ({ blockers, condition }, { dep, until, on }) => (until !== undefined ? { blockers, condition: on ? until.trim() : null }
+      : { blockers: [...blockers.filter((b) => b.key !== dep), ...(on ? [blockerOf(dep)] : [])], condition });
     return items.map((item) => {
       const it = failed.has(item.key) ? { ...item, notSent: true } : item;
       const acts = sending.get(it.key);
       const tags = picks.get(it.key)?.reduce(picked, it.tags || []);
       const related = relinks.get(it.key)?.reduce(linked, it.related || []);
-      const drawn = { ...(tags ? { tags } : {}), ...(related ? { related } : {}), ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
+      const blocked = reblocks.get(it.key)?.reduce(reblocked, { blockers: it.blockers || [], condition: it.condition ?? null });
+      const drawn = { ...(tags ? { tags } : {}), ...(related ? { related } : {}), ...blocked, ...(bells.has(it.key) ? { remindWhen: bells.get(it.key) } : {}) };
       if (!acts) return Object.keys(drawn).length ? { ...it, ...drawn } : it;
       const clears = acts.some((act) => resolves[act] === resolvedByOf(it.action));
       return { ...it, ...drawn, sending: acts, ...(acts.includes('merge') ? { merging: true } : {}), ...(clears ? { action: null, resolved: it.action } : {}) };

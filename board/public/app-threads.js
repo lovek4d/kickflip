@@ -164,7 +164,9 @@ BoardView.part((B) => {
   const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': () => 'Merge requested',
     'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
-    'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}` };
+    'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
+    'card-block': (m) => (m.fields.until !== undefined ? (m.fields.on ? `Blocked until ${m.fields.until.trim()}` : 'Cleared blocked until')
+      : `${m.fields.on ? 'Blocked by' : 'Removed blocker'} ${state.board?.items.find((i) => i.key === m.fields.dep)?.ref || m.fields.dep}`) };
   function tapOf(m) {
     if (m.text || m.files.length || m.uploads) return { status: requested(m) || (m.intent === 'build' ? 'Implement' : null), waits: true };
     return { words: requested(m) || CARD_TAPS[m.kind]?.(m) || 'Marked as staged', waits: Boolean(requested(m)) };

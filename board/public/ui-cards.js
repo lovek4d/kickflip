@@ -132,22 +132,23 @@
     return [...byName.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
   // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
-  // SearchAddChip, the open card's row of chips (app-cards.js detail): each chip {value, html, remove} with a × that takes
-  // it off (remove is its label), then + <add>, or, while the row's search is open (search: {typed, hits}), its field in
+  // SearchAddChip, the open card's row of chips (app-cards.js detail): each chip {value, html, remove, cls?} with a × that
+  // takes it off (remove is its label), then + <add>, or, while the row's search is open (search: {typed, hits}), its field in
   // the add chip's place, with the hits under the row. row names the row in app-cards.js ADD_ROWS, which holds what its
   // hits, picks and ×s do.
   function searchAddChip({ row, key, add, label, chips, search }) {
     const at = `"${row}" data-key="${esc(key)}"`;
-    const drawn = chips.map((c) => `<span class="add-chip">${c.html}<button type="button" data-chip-remove="${esc(c.value)}" data-add-row=${at} aria-label="${esc(c.remove)}">×</button></span>`);
+    const drawn = chips.map((c) => `<span class="add-chip${c.cls ? ` ${c.cls}` : ''}">${c.html}<button type="button" data-chip-remove="${esc(c.value)}" data-add-row=${at} aria-label="${esc(c.remove)}">×</button></span>`);
     const end = !search ? `<button type="button" class="add-open" data-add-open=${at}>+ ${add}</button>`
       : `<span class="add-field"><input type="text" data-add-field=${at} data-own-escape value="${esc(search.typed)}" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(label)}"><button type="button" data-add-cancel aria-label="Close the search">×</button></span><div class="add-hits" role="listbox">${addHits(search.hits)}</div>`;
     return [...drawn, end].join(' ');
   }
-  // A search's hits, each {value, html, group?, cls?}, under a heading where the group starts, then its note. The first is
-  // hot: Enter picks it.
-  function addHits({ hits, note }) {
-    return hits.map((h, i) => `${h.group && h.group !== hits[i - 1]?.group ? `<div class="add-group">${h.group}</div>` : ''}<button type="button" role="option" class="add-hit${h.cls ? ` ${h.cls}` : ''}${i ? '' : ' hot'}" data-add-pick="${esc(h.value)}">${h.html}</button>`).join('')
-      + (note ? `<p class="add-note">${note}</p>` : '');
+  // A search's hits, each {value, html, group?, cls?, off?}, under a heading where the group starts, then its note, red
+  // when it is a fault. The hit at hot, the first unless the search says another or -1 for none, is hot: Enter picks it.
+  // An off hit is drawn disabled, never hot.
+  function addHits({ hits, note, fault, hot = 0 }) {
+    return hits.map((h, i) => `${h.group && h.group !== hits[i - 1]?.group ? `<div class="add-group">${h.group}</div>` : ''}<button type="button" role="option" class="add-hit${h.cls ? ` ${h.cls}` : ''}${i === hot && !h.off ? ' hot' : ''}" data-add-pick="${esc(h.value)}"${h.off ? ' disabled' : ''}>${h.html}</button>`).join('')
+      + (note ? `<p class="add-note${fault ? ' fault' : ''}">${note}</p>` : '');
   }
   // The open card's Tags row: each tag whole, its name opening the tag's banner (app-search.js showTag), then + Add tag.
   const tagRow = (it, search) => searchAddChip({ row: 'tags', key: it.key, add: 'Add tag', label: `Tag ${it.ref}`, search,
@@ -188,6 +189,66 @@
       value: c.key, group: c.lane === 'done' ? 'Done' : 'Open', cls: c.lane === 'done' ? 'done' : '',
       html: `<span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="add-name">${marked(c.title, words)}</span>` }));
     return { hits, note: hits.length ? '' : 'No card matches.' };
+  }
+  // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+  // A condition's pick and its chip's value: what follows UNTIL is the condition's words. A dep never holds a space, so
+  // no blocker's key starts with it.
+  const UNTIL = 'until ';
+  // The open card's Blocked by row: each dep as a chip, a card's opening it with its lane ring, another board's task or a
+  // PR linking out and wrapping, then its condition (it.condition) as a chip that wraps, then + Add blocker.
+  const blockedRow = (it, search) => searchAddChip({ row: 'blocked', key: it.key, add: 'Add blocker', label: `Block ${it.ref} by`, search,
+    chips: [...(it.blockers || []).map((l) => ({ value: l.key, cls: l.url ? 'outside' : '', html: globalThis.BoardUI.taskLink(l.key, l.ref, l.lane, { cls: 'card-link', url: l.url }), remove: `Remove the blocker ${l.ref}` })),
+      ...(it.condition ? [{ value: UNTIL, cls: 'cond', html: `<span><span class="word">until</span> ${esc(it.condition)}</span>`, remove: 'Clear the condition' }] : [])] });
+  // A PR or another board's task as typed, the forms board/deps.mjs reads: what the board is asked to check.
+  const OUTSIDE_REF = /^(?:[\w-]+:[^/\s:#]+\/[^/\s:#]+|(?:[\w.-]+\/[\w.-]+)?#\d+)$/;
+  // One word with a # or a route's colon, not yet a ref: it offers no condition.
+  const halfRef = (text) => !/\s/.test(text) && (text.includes('#') || /^[\w-]+:[\w./-]*$/.test(text));
+  // The keys of the open work cards waiting on key, through any chain of their blockers: none of them can block it.
+  function waitersOf(key, items) {
+    const waiting = new Set();
+    for (let at = [key]; at.length;) {
+      const next = items.filter((c) => c.kind === 'work' && c.lane !== 'done' && !waiting.has(c.key) && (c.blockers || []).some((b) => at.includes(b.key)));
+      next.forEach((c) => waiting.add(c.key));
+      at = next.map((c) => c.key);
+    }
+    return waiting;
+  }
+  // How an outside blocker the board checked (cards.mjs checkBlocker) reads under its name.
+  const outsideWords = ({ kind, route, ended }) => (kind === 'pr'
+    ? (ended ? `Pull request, ${ended} already: it adds as a chip and blocks nothing` : 'Open pull request. Blocks until it merges or closes')
+    : (ended ? `Task on ${route}, ${ended} already: it adds as a chip and blocks nothing` : `Task on ${route}. Blocks until it closes`));
+  // The Blocked by search's hits for the words typed, grouped: Tasks, this board's work cards as Related to's search
+  // finds them, leaving out the card, its blockers and the cards that wait on it; then a PR or another board's task typed
+  // whole (a lone number is #<n>), as checked(ref) has the board's answer ({name, kind, route?, ended} or {error}), or
+  // null while it is asked; then, for any other words, the condition, last. Enter takes the first task; a found outside
+  // blocker only when no task matches; a condition only for two or more words that match no task and replace no
+  // condition. A ref, whole or half typed, offers no condition.
+  function blockHits(it, items, typed, checked) {
+    const text = String(typed || '').trim().replace(/\s+/g, ' ');
+    const words = searchWords(text);
+    if (!words.length) return { hits: [], note: 'Type a task, #12, owner/repo#12, another board’s route:file/T-5, or what must happen first.' };
+    const { laneRing } = globalThis.BoardUI;
+    const left = new Set([it.key, ...(it.blockers || []).map((b) => b.key), ...waitersOf(it.key, items)]);
+    const found = items.filter((c) => c.kind === 'work' && !left.has(c.key) && cardMatches(c, words));
+    const hits = [...found.filter((c) => c.lane !== 'done'), ...found.filter((c) => c.lane === 'done')].slice(0, LINK_HITS).map((c) => ({
+      value: c.key, group: 'Tasks', cls: c.lane === 'done' ? 'done' : '',
+      html: `<span class="link-ref">${marked(c.ref, words)}${laneRing(c.lane)}</span><span class="add-name">${marked(c.title, words)}</span>` }));
+    const ref = OUTSIDE_REF.test(text) ? text : /^\d+$/.test(text) ? `#${text}` : null;
+    if (ref) {
+      const group = 'Pull request or other board';
+      const answer = checked(ref);
+      if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `<span class="add-spin"></span><span class="add-name wrap">Checking ${esc(ref)}…</span>` }] };
+      if (answer.error) return { hits, note: esc(answer.error), fault: true };
+      if ((it.blockers || []).some((b) => b.key === answer.name)) return { hits, note: `${esc(answer.name)} is already on this task.` };
+      return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name wrap">${esc(answer.name)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };
+    }
+    if (halfRef(text)) return { hits, note: 'Finish it as #12, owner/repo#12 or route:file/T-5.' };
+    const has = it.condition;
+    hits.push({ value: `${UNTIL}${text}`, group: 'Condition',
+      html: `<span class="add-name wrap">${has ? `Replace “until ${esc(has)}” with “until ${esc(text)}”<span class="add-sub">A task holds one condition. Tap to replace it.</span>` : `Blocked until “${esc(text)}”`}</span>` });
+    const phrase = words.length > 1;
+    return { hits, hot: found.length || (phrase && !has) ? 0 : -1,
+      note: !found.length && !phrase ? `No task matches “${esc(text)}”. Enter does nothing here: tap the row to block until that.` : '' };
   }
   // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: gray ● pending,
   // orange ● commented, red ✗ changes, green ✓ approved.
@@ -804,5 +865,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, tryWords, tryButton, mainBar, installChip, installButton, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
 })();

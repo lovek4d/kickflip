@@ -174,6 +174,8 @@
     Resumed: shape('play'), Unblocked: shape('play'),
     // The board's status lines (board/hub-lines.mjs): a block's circle with a bar, a fault's warning triangle.
     Blocked: shape('blocked'), 'Blocked by': shape('blocked'), Unblocks: shape('blocked'),
+    // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the owner's blocker or condition, put on or taken off.
+    'Removed blocker': shape('blocked'), 'No longer blocks': shape('blocked'), 'Blocked until': shape('blocked'), 'Cleared blocked until': shape('play'),
     Fault: shape('warn'),
     'Related to': shape('link'), 'Unrelated from': shape('link'), 'Follow-up': shape('link'), 'Follow-up of': shape('link'), Filed: shape('arrow'), 'Created ticket': shape('created'), 'Created from': shape('created'),
     'Marked done': shape('circle-check'),

@@ -3716,6 +3716,8 @@ function boardOnDom({ open = [], seen = {}, stored = [], filter = null, board, t
     // A topic's resolved questions, as board/server.mjs GET /api/questions answers: server.resolvedOf(topic) lists them.
     if (u.pathname.endsWith('/api/questions')) return { ok: true, status: 200, json: async () => ({ questions: server.resolvedOf?.(u.searchParams.get('topic')) ?? [] }) };
     if (u.pathname.endsWith('/api/done')) return { ok: true, status: 200, json: async () => structuredClone(server.done(u.searchParams)) };
+    // A typed outside blocker's check, as board/server.mjs /api/blocker answers it: server.blocker(params) gives the answer.
+    if (u.pathname.endsWith('/api/blocker')) { const answer = server.blocker(u.searchParams); return { ok: !answer.error, status: answer.error ? 400 : 200, json: async () => answer }; }
     // The sent check answers whether the board holds a send, as board/server.mjs /api/sent does: server.recorded lists the sendIds it holds.
     if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: (server.recorded || []).includes(u.searchParams.get('id')) }) };
     const body = u.pathname.endsWith('/api/board') ? server.board : server.threads[u.searchParams.get('key')] || [];
@@ -5119,6 +5121,62 @@ test("an open card's + Add tag turns into a search field in its Tags row, a Done
   assert.deepEqual(b.confirms, []);
 });
 
+// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+test("an open card's + Add blocker, on any lane, takes a task, a typed pull request once the board has checked it, or a condition; each × asks first, saying a paused build can resume", async () => {
+  const cards = [workCard('T1', { bumpable: false, blockers: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }], condition: 'Apple approves build 214' }), workCard('T2', { bumpable: false }),
+    workCard('T3', { bumpable: false, title: 'Third card' }), workCard('D4', { lane: 'done', bumpable: false, title: 'Done one' })];
+  // The board applies each card-block to the card it answers with.
+  const send = (kind, data, server) => {
+    const it = server.board.items.find((i) => i.key === data.key);
+    if (data.until !== undefined) it.condition = data.on ? data.until : null;
+    else it.blockers = data.on ? [...it.blockers, { key: data.dep, ref: data.dep }] : it.blockers.filter((x) => x.key !== data.dep);
+    return { id: 'e1', board: structuredClone(server.board) };
+  };
+  const b = boardOnDom({ open: ['w/T1', 'w/D4'], board: boardOf(cards), threads: {}, confirm: true, send });
+  const checked = [];
+  b.server.blocker = (params) => { checked.push([params.get('key'), params.get('dep')]); return { name: 'o/r#7', kind: 'pr', ended: null }; };
+  await b.settle();
+  const detail = (key = 'w/T1') => b.root.querySelector(`details.item[data-key="${key}"] .detail`);
+  const field = () => detail().querySelector('[data-add-field="blocked"]');
+  const type = (words) => { field().value = words; b.page.fire(b.root, 'input', { target: field() }); };
+  const enter = async () => { b.page.fire(b.root, 'keydown', { key: 'Enter', target: field() }); await b.settle(); };
+  const open = () => b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-add-open="blocked"]') });
+  assert.ok(detail('w/D4').querySelector('button[data-add-open="blocked"]'), 'a Done task has the row too');
+  b.answers.confirm = false;
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
+  await b.settle();
+  assert.deepEqual([b.confirms, sentNoIds(b)], [['Remove T2 from what blocks T1? If nothing else blocks it, a paused build resumes when a slot is free.'], []], 'declining sends nothing');
+  b.answers.confirm = true;
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="w/T2"]') });
+  await b.settle();
+  b.page.fire(b.root, 'click', { target: detail().querySelector('button[data-chip-remove="until "]') });
+  await b.settle();
+  assert.equal(b.confirms.at(-1), 'Clear “until Apple approves build 214” on T1? If nothing else blocks it, a paused build resumes when a slot is free.');
+  assert.deepEqual(sentNoIds(b), [['card-block', { key: 'w/T1', dep: 'w/T2', on: false }], ['card-block', { key: 'w/T1', until: '', on: false }]]);
+  assert.equal(detail().querySelector('[data-chip-remove]'), null, 'both chips go at once');
+  open();
+  type('third');
+  await enter();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', dep: 'w/T3', on: true }], 'Enter takes the task');
+  open();
+  type('the API ships');
+  await enter();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', until: 'the API ships', on: true }], 'Enter takes words that match no task as the condition');
+  assert.match(detail().querySelector('.add-chip.cond').textContent, /until the API ships/);
+  open();
+  type('o/r#7');
+  assert.equal(detail().querySelector('[data-add-pick=""]').hasAttribute('disabled'), true, 'checking');
+  await enter();
+  assert.equal(sentNoIds(b).length, 4, 'Enter does nothing while it is checked');
+  b.page.runTimers(300);
+  await b.settle();
+  assert.deepEqual(checked, [['w/T1', 'o/r#7']], 'asked once typing rests');
+  b.page.fire(b.root, 'click', { target: detail().querySelector('[data-add-pick="o/r#7"]') });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-block', { key: 'w/T1', dep: 'o/r#7', on: true }]);
+  assert.equal(field(), null, 'a pick closes the field');
+});
+
 test("an open card's Tags row sits above its Related to: its × asks first, then takes a tag off", async () => {
   const cards = [workCard('T1', { bumpable: false, tags: ['phone', 'perf'], related: [{ key: 'w/T2', ref: 'T2', lane: 'todo' }] }), workCard('T2', { bumpable: false })];
   const b = boardOnDom({ open: ['w/T1'], board: boardOf(cards), threads: {}, confirm: true });
@@ -6213,9 +6271,9 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   // counts 2px per element: the sending line's spinner is one element where its mark's icon was several (an svg and its
   // shapes), so the line is shorter here; the real .mark is a fixed 18x12 box, so the line's pixel height is the same.
   // Every card's "…" (its actions box, button, svg and three dots) counts 12px more than its real height there too, and
-  // the open card's Tags and Related to rows (each its dt, dd and add chip) 6px more each.
+  // the open card's Tags, Related to and Blocked by rows (each its dt, dd and add chip) 6px more each.
   assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, b.page.win.localStorage.getItem('site:board-a:openItems'), view.scrolls],
-    ['done', false, '[]', [-116]]);
+    ['done', false, '[]', [-122]]);
   assert.deepEqual(tinting(), []);
 
   board.items[0] = { ...board.items[0], lane: 'review' };

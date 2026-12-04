@@ -467,6 +467,20 @@ button.attach:disabled { opacity: .35; }
 .grid .link-ref { flex: none; font-weight: 600; white-space: nowrap; }
 .grid .add-count { flex: none; color: var(--muted); font-size: 12.5px; }
 .grid .add-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the Blocked by row's outside refs and its
+   condition wrap whole on a phone, the condition with a smaller radius as it grows to more lines; its search's checking
+   row is disabled with a spinner, a hit's words under its name, and a refusal red. */
+.grid .add-chip.outside a.card-link { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.grid .add-chip.cond { padding: 3px 1px 3px 10px; border-radius: 14px; text-align: left; }
+.grid .add-chip.cond > span { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.grid .add-chip.cond .word { color: var(--muted); }
+.grid .add-name.wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
+.grid .add-sub { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
+.grid .add-hit:disabled { cursor: default; color: var(--muted); }
+.grid .add-hit:disabled:hover { background: none; }
+.grid .add-spin { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: refresh-spin .8s linear infinite; }
+.grid .add-hits .add-note { overflow-wrap: anywhere; }
+.grid .add-hits .add-note.fault { color: var(--color-danger); }
 .line2.meta { justify-content: flex-start; margin-top: 4px; }
 .line3 { margin-top: 3px; }
 /* The active bar blinks its fill, not its opacity: an opacity animation gives it its own layer, which Safari can snap a

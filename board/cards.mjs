@@ -941,7 +941,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release, landedTree }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. Close it with --done --text "<what was done, or why it closes without landing>"`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1008,7 +1008,11 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (title !== undefined) item.title = cardTitle(title);
   setBuildChoice(item, { size, model });
   if (risk !== undefined) item.risk = risk;
-  if (deps !== undefined) setBlockers(item, await blockerList(site, parseKey(key).file, deps, item));
+  if (deps !== undefined) {
+    const blockers = await blockerList(site, file, deps, item);
+    await refuseCircles(site, key, depCards(file, blockers.list).filter((k) => !before.deps.includes(k)));
+    setBlockers(item, blockers);
+  }
   // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md: a block waits on cards (deps) or a condition,
   // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
   const lifted = blockedUntil === '' ? item.blocked_until : undefined;
@@ -1037,7 +1041,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // Related to lines go to (postHeldLinks).
   const relatedBefore = [...linked?.related || []];
   const relatedAfter = related !== undefined ? (item.related || []).map((r) => depKey(file, r)) : [...relatedBefore.filter((k) => !unrelating.includes(k)), ...relating];
-  const writeReply = await replyFirst(site, [
+  // The owner's tap (blockItem) writes its own line (tapLine) where the orchestrator's reply would go: the owner's
+  // edit waits on no reply of the orchestrator's.
+  const writeReply = tapLine ? () => appendCommand(site, key, tapLine) : await replyFirst(site, [
     ...relatedAfter.filter((k) => !relatedBefore.includes(k)), ...relatedBefore.filter((k) => !relatedAfter.includes(k)),
     ...(item.parent && item.parent !== before.parent ? [item.parent] : []),
     ...depCards(file, item.deps).filter((k) => !before.deps.includes(k)),
@@ -1431,6 +1437,37 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
   return on ? { related: [target], unrelated: [] } : { related: [], unrelated: [target] };
 }
 
+// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+// The owner's pick or × in card key's Blocked by row: one blocker (dep: a card's key, or a PR or another board's task as
+// typed) put on (on) or taken off, every other dep kept, or its condition (until) set, replacing any, or cleared. It
+// goes through changeItem's steps for a block (stageBlocked, the pause, the unblocked line and blockEnded) with the
+// owner's line in key's thread, with the tap's sendId, and an Unblocks or No longer blocks line on a card on this
+// board. A card in any lane takes it, Done included. → changeItem's result, or null when nothing changed.
+async function blockItem(site, key, { dep, until, on, sendId }) {
+  const { itemFile, item } = await loadItem(site, key);
+  const file = parseKey(key).file;
+  const said = (command, extra = {}) => ({ who: 'love', command, ...(sendId ? { sendId } : {}), ...extra });
+  if (until !== undefined) {
+    const words = String(until).trim();
+    if (on && !words) fail('a condition names what must happen first');
+    if (on ? item.blocked_until === words : !item.blocked_until) return null;
+    const tapLine = on ? said('blocked-until', { text: `${COMMANDS['blocked-until']} ${words}` }) : said('until-cleared', { text: `${COMMANDS['until-cleared']} ${item.blocked_until}` });
+    return changeItem(site, key, { blockedUntil: on ? words : '', tapLine });
+  }
+  const word = String(dep ?? '').trim();
+  const named = parseDep(word, file, word.startsWith('#') ? boardRepoOf(site, itemFile) : null);
+  if (!named) fail(`a blocker is a task, #<n>, owner/repo#<n> or <route>:<file>/<id>, not "${word}"`);
+  const card = named.kind === 'card' ? named.key : null;
+  const holds = (d) => (card ? !outside(d) && depKey(file, d) === card : d === named.name);
+  const deps = item.deps || [];
+  if (deps.some(holds) === on) return null;
+  const stored = !card ? named.name : parseKey(card).file === file ? parseKey(card).id : card;
+  const tapLine = card ? said(on ? 'blocked-by' : 'blocker-removed', { card }) : said(on ? 'blocked-by' : 'blocker-removed', { text: `${COMMANDS[on ? 'blocked-by' : 'blocker-removed']} ${named.name}` });
+  const result = await changeItem(site, key, { deps: (on ? [...deps, stored] : deps.filter((d) => !holds(d))).join(','), tapLine });
+  if (card) await appendCommand(site, card, { who: 'love', command: on ? 'unblocks' : 'blocks-removed', card: key });
+  return result;
+}
+
 // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
 // The board's archived tags, data/tags.json {archived: [names]}: tags the Tags search no longer offers, still on their cards.
 // Names match whatever their case; a tag no card carries can be archived too. Writes run one at a time.
@@ -1452,8 +1489,8 @@ export function archiveTag(site, name, archived) {
 }
 
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
-// a tag's pick or × (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem) or a
-// bell (card-bell {key, on}, bellItem),
+// a tag's pick or × (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem), a
+// blocker's or a condition's (card-block {key, dep or until, on}, blockItem) or a bell (card-bell {key, on}, bellItem),
 // recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as item set --done does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
 // blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Implement, whose build is what the
@@ -1469,6 +1506,7 @@ export async function recordOwnerTap(site, kind, data, { blockEnds = true } = {}
   if (kind === 'card-tag') return tagItem(site, key, { [data.on ? 'tag' : 'untag']: [String(data.tag ?? '')], who: 'love', sendId: data.sendId });
   if (kind === 'card-bell') return bellItem(site, key, Boolean(data.on), { sendId: data.sendId });
   if (kind === 'card-relate') return relateItem(site, key, String(data.other ?? ''), Boolean(data.on), { sendId: data.sendId });
+  if (kind === 'card-block') return blockItem(site, key, { dep: data.dep, until: data.until, on: Boolean(data.on), sendId: data.sendId });
   const { file: slug, id } = parseKey(key);
   const { source, itemFile } = await loadItemFile(site, slug);
   // The owner's line, so it answers none of their messages that wait on Claude.
@@ -1638,6 +1676,47 @@ export async function blockerList(site, slug, deps, item = null) {
   }
   return { list, ended };
 }
+// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+// Refuses a blocker card key gains (adding, keys on this board) that is key itself, or that already waits on key
+// through the stored deps of open cards, naming the chain. A Done card waits on nothing, so a chain stops at one.
+async function refuseCircles(site, key, adding) {
+  if (adding.includes(key)) fail(`${await cardName(site, key)} can't be blocked by itself`);
+  if (!adding.length || !site) return;
+  const open = await openKeys(site);
+  const waitsOn = new Map();
+  for (const s of await itemSources(site)) for (const it of (await readJSON(s.file, null))?.items || []) waitsOn.set(`${s.slug}/${it.id}`, depCards(s.slug, it.deps));
+  for (const dep of adding) {
+    const seen = new Set();
+    const paths = [[dep]];
+    while (paths.length) {
+      const chain = paths.shift();
+      const at = chain.at(-1);
+      if (at === key) {
+        const names = await Promise.all(chain.map((k) => cardName(site, k)));
+        fail(`${names[0]} already waits on ${names.at(-1)}${chain.length > 2 ? ` (${names.join(' → ')})` : ''}, so it can't block it`);
+      }
+      if (seen.has(at) || !open.has(at)) continue;
+      seen.add(at);
+      for (const next of waitsOn.get(at) || []) paths.push([...chain, next]);
+    }
+  }
+}
+
+// docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+// The page's check of an outside blocker typed in the open card's Blocked by search, for card key: blockerList's reading
+// of it, with its refusal's words. → {name: as deps would store it, kind: 'task' or 'pr', route (a task's), ended: how
+// it already ended, or null}
+export async function checkBlocker(site, key, typed) {
+  const word = String(typed).trim();
+  if (!outside(word)) fail(`"${word}" names no pull request or other board’s task`);
+  const slug = parseKey(key).file;
+  let read;
+  try { read = await blockerList(site, slug, word); } catch (e) { if (e instanceof BoardError) fail(e.message.replace(/^--blocked-by /, '')); throw e; }
+  const [name] = read.list;
+  const dep = parseDep(name, slug);
+  return { name, kind: dep.kind, ...(dep.kind === 'task' ? { route: dep.route } : {}), ended: read.ended[name]?.how || null };
+}
+
 function setBlockers(item, { list, ended }) {
   if (list.length) item.deps = list; else delete item.deps;
   if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;

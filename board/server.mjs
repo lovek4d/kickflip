@@ -88,6 +88,9 @@
 //   GET  /api/questions?topic=<id>
 //                                {questions}: that topic's resolved questions, as /api/board's owner would list them
 //   GET  /api/links              {links}: the same list alone
+//   GET  /api/blocker?key=<card>&dep=<typed>  {name, kind, route?, ended}: an outside blocker typed in the card's Blocked by
+//                                search as it would be stored, and how it already ended or null; one it can't be → 400 {error}
+//                                (cards.mjs checkBlocker)
 //   GET  /api/working            {working: [{id, kind, card, since}]}: each event marked Working on it with no answer yet,
 //                                card its work card's ref or null, and unread: [{key, ref, kind, since}], each owner request
 //                                (a reply, a New task's intake) no inbox read has picked up
@@ -181,6 +184,11 @@
 //                                card-bell {key, on} is a card's Notify me (on) or its lit bell's tap, which sets a
 //                                bell as the task's reminder or takes off the reminder it has, with the owner's Bell on
 //                                or Bell off line and no event; one that changes nothing → 400 {error} (cards.mjs bellItem).
+//                                card-block {key, dep, on} or {key, until, on} is a pick or × in the open card's Blocked by
+//                                row: one blocker put on or taken off, or the condition set or cleared, through item
+//                                set's block steps with the owner's line; only a condition put on records the event.
+//                                One that changes nothing, blocks the card by itself or by a card that waits on it →
+//                                400 {error} (cards.mjs blockItem).
 //                                card-relate {key, other, on} is a pick in the open card's Related to search (on) or a
 //                                link's ×, which links the two cards or unlinks them, whichever stores the link, with the
 //                                owner's Related to or Unrelated from line in both threads and no event; one that changes
@@ -400,7 +408,7 @@ import { launchAgent } from './agents.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, readUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, readUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON } from './settings.mjs';
@@ -1125,6 +1133,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const words = String(url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
         const older = archiveMatching(await readArchive(here), words).filter((a) => !before || archiveRank(a) < before);
         return json(res, 200, { cards: await archivedCards(older.slice(0, DONE_KEPT)), left: Math.max(0, older.length - DONE_KEPT) });
+      }
+      // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
+      if (p === '/api/blocker') {
+        try { return json(res, 200, await checkBlocker(here, String(url.searchParams.get('key') || ''), String(url.searchParams.get('dep') || ''))); }
+        catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
       if (p === '/api/links') return json(res, 200, { links: (await board()).links });
       if (p === '/api/stream' && req.method === 'GET') return stream(req, res);
