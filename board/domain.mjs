@@ -414,7 +414,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   return {
     land: null,
     landFrom,
-    key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, storedLane,
+    key, kind: 'work', order, file: slug, id: it.id, ref: refOf(itemFile, it, tickets), title: it.title, storedLane, storedLaneAt: it.lane_at || null,
     created: it.created || null, reviewSince: (idle && reopenAt) || release && it.release.since || it.review_since || inReviewSince || it.merge_ready?.at || it.pushed?.at || it.created || null, progressSince, closedAt: lane === 'done' ? closed : null,
     repo,
     lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt),
@@ -1813,11 +1813,9 @@ export function buildBoard(snapshot) {
     // docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md
     // sortAt, the time its lane sorts by. Done: when the card closed, else its latest activity. Every other lane: when it
     // was made, which the start-up backfill (migrations.mjs migrateCreated) sets; a card without it has no sortAt there.
-    // laneSince, which an In Progress or In Review card's time line shows instead: when it came into the lane, an In
-    // Progress card with no such time reading its latest activity.
     it.pullAt = snapshot.pullOrder === 'newest' ? it.readyAt ?? null : null;
     it.sortAt = (it.lane === 'done' ? it.closedAt || it.updatedAt : it.created) || null;
-    it.laneSince = (it.lane === 'progress' ? it.progressSince || it.updatedAt : it.lane === 'review' ? it.reviewSince : null) || null;
+    it.laneSince = laneSinceOf(it);
   }
   for (const it of items) {
     if (it.kind !== 'work') continue;
@@ -2272,7 +2270,7 @@ export const DONE_KEPT = 100;
 // ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
 export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'linear', 'pr', 'prs', 'commit',
-  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'builder', 'working', 'waitsOn',
+  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'builder', 'working', 'waitsOn',
   'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
 
@@ -2586,6 +2584,18 @@ const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes
 // Once the block ends it is owed from then (unblocked_at), and a pickup from before is void.
 // Whether the newest agent to end on a card is its reviewer.
 const reviewPosted = (it) => it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1)?.kind === REVIEWER;
+// docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
+// When the card came into the lane it shows in, which its time line reads, or null. movedIn is its move into that lane
+// where it is the stored one (cards.mjs placeIn). Todo: the later of that and its making. In Progress: its reopening or
+// latest build start (progressSince), else the move. Done: its close, else the move.
+function laneSinceOf(it) {
+  const movedIn = it.storedLane === it.lane ? it.storedLaneAt : null;
+  if (it.lane === 'todo') return [it.created, movedIn].filter(Boolean).map(String).sort().pop() || null;
+  if (it.lane === 'progress') return it.progressSince || movedIn;
+  if (it.lane === 'review') return it.reviewSince || null;
+  return it.closedAt || movedIn;
+}
+
 const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked']);
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);

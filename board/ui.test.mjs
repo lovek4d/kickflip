@@ -1634,7 +1634,7 @@ test('a stale builder has no badge and no nudge: its status line and bars keep t
 
 // docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md
 test('a card with a message that failed to send reads red not sent in its alert row, beside stalled, and tapped marks it', () => {
-  const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   assert.equal(alert({ notSent: true }), '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>');
   assert.equal(alert({ notSent: false }), undefined);
   assert.match(alert({ notSent: true, stalled: 'x' }), /not sent<\/span><span class="sep"> · <\/span><span class="card-stalled">stalled<\/span>$/);
@@ -1648,10 +1648,10 @@ test('a card with a message that failed to send reads red not sent in its alert 
 
 test('a card the orchestrator stalled reads red stalled rightmost on the row under its footer, after its Action needed, in place of stale', () => {
   const action = { kind: 'stalled', url: '#selectedCard=w%2FB5', label: 'stalled: Crashed twice' };
-  const html = workLines({ ...workCard, lane: 'progress', sortAt: ago(5), stale: true, stalled: 'Crashed twice', action });
+  const html = workLines({ ...workCard, lane: 'progress', laneSince: ago(5), stale: true, stalled: 'Crashed twice', action });
   assert.match(html, /<div class="line6 sub card-alert"><a class="card-action" href="#selectedCard=w%2FB5" title="stalled: Crashed twice"[^>]*>Action needed<\/a><span class="sep"> · <\/span><span class="card-stalled">stalled<\/span><\/div>$/);
   assert.doesNotMatch(html, /card-stale"/);
-  const review = workLines({ ...workCard, lane: 'review', sortAt: ago(60 * 24 * 8), stale: true });
+  const review = workLines({ ...workCard, lane: 'review', laneSince: ago(60 * 24 * 8), stale: true });
   assert.match(review, /<\/time><span class="sep"> · <\/span><span class="card-stale">stale<\/span>/);
 });
 
@@ -1719,8 +1719,8 @@ test("every pulse beats on one clock: a pulse animation starting anywhere on the
 
 // docs/adr/2026-11-03-2024-every-in-progress-card-shows-its-phase-bars.md
 test('every In Progress card shows its four phase bars: empty before a phase, filled to the phase reached, all filled in review or reopened, dimmed while it waits on something other than a builder', () => {
-  const sortAt = '2020-01-01T10:00:00.000Z';
-  const card = { ...workCard, lane: 'progress', sortAt, builder: null, next: null };
+  const laneSince = '2020-01-01T10:00:00.000Z';
+  const card = { ...workCard, lane: 'progress', laneSince, builder: null, next: null };
   const building = { progress: 'Building · the limiter', words: 'Building · the limiter', phase: 'building', at: null };
   const questions = { questions: { open: 2, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 2 questions' } };
   const strip = (it) => {
@@ -1756,21 +1756,21 @@ test('every In Progress card shows its four phase bars: empty before a phase, fi
 test("a planner's line on a card is marked planner, keeping its dot, where a running grill or prototype draws no bar; a card owing a brief reads its word in the same blue line, with its dot, until the planner's line takes it", () => {
   const planner = { progress: 'Prototyping · the takes', words: 'Prototyping · the takes', kind: 'prototype', phase: null, at: null, planner: true };
   for (const [lane, tone] of [['todo', 'in-todo'], ['progress', 'in-progress']]) {
-    const html = workLines({ ...workCard, lane, sortAt: '2020-01-01T10:00:00.000Z', builder: planner });
+    const html = workLines({ ...workCard, lane, laneSince: '2020-01-01T10:00:00.000Z', builder: planner });
     assert.match(html, new RegExp(`<div class="line3 sub agent planner ${tone}"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Prototyping · the takes</div>`));
     assert.doesNotMatch(html, /Building/);
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md: a Todo card's grill or prototype reads as its phase word instead.
-  for (const kind of ['prototype', 'grill']) assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', builder: { ...planner, kind } }), /phase-bars/);
-  assert.doesNotMatch(workLines({ ...workCard, lane: 'progress', sortAt: '2020-01-01T10:00:00.000Z', builder: planner }), /phase-bars/, 'no dashes in In Progress');
-  const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  for (const kind of ['prototype', 'grill']) assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', builder: { ...planner, kind } }), /phase-bars/);
+  assert.doesNotMatch(workLines({ ...workCard, lane: 'progress', laneSince: '2020-01-01T10:00:00.000Z', builder: planner }), /phase-bars/, 'no dashes in In Progress');
+  const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-  const blue = (it) => /<div class="line3 sub agent planner"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  const blue = (it) => /<div class="line3 sub agent planner"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   for (const word of ['preheating', 'planning prototype', 'planning visual', 'generating visual']) {
     assert.equal(blue({ planning: word, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), word, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
-  assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', sortAt: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
+  assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
   assert.equal(line({ grilling: true }), undefined);
   assert.equal(line({ prototyping: true, planning: 'planning visual', builder: planner }), 'Prototyping · the takes', "a running planner's line wins");
   assert.equal(line({}), undefined);
@@ -1779,7 +1779,7 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 test("a card idle on the orchestrator reads waiting for orchestrator with how long in its lane's colour, picked up in an earlier turn or not", () => {
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
-  const status = (it) => /<div class="line3 sub agent ([\w -]+)">(.*?)<\/div>/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
+  const status = (it) => /<div class="line3 sub agent ([\w -]+)">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.slice(1);
   const waiting = { kind: 'calls', since: minutes(14), picked: null, next: 'x' };
   assert.deepEqual(status({ lane: 'progress', waitsOn: 'checking', waits: [waiting] }), ['in-progress waiting-gray', 'waiting for orchestrator (14m)']);
   // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a pickup no turn holds
@@ -1798,14 +1798,14 @@ test("a card idle on the orchestrator reads waiting for orchestrator with how lo
     ['in-progress', '<span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"></span></span>Building · x (2m)']);
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: a rebase run's hand-back, In
   // Review, reads its own failure line above the wait.
-  const failed = workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', waits: [waiting], rebaseFailed: 'Rebase failed in 2 files · <both sides>' });
+  const failed = workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', lane: 'review', waitsOn: 'checking', waits: [waiting], rebaseFailed: 'Rebase failed in 2 files · <both sides>' });
   assert.match(failed, /<div class="line3 sub">Rebase failed in 2 files · &lt;both sides&gt;<\/div><div class="line3 sub agent in-review waiting-gray">waiting for orchestrator \(14m\)<\/div>/);
 });
 
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
 test("a card waiting on the orchestrator reads thinking, counting from its pickup in the session's turn, and waiting otherwise", () => {
   const minutes = (n) => new Date(NOW - n * 60000).toISOString();
-  const html = (it) => workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'todo', ...it });
+  const html = (it) => workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', lane: 'todo', ...it });
   const reply = { kind: 'reply', since: minutes(14), picked: minutes(3), next: 'x' };
   assert.match(html({ waits: [reply], working: true, workingSince: minutes(3) }),
     /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="thinking…"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>thinking… \(3m\)<\/span><\/div>/);
@@ -1821,8 +1821,8 @@ test("a card waiting on the orchestrator reads thinking, counting from its picku
 // docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md
 test("a run's line, dot and bar take its card's lane colour: grey in Todo, orange in In Progress, blue in In Review, where a rebase run is a line with no bar", () => {
   const at = new Date(NOW - 2 * 60000).toISOString();
-  const lineClass = (it) => /<div class="line3 sub agent([\w -]*)">/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1].trim();
-  const rebase = { ...workCard, sortAt: '2020-01-01T10:00:00.000Z', lane: 'review', builder: { progress: 'Rebasing onto main', words: 'Rebasing onto main', phase: null, at } };
+  const lineClass = (it) => /<div class="line3 sub agent([\w -]*)">/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1].trim();
+  const rebase = { ...workCard, laneSince: '2020-01-01T10:00:00.000Z', lane: 'review', builder: { progress: 'Rebasing onto main', words: 'Rebasing onto main', phase: null, at } };
   assert.equal(lineClass(rebase), 'in-review');
   assert.doesNotMatch(workLines(rebase), /phase-bars/);
   assert.equal(lineClass({ lane: 'review', waitsOn: 'checking', waits: [{ kind: 'calls', since: at, picked: at, next: 'x' }] }), 'in-review waiting-gray');
@@ -2049,10 +2049,10 @@ test('a work card reads its title, then its next step or builder, its chips, and
     ['INT-3 Five', 'Next: Answer 1 question', '1 open item']);
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md: no bumped badge; the card's "…" fills orange while
   // bumped (docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
-  const sortAt = ago(2);
-  const waiting = { ...workCard, lane: 'todo', deps: ['S2'], blockedBy: [{ key: 'site/S2', ref: 'INT-2' }], bumpable: true, bumpedAt: ago(1), ownerBlock: { until: null }, sortAt,
+  const laneSince = ago(2);
+  const waiting = { ...workCard, lane: 'todo', deps: ['S2'], blockedBy: [{ key: 'site/S2', ref: 'INT-2' }], bumpable: true, bumpedAt: ago(1), ownerBlock: { until: null }, laneSince,
     questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } };
-  assert.deepEqual(lines(workLines(waiting, { unread: 1 })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', `${ui.cardTime(sortAt)} · blocked · blocked by INT-2`, '1 open item · 1 new message']);
+  assert.deepEqual(lines(workLines(waiting, { unread: 1 })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', `${ui.cardTime(laneSince)} · blocked · blocked by INT-2`, '1 open item · 1 new message']);
   assert.match(workLines(waiting), /<button type="button" class="ghost icon card-more bumped" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="Bumped · More">/);
   assert.doesNotMatch(workLines(waiting), /disabled|data-confirm="bump"|data-card-bump/);
   assert.match(workLines({ ...waiting, bumpedAt: null }), /<button type="button" class="ghost icon card-more" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">/);
@@ -2075,50 +2075,51 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.doesNotMatch(workLines(followup), /follow-up/);
 });
 
-test('an In Progress and an In Review card\'s time line shows since when it has been there, not the time its lane sorts by', () => {
+test("a card's time line shows when it came into its lane, never the time its lane sorts by", () => {
   const sortAt = ago(24 * 9);
   const laneSince = ago(24 * 2);
-  for (const lane of ['progress', 'review']) {
-    const html = workLines({ ...workCard, lane, pr: null, prs: [], reviewers: [], next: null, sortAt, laneSince });
-    assert.match(html, new RegExp(`<div class="line6 sub card-time"><time datetime="${laneSince}">`), lane);
+  for (const lane of ['todo', 'progress', 'review', 'done']) {
+    const card = { ...workCard, lane, pr: null, prs: [], reviewers: [], next: null, sortAt };
+    assert.match(workLines({ ...card, laneSince }), new RegExp(`<div class="line6 sub card-time"><time datetime="${laneSince}">`), lane);
+    assert.doesNotMatch(workLines(card), /<time /, lane);
   }
 });
 
-test("a card's last line is the time its lane sorts by, then the owner's block with no chip, then its unread messages, with no age badge", () => {
+test("a card's last line is the time it came into its lane, then the owner's block with no chip, then its unread messages, with no age badge", () => {
   const created = ago(24 * 5);
   const updatedAt = ago(30);
-  const sortAt = ago(24 * 2);
-  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, created, updatedAt, sortAt };
+  const laneSince = ago(24 * 2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, created, updatedAt, laneSince };
   const last = (html) => lines(html).at(-1);
-  assert.deepEqual(lines(workLines(card)), ['ENG-1 Five', ui.cardTime(sortAt)]);
-  assert.match(workLines(card), new RegExp(`<div class="line6 sub card-time"><time datetime="${sortAt}">`));
-  assert.deepEqual(lines(workLines(card, { unread: 3 })).slice(-2), [ui.cardTime(sortAt), '3 new messages']);
+  assert.deepEqual(lines(workLines(card)), ['ENG-1 Five', ui.cardTime(laneSince)]);
+  assert.match(workLines(card), new RegExp(`<div class="line6 sub card-time"><time datetime="${laneSince}">`));
+  assert.deepEqual(lines(workLines(card, { unread: 3 })).slice(-2), [ui.cardTime(laneSince), '3 new messages']);
   assert.match(workLines(card, { unread: 3 }), /<div class="line6 sub card-alert"><span class="card-unread">3 new messages<\/span><\/div>$/);
   assert.doesNotMatch(text(workLines(card)), /days? ago/);
 
   const held = { ...card, ownerBlock: { until: null }, blocked: true };
-  assert.deepEqual(lines(workLines(held)), ['ENG-1 Five', `${ui.cardTime(sortAt)} · blocked`]);
+  assert.deepEqual(lines(workLines(held)), ['ENG-1 Five', `${ui.cardTime(laneSince)} · blocked`]);
   assert.match(workLines(held), /<span class="card-owner-block" title="Blocked until you unblock it\.">blocked<\/span>/);
-  assert.deepEqual(lines(workLines({ ...held, sortAt: null }, { unread: 1 })), ['ENG-1 Five', 'blocked', '1 new message']);
+  assert.deepEqual(lines(workLines({ ...held, laneSince: null }, { unread: 1 })), ['ENG-1 Five', 'blocked', '1 new message']);
   const now = new Date(NOW);
   const at = (days, h, m) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, h, m);
   const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?([AP]M)$/i, (_, x) => ` ${x.toLowerCase()}`);
   const heldTill = (d) => ({ ...held, ownerBlock: { until: d.toISOString() } });
-  assert.deepEqual(lines(workLines(heldTill(at(2, 9, 0)), { unread: 2 })).slice(-2), [`${ui.cardTime(sortAt)} · blocked until ${at(2, 9, 0).toLocaleDateString([], { weekday: 'short' })} ${clock(at(2, 9, 0))}`, '2 new messages']);
-  assert.equal(last(workLines(heldTill(at(0, 23, 59)))), `${ui.cardTime(sortAt)} · blocked until ${clock(at(0, 23, 59))}`);
-  assert.equal(last(workLines(heldTill(at(6, 9, 0)))), `${ui.cardTime(sortAt)} · blocked until ${at(6, 9, 0).toLocaleDateString([], { weekday: 'short' })} ${clock(at(6, 9, 0))}`);
-  assert.equal(last(workLines(heldTill(at(7, 9, 0)))), `${ui.cardTime(sortAt)} · blocked until ${at(7, 9, 0).toLocaleDateString([], { month: 'numeric', day: 'numeric' })}, ${clock(at(7, 9, 0))}`);
+  assert.deepEqual(lines(workLines(heldTill(at(2, 9, 0)), { unread: 2 })).slice(-2), [`${ui.cardTime(laneSince)} · blocked until ${at(2, 9, 0).toLocaleDateString([], { weekday: 'short' })} ${clock(at(2, 9, 0))}`, '2 new messages']);
+  assert.equal(last(workLines(heldTill(at(0, 23, 59)))), `${ui.cardTime(laneSince)} · blocked until ${clock(at(0, 23, 59))}`);
+  assert.equal(last(workLines(heldTill(at(6, 9, 0)))), `${ui.cardTime(laneSince)} · blocked until ${at(6, 9, 0).toLocaleDateString([], { weekday: 'short' })} ${clock(at(6, 9, 0))}`);
+  assert.equal(last(workLines(heldTill(at(7, 9, 0)))), `${ui.cardTime(laneSince)} · blocked until ${at(7, 9, 0).toLocaleDateString([], { month: 'numeric', day: 'numeric' })}, ${clock(at(7, 9, 0))}`);
   assert.doesNotMatch(workLines(heldTill(at(2, 9, 0))), /class="chip[^"]*">blocked/);
 });
 
 // docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md
 test("a ready card's time line reads ready in green ahead of its block and before its unread messages, and an unsorted work card shows its ticket", () => {
-  const sortAt = ago(24 * 2);
-  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, sortAt };
+  const laneSince = ago(24 * 2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince };
   const html = workLines({ ...card, ownerBlock: { until: null }, phase: 'ready' }, { unread: 2 });
-  assert.deepEqual(lines(html).slice(-2), [`${ui.cardTime(sortAt)} · ready · blocked`, '2 new messages']);
+  assert.deepEqual(lines(html).slice(-2), [`${ui.cardTime(laneSince)} · ready · blocked`, '2 new messages']);
   const open = workLines({ ...card, ready: true, phase: 'ready' }, { unread: 2 });
-  assert.deepEqual(lines(open).slice(-2), [`${ui.cardTime(sortAt)} · ready`, '2 new messages']);
+  assert.deepEqual(lines(open).slice(-2), [`${ui.cardTime(laneSince)} · ready`, '2 new messages']);
   assert.match(open, /<span class="card-phase ph-success">ready<\/span><\/div><div class="line6 sub card-alert"><span class="card-unread">/);
   assert.doesNotMatch(workLines(card), /card-phase/);
   assert.deepEqual(lines(workLines({ ...card, unsorted: true }))[0], 'ENG-1 Five');
@@ -2129,11 +2130,11 @@ test("a ready card's time line reads ready in green ahead of its block and befor
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 test('a paused build reads "pausing · <cause>" in orange, then "paused · <cause>" in grey, its bars dimmed at the phase it stopped at, in place of the block it names', () => {
-  const sortAt = ago(40);
+  const laneSince = ago(40);
   const builder = { kind: 'claude', phase: 'building', progress: 'Building · Writing the limiter test', words: 'Building · Writing the limiter test', at: ago(3), alive: true, stale: false };
-  const card = { ...workCard, lane: 'progress', pr: null, prs: [], reviewers: [], next: null, sortAt, deps: ['w/B1'], blockedBy: [{ key: 'w/B1', ref: '#61' }], blocked: true };
+  const card = { ...workCard, lane: 'progress', pr: null, prs: [], reviewers: [], next: null, laneSince, deps: ['w/B1'], blockedBy: [{ key: 'w/B1', ref: '#61' }], blocked: true };
   const pausing = workLines({ ...card, builder: { ...builder, pause: { cause: 'blocked', words: 'blocked by #61', paused: false } } });
-  assert.match(lines(pausing).at(-1), new RegExp(`^${ui.cardTime(sortAt)} · pausing · blocked by #61 ·`));
+  assert.match(lines(pausing).at(-1), new RegExp(`^${ui.cardTime(laneSince)} · pausing · blocked by #61 ·`));
   assert.match(pausing, /<span class="card-pausing">pausing · blocked by #61<\/span><span class="sep"> · <\/span><span class="phase-bars"/);
   assert.match(pausing, /Building · Writing the limiter test/, 'its progress line stays');
   const paused = workLines({ ...card, builder: { ...builder, held: true, alive: null, pause: { cause: 'blocked', words: 'blocked by #61', paused: true } } });
@@ -2143,25 +2144,25 @@ test('a paused build reads "pausing · <cause>" in orange, then "paused · <caus
   const pausedAwake = workLines({ ...card, builder: { ...builder, pause: { cause: 'blocked', words: 'blocked by #61', paused: true } } });
   assert.match(pausedAwake, /<span class="phase-bars dim"[^>]*aria-label="Building, step 2 of 4"/, 'a paused build dims its bars at the phase it stopped at');
   const held = workLines({ ...card, blockedBy: [], ownerBlock: { until: null }, builder: { ...builder, pause: { cause: 'held', words: 'blocked', paused: true } } });
-  assert.match(lines(held).at(-1), new RegExp(`^${ui.cardTime(sortAt)} · paused · blocked ·`), "the owner's block reads once");
+  assert.match(lines(held).at(-1), new RegExp(`^${ui.cardTime(laneSince)} · paused · blocked ·`), "the owner's block reads once");
 });
 
 // docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md
 test("a discussing card's time line reads discussing in grey on either turn", () => {
-  const sortAt = ago(24 * 2);
-  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, sortAt, phase: 'discussing' };
+  const laneSince = ago(24 * 2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, phase: 'discussing' };
   const yours = workLines({ ...card, turn: 'owner' }, { unread: 1 });
-  assert.deepEqual(lines(yours).slice(-2), [`${ui.cardTime(sortAt)} · discussing`, '1 new message']);
+  assert.deepEqual(lines(yours).slice(-2), [`${ui.cardTime(laneSince)} · discussing`, '1 new message']);
   assert.match(yours, /<span class="card-phase ph-quiet">discussing<\/span>/);
   assert.match(workLines({ ...card, turn: 'claude' }), /<span class="card-phase ph-quiet">discussing<\/span>/);
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
 test("a staged card's time line reads staged in orange where ready reads", () => {
-  const sortAt = ago(24 * 2);
-  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, sortAt, staging: true, phase: 'staging' };
+  const laneSince = ago(24 * 2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, staging: true, phase: 'staging' };
   const html = workLines(card, { unread: 1 });
-  assert.deepEqual(lines(html).slice(-2), [`${ui.cardTime(sortAt)} · staged`, '1 new message']);
+  assert.deepEqual(lines(html).slice(-2), [`${ui.cardTime(laneSince)} · staged`, '1 new message']);
   assert.match(html, /<span class="card-phase ph-notice">staged<\/span><\/div>/);
   assert.match(lines(workLines({ ...card, ownerBlock: { until: null } })).slice(-1)[0], /^.* · staged · blocked/);
   assert.doesNotMatch(html, /ph-success/);
@@ -3877,7 +3878,7 @@ test('Host load shows memory used of total under CPU, its graph over the same wi
 });
 
 test('a card whose planner is queued for the usage reset ends its alert row with a grey bold paused', () => {
-  const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, sortAt: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
+  const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   assert.equal(alert({ plannerQueued: true }), '<span class="paused">paused</span>');
   assert.equal(alert({ plannerQueued: false }), undefined);
   assert.match(alert({ plannerQueued: true, stalled: true }), /card-stalled">stalled<\/span><span class="sep"> · <\/span><span class="paused">paused<\/span>$/);
@@ -3905,12 +3906,12 @@ test("an unsent thread reply's line draws its box's tiles in the uploads wrapper
 
 // docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md
 test("the footer draws the server's words as sent, comparing none of the card's fields, and the builder line draws its words with the age", () => {
-  const sortAt = ago(24 * 2);
-  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, sortAt, stale: false, ownerBlock: null, blockedBy: [], blockedUntil: 'ignored' };
+  const laneSince = ago(24 * 2);
+  const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, stale: false, ownerBlock: null, blockedBy: [], blockedUntil: 'ignored' };
   const footer = [{ kind: 'stale', words: 'stale' }, { kind: 'blocked', lead: 'blocked by ', deps: [{ key: 'w/B1', ref: '#61', lane: 'progress' }], tail: ', waiting' },
     { kind: 'pause', paused: true, words: 'paused · usage pause' }];
   assert.match(lines(ui.workLines({ ...card, footer })).at(-1), /^.* · stale · blocked by #61 ?, waiting · paused · usage pause$/);
-  assert.equal(lines(ui.workLines({ ...card, footer: [] })).at(-1), ui.cardTime(sortAt));
+  assert.equal(lines(ui.workLines({ ...card, footer: [] })).at(-1), ui.cardTime(laneSince));
   const at = new Date(NOW - 4 * 60000).toISOString();
   assert.equal(ui.builderLine({ words: 'stopped · Running tests', alive: true, progress: null, at }), 'stopped · Running tests (4m)');
 });

@@ -658,13 +658,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md
   // A page of archive entries as the slim Done cards the page draws, built with the board's own cards as the board
-  // builds them, each in the entries' order with its closing time as sortAt, which the next page's cursor names.
+  // builds them, each in the entries' order with its closing time as laneSince and as sortAt, which the next page's cursor
+  // names.
   async function archivedCards(entries) {
     if (!entries.length) return [];
     const built = new Map(buildBoard(await snapshot(await outsideData(), entries)).items.map((i) => [i.key, i]));
     return entries.map((a) => {
       const it = built.get(a.key);
-      return slimDone({ ...it, sortAt: a.closed_at, worktree: it.worktree && !existsSync(it.worktree) ? null : it.worktree });
+      return slimDone({ ...it, sortAt: a.closed_at, laneSince: a.closed_at, worktree: it.worktree && !existsSync(it.worktree) ? null : it.worktree });
     });
   }
 

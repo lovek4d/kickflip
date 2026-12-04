@@ -46,7 +46,7 @@ test('a slim Done card keeps what the page draws and leaves the rest out', () =>
   const slim = slimDone(card);
   assert.equal(slim.agents, undefined);
   assert.equal(slim.created, undefined);
-  for (const field of ['key', 'ref', 'title', 'lane', 'sortAt', 'othersAt', 'hasNotes', 'questions', 'manualSteps']) assert.deepEqual(slim[field], card[field], field);
+  for (const field of ['key', 'ref', 'title', 'lane', 'sortAt', 'laneSince', 'othersAt', 'hasNotes', 'questions', 'manualSteps']) assert.deepEqual(slim[field], card[field], field);
 });
 
 function siteOf(count) {
@@ -189,7 +189,7 @@ test('the server archives Done cards past the newest 100 as it starts, sends the
   const first = await (await fetch(`${base}/api/done`)).json();
   assert.deepEqual([first.cards.length, first.cards[0].key, first.cards.at(-1).key, first.left], [DONE_KEPT, 't/D100', 't/D199', count - DONE_KEPT - 3 - DONE_KEPT]);
   assert.ok(first.cards.every((c) => c.lane === 'done' && !('agents' in c) && !('created' in c)), 'paged tasks come slim');
-  assert.deepEqual([first.cards[0].title, first.cards[0].lane, first.cards[0].sortAt, first.cards[0].file], ['Done 100', 'done', at(100), 't'], 'a paged task is built as it pages in');
+  assert.deepEqual([first.cards[0].title, first.cards[0].lane, first.cards[0].sortAt, first.cards[0].laneSince, first.cards[0].file], ['Done 100', 'done', at(100), at(100), 't'], 'a paged task is built as it pages in');
   const found = await (await fetch(`${base}/api/done?q=${encodeURIComponent('DONE  150')}`)).json();
   assert.deepEqual([found.cards.map((c) => c.key), found.left], [['t/D150'], 0], 'q keeps the archived tasks holding every word, any case');
   const wide = await (await fetch(`${base}/api/done?q=done`)).json();

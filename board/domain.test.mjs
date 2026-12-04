@@ -1541,6 +1541,24 @@ test('an older card relaunched, moved or written on later stays above a newer on
   assert.deepEqual(lane('review'), [['OldReview', at(2), at(10)], ['NewReview', at(4), at(5)]]);
 });
 
+test("each card's laneSince is when it came into its lane, which activity after leaves alone", () => {
+  const at = (h) => `2026-11-20T${String(h).padStart(2, '0')}:00:00Z`;
+  const card = (id, lane, more = {}) => ({ id, title: id, created: at(1), lane, ...more });
+  const items = [
+    card('Made', 'todo', { lane_at: at(1) }), card('Unplaced', undefined), card('Back', 'todo', { lane_at: at(4) }),
+    card('Moved', 'progress', { lane_at: at(3), next: 'Wait' }), card('Built', 'progress', { lane_at: at(3) }),
+    card('Closed', 'done', { lane_at: at(6), closed_at: at(5) }), card('NoClose', 'done', { lane_at: at(6) }),
+  ];
+  const threads = Object.fromEntries(items.map((i) => [`w/${i.id}`, [{ ts: at(9), who: 'claude', text: 'Later.' }]]));
+  const agents = { Built: { main: { kind: 'build', started: at(7) } } };
+  const b = buildBoard({ now: Date.parse(at(10)), fromWaves: false, threads, files: [{ slug: 'w', agents, itemFile: { items } }] });
+  assert.deepEqual(Object.fromEntries(b.items.map((i) => [i.id, [i.lane, i.laneSince]])), {
+    Made: ['todo', at(1)], Unplaced: ['todo', at(1)], Back: ['todo', at(4)],
+    Moved: ['progress', at(3)], Built: ['progress', at(7)],
+    Closed: ['done', at(5)], NoClose: ['done', at(6)],
+  });
+});
+
 test("an S<n> card's ref reads INT-<n>, and each card lists when Claude or GitHub wrote in its thread, leaving out builder status lines and the owner's answers", () => {
   const owner = { items: [{ id: 'q1', topic: 'item:site/S3', question: 'Keep it?' }, { id: 'q2', topic: 'item:site/S3', question: 'Ship it?', state: 'resolved' }] };
   const threads = { 'site/S3': [

@@ -5888,7 +5888,7 @@ test("a card opened with more than 3 unread messages shows them all, and once cl
 test("a closed card ends its time line with its count of unread messages, and opening the card reads them, taking away the count and the line it leaves empty", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) },
-    board: boardOf([workCard('A1', { othersAt: [at(5), at(6)] }), workCard('A2', { othersAt: [at(5)], ownerBlock: { until: null }, sortAt: at(6) })]) });
+    board: boardOf([workCard('A1', { othersAt: [at(5), at(6)] }), workCard('A2', { othersAt: [at(5)], ownerBlock: { until: null }, laneSince: at(6) })]) });
   await b.settle();
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const chips = (key) => card(key).querySelector('summary .line2')?.children.map((c) => c.textContent) ?? null;
@@ -5952,7 +5952,7 @@ test("a mark made on another device reaches the page with the board, taking away
 test("opening a building card takes away its unread count and keeps the phase bars, which then end its time line", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const b = boardOnDom({ seen: { 'w/A1': at(2) },
-    board: boardOf([workCard('A1', { lane: 'progress', sortAt: at(6), othersAt: [at(5)], builder: { progress: 'Checking · the limiter', phase: 'checking', at: null } })]) });
+    board: boardOf([workCard('A1', { lane: 'progress', laneSince: at(6), othersAt: [at(5)], builder: { progress: 'Checking · the limiter', phase: 'checking', at: null } })]) });
   await b.settle();
   const card = b.root.querySelector('details.item[data-key="w/A1"]');
   const row = () => card.querySelector('summary .card-time');
@@ -7049,16 +7049,16 @@ test('every lane lists its cards plainly, with no wave band, group header or Pla
 });
 
 // docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md
-test("each lane shows its cards in the order they arrive, with no sort icon in its header, and each card's time line is the time its lane sorts by", async () => {
+test("each lane shows its cards in the order they arrive, with no sort icon in its header, and each card's time line is when it came into its lane", async () => {
   const cards = [
-    workCard('R1', { lane: 'review', sortAt: '2026-10-29T08:00:00.000Z', created: '2026-10-01T08:00:00.000Z', updatedAt: '2026-10-30T08:00:00.000Z' }),
-    workCard('R2', { lane: 'review', sortAt: '2026-10-28T08:00:00.000Z', created: '2026-10-02T08:00:00.000Z' }),
-    workCard('P1', { lane: 'progress', sortAt: '2026-10-27T08:00:00.000Z' }),
+    workCard('R1', { lane: 'review', laneSince: '2026-10-29T08:00:00.000Z', created: '2026-10-01T08:00:00.000Z', updatedAt: '2026-10-30T08:00:00.000Z' }),
+    workCard('R2', { lane: 'review', laneSince: '2026-10-28T08:00:00.000Z', created: '2026-10-02T08:00:00.000Z' }),
+    workCard('P1', { lane: 'progress', laneSince: '2026-10-27T08:00:00.000Z' }),
     { ...askCard('n1', 'todo'), isNew: true, ref: 'New', sortAt: '2026-10-30T08:00:00.000Z', ask: { eventId: 'n1', state: 'waiting', askedAt: '2026-10-30T08:00:00.000Z', text: 'Task n1', files: [], canEdit: true } },
-    workCard('T3', { sortAt: '2026-10-21T08:00:00.000Z', created: '2026-10-21T08:00:00.000Z', updatedAt: '2026-10-28T08:00:00.000Z' }),
-    workCard('T2', { sortAt: '2026-10-20T08:00:00.000Z', created: '2026-10-20T08:00:00.000Z', updatedAt: '2026-10-29T08:00:00.000Z' }),
-    workCard('D1', { lane: 'done', sortAt: '2026-10-25T08:00:00.000Z', created: '2026-10-01T08:00:00.000Z' }),
-    workCard('D2', { lane: 'done', sortAt: '2026-10-24T08:00:00.000Z', created: '2026-10-09T08:00:00.000Z' }),
+    workCard('T3', { laneSince: '2026-10-21T08:00:00.000Z', created: '2026-10-21T08:00:00.000Z', updatedAt: '2026-10-28T08:00:00.000Z' }),
+    workCard('T2', { laneSince: '2026-10-20T08:00:00.000Z', created: '2026-10-20T08:00:00.000Z', updatedAt: '2026-10-29T08:00:00.000Z' }),
+    workCard('D1', { lane: 'done', laneSince: '2026-10-25T08:00:00.000Z', created: '2026-10-01T08:00:00.000Z' }),
+    workCard('D2', { lane: 'done', laneSince: '2026-10-24T08:00:00.000Z', created: '2026-10-09T08:00:00.000Z' }),
   ];
   const b = boardOnDom({ board: boardOf(cards), threads: {} });
   await b.settle();

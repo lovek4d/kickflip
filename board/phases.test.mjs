@@ -172,7 +172,7 @@ const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'ma
 for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const ui = context.BoardUI;
 const card = (it) => {
-  const full = { key: 'w/A1', id: 'A1', kind: 'work', ref: '#1', title: 'One', sortAt: '2020-01-01T10:00:00.000Z', deps: [], blockedBy: [], reviewers: [], review: {}, pr: null, builder: null, next: null, ...it };
+  const full = { key: 'w/A1', id: 'A1', kind: 'work', ref: '#1', title: 'One', laneSince: '2020-01-01T10:00:00.000Z', deps: [], blockedBy: [], reviewers: [], review: {}, pr: null, builder: null, next: null, ...it };
   return ui.workLines({ footer: footerOf(full), ...full });
 };
 const phaseWord = (html) => [...html.matchAll(/<span class="card-phase ph-(\w+)">([^<]+)<\/span>/g)].map((m) => [m[2], m[1]]);

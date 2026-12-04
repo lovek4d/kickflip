@@ -15,3 +15,5 @@ The owner asked about order alone, so an In Progress or In Review card's time li
 Considered:
 - `lane_at`, the recorded move into the stored lane: a relaunch would no longer move a card, but a trip to In Review and back, or a send-back, still would;
 - the time line showing `sortAt`, the card's age, so a lane reads in order of its times: it changes what the owner sees, which they didn't ask for.
+
+Amended by [a task row's time is when it entered its lane](2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md): every row draws `laneSince`.

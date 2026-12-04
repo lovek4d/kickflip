@@ -462,8 +462,8 @@
     stale: (x) => `<span class="card-stale">${esc(x.words)}</span>`,
     pause: (x) => `<span class="card-${x.paused ? 'paused' : 'pausing'}">${esc(x.words)}</span>`,
   })[e.kind](e);
-  // A card's last two rows. The footer: since when an In Progress or In Review card has been in its lane (domain.mjs
-  // laneSince), else the time its lane sorts by (sortAt), then its phase word (phaseWord),
+  // A card's last two rows. The footer: when the card came into its lane (domain.mjs laneSince), then its phase word
+  // (phaseWord),
   // then the server's footer words (footerWord), then an In Progress card's phase bars
   // (docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md). The row under it, drawn only when it has
   // something: Action needed and the unread messages in bold orange, new questions counting as one (app-cards.js takes
@@ -477,7 +477,7 @@
   const NOT_SENT = '<span class="card-not-sent" data-not-sent title="A message of yours didn’t send. Tap to see it.">not sent</span>';
   const newWords = (n, word) => n && `${n} new ${word}${n === 1 ? '' : 's'}`;
   function timeLine(it, unread, bars) {
-    const iso = it.laneSince || it.sortAt;
+    const iso = it.laneSince;
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it), ...(it.footer || []).map(footerWord), bars].filter(Boolean);
     const news = newWords(unread, 'message');
     const alert = [actionWords(it), news && `<span class="card-unread">${news}</span>`, it.notSent && NOT_SENT, it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);

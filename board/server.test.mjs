@@ -2534,7 +2534,11 @@ test("data/sync.json keeps the change numbers across a restart: the counter carr
     assert.deepEqual(held.items.map((i) => [i.key, Boolean(i.readAt)]), [['s/S1', true], ['s/S2', true]], 'the board reads both tasks');
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).n, held.version);
   } finally { await first.close(); }
-  wave(['One', 'Two, renamed while the server was down']);
+  // Renamed in the file as the board left it, which keeps each task's lane time.
+  const items = path.join(at, 'data', 'items.json');
+  const stored = JSON.parse(fs.readFileSync(items, 'utf8'));
+  stored.items[1].title = 'Two, renamed while the server was down';
+  fs.writeFileSync(items, JSON.stringify(stored));
   const second = await start();
   try {
     const patch = await second.get(`?since=${held.version}`);
