@@ -648,9 +648,9 @@ test("questions on In Progress cards come first, in the lane's order, then the o
   const lanes = Object.fromEntries(b.items.map((i) => [i.id, i.lane]));
   assert.deepEqual([lanes['P-old'], lanes['P-new']], ['progress', 'progress']);
   assert.notEqual(lanes['T-old'], 'progress');
-  assert.deepEqual(b.needs.map((l) => l.title.split(':')[1].trim()), ['P-new', 'P-old', 'T-old', 'T-new']);
+  assert.deepEqual(b.needs.map((l) => l.title.split(':')[1].trim()), ['P-old', 'P-new', 'T-old', 'T-new']);
   const pills = b.ownerTopics.filter((t) => t.open > 0);
-  assert.deepEqual(pills.map((t) => t.id), ['P-new', 'P-old', 'T-old', 'T-new'].map((id) => `item:w/${id}`));
+  assert.deepEqual(pills.map((t) => t.id), ['P-old', 'P-new', 'T-old', 'T-new'].map((id) => `item:w/${id}`));
   assert.deepEqual(pills.map((t) => Boolean(t.progress)), [true, true, false, false]);
 });
 
@@ -1105,7 +1105,7 @@ test("a verified branch held for the owner's Merge waits In Review on it with Me
 });
 
 test("a merge-ready card keeps its place in In Review through a Merge tap, a Waiting line, a lander and a thread message", () => {
-  const held = (id, arrived) => ({ id, title: id, branch: id, review_since: arrived, merge_ready: { branch: id, at: '2026-11-04T20:00:00Z' } });
+  const held = (id, arrived) => ({ id, title: id, branch: id, created: arrived, review_since: arrived, merge_ready: { branch: id, at: '2026-11-04T20:00:00Z' } });
   const build = (a = {}, threads = {}, agents = {}) => buildBoard({
     fromWaves: true, branch: 'trunk', threads, now: Date.parse('2026-11-05T00:00:00Z'),
     files: [{ slug: 'w', agents, itemFile: { items: [{ ...held('A', '2026-11-04T08:00:00.000Z'), ...a }, held('B', '2026-11-04T09:00:00.000Z')] } }],
@@ -1122,9 +1122,9 @@ test("a merge-ready card keeps its place in In Review through a Merge tap, a Wai
     { lander: { kind: 'lander', started: '2026-11-04T23:10:00Z' } },
   );
   assert.deepEqual(order(after), ['A', 'B']);
-  const sortAt = (b) => b.items.find((i) => i.id === 'A').sortAt;
-  assert.equal(sortAt(after), sortAt(before));
-  assert.equal(sortAt(after), '2026-11-04T08:00:00.000Z');
+  const times = (b) => { const a = b.items.find((i) => i.id === 'A'); return [a.sortAt, a.laneSince]; };
+  assert.deepEqual(times(after), times(before));
+  assert.deepEqual(times(after), ['2026-11-04T08:00:00.000Z', '2026-11-04T08:00:00.000Z']);
 });
 
 test("an unstarted Todo card that waits on nothing from the owner can Build, a blocked one too, which the idle pull skips", () => {
@@ -1440,7 +1440,7 @@ test('a card-hold applies at once unless held_at is newer, and only cards outsid
 });
 
 // docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md
-test("each lane has one fixed order, each card carrying the time it sorts by: Todo its bumped cards, then oldest made, a card from an ask by when the ask was sent; In Progress and In Review newest arrival first; Done most recently closed first", () => {
+test("each lane has one fixed order, each card carrying the time it sorts by: Todo its bumped cards, then oldest made, a card from an ask by when the ask was sent; In Progress and In Review oldest made too; Done most recently closed first", () => {
   const now = Date.parse('2026-11-10T12:00:00Z');
   const at = (d) => `2026-11-${String(d).padStart(2, '0')}T10:00:00Z`;
   const made = (d) => `2026-11-${String(d).padStart(2, '0')}T08:00:00Z`;
@@ -1463,7 +1463,7 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
     { id: 'Q1', title: 'one', from_ask: 'a1', created: at(10) }, { id: 'Q2', title: 'two', from_ask: 'a2', created: at(10) },
     { id: 'Q3', title: 'three', from_ask: 'a3', lane: 'done', closed_at: at(9), created: at(9) }, { id: 'Q4', title: 'four', from_ask: 'a4', lane: 'done', closed_at: at(10), created: at(8) },
   ];
-  // P1 entered In Progress when its build began; a later grill doesn't move it, nor does its latest activity.
+  // Neither a card's builds, its moves between lanes nor its latest activity move it: only when it was made.
   const agents = {
     P1: { main: { kind: 'build', started: at(1), progress_at: at(9) }, grill: { kind: 'grill', started: at(9) } },
     P2: { first: { kind: 'build', started: at(2), done: at(3) }, fix: { kind: 'build', started: at(8) } },
@@ -1485,22 +1485,40 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
   };
   const b = built();
   assert.deepEqual(lanesOf(b), {
-    review: ['S2', 'S1', 'P4', 'R2', 'R1'],
-    progress: ['P1', 'P3', 'P2'],
+    review: ['R1', 'S1', 'R2', 'S2', 'P4'],
+    progress: ['P2', 'P3', 'P1'],
     todo: ['ENG-1', 'T2', 'ENG-2', 'Q1', 'T1', 'Q2'],
     done: ['Q4', 'D4', 'Q3', 'D3', 'D2', 'D1'],
   });
   const sortAt = Object.fromEntries(b.items.map((i) => [i.key.replace(/^w\//, ''), i.sortAt]));
   assert.deepEqual(sortAt, {
-    R1: at(9).replace('Z', '.000Z'), R2: at(8).replace('Z', '.000Z'), S1: at(2).replace('Z', '.000Z'), S2: at(1).replace('Z', '.000Z'),
-    P1: at(1), P2: at(8), P3: at(5), P4: at(7),
+    R1: made(1), R2: made(2), S1: made(1), S2: made(2),
+    P1: made(9), P2: made(1), P3: made(2), P4: made(3),
     Q1: at(7), Q2: at(10), T1: made(8), T2: made(4), 'ENG-1': at(2), 'ENG-2': at(6),
     Q3: at(9), Q4: at(10), D1: at(2), D2: at(7), D3: at(8), D4: tapped,
   });
   const bumped = built([{ id: 'cb', ts: at(10), kind: 'card-bump', data: { key: 'w/ENG-2' }, reply: null }]);
   assert.deepEqual(lanesOf(bumped).todo, ['ENG-2', 'ENG-1', 'T2', 'Q1', 'T1', 'Q2']);
-  const bumpedProgress = built([{ id: 'cb2', ts: at(10), kind: 'card-bump', data: { key: 'w/P2' }, reply: null }]);
-  assert.deepEqual(lanesOf(bumpedProgress).progress, ['P2', 'P1', 'P3']);
+  const bumpedProgress = built([{ id: 'cb2', ts: at(10), kind: 'card-bump', data: { key: 'w/P1' }, reply: null }]);
+  assert.deepEqual(lanesOf(bumpedProgress).progress, ['P1', 'P2', 'P3']);
+});
+
+// docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md
+test('an older card relaunched, moved or written on later stays above a newer one in In Progress and In Review, each keeping the time its time line shows', () => {
+  const at = (h) => `2026-11-20T${String(h).padStart(2, '0')}:00:00Z`;
+  const card = (id, lane, made, more = {}) => ({ id, title: id, lane, lane_at: at(made + 1), created: at(made), ...more });
+  // Old came into each lane again, and was built again, after New did.
+  const items = [
+    card('NewBuild', 'progress', 3), card('OldBuild', 'progress', 1, { lane_at: at(9) }),
+    card('NewReview', 'review', 4, { branch: 'n', merge_ready: { branch: 'n', at: at(5) }, review_since: at(5) }),
+    card('OldReview', 'review', 2, { branch: 'o', merge_ready: { branch: 'o', at: at(10) }, review_since: at(10) }),
+  ];
+  const agents = { NewBuild: { main: { kind: 'build', started: at(4) } }, OldBuild: { main: { kind: 'build', started: at(9), progress_at: at(11) } } };
+  const b = buildBoard({ now: Date.parse(at(12)), fromWaves: false, branch: 'trunk', threads: { 'w/OldReview': [{ ts: at(11), who: 'claude', text: 'Rebased.' }] }, files: [{ slug: 'w', agents, itemFile: { items } }] });
+  const lane = (name) => b.items.filter((i) => i.lane === name).map((i) => [i.id, i.sortAt, i.laneSince]);
+  // In Progress since its latest build start, In Review since it came into review.
+  assert.deepEqual(lane('progress'), [['OldBuild', at(1), at(9)], ['NewBuild', at(3), at(4)]]);
+  assert.deepEqual(lane('review'), [['OldReview', at(2), at(10)], ['NewReview', at(4), at(5)]]);
 });
 
 test("an S<n> card's ref reads INT-<n>, and each card lists when Claude or GitHub wrote in its thread, leaving out builder status lines and the owner's answers", () => {
@@ -2438,7 +2456,7 @@ test("a landed release card waits in In Review while it publishes, asks for the 
   const url = 'https://github.com/o/r/actions/runs/5';
   assert.deepEqual(look(card({ state: 'published', url })), ['review', 'owner', 'Tap Done', 'close', false, { state: 'published', version: '0.19.1', url, failure: null }]);
   assert.deepEqual(look(card({ state: 'failed', url, failure: 'a test (a.test.mjs:9)' })), ['review', null, null, null, false, { state: 'failed', version: '0.19.1', url, failure: 'a test (a.test.mjs:9)' }]);
-  assert.equal(card({ state: 'publishing' }).reviewSince, '2026-11-17T19:00:00Z');
+  assert.equal(card({ state: 'publishing' }).laneSince, '2026-11-17T19:00:00Z');
   // The owner's Done closes it at once, whatever its state.
   for (const state of ['publishing', 'published', 'failed']) assert.deepEqual(look(card({ state }, { events: [close('2026-11-17T20:00:00Z')] })), ['done', null, null, null, true, null], state);
   // Before its code lands, the card is wherever its build is.

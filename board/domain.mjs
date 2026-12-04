@@ -381,7 +381,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md).
   const newest = thread.filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const refusal = lane === 'todo' && newest?.line === BUILD_REFUSED ? newest.text : null;
-  // docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
@@ -1786,9 +1785,14 @@ export function buildBoard(snapshot) {
   for (const it of items) {
     pickupSince.set(it.key, [...workingOn.filter((w) => w.key === it.key).map((w) => String(w.since)), pickupFrom.get(it.key)].filter(Boolean).sort()[0] || null);
     if (it.kind === 'work' && it.lane === 'progress' && !it.builder && !it.next && it.waitsOn !== 'checking') it.next = NO_NEXT;
-    // Todo sorts strictly by created, which the start-up backfill (migrations.mjs migrateCreated) sets: a Todo card without it has no sortAt.
+    // docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md
+    // sortAt, the time its lane sorts by. Done: when the card closed, else its latest activity. Every other lane: when it
+    // was made, which the start-up backfill (migrations.mjs migrateCreated) sets; a card without it has no sortAt there.
+    // laneSince, which an In Progress or In Review card's time line shows instead: when it came into the lane, an In
+    // Progress card with no such time reading its latest activity.
     it.pullAt = snapshot.pullOrder === 'newest' ? it.readyAt ?? null : null;
-    it.sortAt = SORT_AT[it.lane](it) || (it.lane === 'review' || it.lane === 'todo' ? null : it.updatedAt) || null;
+    it.sortAt = (it.lane === 'done' ? it.closedAt || it.updatedAt : it.created) || null;
+    it.laneSince = (it.lane === 'progress' ? it.progressSince || it.updatedAt : it.lane === 'review' ? it.reviewSince : null) || null;
   }
   for (const it of items) {
     if (it.kind !== 'work') continue;
@@ -1907,12 +1911,6 @@ function linkCards(items, byKey, stored, refs) {
     it.blocks = cards(blocks.get(it.key));
   }
 }
-
-// docs/adr/2026-11-03-0223-each-lane-has-one-fixed-order.md
-// The time each lane sorts by, oldest first but Done, which lists newest first: Todo when the card was made, In Progress and In Review when it
-// came into the lane, Done when it closed. A Todo card has no fallback; an In Progress or Done card with none falls
-// back to its latest activity.
-const SORT_AT = { todo: (i) => i.created, progress: (i) => i.progressSince, review: (i) => i.reviewSince, done: (i) => i.closedAt };
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

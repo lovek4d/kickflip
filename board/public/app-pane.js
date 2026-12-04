@@ -27,7 +27,7 @@ BoardView.part((B) => {
   // Every one is listed, and the whole pane scrolls. Done: the last LANDED_SHOWN cards that reached Done today on this device's clock, newest first: landed (green),
   // merged (purple) or closed without landing (grey), a Show more row opening that many more in place and
   // Show less folding back once open (landedShown, the pane's own, not saved), a Done card's sortAt being when it closed (domain.mjs
-  // SORT_AT) and its commit what it landed. A building or done row selects its card. Building
+  // buildBoard) and its commit what it landed. A building or done row selects its card. Building
   // and Done show the whole board, whatever the filter hides: they are its activity. Each block with nothing to
   // show keeps its heading and one grey line. Rows are keyed by card (ui.js setHTML), so one that stays is untouched;
   // one new since the last paint washes orange in Building and green in Done for WASH_MS.
@@ -112,7 +112,7 @@ BoardView.part((B) => {
       const empty = count === '0';
       return `<button type="button" class="glance-row glance-lane${empty ? ' empty' : ''}" id="glance-lane-${lane.id}" data-glance-lane="${lane.id}">${mark(highest(all.map(cardTone)))}<span class="glance-text"><span class="glance-name">${lane.name}</span><span class="glance-detail">${esc(breakdown(lane.id, all))}</span></span><span class="glance-end">${count}</span></button>`;
     }).join('');
-    const started = (it) => String(it.builder?.at || it.sortAt || '');
+    const started = (it) => String(it.builder?.at || it.laneSince || '');
     const building = items.filter((it) => it.lane === 'progress').map((it) => ({ it, state: buildState(it) }))
       .sort((a, b) => RANK.indexOf(a.state[0]) - RANK.indexOf(b.state[0]) || started(a.it).localeCompare(started(b.it)));
     const landedAll = items.filter(doneToday).sort((a, b) => String(b.sortAt).localeCompare(String(a.sortAt)));

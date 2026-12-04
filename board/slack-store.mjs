@@ -238,7 +238,7 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
       const key = `${source.slug}/${item.id}`;
       const legacy = reviewLinks(itemFile, item, key, topics);
       const prs = cardPRs(item, boardRepoOf(site, itemFile));
-      // When the card went into review, as the In review lane sorts it (domain.mjs reviewSince): its first link sent to any reviewer.
+      // When the card went into review, as the In review lane's time line reads it (domain.mjs reviewSince): its first link sent to any reviewer.
       const sentAt = [...prs.flatMap((p) => Object.values(record[prKeyOf(p)]?.links || {})), ...Object.values(legacy)].map((l) => reviewTime(l.ts)).filter(Boolean).sort()[0];
       const since = item.review_since || sentAt || item.merge_ready?.at || item.pushed?.at || item.created || '';
       for (const p of prs) {

@@ -2075,6 +2075,15 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.doesNotMatch(workLines(followup), /follow-up/);
 });
 
+test('an In Progress and an In Review card\'s time line shows since when it has been there, not the time its lane sorts by', () => {
+  const sortAt = ago(24 * 9);
+  const laneSince = ago(24 * 2);
+  for (const lane of ['progress', 'review']) {
+    const html = workLines({ ...workCard, lane, pr: null, prs: [], reviewers: [], next: null, sortAt, laneSince });
+    assert.match(html, new RegExp(`<div class="line6 sub card-time"><time datetime="${laneSince}">`), lane);
+  }
+});
+
 test("a card's last line is the time its lane sorts by, then the owner's block with no chip, then its unread messages, with no age badge", () => {
   const created = ago(24 * 5);
   const updatedAt = ago(30);
