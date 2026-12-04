@@ -68,7 +68,7 @@
 //   /_hub/wake       POST {route} from a board page's tap while the board is asleep: the session check resumes its
 //                     session now, as for an event that landed → {route, listen} (boards.mjs listenState)
 //   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, busy,
-//                     samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
+//                     memory, samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
 //                     503 {error} when ps gave no answer (stopOrphan)
 //   /_hub/status.json the manifest's sites and their process state, as JSON
@@ -235,7 +235,7 @@
 // Every 15 seconds it drops the pending prompts whose hook has gone (prompts.mjs expired).
 // It runs caffeinate -s while Keep awake is on; a hub that stops leaves it running and the next one takes it over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
-// It reads the Mac and keeps machine-state.json, with a load sample a minute for the last hour, which holds every board's new builds and landers while the Mac is busy
+// It reads the Mac and keeps machine-state.json, with a load and memory sample a minute for the last 24 hours, which holds every board's new builds and landers while the Mac is busy
 // (shared/machine-gate.mjs; docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
 // Each served card and main has its own try port, a loopback relay (try.mjs) on 127.0.0.1:<port> that tailscale serve
 // maps on the tailnet while it's on, that passes the same owner gate; its build script gets HOST=127.0.0.1 to listen on.

@@ -15,7 +15,7 @@ import path from 'node:path';
 import { ps as runPs, sessionRecords } from './live.mjs';
 import { listBoards } from './boards.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
-import { readMachine, readMachineSamples, readMachineState } from '../shared/machine-gate.mjs';
+import { readMachine, readMachineSamples, readMachineHold } from '../shared/machine-gate.mjs';
 import { audit as writeAudit, hubAudit } from '../shared/audit.mjs';
 
 export const ORPHAN_AGE = 86400;
@@ -133,12 +133,16 @@ async function groupsNow({ ps = () => runPs(PS_COLUMNS), builders, sessions, kee
 
 const startedAtRows = (groups, now) => groups && groups.map((g) => ({ ...g, rows: g.rows.map(({ age, ...row }) => ({ ...row, startedAt: new Date(now - age * 1000).toISOString() })) }));
 
-// What /_hub/machine.json serves: {load, cores, busy (the state the hub's tick kept), samples: [{at, load}],
-// groups (loadGroups', or null when ps gave no answer), each row with startedAt (an ISO time, in place of its age, which the page words and counts on)}.
-export async function machineLoad({ reading = readMachine, samples = readMachineSamples, state = readMachineState, now: clock = Date.now, ...deps }) {
+// What /_hub/machine.json serves: {load, cores, busy (which rows hold the host busy as the hub's tick kept it: load |
+// memory | both, or null), memory: {used, total (bytes), pressure, stall, reason (the hub's busy reason while memory
+// holds it, else null)} or null when used memory was not read, samples: [{at, load, used}], groups (loadGroups', or
+// null when ps gave no answer), each row with startedAt (an ISO time, in place of its age, which the page words and counts on)}.
+export async function machineLoad({ reading = readMachine, samples = readMachineSamples, hold = readMachineHold, now: clock = Date.now, ...deps }) {
   const now = reading();
+  const { busy, reason } = hold();
   return {
-    load: now.load, cores: now.cores, busy: state().state === 'busy',
+    load: now.load, cores: now.cores, busy,
+    memory: now.used == null ? null : { used: now.used, total: now.total, pressure: now.pressure, stall: now.stall, reason: busy === 'memory' || busy === 'both' ? reason : null },
     samples: samples(),
     groups: startedAtRows(await groupsNow(deps), clock()),
   };

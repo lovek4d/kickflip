@@ -195,42 +195,58 @@
     const short = LOAD_WINDOWS.findIndex((h) => span < h * HOUR - 60_000);
     return short < 0 ? LOAD_WINDOWS : LOAD_WINDOWS.slice(0, short + 1);
   }
-  function loadLine(samples, { cores, hours, now }) {
+  // values: [{at, value}] in the window; mark: the dashed line (the cores, the total memory), which the line's top
+  // stays over.
+  function loadLine(values, { mark, hours, now }) {
     const h = 36;
     const slice = (hours * HOUR) / LINE_POINTS;
     const slices = new Map();
-    for (const s of samples) {
+    for (const s of values) {
       // A sample stamped after now, as a page clock behind the hub's reads it, is now's.
       const i = LINE_POINTS - 1 - Math.max(0, Math.floor((now - Date.parse(s.at)) / slice));
-      slices.set(i, [...(slices.get(i) || []), s.load]);
+      slices.set(i, [...(slices.get(i) || []), s.value]);
     }
-    const points = [...slices].sort((a, b) => a[0] - b[0]).map(([i, loads]) => [i, loads.reduce((n, l) => n + l, 0) / loads.length]);
-    const top = Math.max(cores, ...points.map(([, load]) => load)) * 1.1;
+    const points = [...slices].sort((a, b) => a[0] - b[0]).map(([i, each]) => [i, each.reduce((n, v) => n + v, 0) / each.length]);
+    const top = Math.max(mark, ...points.map(([, value]) => value)) * 1.1;
     const y = (n) => tenth(h - (n / top) * h);
     const x = (i) => tenth((i * 120) / (LINE_POINTS - 1));
     return `<svg class="ls-spark" viewBox="0 0 120 ${h}" preserveAspectRatio="none" aria-hidden="true">`
-      + `<line x1="0" x2="120" y1="${y(cores)}" y2="${y(cores)}" stroke="var(--line)" stroke-dasharray="3 3"/>`
-      + `<polyline fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="${points.map(([i, load]) => `${x(i)},${y(load)}`).join(' ')}"/></svg>`;
+      + `<line x1="0" x2="120" y1="${y(mark)}" y2="${y(mark)}" stroke="var(--line)" stroke-dasharray="3 3"/>`
+      + `<polyline fill="none" stroke-width="2" vector-effect="non-scaling-stroke" points="${points.map(([i, value]) => `${x(i)},${y(value)}`).join(' ')}"/></svg>`;
   }
-  // The load over the window: its average, its line, and the axis whose left label is the window, a tap to the next.
-  function loadWindow(data, { hours, now }) {
-    const reach = loadWindows(data.samples, now);
-    const shown = Math.min(hours, reach.at(-1));
-    const next = reach[(reach.indexOf(shown) + 1) % reach.length];
-    const samples = data.samples.filter((s) => now - Date.parse(s.at) < shown * HOUR);
-    if (!samples.length) return '<div><span>No samples yet</span></div>';
-    const average = samples.reduce((n, s) => n + s.load, 0) / samples.length;
-    return `<div><b class="ls-avg">${tenth(average)}</b><span> average</span></div><div class="ls-sparkbox">${loadLine(samples, { cores: data.cores, hours: shown, now })}`
-      + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="Load over the last ${shown}hr; tap for the next window">${shown}hr ago</button><i>now</i></span></div>`;
+  // A row's values over the window: their average, their line, and the axis whose left label is the window, a tap to the next.
+  function loadWindow(values, { what, mark, shown, next, now }) {
+    if (!values.length) return '<div><span>No samples yet</span></div>';
+    const average = values.reduce((n, v) => n + v.value, 0) / values.length;
+    return `<div><b class="ls-avg">${tenth(average)}</b><span> average</span></div><div class="ls-sparkbox">${loadLine(values, { mark, hours: shown, now })}`
+      + `<span class="ls-axis"><button type="button" class="ls-window" data-window="${next}" aria-label="${what} over the last ${shown}hr; tap for the next window">${shown}hr ago</button><i>now</i></span></div>`;
   }
   // The age of a process, worded from its start; the sheet's open page counts it on (recountAges).
   const ageSpan = (startedAt, now) => `<span class="ls-age" data-started="${esc(startedAt)}">${ageWords(Math.max(0, Math.floor((now - Date.parse(startedAt)) / 1000)))}</span>`;
   const recountAges = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-started]')) el.textContent = ageWords(Math.max(0, Math.floor((now - Date.parse(el.dataset.started)) / 1000)));
   };
-  // The sheet's top, which the open sheet redraws alone on its tick and on a window tap (sidebar.js).
-  const loadTop = (data, { hours = 1, now = Date.now() } = {}) => `<div class="ls-load${data.busy ? ' ls-busy' : ''}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
-    + `${loadWindow(data, { hours, now })}</div>`;
+  const GB = 1024 ** 3;
+  // The words under the memory graph: why memory holds the host busy, else its pressure (macOS) or its stalls (Linux).
+  const memoryWhy = (m) => m.reason || (m.pressure ? `memory pressure ${m.pressure}` : m.stall == null ? null : `memory stalls ${m.stall}%`);
+  // The sheet's top, which the open sheet redraws alone on its tick and on a window tap (sidebar.js): the CPU row, then
+  // memory used of total when the hub read it (docs/adr/2026-12-04-1200-host-load-shows-memory-used-of-total-under-cpu.md),
+  // both over the window CPU's samples reach, each orange only for its own cause (data.busy load | memory | both).
+  const loadTop = (data, { hours = 1, now = Date.now() } = {}) => {
+    const reach = loadWindows(data.samples, now);
+    const shown = Math.min(hours, reach.at(-1));
+    const over = { shown, next: reach[(reach.indexOf(shown) + 1) % reach.length], now };
+    const samples = data.samples.filter((s) => now - Date.parse(s.at) < shown * HOUR);
+    const held = (cause) => (data.busy === cause || data.busy === 'both' ? ' ls-busy' : '');
+    const cpu = `<div class="ls-load${held('load')}"><div><b>${tenth(data.load)}</b><span> now, ${data.cores} cores</span></div>`
+      + `${loadWindow(samples.map((s) => ({ at: s.at, value: s.load })), { ...over, what: 'Load', mark: data.cores })}</div>`;
+    const m = data.memory;
+    const why = m && memoryWhy(m);
+    const memory = !m ? '' : `<div class="ls-load${held('memory')} ls-mem"><div><b>${tenth(m.used / GB)}</b><span> GB of ${Math.round(m.total / GB)} GB</span></div>`
+      + loadWindow(samples.filter((s) => s.used != null).map((s) => ({ at: s.at, value: s.used / GB })), { ...over, what: 'Memory used', mark: m.total / GB })
+      + `${why ? `<p class="ls-why">${esc(why)}</p>` : ''}</div>`;
+    return `<div class="ls-top">${cpu}${memory}</div>`;
+  };
   function loadSheet(data, { open = new Set(), now = Date.now(), hours = 1 } = {}) {
     const head = `<div class="sheet-head"><h2 id="loadSheetTitle">Host load</h2><button type="button" data-load-close aria-label="Close sheet">✕</button></div>`;
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;

@@ -49,6 +49,22 @@ export function procSwapped(text) {
   return pages ? Number(pages[1]) * LINUX_PAGE : null;
 }
 
+// vm_stat's text → bytes in use as Activity Monitor's Memory Used counts them: app memory (anonymous pages less
+// purgeable ones), wired and compressed, so the file cache macOS keeps in free memory isn't used; null without those lines.
+export function vmStatUsed(text) {
+  const page = Number(text?.match(/page size of (\d+) bytes/)?.[1]);
+  const pages = (name) => Number(text?.match(new RegExp(`^${name}:\\s+(\\d+)`, 'm'))?.[1] ?? NaN);
+  const used = (pages('Anonymous pages') - pages('Pages purgeable') + pages('Pages wired down') + pages('Pages occupied by compressor')) * page;
+  return Number.isNaN(used) ? null : used;
+}
+
+// /proc/meminfo's text → bytes in use, MemTotal less MemAvailable; null without MemAvailable (a kernel before 3.14).
+export function procUsed(text) {
+  const kb = (field) => Number(text?.match(new RegExp(`^${field}:\\s+(\\d+) kB`, 'm'))?.[1] ?? NaN);
+  const used = (kb('MemTotal') - kb('MemAvailable')) * 1024;
+  return Number.isNaN(used) ? null : used;
+}
+
 // /proc/pressure/memory's text → its full avg60, null without one (a kernel without PSI).
 export function memoryStall(text) {
   const full = text?.match(/^full .*\bavg60=([\d.]+)/m);
@@ -59,12 +75,14 @@ const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch
 const run = (command, args) => { try { return execFileSync(command, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } };
 
 // → {load: the 1-minute load average, cores, pressure: normal | warn | critical | null, swapped: bytes swapped out since
-// boot or null, stall: Linux's memory stall share or null}. Linux reads /proc in-process; macOS runs sysctl and vm_stat.
+// boot or null, stall: Linux's memory stall share or null, used and total: memory bytes, used null when unread}. Linux
+// reads /proc in-process; macOS runs sysctl and vm_stat.
 export function readMachine({ platform = process.platform } = {}) {
-  const base = { load: os.loadavg()[0], cores: os.cpus().length };
-  if (platform === 'linux') return { ...base, pressure: null, swapped: procSwapped(readText('/proc/vmstat')), stall: memoryStall(readText('/proc/pressure/memory')) };
+  const base = { load: os.loadavg()[0], cores: os.cpus().length, total: os.totalmem() };
+  if (platform === 'linux') return { ...base, pressure: null, swapped: procSwapped(readText('/proc/vmstat')), stall: memoryStall(readText('/proc/pressure/memory')), used: procUsed(readText('/proc/meminfo')) };
   const level = run('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']);
-  return { ...base, pressure: pressureOf(level === null ? null : Number(level.trim())), swapped: vmStatSwapped(run('vm_stat', [])), stall: null };
+  const vmStat = run('vm_stat', []);
+  return { ...base, pressure: pressureOf(level === null ? null : Number(level.trim())), swapped: vmStatSwapped(vmStat), stall: null, used: vmStatUsed(vmStat) };
 }
 
 const UNITS = { B: 1, K: 1024, M: MB, G: 1024 ** 3, T: 1024 ** 4 };
@@ -165,8 +183,18 @@ export function readMachineState(home = os.homedir()) {
   return kept?.state === 'busy' ? { state: 'busy', reason: kept.reason, since: kept.since } : MACHINE_NORMAL;
 }
 
-// The 1-minute load the hub's tick sampled once a minute over the last 24 hours, oldest first: [{at, load}], [] without a file
-// (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md).
+// Which of the Host load sheet's rows hold the host busy, each turning orange for its own cause: busy load | memory |
+// both, null while normal, with the reason the tick kept. Load holds beside memory from HOLD_LOAD× its cores until it is
+// under RELEASE_LOAD×, as it would alone.
+export function readMachineHold(home = os.homedir()) {
+  const kept = readFile(home);
+  if (kept?.state !== 'busy') return { busy: null, reason: null };
+  const memory = MEMORY_CAUSES.includes(kept.cause);
+  return { busy: memory && kept.load_high ? 'both' : memory ? 'memory' : 'load', reason: kept.reason };
+}
+
+// The 1-minute load and the memory used (bytes, null when unread) the hub's tick sampled once a minute over the last 24
+// hours, oldest first: [{at, load, used}], [] without a file (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md).
 export const readMachineSamples = (home = os.homedir()) => readFile(home)?.samples ?? [];
 
 const memoryWords = (r) => `Memory pressure is ${r.pressure ?? 'unread'}, ${r.swapping == null ? 'swapping is unread' : `${r.swapping} MB a minute swapped out`}${r.stall == null ? '' : `, memory stalls ${r.stall}%`}`;
@@ -183,6 +211,8 @@ export async function checkMachine({ home = os.homedir(), reading = readMachine(
   const swaps = recentSwaps(previous, current);
   const state = cause ? 'busy' : 'normal';
   const memory = MEMORY_CAUSES.includes(cause);
+  // Whether load holds the host busy, beside memory or alone (readMachineHold).
+  const loadHigh = cause === 'load high' || (memory && current.load >= (previous?.load_high ? RELEASE_LOAD : HOLD_LOAD) * current.cores);
   const keptHolder = memory && previous?.holder && now.getTime() - Date.parse(previous.holder.at) < READING_EVERY ? previous.holder : null;
   const held = memory ? keptHolder ?? { ...(await holder()), at: now.toISOString() } : null;
   const label = held?.name ? ` (largest process: ${held.name}, ${sizeWords(held.bytes)})` : '';
@@ -205,8 +235,8 @@ export async function checkMachine({ home = os.homedir(), reading = readMachine(
   const since = state === 'busy' ? (was === 'busy' && previous.since) || now.toISOString() : null;
   const minute = (at) => Math.floor(Date.parse(at) / 60_000);
   const kept = (previous?.samples ?? []).filter((s) => now.getTime() - Date.parse(s.at) < SAMPLES_FOR);
-  const samples = kept.at(-1) && minute(kept.at(-1).at) === minute(now.toISOString()) ? kept : [...kept, { at: now.toISOString(), load: current.load }];
-  const next = { state, cause, reason, since, at: now.toISOString(), reading: current, swaps, holder: held, logged_at: changed || due ? now.toISOString() : previous.logged_at, samples };
+  const samples = kept.at(-1) && minute(kept.at(-1).at) === minute(now.toISOString()) ? kept : [...kept, { at: now.toISOString(), load: current.load, used: current.used ?? null }];
+  const next = { state, cause, load_high: loadHigh, reason, since, at: now.toISOString(), reading: current, swaps, holder: held, logged_at: changed || due ? now.toISOString() : previous.logged_at, samples };
   const file = machineFile(home);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;

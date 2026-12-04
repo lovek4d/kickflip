@@ -296,9 +296,10 @@
       let toasts = null;
       const toast = (text) => { (toasts ||= BoardToasts.create(el)).toast(text); };
       const drawTop = () => {
-        const hadFocus = el.querySelector('.ls-window') === document.activeElement;
-        el.querySelector('.ls-load').outerHTML = BoardUI.loadTop(data, { hours });
-        if (hadFocus) el.querySelector('.ls-window')?.focus();
+        // Focus stays on the window label it was on, CPU's or memory's.
+        const focused = [...el.querySelectorAll('.ls-window')].indexOf(document.activeElement);
+        el.querySelector('.ls-top').outerHTML = BoardUI.loadTop(data, { hours });
+        if (focused >= 0) el.querySelectorAll('.ls-window')[focused]?.focus();
       };
       // A tick's read skips while another read is out; a full read never does.
       async function read({ top = false } = {}) {
@@ -308,7 +309,7 @@
           const response = await fetch('/_hub/machine.json', { headers: { accept: 'application/json' } });
           if (!response.ok) throw new Error(`The hub answered ${response.status}.`);
           data = await response.json();
-          if (top && el.querySelector('.ls-load')) drawTop();
+          if (top && el.querySelector('.ls-top')) drawTop();
           else el.innerHTML = loadSheet(data, { hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
         } catch (e) {
           const note = el.querySelector('.ls-note');

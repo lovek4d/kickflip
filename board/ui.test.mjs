@@ -3770,7 +3770,9 @@ test("the Hub row's status opens host load at any load: the load now and over it
   assert.match(sheet, /class="ls-cpu hot">212%/);
 
   assert.doesNotMatch(sheet, /ls-busy/, 'green while the hub does not read busy');
-  assert.match(ui.loadSheet({ ...data, busy: true }, { now: NOW }), /<div class="ls-load ls-busy">/, 'orange while it reads busy');
+  assert.match(ui.loadSheet({ ...data, busy: 'load' }, { now: NOW }), /<div class="ls-load ls-busy">/, 'orange while load holds the host busy');
+  assert.match(ui.loadSheet({ ...data, busy: 'both' }, { now: NOW }), /<div class="ls-load ls-busy">/);
+  assert.doesNotMatch(ui.loadSheet({ ...data, busy: 'memory' }, { now: NOW }), /ls-busy/, 'green while only memory holds it');
   assert.doesNotMatch(sheet, /<polyline [^>]*stroke="/, 'the line takes its colour from the sheet');
 
   assert.match(text(ui.loadSheet({ ...data, groups: [] })), /Nothing is loading the host\.$/);
@@ -3816,6 +3818,37 @@ test('the load window is its axis label: a tap goes 1hr, 3hr, 6hr, 12hr, 24hr ag
   assert.deepEqual([xs(sheet(day, 24))[0], xs(sheet(day, 24)).at(-1)], [0, 120]);
   assert.equal(xs(sheet(five, 6))[0], 20.3, 'five hours in the 6hr window start a sixth of the way in');
   assert.doesNotMatch(sheet(day, 1), /min ago|day|hour/, 'only the hr words');
+});
+
+// docs/adr/2026-12-04-1200-host-load-shows-memory-used-of-total-under-cpu.md
+test('Host load shows memory used of total under CPU, its graph over the same window, orange only while memory holds the host busy', () => {
+  const GB = 1024 ** 3;
+  // A day of samples a minute: load at 2, memory at 10 GB, the last hour at 12 GB.
+  const day = Array.from({ length: 1440 }, (_, i) => ({ at: new Date(NOW - (1439 - i) * 60000).toISOString(), load: 2, used: (i >= 1380 ? 12 : 10) * GB }));
+  const memory = { used: 12.34 * GB, total: 16 * GB, pressure: 'normal', stall: null, reason: null };
+  const data = { load: 2, cores: 10, busy: null, memory, samples: day, groups: [] };
+  const sheet = (more = {}, hours = 1) => ui.loadSheet({ ...data, ...more }, { now: NOW, hours });
+  const rows = (html) => [...html.matchAll(/<div class="ls-load( ls-busy)?( ls-mem)?">/g)].map((m) => [Boolean(m[1]), Boolean(m[2])]);
+
+  assert.match(text(sheet()), /^Host load ✕ 2 now, 10 cores 2 average 1hr ago now 12\.3 GB of 16 GB 12 average 1hr ago now memory pressure normal Nothing is loading the host\.$/);
+  assert.match(text(sheet({}, 3)), / 3hr ago now 12\.3 GB of 16 GB 10\.7 average 3hr ago now /, 'the average follows the window CPU shows');
+  assert.deepEqual([...sheet({}, 6).matchAll(/class="ls-window" data-window="(\d+)" aria-label="([^"]*)"/g)].map((m) => m.slice(1)), [
+    ['12', 'Load over the last 6hr; tap for the next window'], ['12', 'Memory used over the last 6hr; tap for the next window'],
+  ], 'either label taps both rows to the next window');
+  assert.equal(sheet().match(/<line [^>]*y1="([\d.]+)"/g).length, 2, 'each graph has its dashed line, memory at its total');
+
+  assert.deepEqual(rows(sheet()), [[false, false], [false, true]], 'both green while the host is not busy');
+  assert.deepEqual(rows(sheet({ busy: 'load' })), [[true, false], [false, true]], 'load alone turns CPU orange');
+  const swapping = 'swapping 400 MB/min, memory pressure warn (largest process: node, 3 GB)';
+  assert.deepEqual(rows(sheet({ busy: 'memory', memory: { ...memory, pressure: 'warn', reason: swapping } })), [[false, false], [true, true]], 'memory alone turns the memory row orange');
+  assert.deepEqual(rows(sheet({ busy: 'both' })), [[true, false], [true, true]]);
+  assert.match(text(sheet({ busy: 'memory', memory: { ...memory, pressure: 'warn', reason: swapping } })), /12\.3 GB of 16 GB 12 average 1hr ago now swapping 400 MB\/min, memory pressure warn \(largest process: node, 3 GB\) /, 'the holder named only in the busy words');
+
+  // Linux: no pressure level, its memory stalls when the kernel has them.
+  assert.match(text(sheet({ memory: { ...memory, pressure: null, stall: 2.5 } })), /1hr ago now memory stalls 2\.5% Nothing/);
+  assert.match(text(sheet({ memory: { ...memory, pressure: null } })), /12 average 1hr ago now Nothing/, 'neither reading: no words under the graph');
+  assert.match(text(sheet({ samples: day.map(({ at, load }) => ({ at, load, used: null })) })), /12\.3 GB of 16 GB No samples yet/, 'memory history starts empty');
+  assert.deepEqual(rows(sheet({ memory: null })), [[false, false]], 'no memory row when used memory was not read');
 });
 
 test('a card whose planner is queued for the usage reset ends its alert row with a grey bold paused', () => {

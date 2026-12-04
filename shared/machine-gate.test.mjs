@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { busyCause, pressureOf, checkMachine, readMachineState, readMachineSamples, readMachine, machineFile, vmStatSwapped, procSwapped, memoryStall, topHolder, procHolder, sizeWords } from './machine-gate.mjs';
+import { busyCause, pressureOf, checkMachine, readMachineState, readMachineHold, readMachineSamples, readMachine, machineFile, vmStatSwapped, vmStatUsed, procUsed, procSwapped, memoryStall, topHolder, procHolder, sizeWords } from './machine-gate.mjs';
 import { hubAudit, readAudit } from './audit.mjs';
 import { tempDir } from './temp-dir.mjs';
 
@@ -27,6 +27,29 @@ test('sysctl pressure levels read normal, warn and critical, and anything else r
   // This Mac reads its swapouts from vm_stat; Linux reads /proc/vmstat and its memory stalls from /proc/pressure/memory.
   assert.equal(typeof now.swapped, 'number');
   assert.equal(now.stall, process.platform === 'linux' ? now.stall : null);
+  assert.equal(now.total, os.totalmem(), 'memory used of the total, both read');
+  assert.ok(now.used > 0 && now.used < now.total);
+});
+
+const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                6207.
+Pages active:                            240829.
+Pages wired down:                        151866.
+Pages purgeable:                           2677.
+File-backed pages:                       163798.
+Anonymous pages:                         317225.
+Pages occupied by compressor:            367927.
+Swapouts:                                107428.
+`;
+
+test('memory used reads as Activity Monitor counts it on macOS, app memory, wired and compressed, and as MemTotal less MemAvailable on Linux', () => {
+  assert.equal(vmStatUsed(VM_STAT), (317225 - 2677 + 151866 + 367927) * 16384, 'file-backed cache and free pages are not used');
+  assert.equal(vmStatUsed(VM_STAT.replace(/^Anonymous pages.*$/m, '')), null);
+  assert.equal(vmStatUsed(null), null);
+  const meminfo = 'MemTotal:       32768000 kB\nMemFree:         1000000 kB\nMemAvailable:   12288000 kB\nBuffers:          200000 kB\n';
+  assert.equal(procUsed(meminfo), (32768000 - 12288000) * 1024);
+  assert.equal(procUsed('MemTotal:       32768000 kB\n'), null, 'a kernel without MemAvailable');
+  assert.equal(procUsed(null), null);
 });
 
 test('the Mac turns busy at critical pressure or a 1-minute load of 4× its cores, and eases only at warn or lower and under 3×', () => {
@@ -236,4 +259,28 @@ test('the hub tick keeps one load sample a minute for the last 24 hours', async 
   assert.equal(samples()[0].load, 16);
   assert.equal(samples().at(-1).load, DAY + 15);
   assert.deepEqual(readMachineSamples(fixture(t)), [], 'no file has no samples');
+});
+
+test('each sample keeps the memory used beside the load, null when it was not read', async (t) => {
+  const home = fixture(t);
+  const at = (minutes) => new Date(Date.parse('2026-12-04T01:00:00Z') + minutes * 60_000);
+  await checkMachine({ home, reading: reading(2, 'normal', 10, { used: 12 * GB, total: 16 * GB }), now: at(0) });
+  await checkMachine({ home, reading: reading(3, 'normal'), now: at(1) });
+  assert.deepEqual(readMachineSamples(home), [{ at: at(0).toISOString(), load: 2, used: 12 * GB }, { at: at(1).toISOString(), load: 3, used: null }]);
+});
+
+test('the hold says which rows hold the host busy: load, memory or both, each releasing by its own line', async (t) => {
+  const home = fixture(t);
+  const at = (minutes) => new Date(Date.parse('2026-12-04T01:00:00Z') + minutes * 60_000);
+  const holder = async () => ({ name: 'node', bytes: 3 * GB });
+  const step = async (m, load, pressure) => { await checkMachine({ home, reading: reading(load, pressure), now: at(m), holder }); return readMachineHold(home); };
+  const memory = 'memory pressure critical (largest process: node, 3 GB)';
+  assert.deepEqual(readMachineHold(home), { busy: null, reason: null }, 'no file is not busy');
+  assert.deepEqual(await step(0, 5, 'warn'), { busy: null, reason: null });
+  assert.deepEqual(await step(1, 41, 'warn'), { busy: 'load', reason: 'load high' });
+  assert.deepEqual(await step(2, 35, 'critical'), { busy: 'both', reason: memory }, 'load over its release line still holds beside memory');
+  assert.deepEqual(await step(3, 25, 'critical'), { busy: 'memory', reason: memory }, 'load under 3× its cores no longer holds');
+  assert.deepEqual(await step(4, 35, 'critical'), { busy: 'memory', reason: memory }, 'and holds again only at 4×');
+  assert.deepEqual(await step(5, 40, 'critical'), { busy: 'both', reason: memory });
+  assert.deepEqual(await step(6, 2, 'warn'), { busy: null, reason: null });
 });

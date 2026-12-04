@@ -109,13 +109,21 @@ test('Stop ends an orphan and its children, and refuses any process that no long
 
 test('the sheet’s data carries the load now and the kept samples, which the page averages over its window, the cores, and the groups, or null groups when ps gave no answer', async () => {
   const samples = [{ at: '2026-11-12T01:00:00Z', load: 40 }, { at: '2026-11-12T01:01:00Z', load: 50 }];
-  const base = { ...context, home: '/Users/me', ps: () => PS, samples: () => samples, reading: () => ({ load: 58.04, cores: 10 }), state: () => ({ state: 'normal' }) };
+  const GB = 1024 ** 3;
+  const reading = { load: 58.04, cores: 10, pressure: 'warn', stall: null, used: 12 * GB, total: 16 * GB };
+  const base = { ...context, home: '/Users/me', ps: () => PS, samples: () => samples, reading: () => reading, hold: () => ({ busy: null, reason: null }) };
   const data = await machineLoad(base);
   assert.equal(data.load, 58.04);
   assert.equal(data.cores, 10);
   assert.equal('average' in data, false, 'the page averages the window it shows');
-  assert.equal(data.busy, false);
-  assert.equal((await machineLoad({ ...base, state: () => ({ state: 'busy' }) })).busy, true);
+  assert.equal(data.busy, null);
+  assert.deepEqual(data.memory, { used: 12 * GB, total: 16 * GB, pressure: 'warn', stall: null, reason: null });
+  const held = (busy) => machineLoad({ ...base, hold: () => ({ busy, reason: busy === 'load' ? 'load high' : 'swapping 400 MB/min, memory pressure warn (largest process: node, 3 GB)' }) });
+  assert.equal((await held('load')).busy, 'load');
+  assert.equal((await held('load')).memory.reason, null, 'the memory row says why only while memory holds the host');
+  assert.equal((await held('both')).busy, 'both');
+  assert.equal((await held('memory')).memory.reason, 'swapping 400 MB/min, memory pressure warn (largest process: node, 3 GB)');
+  assert.equal((await machineLoad({ ...base, reading: () => ({ ...reading, used: null }) })).memory, null, 'no memory row when used memory was not read');
   assert.deepEqual(Object.keys(data.groups[0].rows[0]).sort(), ['cmd', 'command', 'cpu', 'owner', 'pid', 'ppid', 'startedAt'], 'a start time, not an age that freezes');
   const aged = (await machineLoad({ ...base, now: () => Date.parse('2026-11-12T02:00:00Z') })).groups[0].rows[0];
   const row = parsePs(PS).find((p) => p.pid === aged.pid);
