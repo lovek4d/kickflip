@@ -201,15 +201,16 @@
     const before = counted.filter((i) => i < edge);
     const back = STEP * more;
     const top = edge < 0 ? (counted.length > want ? counted[counted.length - want] : 0) : back && before.length >= back ? before[before.length - back] : back ? 0 : edge;
-    const hidden = lines.filter((m, i) => i < top && isMessage(m)).length;
+    const hidden = lines.filter((m, i) => i < top && isMessage(m) && !waitingRun(m)).length;
     return { start: hidden ? top : 0, hidden };
   }
-  // A Run card nobody has run or declined waits on the owner, so it draws above the window, in the order offered,
-  // wherever its place in the history is; run or declined, it stays in the history.
-  const pinnedSplit = (lines) => ({ pinned: lines.filter((m) => m.script?.state === 'waiting'), rest: lines.filter((m) => m.script?.state !== 'waiting') });
+  // docs/adr/2026-12-04-2300-a-waiting-run-card-pins-only-when-show-more-would-hide-it.md
+  // A Run card nobody has run or declined waits on the owner, so one whose place is before the window's start draws
+  // above Show more, uncounted in it; every other draws in its place.
+  const waitingRun = (m) => m.script?.state === 'waiting';
   // The ts of the oldest line the window draws, null when it hides none: the open card's `from`.
   function threadFrom(msgs, view) {
-    const { rest: lines } = pinnedSplit(foldStatus(withReplies(msgs)));
+    const lines = foldStatus(withReplies(msgs));
     const { start } = threadWindow(lines, view);
     return start ? String(lines[start].ts) : null;
   }
@@ -220,8 +221,9 @@
   // draws the open card's window, so lines after `upto` add below without hiding older ones; null draws every line.
   function threadMessages(msgs, links = {}, view = null) {
     if (!msgs.length) return '<div class="muted small">No messages here yet.</div>';
-    const { pinned, rest: lines } = pinnedSplit(foldStatus(withReplies(msgs)));
+    const lines = foldStatus(withReplies(msgs));
     const { start, hidden } = view ? threadWindow(lines, view) : { start: 0, hidden: 0 };
+    const pinned = lines.slice(0, start).filter(waitingRun);
     const shown = lines.slice(start);
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
     return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map((m) => line(m, links)).join('');

@@ -42,19 +42,55 @@ test('a script offer reads running with its live log, finished with its output f
   for (const state of ['running', 'finished', 'failed', 'declined', 'replaced']) assert.doesNotMatch(offer({ state, exit: 1, output: '' }), /data-script-run|data-script-decline/, state);
 });
 
-test('a pending script offer older than the window draws above Show more, and once declined draws in its place', () => {
-  const at = (i) => new Date(Date.UTC(2026, 10, 14, 12, i)).toISOString();
-  const thread = (state) => [
-    { ts: at(0), who: 'claude', text: 'Offer text', script: { id: 's1', body, sha: 'abc', host: 'mac', user: 'love', state } },
-    ...Array.from({ length: 8 }, (_, i) => ({ ts: at(i + 1), who: 'claude', text: `later ${i}` })),
-  ];
-  const view = { seenAt: null, more: 0, upto: null, from: null };
-  const pending = ui.threadMessages(thread('waiting'), {}, view);
+const at = (i) => new Date(Date.UTC(2026, 10, 14, 12, i)).toISOString();
+const opened = { seenAt: null, more: 0, upto: null, from: null };
+// A thread of 9 messages whose message `place` holds the script offer; the window opens on the newest 3.
+const offerAt = (place, state) => Array.from({ length: 9 }, (_, i) => ({ ts: at(i), who: 'claude', text: `note ${i}`, ...(i === place ? { text: 'Offer text', script: { id: 's1', body, sha: 'abc', host: 'mac', user: 'love', state } } : {}) }));
+const hiddenCount = (html) => Number(html.match(/(\d+) previous message/)?.[1] || 0);
+
+test('a waiting script offer inside the window draws in its place, once, with nothing pinned above Show more', () => {
+  for (const place of [6, 7, 8]) {
+    const html = ui.threadMessages(offerAt(place, 'waiting'), {}, opened);
+    assert.equal(html.match(/data-script-run/g).length, 1);
+    assert.ok(html.indexOf('thread-more') < html.indexOf('data-script-run'), `place ${place}`);
+    if (place > 6) assert.ok(html.indexOf(`note ${place - 1}`) < html.indexOf('Offer text'));
+    if (place < 8) assert.ok(html.indexOf('Offer text') < html.indexOf(`note ${place + 1}`));
+    assert.equal(hiddenCount(html), 6);
+    assert.equal(ui.threadFrom(offerAt(place, 'waiting'), opened), at(6));
+  }
+});
+
+test('a waiting script offer that Show more would hide pins above it, uncounted, and once declined draws in its place', () => {
+  const pending = ui.threadMessages(offerAt(1, 'waiting'), {}, opened);
   assert.ok(pending.indexOf('data-script-run') < pending.indexOf('thread-more'));
   assert.equal(pending.match(/data-script-run/g).length, 1);
-  assert.doesNotMatch(pending, /Offer text.*Offer text/s);
-  const declined = ui.threadMessages(thread('declined'), {}, view);
-  assert.match(declined, /thread-more/);
-  assert.doesNotMatch(declined, /Offer text/);
-  assert.doesNotMatch(declined, /data-script-run/);
+  assert.equal(hiddenCount(pending), 5);
+  assert.equal(ui.threadFrom(offerAt(1, 'waiting'), opened), at(6));
+  const declined = ui.threadMessages(offerAt(1, 'declined'), {}, opened);
+  assert.equal(hiddenCount(declined), 6);
+  assert.doesNotMatch(declined, /Offer text|data-script-run/);
+});
+
+test('a pinned script offer stays above Show more until a tap reaches its place', () => {
+  const tapped = { ...opened, more: 1, from: at(6) };
+  const short = ui.threadMessages(offerAt(1, 'waiting'), {}, tapped);
+  assert.ok(short.indexOf('data-script-run') < short.indexOf('thread-more'));
+  assert.equal(hiddenCount(short), 2);
+  const reached = ui.threadMessages(offerAt(4, 'waiting'), {}, tapped);
+  assert.ok(reached.indexOf('note 3') < reached.indexOf('Offer text') && reached.indexOf('Offer text') < reached.indexOf('note 5'));
+});
+
+test('a waiting script offer that is all Show more would hide draws in its place, with no Show more', () => {
+  const thread = offerAt(0, 'waiting').slice(0, 4);
+  const html = ui.threadMessages(thread, {}, opened);
+  assert.doesNotMatch(html, /thread-more/);
+  assert.ok(html.indexOf('Offer text') < html.indexOf('note 1'));
+  assert.equal(ui.threadFrom(thread, opened), null);
+});
+
+test('a script offer run or declined inside the window draws in its place', () => {
+  for (const state of ['finished', 'declined']) {
+    const html = ui.threadMessages(offerAt(7, state), {}, opened);
+    assert.ok(html.indexOf('note 6') < html.indexOf('Offer text') && html.indexOf('Offer text') < html.indexOf('note 8'), state);
+  }
 });
