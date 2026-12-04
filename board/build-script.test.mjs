@@ -2,21 +2,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildScriptError, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readScript, scriptFileOf, scriptShownOf, scriptsOf, writeScript } from './build-script.mjs';
+import { buildScriptError, deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, readScript, scriptFileOf, scriptHomeOf, scriptShownOf, writeScript } from './build-script.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-// docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
-test("a board's scripts run from the worktree's .kickflip/ while its board.json says repo, and from its site's scripts/ while it says kickflip", () => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test("each script runs from the worktree's .kickflip/ until the board's site holds its own, which overrides it, and the repo's runs again once that is deleted", () => {
   const site = tempDir('scripts-site-');
-  assert.deepEqual(scriptsOf(site), { dir: site, scripts: 'repo' }, 'no board.json: the repo');
-  assert.deepEqual(scriptsOf(undefined), { dir: undefined, scripts: 'repo' }, 'no board: the repo');
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ scripts: 'repo' }));
-  const repo = scriptsOf(site);
-  assert.deepEqual([scriptFileOf(repo, 'build-web', '/w'), scriptShownOf(repo, 'release')], ['/w/.kickflip/build-web', '.kickflip/release']);
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ scripts: 'kickflip' }));
-  const kickflip = scriptsOf(site);
-  assert.equal(kickflip.scripts, 'kickflip');
-  assert.deepEqual([scriptFileOf(kickflip, 'build', '/w'), scriptShownOf(kickflip, 'release')], [path.join(site, 'scripts', 'build'), path.join(site, 'scripts', 'release')]);
+  assert.deepEqual([scriptHomeOf(site, 'build'), scriptHomeOf(undefined, 'build')], ['repo', 'repo'], 'no copy, or no board: the repo');
+  assert.deepEqual([scriptFileOf(site, 'build-web', '/w'), scriptShownOf(site, 'release')], ['/w/.kickflip/build-web', '.kickflip/release']);
+  writeScript(site, 'release', '#!/bin/sh\n');
+  assert.deepEqual([scriptHomeOf(site, 'release'), scriptHomeOf(site, 'build')], ['kickflip', 'repo'], 'each script has its own home');
+  assert.deepEqual([scriptFileOf(site, 'release', '/w'), scriptShownOf(site, 'release'), scriptFileOf(site, 'build', '/w')], [path.join(site, 'scripts', 'release'), path.join(site, 'scripts', 'release'), '/w/.kickflip/build']);
+  assert.equal(scriptShownOf(site, 'release', 'repo'), '.kickflip/release');
+  assert.throws(() => deleteScript(site, 'release', ['build']), /the repo's main has no \.kickflip\/release, so kickflip's release stays/);
+  assert.equal(scriptHomeOf(site, 'release'), 'kickflip');
+  deleteScript(site, 'release', ['release']);
+  assert.equal(scriptHomeOf(site, 'release'), 'repo');
+  assert.throws(() => deleteScript(site, 'release', ['release']), /no release script in kickflip/);
 });
 
 test('script set writes a kickflip-held script mode 0700, which the build script checks pass, and a save replaces it; show reads it back', () => {
@@ -73,7 +75,7 @@ test('kickflipScripts lists build, each build-<target> sorted, release and test 
     { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '#!/bin/sh\necho ship\n' }, { name: 'test', text: '#!/bin/sh\nnpm test\n' }]);
 });
 
-// The Scripts source switch hides Repo while main has none of the board's scripts.
+// Board Settings' Scripts names each script's home and offers Delete while main has its own.
 test('listRepoScripts lists each executable build, build-<target>, release and test in the tree at ref, and none when git cannot read it', async () => {
   const run = async () => ({ stdout: ['100755 blob a1\tbuild-web', '100644 blob b2\tbuild-docs', '100755 blob c3\trelease', '100755 blob d4\tbuild', '100755 blob e5\tsetup', '100755 blob f6\ttest', ''].join('\n') });
   assert.deepEqual(await listRepoScripts('/r', 'main', { run }), ['build', 'build-web', 'release', 'test']);

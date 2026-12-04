@@ -243,7 +243,7 @@ test("a run's concurrency reaches the node runner, in a land's affected run and 
   fs.writeFileSync(path.join(repo, 'one.test.mjs'), ONE_AT_A_TIME);
   git('add', '-A');
   git('commit', '--quiet', '-m', 'change');
-  const run = await repoRun({ home: { scripts: 'repo' }, base: 'main', nodeRun: affectedRun('main', () => {}) })(repo, { concurrency: 1 });
+  const run = await repoRun({ base: 'main', nodeRun: affectedRun('main', () => {}) })(repo, { concurrency: 1 });
   assert.equal(run.ok, true, run.failures?.join('\n'));
   assert.deepEqual((await failingOnBase(repo, 'change', ['one.test.mjs'], { concurrency: 1 })).failedFiles, []);
 });

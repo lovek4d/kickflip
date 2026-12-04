@@ -520,7 +520,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return s.confirmAnswer; };
   page.win.BoardDialogs.choose = async (...args) => { s.chosen.push(args); return s.chooseAnswer; };
   page.win.fetch = async (url, opts = {}) => {
-    let body = url.endsWith('/api/board') ? board : Object.entries(routes).find(([end]) => url.endsWith(end))?.[1] ?? {};
+    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], scripts: [] }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
     if (url.endsWith('/api/description')) {
       if (opts.method === 'POST') {
         s.descriptionPosts.push(JSON.parse(opts.body));
@@ -719,69 +719,66 @@ test("Board Settings' Build target lists the repo's build scripts with a default
   s.view.unmount();
 });
 
-// docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
-// A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, and api/settings {scripts}.
-function scriptsPage({ source = 'repo', repo = [], kickflip = {} } = {}) {
-  const s = settingsPage({ dom: true, settings: source === 'kickflip' ? { scripts: 'kickflip' } : {} });
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+// A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, a save or a Delete.
+function scriptsPage({ repo = [], kickflip = {} } = {}) {
+  const s = settingsPage({ dom: true });
   s.scripts = { ...kickflip };
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
-  const view = () => ({ source: s.saved.scripts || 'repo', repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).sort(), 'release', 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })) });
+  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).sort(), 'release', 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })) });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => {
-    if (url.endsWith('/api/build-targets')) { s.reads.targets++; return answer({ targets: Object.keys(s.scripts).filter((n) => n.startsWith('build-')).map((n) => n.slice(6)) }); }
+    if (url.endsWith('/api/build-targets')) { s.reads.targets++; return answer({ targets: [...new Set([...repo, ...Object.keys(s.scripts)])].filter((n) => n.startsWith('build-')).map((n) => n.slice(6)).sort() }); }
     if (url.endsWith('/api/permissions')) { s.reads.permissions++; return answer({ permissions: [] }); }
-    if (url.endsWith('/api/settings') && opts.method === 'POST' && JSON.parse(opts.body).scripts === 'repo') {
-      s.posts.push(JSON.parse(opts.body));
-      s.saved = { ...s.saved };
-      delete s.saved.scripts;
-      return answer({ settings: s.saved });
-    }
     if (!url.endsWith('/api/scripts')) return base(url, opts);
     if (opts.method !== 'POST') return answer(view());
     const body = JSON.parse(opts.body);
     s.scriptPosts.push(body);
     if (s.refuse) return answer({ error: s.refuse }, false);
-    s.scripts[body.name] = body.text;
+    if (body.delete) delete s.scripts[body.name]; else s.scripts[body.name] = body.text;
     return answer(view());
   };
   s.$ = (sel) => s.root.querySelector(sel);
   s.boxes = () => s.root.querySelectorAll('#scriptsList textarea').map((t) => [t.id, t.value]);
-  s.source = (value) => s.$(`[data-scripts-source="${value}"]`);
-  s.click = async (el) => { s.page.fire(el, 'click'); await tick(); await tick(); };
+  s.home = (name) => s.$(`[data-script-home="${name}"]`).innerHTML;
   s.save = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-save="${name}"]`) }); await tick(); await tick(); };
+  s.remove = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-delete="${name}"]`) }); await tick(); await tick(); };
   s.type = (name, text) => { const box = s.$(`#script-${name}`); box.value = text; s.page.fire(s.$('#scriptsList'), 'input', { target: box }); };
   return s;
 }
 
-test("Board Settings' Scripts switch shows Repo only while main has the board's scripts or it is the source, saves a tap at once and names the chosen home under Build target", async () => {
-  const none = await scriptsPage({ source: 'kickflip', repo: [] }).mount();
+test("Board Settings' Scripts names each script's home, kickflip's copy over the repo's, offers Delete only on a copy the repo has its own of, and a Delete runs the repo's again", async () => {
+  const s = await scriptsPage({ repo: ['build-web', 'release', 'test'], kickflip: { build: '#!/bin/sh\necho kickflip\n', release: '#!/bin/sh\necho mine\n' } }).mount();
   await tick();
-  assert.deepEqual([none.source('repo').hidden, none.source('kickflip').getAttribute('aria-pressed')], [true, 'true'], 'a repo with none of the scripts hides Repo');
-  assert.match(none.$('#buildTargetSub').innerHTML, /kickflip’s <code>build<\/code>/);
-  none.view.unmount();
-
-  const s = await scriptsPage({ source: 'repo', repo: ['build', 'release'] }).mount();
-  await tick();
-  assert.deepEqual([s.source('repo').hidden, s.source('repo').getAttribute('aria-pressed'), s.source('kickflip').getAttribute('aria-pressed')], [false, 'true', 'false']);
-  assert.equal(s.$('#scriptsBoxes').hidden, true, 'kickflip’s scripts are edited while they are the source');
-  assert.match(s.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/);
+  assert.deepEqual(s.boxes().map(([id]) => id), ['script-build', 'script-build-web', 'script-release', 'script-test'], "the repo's build targets are listed too");
+  assert.deepEqual(['build', 'build-web', 'release', 'test'].map(s.home), [
+    'Runs kickflip’s copy. The repo has none.',
+    'Runs the repo’s <code>.kickflip/build-web</code>. A save here overrides it.',
+    'Runs kickflip’s copy, over the repo’s <code>.kickflip/release</code>.',
+    'Runs the repo’s <code>.kickflip/test</code>. A save here overrides it.',
+  ]);
+  assert.deepEqual(['build', 'build-web', 'release', 'test'].map((n) => Boolean(s.$(`[data-script-delete="${n}"]`))), [false, false, true, false]);
+  assert.match(s.$('#buildTargetSub').innerHTML, /kickflip’s <code>build<\/code>/, 'Build target names the home that runs');
+  assert.equal(s.$('#scriptsSource'), null, 'no Repo | Kickflip switch');
   const reads = { ...s.reads };
-  await s.click(s.source('kickflip'));
-  assert.deepEqual(s.posts.at(-1), { scripts: 'kickflip' });
-  assert.deepEqual([s.source('kickflip').getAttribute('aria-pressed'), s.$('#scriptsBoxes').hidden], ['true', false]);
-  assert.deepEqual(s.boxes(), [['script-build', ''], ['script-release', ''], ['script-test', '']]);
-  assert.match(s.$('#scriptsSourceStatus').textContent, /^Saved\. The hub runs kickflip’s scripts/);
-  assert.match(s.$('#buildTargetSub').innerHTML, /kickflip’s <code>build<\/code>/);
-  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow the source');
-  await s.click(s.source('repo'));
-  assert.deepEqual([s.posts.at(-1), s.source('repo').getAttribute('aria-pressed'), s.$('#scriptsBoxes').hidden], [{ scripts: 'repo' }, 'true', true]);
+  await s.remove('release');
+  assert.deepEqual(s.scriptPosts.at(-1), { name: 'release', delete: true });
+  assert.deepEqual([s.home('release'), s.$('#script-release').value, s.$('#script-releaseStatus').textContent, Boolean(s.$('[data-script-delete="release"]'))],
+    ['Runs the repo’s <code>.kickflip/release</code>. A save here overrides it.', '', 'Deleted. The repo’s .kickflip/release runs again.', false]);
+  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow the scripts');
   s.view.unmount();
+
+  const none = await scriptsPage().mount();
+  await tick();
+  assert.equal(none.home('test'), 'None yet, in the repo or here.');
+  assert.match(none.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/);
+  none.view.unmount();
 });
 
 test("Board Settings' Scripts code box shows each kickflip script, Save sends an edit and marks it saved, a refusal keeps the edit, and Add build target opens a new box", async () => {
-  const s = await scriptsPage({ source: 'kickflip', kickflip: { 'build-web': '#!/bin/sh\necho web\n' } }).mount();
+  const s = await scriptsPage({ kickflip: { 'build-web': '#!/bin/sh\necho web\n' } }).mount();
   await tick();
   assert.deepEqual(s.boxes(), [['script-build', ''], ['script-build-web', '#!/bin/sh\necho web\n'], ['script-release', ''], ['script-test', '']]);
   const save = (name) => s.$(`[data-script-save="${name}"]`);

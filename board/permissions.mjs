@@ -5,15 +5,14 @@
 // switch was on; the board's data/permission-refusals.json {<id>: {command, how: 'denied' | 'asked', at}} keeps the
 // latest, and a change to that switch clears it. A switch that needs a release script
 // (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md) can't be turned on while the board
-// has none: the repo's HEAD has no .kickflip/release, or, on a board whose scripts are in kickflip, its site has no
-// scripts/release; that switch's rule names the board's release script
-// (docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md).
+// has none: its site has no scripts/release and the repo's HEAD has no .kickflip/release; that switch's rule names the
+// release script the board runs (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
 import { writeJSON } from './files.mjs';
 import { hasReleaseScript, releaseShownOf } from './release.mjs';
-import { scriptShownOf, scriptsOf } from './build-script.mjs';
+import { scriptShownOf } from './build-script.mjs';
 
 export const PERMISSIONS = [
   { id: 'pushMain', name: 'Push main after a land', allows: 'Pushes main to origin as each task lands, and lets the session push it.', rule: 'Bash(git push origin main)' },
@@ -72,13 +71,15 @@ export async function setPermission(folder, site, id, on) {
   return readPermissions(folder, site);
 }
 
-// Once the board in site moved its scripts' home away from `from` ('repo' | 'kickflip'), an on Run release script
-// switch stays on: its rule now names the new home's release script.
-export async function followScriptsHome(folder, site, from) {
+// Once the board in site's release script moved home away from `from` ('repo' | 'kickflip'), by a save or a Delete of
+// kickflip's copy, an on Run release script switch stays on: its rule now names the release script that runs. folder is
+// the board's repo, none for a board with no folder recorded, which has no switches.
+export async function followReleaseHome(folder, site, from) {
+  if (!folder) return;
   const file = settingsFile(folder);
   const settings = await readJSON(file, {}, file);
   const permission = PERMISSIONS.find((p) => p.needsReleaseScript);
-  const old = `Bash(${scriptShownOf({ dir: site, scripts: from }, 'release')} *)`;
+  const old = `Bash(${scriptShownOf(site, 'release', from)} *)`;
   const rule = ruleOf(permission, site);
   const allow = allowOf(settings);
   if (old === rule || !allow.includes(old)) return;
@@ -113,7 +114,7 @@ export async function recordRefusal(folder, site, input, now = new Date()) {
 // Why permission can't be turned on for the board in site, whose repo is folder, or null.
 const unavailable = (folder, site, permission) => {
   if (!permission.needsReleaseScript || hasReleaseScript(folder, 'HEAD', site)) return null;
-  return scriptsOf(site).scripts === 'kickflip' ? `No ${releaseShownOf(site)} in kickflip` : `No ${releaseShownOf(site)} in this repo`;
+  return `No ${releaseShownOf(site)} in this repo, and none in kickflip`;
 };
 
 // GET and POST /api/permissions's answer: each switch with its state, refusal, and unavailable, why it can't be turned on.

@@ -20,3 +20,5 @@ Considered:
 - A per-run copy of a kickflip script into the worktree: rejected, since the script already runs with the worktree as cwd.
 
 Amended by [onboarding asks per script and files a task for each](2026-11-23-1730-onboarding-asks-per-script-and-files-a-task-for-each.md): the home question is now one Create in repo / Create in kickflip / Don't create question per script.
+
+Amended by [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md): each script has its own home, kickflip's copy overriding the repo's once it exists, and board.json `scripts` is gone.

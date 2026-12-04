@@ -7,6 +7,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as store from '../store.mjs';
 import * as slackStore from '../slack-store.mjs';
+import { followReleaseHome } from '../permissions.mjs';
 import * as schedules from '../schedules.mjs';
 import { keyRef, waitsHistory, waitsHistoryLines } from '../domain.mjs';
 import { cardTiming, cardTimingLines, timingDays, timingDaysLines } from '../timing.mjs';
@@ -24,7 +25,7 @@ import { builtCards } from '../snapshot.mjs';
 import { briefLines, memoryFile } from '../brief.mjs';
 import { prototypeBase } from '../prototype-base.mjs';
 import { detachedIn } from '../detached.mjs';
-import { readScript, scriptFileOf, scriptsOf, writeScript } from '../build-script.mjs';
+import { readScript, scriptFileOf, scriptHomeOf, writeScript } from '../build-script.mjs';
 import { readInbox, waitsAgain } from '../../bin/event-lines.mjs';
 import { reviewOverlap } from '../review-overlap.mjs';
 
@@ -503,12 +504,10 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   settings set auto-build on|off   on: each push builds its task. Main builds after every merge either way
   settings set build-target <target>|default   the script the hub runs for each task and main: build-<target>, or
       build with default (unset). Board Settings' Build target picks it
-  settings set scripts repo|kickflip   where the board's build, build-<target>, release and test scripts live: repo
-      (the default) runs each worktree's .kickflip/<name>; kickflip runs the board's own
-      ~/.claude/kickflip/sites/<route>/scripts/<name>, one copy for every task and main, in the run's worktree
   script show <name>   prints the board's kickflip-held script <name>: build, build-<target>, release or test
-  script set <name> --file <script>|-   replaces the board's kickflip-held script <name> with the file, mode 0700. No
-      earlier save is kept. A saved build script rebuilds main
+  script set <name> --file <script>|-   replaces the board's kickflip-held script <name> with the file, mode 0700,
+      which from then on runs over the repo's .kickflip/<name>, one copy for every task and main, in the run's
+      worktree. No earlier save is kept. A saved build script rebuilds main
   settings set auto-review on|off   on: while the board is idle and nothing is pulled, the board server sends
       pr-review {pr, head, repo, title, author, url, touches, asked} for one incoming PR at a time that touches this
       board's tasks or asks the owner for review. Only on the owner's word
@@ -1182,13 +1181,16 @@ const COMMANDS = {
   }],
   'main set': [[], ['install', 'install-sha'], (site, _, f) => store.setMainInstall(site, { install: f.install, installSha: f['install-sha'] })],
   'settings set': [['name', 'value'], [], (site, [name, value]) => store.setBoardSetting(site, name, value)],
-  // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
+  // docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md,
+  // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md: a save overrides the repo's.
   'script show': [['name'], [], (site, [name]) => ({ lines: [readScript(needSite(site, 'script show'), name).replace(/\n$/, '')] })],
-  'script set': [['name'], ['file'], (site, [name], f) => {
+  'script set': [['name'], ['file'], async (site, [name], f) => {
     if (f.file === undefined) throw new UsageError('script set needs --file <script>, or --file - for stdin');
     const dir = needSite(site, 'script set');
+    const from = scriptHomeOf(dir, 'release');
     const file = writeScript(dir, name, readInput(f.file));
-    return { lines: [`saved ${file}`, ...(scriptsOf(dir).scripts === 'kickflip' ? [] : ['this board runs the repo’s .kickflip/ scripts until settings set scripts kickflip'])] };
+    await followReleaseHome(boardAt(dir)?.owner?.repo, dir, from);
+    return { lines: [`saved ${file}`, `this board runs it over the repo’s .kickflip/${name}`] };
   }],
   'builder start': [['file/id'], ['label', 'phase', 'progress', 'dir', 'agent', 'kind', 'model', 'eta', 'worktree', 'repo', 'dispatch'], (site, [key], { worktree, repo, dispatch, ...f }) => {
     if (repo !== undefined && !worktree) throw new UsageError('--repo goes with --worktree');
@@ -1273,14 +1275,13 @@ const COMMANDS = {
     const say = (line) => console.log(line);
     const dir = path.resolve(f.dir ?? '.');
     const base = f.base ?? 'main';
-    const home = scriptsOf(site);
-    const scripted = fs.existsSync(scriptFileOf(home, 'test', dir));
+    const scripted = fs.existsSync(scriptFileOf(site, 'test', dir));
     const files = scripted ? [] : ownTests(dir, base);
     if (!scripted && !files.length) return say('the change adds or edits no test file; the land runs the tests it affects');
     if (!scripted) say(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
     const card = site ? await store.cardOfWorktree(site, dir) : null;
     const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
-    const runTests = scripted ? repoRun({ home, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
+    const runTests = scripted ? repoRun({ site, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
     const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],

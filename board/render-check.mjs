@@ -102,7 +102,7 @@ async function serveBase(site) {
   if (!board) throw new BoardError(`${site} is not a board in the hub's manifest, so it has no base prototype worktree to check`);
   const dir = baseWorktreeOf(board.route);
   const name = buildNameOf(board.build_target);
-  const script = scriptFileOf(board, name, dir);
+  const script = scriptFileOf(board.dir, name, dir);
   const invalid = buildScriptError(script);
   if (invalid) throw new BoardError(`the base prototype worktree can't serve the round: ${invalid} (${script})`);
   const [wrapper, ...wrapped] = backgroundArgv([script, BASE_KEY, dir]);
@@ -132,7 +132,7 @@ async function serveBase(site) {
   for (let waited = 0; up && !(await answers()); waited += 250) { if (waited >= 60_000) up = false; else await sleep(250); }
   if (!up) {
     await stop();
-    throw new BoardError(`the base prototype worktree's ${scriptShownOf(board, name)} didn't serve on a port, so the round's question is not published:\n${tail.join('\n')}`);
+    throw new BoardError(`the base prototype worktree's ${scriptShownOf(board.dir, name)} didn't serve on a port, so the round's question is not published:\n${tail.join('\n')}`);
   }
   return { origin: `http://127.0.0.1:${port}`, dir, stop };
 }

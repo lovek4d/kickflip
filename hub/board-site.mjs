@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { appendEvent } from '../board/files.mjs';
-import { kickflipHas, repoHas, onboardingAsks } from '../board/onboarding.mjs';
+import { kickflipHas, onboardingAsks, onboardingTarget, repoHas } from '../board/onboarding.mjs';
 import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 
@@ -43,8 +43,8 @@ export async function freePort(m) {
 
 // The board template's files in dir: board.json with its title, items ("waves" or an item file, made empty when
 // missing, with the onboarding asks, board/onboarding.mjs, on data/events.jsonl for the board's start to file) and, when
-// given, tickets. repo and ref are where main's build and release scripts, CONTEXT.md and ADRs are looked for; dir's
-// scripts/ holds the board's own in kickflip.
+// given, tickets. repo and ref are where main's test, build and release scripts, CONTEXT.md and ADRs are looked for;
+// dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
 // → the board server's cmd for dir
 export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
@@ -53,14 +53,19 @@ export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   cfg.title = title;
   cfg.items = storedPath(items || cfg.items || 'waves');
   if (tickets) cfg.tickets = tickets;
-  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2) + '\n');
   const itemsFile = cfg.items === 'waves' ? null : path.resolve(dir, cfg.items);
-  if (itemsFile && !fs.existsSync(itemsFile)) {
+  const onboarding = itemsFile && !fs.existsSync(itemsFile);
+  const has = onboarding ? { ...repoHas(repo, ref), kickflip: kickflipHas(dir) } : null;
+  // A new board's one build target is its Build target from the start (board/onboarding.mjs onboardingTarget).
+  const target = has && onboardingTarget(has);
+  if (target) cfg.build_target = target;
+  fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2) + '\n');
+  if (onboarding) {
     fs.mkdirSync(path.dirname(itemsFile), { recursive: true });
     fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items: [] }, null, 2) + '\n');
     // Asks file in ts order, so each gets its own.
     const now = Date.now();
-    for (const [i, ask] of onboardingAsks({ ...repoHas(repo, ref), kickflip: kickflipHas(dir) }).entries()) await appendEvent(dir, 'ask', ask, new Date(now + i));
+    for (const [i, ask] of onboardingAsks(has, cfg.title).entries()) await appendEvent(dir, 'ask', ask, new Date(now + i));
   }
   return [nodeBin(), path.join(cloneRoot(), 'board', 'server.mjs'), dir];
 }

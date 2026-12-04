@@ -26,7 +26,7 @@ import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { backgroundArgv } from './background.mjs';
-import { buildScriptError, scriptFileOf, scriptsOf } from './build-script.mjs';
+import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
 
@@ -466,24 +466,24 @@ function saveLog(output, left, extension) {
 
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 // A repo's tests as passTests' runTests, for a run in a worktree or checkout: the board's test script, found as its
-// release script is (home, build-script.mjs scriptsOf: the run's `.kickflip/test`, or its site's scripts/test), run
+// release script is (build-script.mjs scriptFileOf: the board in site's scripts/test, else the run's `.kickflip/test`), run
 // whole and handed base when there is one; else nodeRun, the node test files the change since base affects
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.
-export const repoRun = ({ home, base, say = console.log, limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
-  const file = scriptFileOf(home, 'test', dir);
+export const repoRun = ({ site, base, say = console.log, limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
+  const file = scriptFileOf(site, 'test', dir);
   if (fs.existsSync(file)) {
-    say(`testing with ${testShown(home)}${base ? `, handed ${base}` : ''}`);
-    return scriptTests(dir, { home, file, args: base ? [base] : [], limit, ...opts });
+    say(`testing with ${testShown(site)}${base ? `, handed ${base}` : ''}`);
+    return scriptTests(dir, { site, file, args: base ? [base] : [], limit, ...opts });
   }
   if (!testFiles(dir).length) {
     const name = path.basename(path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out));
-    fail(`no test command for ${name}: ${home.scripts === 'kickflip' ? 'write one with board.mjs script set test' : 'add an executable .kickflip/test'}, handed the base; one that exits 0 lands untested`);
+    fail(`no test command for ${name}: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested`);
   }
   return nodeRun(dir, opts);
 };
 // How a run's lines name the board's test script.
-const testShown = (home) => (home.scripts === 'kickflip' ? 'scripts/test in kickflip' : '.kickflip/test');
+const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'scripts/test in kickflip' : '.kickflip/test');
 const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
@@ -492,8 +492,8 @@ const SCRIPT_LINES = 20;
 // line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
 // {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
 // test file, so passTests never reruns it on the base.
-async function scriptTests(dir, { home, file, args, limit = runLimit(), clock, report }) {
-  const shown = testShown(home);
+async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, report }) {
+  const shown = testShown(site);
   const invalid = buildScriptError(file);
   if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
   const began = Date.now();
@@ -992,7 +992,7 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
 // fast-forwarded base to is answered as it is, for its land to finish
 // (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
 // check runs.
-async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ home: scriptsOf(site), base, say }), report, found = () => {}, bumped = false } = {}) {
+async function prepareLand({ path: dir, branch, repo, base, commit, title, site }, { say = console.log, runTests = repoRun({ site, base, say }), report, found = () => {}, bumped = false } = {}) {
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   onBase(repo, base);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);

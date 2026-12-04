@@ -12,3 +12,5 @@ Considered:
 - Three script cards made up front, each free to end "not needed": rejected by the owner for asking first, so the board holds only the tasks they want.
 - A home per script (board.json `scripts` per name, the resolver and Board Settings with it): left for its own card; the follow-up covers mixed answers until then.
 - Yes/No questions with a separate home question: the owner folded the home into each question.
+
+Replaced by [onboarding files a task per script missing from both homes](2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md): no scripts question; a chore(kickflip) task per script missing from both homes.

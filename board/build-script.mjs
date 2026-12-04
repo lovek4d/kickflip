@@ -28,23 +28,17 @@ export const buildScriptOf = (target) => `.kickflip/${buildNameOf(target)}`;
 // The scripts a board runs: build, build-<target>, release and test.
 const validScriptName = (name) => name === 'build' || name === 'release' || name === 'test' || (typeof name === 'string' && name.startsWith('build-') && validBuildTarget(name.slice(6)));
 
-// Where a board's scripts live, board.json scripts
-// (docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md): 'kickflip' runs the board's own
-// <site>/scripts/<name>, one copy for every card and main; absent, each run's worktree or checkout's .kickflip/<name>.
+// Where each of a board's scripts lives (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md,
+// amending docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md): the board's own
+// <site>/scripts/<name> once it holds one, one copy for every card and main, which overrides the repo's; else each run's
+// worktree or checkout's .kickflip/<name>. A run with no board (board.mjs land or test without --site) runs the repo's.
 export const scriptsDirOf = (site) => path.join(site, 'scripts');
-export const kickflipHeld = (cfg) => cfg?.scripts === 'kickflip';
-// The scripts' home of the board in a site folder, from its board.json as it is now; a run with no board (board.mjs
-// land or test without --site) runs the repo's. → {dir: site, scripts: 'repo' | 'kickflip'}
-export function scriptsOf(site) {
-  let cfg = null;
-  if (site) try { cfg = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8')); } catch {}
-  return { dir: site, scripts: kickflipHeld(cfg) ? 'kickflip' : 'repo' };
-}
-// home: {dir: the board's site, scripts}, scriptsOf's or a listBoards entry. → the absolute file a run in dir (a
-// worktree or the repo checkout) spawns for script name
-export const scriptFileOf = (home, name, dir) => (home.scripts === 'kickflip' ? path.join(scriptsDirOf(home.dir), name) : path.join(dir, '.kickflip', name));
-// → how the board's messages name script name: kickflip's file, else `.kickflip/<name>`
-export const scriptShownOf = (home, name) => (home.scripts === 'kickflip' ? path.join(scriptsDirOf(home.dir), name) : `.kickflip/${name}`);
+// → 'kickflip' or 'repo', where the board in site runs script name from
+export const scriptHomeOf = (site, name) => (site && fs.existsSync(path.join(scriptsDirOf(site), name)) ? 'kickflip' : 'repo');
+// → the absolute file a run in dir (a worktree or the repo checkout) spawns for the board in site's script name
+export const scriptFileOf = (site, name, dir) => (scriptHomeOf(site, name) === 'kickflip' ? path.join(scriptsDirOf(site), name) : path.join(dir, '.kickflip', name));
+// → how the board's messages name script name in home, by default the one it runs: kickflip's file, else `.kickflip/<name>`
+export const scriptShownOf = (site, name, home = scriptHomeOf(site, name)) => (home === 'kickflip' ? path.join(scriptsDirOf(site), name) : `.kickflip/${name}`);
 
 const checkName = (name) => {
   if (!validScriptName(name)) throw new BoardError(`no script "${name}": a board's scripts are build, build-<target>, release and test`);
@@ -56,7 +50,8 @@ export function readScript(site, name) {
   catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip; write one with script set ${name} --file <file>`); throw e; }
 }
 // board.mjs script set: replaces the board's kickflip-held script name with text, written mode 0700 so
-// buildScriptError passes it. A save replaces the file; no earlier one is kept. → the file
+// buildScriptError passes it, which from then on overrides the repo's. A save replaces the file; no earlier one is kept.
+// → the file
 export function writeScript(site, name, text) {
   checkName(name);
   if (typeof text !== 'string' || !text.trim()) throw new BoardError(`script set ${name} needs the script's text`);
@@ -68,6 +63,15 @@ export function writeScript(site, name, text) {
   fs.chmodSync(temp, 0o700);
   fs.renameSync(temp, file);
   return file;
+}
+
+// Board Settings' Delete: removes the board's kickflip-held script name, so the repo's runs again. repo lists the
+// repo's scripts at main (listRepoScripts); a script the repo lacks is kept, since deleting it would leave the board
+// without one.
+export function deleteScript(site, name, repo) {
+  checkName(name);
+  if (!repo.includes(name)) throw new BoardError(`the repo's main has no .kickflip/${name}, so kickflip's ${name} stays: deleting it would leave the board without one`);
+  try { fs.unlinkSync(path.join(scriptsDirOf(site), name)); } catch (e) { if (e.code === 'ENOENT') throw new BoardError(`this board has no ${name} script in kickflip`); throw e; }
 }
 
 // Board Settings' Scripts code boxes: build, each build-<target> in the site's scripts folder, sorted, then release and

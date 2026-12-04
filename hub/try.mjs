@@ -11,8 +11,9 @@ import { gitReachFault, remoteFromInput, remoteGitEnv } from './repos.mjs';
 import { readiness } from './readiness.mjs';
 import { tailscaleDaemon, tailscaleArgv, recordedFault } from '../shared/tailscale.mjs';
 import { tailnetOn, hubUrl, localUrl } from '../shared/tailnet.mjs';
-import { buildNameOf, buildScriptError, scriptFileOf, scriptsDirOf } from '../board/build-script.mjs';
+import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
 import { appendStatus, setItem } from '../board/cards.mjs';
+import { refileDropped } from '../board/onboarding.mjs';
 import { servedRoundsOpen } from '../board/questions.mjs';
 import { readServes } from '../shared/hub-settings.mjs';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
@@ -74,13 +75,14 @@ const withoutFraming = (headers) => {
 // are no card: each keeps its own entry in try.json, posts no thread line and takes no serve slot.
 const OWN_ENTRY = { main: 'main', [BASE_KEY]: 'prototypes' };
 const isCard = (key) => !Object.hasOwn(OWN_ENTRY, key);
-// The board's build script a run in dir spawns: dir's .kickflip/ one, or the board's kickflip-held one
-// (docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md).
-const scriptAt = (board, dir) => scriptFileOf(board, buildNameOf(board.build_target), dir);
+// The board's build script a run in dir spawns: the board's kickflip-held one, else dir's .kickflip/ one
+// (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
+const buildHomeOf = (board) => scriptHomeOf(board.dir, buildNameOf(board.build_target));
+const scriptAt = (board, dir) => scriptFileOf(board.dir, buildNameOf(board.build_target), dir);
 // When the board's kickflip-held build script was last saved, which main's entry keeps so a save rebuilds main as a new
 // commit would; none for a repo's script, which a commit changes. → mtime in ms, or undefined
 const savedOf = (board) => {
-  if (board.scripts !== 'kickflip') return undefined;
+  if (buildHomeOf(board) !== 'kickflip') return undefined;
   try { return fs.statSync(scriptAt(board, null)).mtimeMs; } catch { return undefined; }
 };
 const exists = (file) => fs.existsSync(file);
@@ -550,7 +552,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     const script = scriptAt(board, worktree);
     const error = buildScriptError(script);
     if (error) throw new BuildError(error);
-    const kickflip = board.scripts === 'kickflip';
+    const kickflip = buildHomeOf(board) === 'kickflip';
     if (!fs.realpathSync(script).startsWith(fs.realpathSync(kickflip ? scriptsDirOf(board.dir) : worktree) + path.sep)) throw new BuildError(kickflip ? 'Build script must be inside the board’s scripts folder.' : 'Build script must be inside the worktree.');
     const sha = await git(worktree, 'rev-parse', 'HEAD');
     if (stopping) throw new BuildError('The hub is stopping. Try again after it restarts.', 503);
@@ -961,12 +963,13 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         for (const key of Object.keys(state.cards)) if (!open.has(key) && interrupted.delete(runKey(board, key))) dropEntry(state, key);
         persist(board);
         await serveBase(board, manifest).catch((e) => log(`try /${board.route} prototypes: ${e.message}`));
+        // A script main lost files its chore(kickflip) task again, however main moved.
+        if (source.repo) await refileDropped(board, source.repo, ref).catch((e) => log(`try /${board.route} scripts: ${e.message}`));
         try {
           if (!source.repo || await waiting()) continue;
           const sha = await git(source.repo, 'rev-parse', ref);
-          let script = false;
-          if (board.scripts === 'kickflip') script = exists(scriptAt(board, null));
-          else try { await git(source.repo, 'cat-file', '-e', `${sha}:.kickflip/${buildNameOf(board.build_target)}`); script = true; } catch {}
+          let script = buildHomeOf(board) === 'kickflip';
+          if (!script) try { await git(source.repo, 'cat-file', '-e', `${sha}:.kickflip/${buildNameOf(board.build_target)}`); script = true; } catch {}
           const saved = savedOf(board);
           if (!script) {
             const run = runs.get(runKey(board, 'main'));

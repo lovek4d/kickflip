@@ -100,7 +100,7 @@ test("with Hub settings' normal priority on, a board's test script starts withou
   t.after(() => { process.env.HOME = oldHome; fs.rmSync(dir, { recursive: true, force: true }); });
   fs.mkdirSync(path.join(dir, '.kickflip'));
   fs.writeFileSync(path.join(dir, '.kickflip', 'test'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
-  const script = repoRun({ home: { scripts: 'repo' }, say: () => {} });
+  const script = repoRun({ say: () => {} });
   assert.equal((await script(dir)).ok, true);
   assert.deepEqual(wrapped().map((line) => line.split(' ')[0]), [wrapper], 'off: the script runs at background priority');
   await setTestsNormalPriority(true, dir);

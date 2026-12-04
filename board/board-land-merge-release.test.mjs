@@ -149,7 +149,7 @@ test('land refuses a release task in a repo with no .kickflip/release, landing a
   commit(at('kickflip', 'worktrees', 'orch', 'A1'), 'package.json', JSON.stringify({ name: 'x', version: '0.2.0' }) + '\n', 'chore(release): 0.2.0\n\nRefs: A1');
   const refused = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
   assert.equal(refused.code, 1);
-  assert.match(refused.err, /^land: "chore\(release\): 0\.2\.0" is a release\. This repo has no \.kickflip\/release, so land can't ship it; add one and land again\n/);
+  assert.match(refused.err, /^land: "chore\(release\): 0\.2\.0" is a release\. This board has no \.kickflip\/release in the repo and none in kickflip, so land can't ship it; add one, or write kickflip's with board\.mjs script set release, and land again\n/);
   assert.equal(git(repo, 'rev-parse', 'main'), main, 'nothing landed');
   assert.equal(git(repo, 'tag', '--list'), '', 'land makes no tag of its own');
 });
@@ -239,8 +239,8 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   assert.deepEqual([itemOf('A1').lane, itemOf('A1').release], ['done', undefined]);
 });
 
-// docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
-test("a board whose scripts are in kickflip checks and ships a release with its site's scripts/release, whatever the repo holds", async () => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test("a board checks a release with the repo's .kickflip/release until its site holds its own scripts/release, which then checks and ships it", async () => {
   const { writeScript } = await import('./build-script.mjs');
   const repo = scratchRepo();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: ['A1', 'A2'].map((id) => ({ id, title: `chore(release): ${id}` })) });
@@ -256,7 +256,6 @@ test("a board whose scripts are in kickflip checks and ships a release with its 
   const manifest = read(at('kickflip', 'manifest.json'));
   manifest.sites.orch.owner = { repo };
   write(at('kickflip', 'manifest.json'), manifest);
-  write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), scripts: 'kickflip' });
   const script = site('orch', 'scripts', 'release');
   write(path.join(repo, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(git push origin main)', `Bash(${script} *)`] } });
   write(path.join(repo, '.git', 'info', 'exclude'), '.claude\n');
@@ -269,7 +268,7 @@ test("a board whose scripts are in kickflip checks and ships a release with its 
 
   const refused = await release('A1', '0.7.0');
   assert.equal(refused.code, 1);
-  assert.match(refused.err, new RegExp(`^land: "chore\\(release\\): 0\\.7\\.0" is a release\\. This board has no ${script.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}, so land can't ship it; write one with board\\.mjs script set release and land again\\n`));
+  assert.match(refused.err, /^land: "chore\(release\): 0\.7\.0" is a release, and \.kickflip\/release check refused it:\n\.kickflip\/release check exited 9\nthe repo script ran\n/);
 
   const calls = path.join(home, 'kickflip-release.log');
   writeScript(site('orch'), 'release', `#!/bin/sh\necho "$1 $2 $3 $(pwd)" >> ${calls}\necho "$1 ok"\n`);

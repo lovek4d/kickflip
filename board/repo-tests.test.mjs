@@ -33,7 +33,6 @@ function repoWith(dir, name, files) {
   git('commit', '--quiet', '-m', 'base');
   return repo;
 }
-const repoHome = { scripts: 'repo' };
 const lines = () => {
   const said = [];
   const words = (test) => async (text, extra) => { said.push({ test, text, ...extra }); };
@@ -45,7 +44,7 @@ test("a repo's executable .kickflip/test runs whole in the worktree, handed the 
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\necho "args: $*" > ran\npwd >> ran\necho noise\necho "12 tests passed"\n' });
   const said = [];
   const { said: reported, report } = lines();
-  await passTests(repo, { say: (l) => said.push(l), runTests: repoRun({ home: repoHome, base: 'main', say: (l) => said.push(l) }), outcome: 'nothing landed', report });
+  await passTests(repo, { say: (l) => said.push(l), runTests: repoRun({ base: 'main', say: (l) => said.push(l) }), outcome: 'nothing landed', report });
   const ran = fs.readFileSync(path.join(repo, 'ran'), 'utf8').split('\n');
   assert.equal(ran[0], 'args: main');
   assert.equal(fs.realpathSync(ran[1]), fs.realpathSync(repo));
@@ -58,7 +57,7 @@ test("a repo's executable .kickflip/test runs whole in the worktree, handed the 
 test('a run with no base, the nightly suite, hands the test script no argument, so it runs everything', async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\necho "[$#]" > ran\n' });
-  const r = await repoRun({ home: repoHome })(repo);
+  const r = await repoRun({})(repo);
   assert.equal(r.ok, true);
   assert.equal(fs.readFileSync(path.join(repo, 'ran'), 'utf8'), '[0]\n');
 });
@@ -68,7 +67,7 @@ test('a failing test script refuses the land with its exit and last lines, saves
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nfor i in $(seq 1 30); do echo "line $i"; done\necho "FAIL: login" >&2\nexit 3\n' });
   const { said: reported, report } = lines();
   let rerun = false;
-  const e = await passTests(repo, { say: () => {}, runTests: repoRun({ home: repoHome, base: 'main', say: () => {} }), outcome: 'nothing landed', report, onBaseRun: async () => { rerun = true; return { failedFiles: [], signatures: {} }; } }).catch((err) => err);
+  const e = await passTests(repo, { say: () => {}, runTests: repoRun({ base: 'main', say: () => {} }), outcome: 'nothing landed', report, onBaseRun: async () => { rerun = true; return { failedFiles: [], signatures: {} }; } }).catch((err) => err);
   assert.equal(rerun, false);
   const [first, second, ...rest] = e.message.split('\n');
   assert.equal(first, `tests failed in ${repo}; nothing landed`);
@@ -87,7 +86,7 @@ test('a test script still running at the limit is killed with its whole process 
   execFileSync('mkfifo', [pidFifo]);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\nsleep 300 &\necho $! > ${pidFifo}\nwait\n` });
   const clock = manualClock();
-  const run = repoRun({ home: repoHome, base: 'main', say: () => {}, limit: 2000 });
+  const run = repoRun({ base: 'main', say: () => {}, limit: 2000 });
   const refused = passTests(repo, { say: () => {}, runTests: (d) => run(d, { clock }), outcome: 'nothing landed' }).catch((err) => err);
   const child = Number(await fs.promises.readFile(pidFifo, 'utf8'));
   clock.advance(2000);
@@ -104,7 +103,7 @@ test("a test script with no limit given runs to Hub settings' Test time limit, r
   await setTestMinutes(20, dir);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexec sleep 300\n' });
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const run = repoRun({ home: repoHome, base: 'main', say: () => {} })(repo);
+  const run = repoRun({ base: 'main', say: () => {} })(repo);
   await new Promise((resolve) => setImmediate(resolve)); // the run starts, and its cutoff is set
   t.mock.timers.tick(20 * 60_000);
   const r = await run;
@@ -115,19 +114,18 @@ test("a test script with no limit given runs to Hub settings' Test time limit, r
 test("a repo with no test script and no test files refuses to land, naming where its script goes; a stub that exits 0 opts out and says so", async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'site', { 'page.txt': 'hi\n' });
-  await assert.rejects(passTests(repo, { say: () => {}, runTests: repoRun({ home: repoHome, base: 'main', say: () => {} }), outcome: 'nothing landed' }),
-    { message: 'no test command for site: add an executable .kickflip/test, handed the base; one that exits 0 lands untested' });
   const site = tempDir('repo-tests-site-');
-  await assert.rejects(Promise.resolve().then(() => repoRun({ home: { dir: site, scripts: 'kickflip' }, base: 'main' })(repo)),
-    { message: 'no test command for site: write one with board.mjs script set test, handed the base; one that exits 0 lands untested' });
+  await assert.rejects(passTests(repo, { say: () => {}, runTests: repoRun({ site, base: 'main', say: () => {} }), outcome: 'nothing landed' }),
+    { message: "no test command for site: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested" });
 
   const stub = repoWith(dir, 'stubbed', { '.kickflip/test*': '#!/bin/sh\necho "no tests: a static site"\n' });
   const said = [];
-  await passTests(stub, { say: (l) => said.push(l), runTests: repoRun({ home: repoHome, base: 'main', say: () => {} }), outcome: 'nothing landed' });
+  await passTests(stub, { say: (l) => said.push(l), runTests: repoRun({ base: 'main', say: () => {} }), outcome: 'nothing landed' });
   assert.deepEqual(said, ['.kickflip/test passed: no tests: a static site']);
 });
 
-test("a board whose scripts are in kickflip runs its site's scripts/test, never the repo's", async (t) => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test("a board whose site holds its own scripts/test runs it over the repo's", async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexit 1\n' });
   const site = tempDir('repo-tests-site-');
@@ -135,7 +133,7 @@ test("a board whose scripts are in kickflip runs its site's scripts/test, never 
   fs.writeFileSync(path.join(site, 'scripts', 'test'), '#!/bin/sh\npwd > ran\necho kickflip-held\n', { mode: 0o700 });
   const said = [];
   const { said: reported, report } = lines();
-  await passTests(repo, { say: (l) => said.push(l), runTests: repoRun({ home: { dir: site, scripts: 'kickflip' }, base: 'main', say: () => {} }), outcome: 'nothing landed', report });
+  await passTests(repo, { say: (l) => said.push(l), runTests: repoRun({ site, base: 'main', say: () => {} }), outcome: 'nothing landed', report });
   assert.deepEqual(said, ['scripts/test in kickflip passed: kickflip-held']);
   assert.equal(fs.realpathSync(fs.readFileSync(path.join(repo, 'ran'), 'utf8').trim()), fs.realpathSync(repo), 'run in the worktree');
   assert.match(reported.at(-1).text, /^scripts\/test in kickflip passed in/);
@@ -144,7 +142,7 @@ test("a board whose scripts are in kickflip runs its site's scripts/test, never 
 test('a test script the build script checks refuse is refused by name, not run', async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test': '#!/bin/sh\nexit 0\n' });
-  await assert.rejects(passTests(repo, { say: () => {}, runTests: repoRun({ home: repoHome, base: 'main', say: () => {} }), outcome: 'nothing landed' }),
+  await assert.rejects(passTests(repo, { say: () => {}, runTests: repoRun({ base: 'main', say: () => {} }), outcome: 'nothing landed' }),
     { message: '.kickflip/test must be executable.' });
 });
 
@@ -153,10 +151,10 @@ test("a repo with node test files and no test script keeps the node run of the t
   const repo = repoWith(dir, 'kf', { 'a.test.mjs': "import test from 'node:test';\ntest('a', () => {});\n" });
   fs.writeFileSync(path.join(repo, 'b.test.mjs'), "import test from 'node:test';\ntest('b', () => {});\n");
   const said = [];
-  const r = await repoRun({ home: repoHome, base: 'main', say: (l) => said.push(l) })(repo);
+  const r = await repoRun({ base: 'main', say: (l) => said.push(l) })(repo);
   assert.deepEqual([r.ok, r.pass], [true, 1]);
   assert.deepEqual(said, ['testing the 1 test files the change affects']);
-  const full = await repoRun({ home: repoHome })(repo);
+  const full = await repoRun({})(repo);
   assert.equal(full.pass, 2, 'no base: every test file');
 });
 
@@ -164,7 +162,7 @@ test("a long last line is clipped to fit the card's line", async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'app', { '.kickflip/test*': `#!/bin/sh\necho "${'x'.repeat(200)}"\n` });
   const { said: reported, report } = lines();
-  await repoRun({ home: repoHome, base: 'main', say: () => {} })(repo, { report });
+  await repoRun({ base: 'main', say: () => {} })(repo, { report });
   assert.ok(reported.at(-1).text.length <= 80, reported.at(-1).text);
   assert.match(reported.at(-1).text, /x…$/);
 });

@@ -120,5 +120,5 @@ test("each board's repo runs its own test script, handed no base so it runs whol
   const [filed] = asks(sites.scripted.dir);
   assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: \.kickflip\/test exited 3\.\n/);
   assert.match(filed.data.text, /- args: 0\n- FAIL: login\n/);
-  assert.equal(r.runs[1].error, 'no test command for bare: add an executable .kickflip/test, handed the base; one that exits 0 lands untested');
+  assert.equal(r.runs[1].error, "no test command for bare: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested");
 });

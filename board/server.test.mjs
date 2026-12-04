@@ -2111,7 +2111,7 @@ test("/api/permissions writes the board folder's settings.local.json and reads i
     assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(npm test)', 'Bash(gh pr create --draft *)'] } });
     assert.equal((await set({ id: 'nope', on: true })).status, 400);
     const noScript = await set({ id: 'runRelease', on: true });
-    assert.deepEqual([noScript.status, (await noScript.json()).error], [400, 'No .kickflip/release in this repo, so Run release script stays off.']);
+    assert.deepEqual([noScript.status, (await noScript.json()).error], [400, 'No .kickflip/release in this repo, and none in kickflip, so Run release script stays off.']);
     await ok200(set({ id: 'draftPr', on: false }));
     assert.deepEqual(JSON.parse(fs.readFileSync(local, 'utf8')), { permissions: { allow: ['Bash(npm test)'] } });
     fs.rmSync(manifest);
@@ -2161,8 +2161,8 @@ test('/api/build-targets lists the executable .kickflip/build-* scripts at the b
   }
 });
 
-// docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
-test('/api/scripts answers the scripts source, the repo’s scripts at main and kickflip’s scripts, and a save replaces a kickflip script', async () => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save replaces a kickflip script, and Delete removes one only while the repo has its own', async () => {
   const manifest = path.join(home, '.claude', 'kickflip', 'manifest.json');
   const folder = path.join(home, 'scripts-repo');
   const git = (...args) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@x' } });
@@ -2177,17 +2177,21 @@ test('/api/scripts answers the scripts source, the repo’s scripts at main and 
   const save = (body) => fetch(`${base}/api/scripts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const read = async () => (await fetch(`${base}/api/scripts`)).json();
   try {
-    assert.deepEqual(await read(), { source: 'repo', repo: [], scripts: [{ name: 'build', text: '' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
+    assert.deepEqual(await read(), { repo: [], scripts: [{ name: 'build', text: '' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
     fs.writeFileSync(path.join(folder, '.kickflip', 'build'), '#!/bin/sh\n', { mode: 0o755 });
     git('add', '.');
     git('commit', '--quiet', '-m', 'build');
     assert.deepEqual((await read()).repo, ['build']);
-    fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, scripts: 'kickflip' }));
     const saved = await (await save({ name: 'build-web', text: '#!/bin/sh\necho web\n' })).json();
-    assert.deepEqual(saved, { source: 'kickflip', repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
+    assert.deepEqual(saved, { repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
     assert.equal(fs.statSync(path.join(site, 'scripts', 'build-web')).mode & 0o777, 0o700);
     assert.deepEqual(await (await fetch(`${base}/api/build-targets`)).json(), { targets: ['web'] });
-    for (const bad of [{ name: '../x', text: '#!/bin/sh\n' }, { name: 'setup', text: '#!/bin/sh\n' }, { name: 'build', text: '  ' }, { name: 'build' }]) {
+    await save({ name: 'build', text: '#!/bin/sh\necho local\n' });
+    const kept = await save({ name: 'build-web', delete: true });
+    assert.deepEqual([kept.status, (await kept.json()).error], [400, "the repo's main has no .kickflip/build-web, so kickflip's build-web stays: deleting it would leave the board without one"]);
+    const deleted = await (await save({ name: 'build', delete: true })).json();
+    assert.deepEqual(deleted.scripts.map((x) => [x.name, x.text]), [['build', ''], ['build-web', '#!/bin/sh\necho web\n'], ['release', ''], ['test', '']], "the repo's build runs again");
+    for (const bad of [{ name: '../x', text: '#!/bin/sh\n' }, { name: 'setup', text: '#!/bin/sh\n' }, { name: 'build', text: '  ' }, { name: 'build' }, { name: '../x', delete: true }]) {
       const r = await save(bad);
       assert.equal(r.status, 400, JSON.stringify(bad));
       assert.ok((await r.json()).error);

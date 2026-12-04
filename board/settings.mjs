@@ -8,8 +8,8 @@ import { settingsFile as hubSettingsFile, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_BUIL
 import { ticketSource } from './tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../hub/linear.mjs';
 import { itemSources, readJSON, readLog, writeJSON } from './files.mjs';
-import { followScriptsHome, readPermissions } from './permissions.mjs';
-import { kickflipHeld, validBuildTarget } from './build-script.mjs';
+import { readPermissions } from './permissions.mjs';
+import { validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, text, bool, domId, onlyKeys } from './checks.mjs';
 import { loadItem, openKeys } from './cards.mjs';
@@ -129,17 +129,14 @@ export const storedTickets = (value) => { try { return value ? ticketSource(valu
 // docs/adr/2026-11-05-1100-the-hub-board-shows-landing-and-defaults-to-merge.md), tickets, its one
 // ticket source, and github_login, absent when unset or invalid (docs/adr/2026-11-01-1348-a-board-has-one-ticket-source.md),
 // and build_target, the `.kickflip/build-<target>` the hub runs, absent for `.kickflip/build`
-// (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md), and scripts, kickflip when the
-// board runs its scripts from its site's scripts/, absent for the repo's .kickflip/
-// (docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md).
+// (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
 export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
   return { auto_merge: auto('auto_merge'), auto_build: auto('auto_build'), auto_review: auto('auto_review'),
     idle_notification: auto('idle_notification'), stage_splits: auto('stage_splits'), pull_issues: auto('pull_issues'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
-    ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}),
-    ...(kickflipHeld(cfg) ? { scripts: 'kickflip' } : {}) };
+    ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}) };
 };
 // The Board defaults a board's board.json overrides: {key: its value} for each it sets.
 export const overridesOf = (cfg) => Object.fromEntries(BOARD_DEFAULT_KEYS.filter((k) => boardDefaultValue(k, cfg?.[k])).map((k) => [k, cfg[k]]));
@@ -234,7 +231,7 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 
 // changes {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, idle_notification?: boolean | null, stage_splits?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
-// pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null, scripts?: 'repo' | 'kickflip'} → {file, settings, changed}; changed lists the keys whose value moved.
+// pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
 // PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
 // then pushes main (permissions.mjs pushMain). Each save drops tool_use, the retired Tool use setting, which nothing
 // reads since the orchestrator always works as High (docs/adr/2026-11-19-1000-the-orchestrator-always-works-as-high.md),
@@ -244,7 +241,7 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 // hub's alone (docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md,
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md).
 export async function saveBoardSettings(site, changes) {
-  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'idle_notification', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target', 'scripts'], 'the settings');
+  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'idle_notification', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
   for (const [k, v] of Object.entries(changes)) {
@@ -262,9 +259,6 @@ export async function saveBoardSettings(site, changes) {
     } else if (k === 'build_target') {
       if (v === null) changes.build_target = undefined;
       else if (!validBuildTarget(v)) fail('build_target must name .kickflip/build-<target>: letters, digits, ".", "_" or "-", or null for .kickflip/build');
-    } else if (k === 'scripts') {
-      if (!['repo', 'kickflip'].includes(v)) fail('scripts must be repo or kickflip');
-      if (v === 'repo') changes.scripts = undefined;
     } else if (v === null && BOARD_DEFAULT_KEYS.includes(k)) changes[k] = undefined;
     else if (BOARD_DEFAULT_CHOICES[k]) { if (!BOARD_DEFAULT_CHOICES[k].includes(v)) fail(`${k} takes ${choiceWords(k)}, or null for the hub’s`); }
     else if (k === 'pull_issues_since') {
@@ -276,18 +270,12 @@ export async function saveBoardSettings(site, changes) {
     const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
     if (board?.github && !board.local && !(await readPermissions(board.owner?.repo)).pushMain) fail('Merge lands each task on main and pushes it, so turn on Push main after a land first');
   }
-  let from;
-  const saved = await writeBoardJSON(site, (cfg) => {
+  return writeBoardJSON(site, (cfg) => {
     const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
     const before = settingsOf(cfg, board);
-    from = before.scripts || 'repo';
     const settings = settingsOf({ ...cfg, ...changes }, board);
     return { set: { ...changes, claude_model: undefined, tool_use: undefined, max_implementers: undefined, max_serves: undefined }, settings, changed: Object.keys(changes).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])) };
   });
-  // A move of the scripts' home keeps an on Run release script switch on, for the new home's release script.
-  const folder = saved.changed.includes('scripts') ? listBoards().find((b) => samePath(b.dir, site))?.owner?.repo : null;
-  if (folder) await followScriptsHome(folder, site, from);
-  return saved;
 }
 // Once Hub has no Linear key, each board in the manifest on Linear falls back to no ticket source, and its session
 // hears of it as any source change, by a settings event. Its old cards keep their Linear tickets. Run by the hub as it
@@ -307,7 +295,7 @@ export async function fallBackFromLinear() {
 // The CLI's `settings set <name> <value>`; names are the board.json keys with "-" for "_".
 export async function setBoardSetting(site, name, value) {
   const key = String(name).replace(/-/g, '_');
-  const names = ['auto_merge', 'auto_build', 'auto_review', 'idle_notification', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target', 'scripts'];
+  const names = ['auto_merge', 'auto_build', 'auto_review', 'idle_notification', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target'];
   if (!names.includes(key)) fail(`no board setting "${name}"; settings are ${names.map((k) => k.replace(/_/g, '-')).join(', ')}`);
   if (key === 'tickets') {
     let tickets;
@@ -322,10 +310,6 @@ export async function setBoardSetting(site, name, value) {
   if (key === 'build_target') {
     const { file, settings } = await saveBoardSettings(site, { build_target: value === 'default' ? null : value });
     return { file, lines: [`build-target ${settings.build_target || 'default'}`] };
-  }
-  if (key === 'scripts') {
-    const { file, settings } = await saveBoardSettings(site, { scripts: value });
-    return { file, lines: [`scripts ${settings.scripts || 'repo'}`] };
   }
   if (key === 'pull_issues_since') {
     if (!['now', 'all'].includes(value)) fail(`settings set ${name} takes now or all, not "${value}"`);
@@ -391,7 +375,7 @@ export async function migrateBoardDefaults() {
   await updateHubSettings((file) => ({ ...file, boardDefaults: file.boardDefaults || {} }));
   return lines;
 }
-export const settingsLines = (settings) => Object.entries(settings).map(([k, v]) => `setting ${k.replace(/_/g, '-')} ${k === 'tickets' ? JSON.stringify(v ?? { source: 'none' }) : k === 'github_login' ? v : k === 'scripts' ? v || 'repo' : k === 'build_target' ? v || 'default' : BOARD_DEFAULT_CHOICES[k] ? v : v ? 'on' : 'off'}`);
+export const settingsLines = (settings) => Object.entries(settings).map(([k, v]) => `setting ${k.replace(/_/g, '-')} ${k === 'tickets' ? JSON.stringify(v ?? { source: 'none' }) : k === 'github_login' ? v : k === 'build_target' ? v || 'default' : BOARD_DEFAULT_CHOICES[k] ? v : v ? 'on' : 'off'}`);
 
 // change(list) → {rules, rule} from hub/rules.mjs; → {file, lines} naming the rule's id.
 async function changeRules(site, hub, change) {

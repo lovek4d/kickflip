@@ -566,8 +566,8 @@ test('a board’s build target runs .kickflip/build-<target> for its cards and m
   assert.equal(state().main.target, undefined);
 });
 
-// docs/adr/2026-11-17-1451-a-boards-scripts-live-in-its-repo-or-in-kickflip.md
-test('a board whose scripts are in kickflip runs its site’s scripts/build-<target> for cards and main, in each worktree, and a save rebuilds main', async () => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test('a board whose site holds its own build-<target> runs it for cards and main, in each worktree, and a save rebuilds main', async () => {
   const { writeScript } = await import('../board/build-script.mjs');
   const record = (name) => `#!${process.execPath}\nrequire('node:fs').writeFileSync('ran.json', JSON.stringify({ script: ${JSON.stringify(name)}, cwd: process.cwd(), args: process.argv.slice(2) }));\n`;
   setScript(record('repo'), repo);
@@ -575,9 +575,9 @@ test('a board whose scripts are in kickflip runs its site’s scripts/build-<tar
   git(repo, 'update-ref', 'refs/remotes/origin/main', sha);
   write(path.join(worktree, 'change'), 'task');
   commit(worktree, 'task change');
-  config({ scripts: 'kickflip', build_target: 'web' });
+  config({ build_target: 'web' });
   await tick();
-  assert.equal(state().cards['w/A1'].script, false, 'the repo’s script is not the kickflip one');
+  assert.equal(state().cards['w/A1'].script, false, 'the repo has no .kickflip/build-web');
   assert.equal(state().main, null);
   writeScript(site, 'build-web', record('kickflip v1'));
   await tick();
@@ -599,9 +599,27 @@ test('a board whose scripts are in kickflip runs its site’s scripts/build-<tar
   await tick();
   await manager.settled();
   assert.equal(state().main.saved, fs.statSync(file).mtimeMs, 'no save, no rebuild');
-  config({ build_target: 'web' });
+  fs.rmSync(file);
   await tick();
   assert.equal(state().main, null, 'back on the repo, which has no .kickflip/build-web');
+});
+
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test('a tick that sees main lose its build script, here by a fetch with no land, files its chore(kickflip) task again, once', async () => {
+  const asks = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse) : [])
+    .filter((e) => e.kind === 'ask').map((e) => e.data.text);
+  setScript('echo port 1', repo);
+  git(repo, 'update-ref', 'refs/remotes/origin/main', commit(repo, 'build script'));
+  await tick();
+  await manager.settled();
+  assert.deepEqual(asks(), [], 'the first sight of main records it');
+  fs.rmSync(path.join(repo, '.kickflip', 'build'));
+  git(repo, 'update-ref', 'refs/remotes/origin/main', commit(repo, 'drop the build script'));
+  await tick();
+  await tick();
+  await manager.settled();
+  assert.equal(asks().length, 1);
+  assert.match(asks()[0], /^chore\(kickflip\): build script for /);
 });
 
 test('a restart serves ready web cards again, keeps killed ones, clears the rest and stops main so the next tick serves it again', async () => {

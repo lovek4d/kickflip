@@ -269,7 +269,9 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.deepEqual(wave.items, []);
   // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: the board's start files them.
   assert.deepEqual(onboardingAsksOf('my-app').map((e) => [e.kind, e.data.text, e.data.request, e.data.asked]), [
-    ['ask', 'chore(repo): choose the test, build and release scripts', 'grill', { by: 'onboarding' }],
+    ['ask', 'chore(kickflip): test script for My app', 'grill', { by: 'onboarding' }],
+    ['ask', 'chore(kickflip): build script for My app', 'grill', { by: 'onboarding' }],
+    ['ask', 'chore(kickflip): release script for My app', 'grill', { by: 'onboarding' }],
     ['ask', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'grill', { by: 'onboarding' }],
   ]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
@@ -287,8 +289,8 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.equal(claudeCalls().length, 1);
 });
 
-// docs/adr/2026-11-23-1730-onboarding-asks-per-script-and-files-a-task-for-each.md
-test('a board for a repo whose main already has a build script still starts with the scripts card, its build question preselecting the repo', async () => {
+// docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
+test("a board for a repo whose main has one build target starts on it, with no task for the build script", async () => {
   const repo = gitRepo('built app');
   fs.mkdirSync(path.join(repo, '.kickflip'));
   fs.writeFileSync(path.join(repo, '.kickflip', 'build-web'), '#!/bin/sh\necho port 3000\n', { mode: 0o755 });
@@ -296,11 +298,8 @@ test('a board for a repo whose main already has a build script still starts with
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'build');
   const r = await cliIn(repo, ['join', '--name', 'Built app']);
   assert.equal(r.status, 0, r.stderr);
-  const [scripts, context] = onboardingAsksOf('built-app');
-  const { notes } = scripts.data;
-  const build = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(notes)[1]).find((q) => q.question === 'Set up a build script?');
-  assert.deepEqual(build.suggested, { option: 'repo', reason: "The repo's main already has `.kickflip/build`." });
-  assert.match(context.data.notes, /Write CONTEXT\.md at the repo root/);
+  assert.deepEqual(onboardingAsksOf('built-app').map((e) => e.data.text), ['chore(kickflip): test script for Built app', 'chore(kickflip): release script for Built app', 'chore(repo): write the CONTEXT.md glossary and the first ADR']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'built-app', 'board.json'), 'utf8')).build_target, 'web');
 });
 
 test("kickflip join records origin's default branch over the checked-out one, and running it again picks up a renamed default", async () => {

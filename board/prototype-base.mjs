@@ -51,8 +51,8 @@ export async function prototypeBase(site) {
   const base = await ensureBase({ repo: source.repo, ref: mainRefOf(source), dir: baseWorktreeOf(board.route) });
   const how = base.made ? `made from ${branch}` : base.blocked ? `kept: its pages' edits to ${base.blocked.join(', ')} block the move to ${branch}` : `moved to ${branch}`;
   const name = buildNameOf(board.build_target);
-  const script = scriptShownOf(board, name);
-  const present = fs.existsSync(scriptFileOf(board, name, base.dir));
+  const script = scriptShownOf(board.dir, name);
+  const present = fs.existsSync(scriptFileOf(board.dir, name, base.dir));
   return { lines: [
     `base ${base.dir} at ${base.sha.slice(0, 7)}, ${how}`,
     present ? `build script ${script} is there` : `build script ${script} is missing: write one that serves the app and prints "port <n>"`,
