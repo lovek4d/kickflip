@@ -3062,8 +3062,8 @@ test("a re-wake's plain line names each card still waiting with its kind, how lo
   assert.equal(waitsAgainLine([
     { key: 'w/A1', ref: '#263', kind: 'calls', since: '2026-11-05T10:00:00Z', next: "Verify the builder's judgment calls" },
     { key: 'w/A2', ref: '#266', kind: 'ask', since: '2026-11-05T11:35:00Z', next: 'Answer the builder' },
-  ], at), "still waiting on you: #263 calls for 2h: Verify the builder's judgment calls; #266 ask for 25m: Answer the builder");
-  assert.equal(waitsAgainLine([{ key: 'w/A1', ref: '#1', kind: 'stale', since: '2026-11-05T09:10:00Z', next: 'x' }], at), 'still waiting on you: #1 stale for 2h 50m: x');
+  ], at), "still waiting on you: #263 calls for 2h: Verify the builder's judgment calls; #266 ask for 25m: Answer the builder · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it");
+  assert.equal(waitsAgainLine([{ key: 'w/A1', ref: '#1', kind: 'stale', since: '2026-11-05T09:10:00Z', next: 'x' }], at), 'still waiting on you: #1 stale for 2h 50m: x · a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it');
 });
 
 test('a builder whose launch the board holds for a usage pause is no wait on the orchestrator: the board launches it once the pause lifts', () => {

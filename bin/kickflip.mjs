@@ -752,6 +752,7 @@ const commands = {
       createdFromStarter: result.created, previousOwner: result.previousOwner,
       log: path.join(LOGS, route + '.log'),
       watcher: watcherCommand(route, args.session, SKILL),
+      runWatcher: "as a background Bash task (run_in_background), never with &: a detached copy takes events no one reads; relaunch it once this wake's events and waits are handled",
       hub: hub ? 'running' : 'NOT running: run `kickflip doctor --fix`',
       ...(handshake ? { handshake } : {}),
       ...(poll ? { poll } : {}),

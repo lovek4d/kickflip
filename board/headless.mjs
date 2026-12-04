@@ -69,7 +69,7 @@ const helperSteps = (b, key) => [
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 // The guide a builder writes its PR's body by, from its worktree: the doc AGENTS.md names on a line about PRs (a link or
 // a backticked path to a .md file there), else .github's PR template, else kickflip's default.
-const PR_DEFAULT = "kickflip's default PR guide, as this repo has none: ## Summary (Problem / Solution / Impact), ## Verification (the commands you ran, on the base then on the branch, in a collapsed <details> block, and a \"Not checked:\" line), ## Known limits when there are any, and ## Merge risk (the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch)";
+const PR_DEFAULT = "kickflip's default PR guide, as this repo has none: ## Summary (Problem / Solution / Impact), ## Verification (the commands you ran, on the base then on the branch, in a collapsed <details> block, a \"Not checked:\" line, and screenshots when the change alters what a page looks like), ## Known limits when there are any, and ## Merge risk (the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch)";
 // A builder launched with no worktree yet, on a board with no repo, gets the default.
 function prGuide(worktree) {
   if (!worktree) return PR_DEFAULT;
@@ -102,7 +102,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     "   - checking: your own review of the diff before you hand back; the Orchestrator's review of your calls continues on the same bar.",
     '   - landing: set by the finish step itself; you never report it.',
     `3. Decide, record the call (step 4) and carry on: the orchestrator reviews your calls after the build. Ask it only when you are blocked, meaning every way forward would likely be thrown away: the spec contradicts itself or the code, a rule needs the owner's go before code is written, or the answer is a fact only the orchestrator has. Then run \`${b} builder ask ${key} "<question>"\`, do any work the answer can't change, and wait with \`${b} builder asks ${key} --wait\`, which returns within 10 minutes, so run it again while it says still waiting. If no answer comes in 30 minutes, record the question as a call, "Question: <question>", and hand back.`,
-    `4. Record each judgment call the notes leave open with \`${b} builder call ${key} "<call>"\` instead of guessing silently or asking. A problem you find outside your task is a call "Found: <what>" for the orchestrator to file at review; ask about it at once only when it stalls other tasks' builds or lands.`,
+    `4. Record each judgment call the notes leave open with \`${b} builder call ${key} "<call>"\` instead of guessing silently or asking. A problem you find outside your task is a call "Found: <what>" for the orchestrator to file at review; ask about it at once only when it stalls other tasks' builds or lands. A bug you fix that comes from a broader design problem (how the code reached the broken state, and what else can reach it the same way) is fixed anyway, and is a call "Design: <the problem>, <your recommendation>" for the orchestrator to put to the owner on the task.`,
     ...helperSteps(b, key),
     '',
     notes ? `Spec: the task's notes, ${notes}, all sections, where later sections override earlier ones.` : `The task has no notes file: build from its title, and record what you had to decide as calls.`,

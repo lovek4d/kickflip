@@ -8,6 +8,10 @@ import { commitNames, overlapOf, lineLevelOf } from './review-overlap.mjs';
 import { fakeGh, writePR, writePRFiles, writeMergeBase, writeReviews, writeIssueComments, writeAccounts, tokens } from '../shared/fake-gh.mjs';
 import { home, site, write, read, boardWith, bin } from './board-fixture.mjs';
 
+// The steps review overlap ends on, which the review follows.
+const STEPS = "Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say \"no overlap with this board's work\". 2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. Repeat no point already made; with nothing to add, post nothing: review record 7 --state posted, and say so in the reply to a Slack ask. Hold it with review record 7 --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress";
+const stepsLast = (re) => new RegExp(`${re.source}\\n${STEPS.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\n$`);
+
 test('a landed commit names its task by its subject\'s ticket suffix, and an older one by its Refs trailer', () => {
   assert.deepEqual(commitNames({ subject: 'feat(board): one thing (#1174)', body: 'Detail.\n\nRefs: #1174\nCo-Authored-By: C' }), ['#1174']);
   assert.deepEqual(commitNames({ subject: 'feat(board): older', body: 'Refs: T-12, #9' }), ['T-12', '#9']);
@@ -100,20 +104,21 @@ test('review overlap prints the PR against open worktrees and tasks landed since
     '- ann, comment, 2026-11-24T09:30:00Z: https://github.com/o/r/pull/7#c1',
     '    Looks fine to me.',
     'Line-level review: not due, as claude[bot] reviewed it; add one only when the owner or the asker asks for it in words',
+    STEPS,
   ]);
   assert.ok(tokens(dir).filter((c) => c.args[0] !== 'auth').every((c) => c.token === 'token-owner'), 'read as the board\'s github-login');
 
   // No bot and CI running: wait; CI done: due. A PR touching none of the board's work says so.
   writeReviews(dir, 7, []);
   writePR(dir, 7, { title: 'Touch things', author: { login: 'quinn' }, headRefOid: 'h7', statusCheckRollup: [{ __typename: 'CheckRun', name: 'ci', status: 'IN_PROGRESS', conclusion: '' }] });
-  assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'o/r#7'], env)).out, /Line-level review: wait, 1 CI check is still running and an automated review may follow; run review overlap again once they finish\n$/);
+  assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'o/r#7'], env)).out, stepsLast(/Line-level review: wait, 1 CI check is still running and an automated review may follow; run review overlap again once they finish/));
   writePR(dir, 7, { title: 'Touch things', author: { login: 'quinn' }, headRefOid: 'h7', statusCheckRollup: [] });
   writePRFiles(dir, 7, [{ filename: 'z.txt' }]);
   writeIssueComments(dir, 7, [{ user: { login: 'vercel[bot]', type: 'Bot' }, created_at: '2026-11-24T09:10:00Z', body: 'Deployed.', html_url: 'https://github.com/o/r/pull/7#c2' }]);
   const none = await boardWith(['--site', 'audit', 'review', 'overlap', '7'], env);
   assert.match(none.out, /\n- no overlap: no open task's worktree and no task landed since the PR branched changes its files\nAlready said on the PR \(repeat none of it\):\n/);
   assert.match(none.out, /- vercel\[bot\] \(bot\), comment, 2026-11-24T09:10:00Z: https:\/\/github\.com\/o\/r\/pull\/7#c2\n/);
-  assert.match(none.out, /Line-level review: due, as no automated reviewer has reviewed this PR\n$/, "a deploy bot's comment alone isn't a reviewer");
+  assert.match(none.out, stepsLast(/Line-level review: due, as no automated reviewer has reviewed this PR/), "a deploy bot's comment alone isn't a reviewer");
   assert.match((await boardWith(['--site', 'audit', 'review', 'overlap', 'seven'], env)).err, /review overlap takes the PR's link, owner\/repo#n or its number, not "seven"/);
 });
 

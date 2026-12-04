@@ -103,7 +103,7 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   const bodyLine = (brief) => brief.split('\n').find((l) => l.startsWith('- --body-file'));
   const fallback = bodyLine(builderBrief({ ...card, worktree: wt }));
   assert.ok(builderBrief(card).includes(`${b} builder done w/A1 --risk low|medium|high --summary "${SUMMARY_HINT}" --text "<what you checked>" --body-file <path>`));
-  assert.match(fallback, /^- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line\. Write the body by kickflip's default PR guide, as this repo has none: ## Summary \(Problem \/ Solution \/ Impact\), ## Verification \(the commands you ran, on the base then on the branch, in a collapsed <details> block, and a "Not checked:" line\), ## Known limits when there are any, and ## Merge risk \(the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch\)\. The merge squashes its Summary section, wrapped at 72, into the commit on main\.$/);
+  assert.match(fallback, /^- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line\. Write the body by kickflip's default PR guide, as this repo has none: ## Summary \(Problem \/ Solution \/ Impact\), ## Verification \(the commands you ran, on the base then on the branch, in a collapsed <details> block, a "Not checked:" line, and screenshots when the change alters what a page looks like\), ## Known limits when there are any, and ## Merge risk \(the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch\)\. The merge squashes its Summary section, wrapped at 72, into the commit on main\.$/);
   fs.mkdirSync(path.join(wt, '.github'));
   fs.writeFileSync(path.join(wt, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What\n');
   assert.match(bodyLine(builderBrief({ ...card, worktree: wt })), /Write the body by the repo's PR guide, \.github\/PULL_REQUEST_TEMPLATE\.md, in the worktree: read it first\. The merge squashes/);
@@ -305,6 +305,8 @@ test("every brief tells its agent to read the card's thread with item thread, an
   assert.ok(builder.includes('who: love') && builder.includes("the owner's message wins") && !builder.includes('the notes win'), 'a later owner message beats the notes');
   assert.ok(builder.includes('Ask it only when you are blocked') && builder.includes('builder asks w/A1 --wait') && builder.includes('Found: <what>'), 'the brief asks only when blocked, waits with --wait, and files findings as calls');
   assert.ok(builder.includes('reach you only that way'));
+  // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md
+  assert.ok(builder.includes('A bug you fix that comes from a broader design problem (how the code reached the broken state, and what else can reach it the same way) is fixed anyway, and is a call "Design: <the problem>, <your recommendation>" for the orchestrator to put to the owner on the task.'), 'a design problem behind a bug is a call');
   assert.ok(briefs.grill.includes('never quotes of the owner'), 'a planner writes findings, never quotes of the thread');
 });
 

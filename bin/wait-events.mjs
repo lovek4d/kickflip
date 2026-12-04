@@ -31,15 +31,17 @@
 //   quiet <text>              the fixed instruction to keep the terminal quiet (QUIET), then
 //   usage paused <iso> <window> <used>%  while Claude is paused, after rules/settings; hub work events wait for reset;
 //                             `usage paused <iso|forever> manual hub|board` under Pause hub or Pause board
-//   link <name> <detail>      each hub link that doesn't reach the board (../hub/boards.mjs linksOf), the list its
+//   host busy <reason>        while the host is busy (../shared/machine-gate.mjs)
+//   held: <text>              after either, the fixed line saying the board starts the held work itself (HELD)
+//   link <name> <detail>: <LINK_FIX>  each hub link that doesn't reach the board (../hub/boards.mjs linksOf), the list its
 //                             Hub links sheet shows (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md), at
 //                             once, while the sheet still reads it settling
 //                             (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md)
-//   handed-over <owner json>  another session took the route over: stop, don't relaunch
+//   handed-over <owner json>: …  another session took the route over: stop, don't relaunch
 //   Record-only events never wake the session (docs/adr/2026-11-05-1000-record-only-events-do-not-wake-the-session.md):
 //   ./event-lines.mjs RECORD_ONLY, the board server's own taps and usage-resumed among them. The cursor moves past them
 //   at once, a ping is answered then, and their lines print, in order, ahead of the new events on the next wake.
-//   site-removed              the route left the manifest: stop, don't relaunch
+//   site-removed: …           the route left the manifest: stop, don't relaunch
 // On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
 // It first stops the watcher that file records for the same route and session (../hub/boards.mjs stopPreviousWatcher),
@@ -55,7 +57,7 @@ import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
-import { readUsageGate, heldUsageEvent, pausedLine } from '../shared/usage-gate.mjs';
+import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
@@ -72,6 +74,10 @@ function matching(s) {
   return res;
 }
 
+const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
+// What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
+const HELD = 'held: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand';
+const LINK_FIX = 'fix it now if it is yours (a missing reviewer link, a stopped watcher), else tell the owner';
 const QUIET = "quiet The owner doesn't read this session's terminal. Answer a prompt typed in it in full. A wake, a task "
   + "notification or a builder's result is not one: write no text of your own, since board.mjs and this watcher print one "
   + "line for each thing done. Talk and questions go on the board, never AskUserQuestion; only a failure the board can't "
@@ -147,7 +153,7 @@ export function confirmed(check) {
 // drives each of them.
 export async function watch({ route, session, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
   const s0 = siteOf(route);
-  if (!s0) { log('site-removed'); return 0; }
+  if (!s0) { log(REMOVED); return 0; }
   // The cursor carries the counts across relaunches, so a line written while no watcher
   // ran is still reported. Without it, the first run starts from the current counts.
   const cursorFile = path.resolve(s0.dir, 'data', `.watch-cursor-${session}.json`);
@@ -186,8 +192,8 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       await sleep(2000);
       const s = siteOf(route);
       if (s === undefined) continue;
-      if (s === null) { log('site-removed'); return 0; }
-      if (s.owner?.session && s.owner.session !== session) { log('handed-over ' + JSON.stringify(s.owner)); return 0; }
+      if (s === null) { log(REMOVED); return 0; }
+      if (s.owner?.session && s.owner.session !== session) { log(`handed-over ${JSON.stringify(s.owner)}: another session owns the route now, so stop and don't relaunch the watcher`); return 0; }
       if ((goneBy = sessionGone())) return 0;
       const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, lines]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...lines.slice(routeRecord(base, f) || 0)]]));
       const eligible = (line, gate) => gate.state !== 'paused' || !heldUsageEvent(line);
@@ -259,9 +265,11 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (board) for (const line of settingsLines(settingsOf(board))) log(line);
       if (board) log(QUIET);
       if (gate.state === 'paused') log(pausedLine(gate));
+      if (gate.machine.state === 'busy') log(`host busy ${gate.machine.reason}`);
+      if (holdsWork(gate)) log(HELD);
       // A failure here must not keep the cursor below from moving, or the same events would wake the session again.
       if (board) {
-        try { for (const line of links(s.dir)) log(line); } catch (e) { log(`link registry could not check the links (${e.message})`); }
+        try { for (const line of links(s.dir)) log(`${line}: ${LINK_FIX}`); } catch (e) { log(`link registry could not check the links (${e.message})`); }
       }
       const next = Object.fromEntries(Object.entries(seen).map(([f, l]) => [f, l.length]));
       if (Object.values(held).some((lines) => lines.length)) next.$usageHeld = held;

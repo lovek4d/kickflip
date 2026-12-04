@@ -502,7 +502,7 @@ function PR_COMMENT_NEXT(c, it) {
   return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
 }
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
-  ? `, with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}`;
+  ? `, with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner's Done or Implement`;
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
@@ -2193,8 +2193,10 @@ const STAGING_CHECKS = "check that no open or merged task already covers it or o
 // task a builder or planner filed.
 const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a number from a log line, a premise taken as fact), the next step is a reviewer brief (item brief ${key} --kind reviewer), before any plan or reply that rests on it.`;
 const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
+// docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
+const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, 76 characters at most>". ` : '');
 const INTAKE_NEXT = {
-  ask: (key, cards, e, events) => (implementAsk(events, e.id)
+  ask: (key, cards, e, events) => ROUTED(e) + (implementAsk(events, e.id)
     ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Implement'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${candidatesLine(cards)}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${candidatesLine(cards)}`),
   'card-added': (key, cards) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${candidatesLine(cards)}`,
@@ -2565,7 +2567,7 @@ const RESTART_NEXT = 'restart it once from its worktree with a thread line; if t
 // docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md: a staged card whose split was answered Split is filed as its split, not set ready.
 const STAGING_NEXT = `Judge the staged task against the whole board, not only its own notes: read its notes and thread; for a discussed task first fold what was agreed into a Build notes section with item notes; for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note; ${STAGING_CHECKS}; then item set --phase ready --size <small|large> --text "<what you checked>", or --phase grilling or prototyping for another round; where its notes answer a split question Split as proposed, file the split instead`;
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
-const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
+const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own';
 const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item brief ${it.key} --kind ${it.storedPhase === 'grilling' ? 'grill' : 'prototype'} --file <draft.md>, or move its phase with item set`;
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in grilling or prototyping that nothing
@@ -2582,6 +2584,8 @@ const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes
 // and unblocked drop while their card is blocked: a blocked card can't go ready, so its staging judgment waits for the
 // block's end (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
 // Once the block ends it is owed from then (unblocked_at), and a pickup from before is void.
+// docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
+const REPORT_ENDS = (key) => `A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
 // Whether the newest agent to end on a card is its reviewer.
 const reviewPosted = (it) => it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1)?.kind === REVIEWER;
 // docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
@@ -2597,6 +2601,15 @@ function laneSinceOf(it) {
 }
 
 const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked']);
+// The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
+// (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md); on a Todo card whose final
+// visual was briefed, a note asks for the next one (docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md).
+function replyNext(it) {
+  const next = "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it";
+  if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with builder resume ${it.key} --quote <its event id>, or answer it`;
+  if (it.lane === 'todo' && it.briefs.some((b) => b.kind === VISUAL && b.brief?.final)) return `${next}. A note after a final visual owes the next one: item brief ${it.key} --kind visual --final --file <draft.md>`;
+  return next;
+}
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
@@ -2625,7 +2638,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: the
     // owner's word last on the card is owed, whatever else the card waits on, until the orchestrator's next line.
     // It is picked up when the message was handed over, not at a line written before that.
-    facts.ownerWord && { kind: 'reply', since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it" },
+    facts.ownerWord && { kind: 'reply', since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: replyNext(it) },
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message on the card, until
     // its reply or its no-reply mark, whatever else the card waits on.
     ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s) })),
@@ -2664,7 +2677,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
       // Todo card still owing Implement, with no mark, question, brief or planner, owes nobody anything.
       // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: a posted review is folded in first.
-      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}` : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
+      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}. ${REPORT_ENDS(it.key)}` : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));
@@ -2679,7 +2692,15 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
 
 // An overnight triage the session hasn't replied to, as an orchestrator wait: key is the event id the reply names,
 // picked when the watcher marked the event working. Not tied to a card, so it sits after the cards' waits.
-export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked, next: `Run the overnight triage and reply: board.mjs reply ${event.id}` });
+// Its Next is the triage's steps (docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md,
+// docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check when the event
+// carries description (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
+const TRIAGE_STEPS = 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
+  + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
+  + 'read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt, all in one question add';
+const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it still says what the board is for, else item add "chore(board): update /<route>\'s description" with one question, Keep current or Use this (your text, 240 characters at most)';
+export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
+  next: `Run the overnight triage: ${[event.data.cards?.length && TRIAGE_STEPS, event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
 
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
 // The events no task holds that wait on the orchestrator until the command that acts on each runs, as orchestrator
@@ -2699,13 +2720,13 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waitOf = {
     'pr-review': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `Review asked on PR #${e.data.pr}${e.data.title ? ` ${e.data.title}` : ''}`, link: `#review=${e.data.pr}`,
-      next: `Review PR #${e.data.pr} at its head as SKILL.md's Incoming reviews says: review overlap ${e.data.pr} first, then review post ${e.data.pr} --file <review.md> --read-at <time>, or review record ${e.data.pr} --state posted|needs` },
+      next: `Review PR #${e.data.pr} at its head: review overlap ${e.data.pr} first and follow the steps it prints, then review post ${e.data.pr} --file <review.md> --read-at <time>, or review record ${e.data.pr} --state posted|needs` },
     'review-failed': (e) => reviewing.has(e.id) && { ref: `PR #${e.data.pr}`, title: `${e.data.answer === 'skip' ? 'Skip' : 'Post'} failed on the held review of PR #${e.data.pr}: ${e.data.error}`, link: `#review=${e.data.pr}`,
       next: e.data.answer === 'skip' ? `Record it posted, posting nothing: review record ${e.data.pr} --state posted --text <why>` : `Fix the cause and post the held review: review post ${e.data.pr} --file <review.md> --read-at <time>` },
     'arch-review': (e) => {
       const audit = byKey.get(e.data?.key);
       return audit && audit.lane !== 'done' && !audit.questions && { ref: audit.ref, title: `Architecture review of ${e.data.repo}`, link: `#selectedCard=${encodeURIComponent(audit.key)}`,
-        next: `Review ${e.data.repo} on ${e.data.branch}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, then builder done ${audit.key}; with no findings, close it` };
+        next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
     },
     'slack-question': (e) => !handled.has(e.id) && { ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
       next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks` : `Read slack thread ${e.id} for context; no reply` },
@@ -2859,8 +2880,10 @@ const spanWords = (ms) => {
 };
 // The plain line the watcher prints for a re-wake's cards at time at (ms):
 // "still waiting on you: <ref> <kind> for <age>: <next>", the cards joined by "; ".
+// docs/adr/2026-11-22-2120-a-wrong-wait-gets-a-fix-task-never-a-filter.md
+const WRONG_WAIT = 'a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it';
 export function waitsAgainLine(again, at) {
-  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(w.since))}: ${w.next}`).join('; ')}`;
+  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(w.since))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
 }
 
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md

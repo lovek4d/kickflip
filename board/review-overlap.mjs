@@ -58,7 +58,8 @@ export function lineLevelOf({ said, pending }) {
 
 const indent = (text) => String(text).trim().split('\n').map((l) => `    ${l}`).join('\n');
 
-// The command's lines. pr: prForReview's answer with number and repo; overlap: overlapOf's; cite: key → the task's
+// The command's lines, ending on the steps the review follows
+// (docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md). pr: prForReview's answer with number and repo; overlap: overlapOf's; cite: key → the task's
 // external form or null; readAt: when the PR was read, for review post's --read-at.
 function overlapLines({ pr, overlap, cite, readAt }) {
   const named = (t) => `${t.key}${cite(t.key) ? ` (${cite(t.key)})` : ''} "${t.title}"`;
@@ -81,6 +82,10 @@ function overlapLines({ pr, overlap, cite, readAt }) {
   lines.push(level.due ? 'Line-level review: due, as no automated reviewer has reviewed this PR'
     : level.wait ? `Line-level review: wait, ${level.wait} CI check${level.wait === 1 ? ' is' : 's are'} still running and an automated review may follow; run review overlap again once they finish`
       : `Line-level review: not due, as ${level.bots.join(', ')} reviewed it; add one only when the owner or the asker asks for it in words`);
+  lines.push(`Then write the review: 1. Overlap first: for each task above, say what the PR does to it (builds on it, undoes it, contradicts a decision in its notes, or conflicts with it at land) and triage it: link it by its ticket or PR, never its key, add a note to it, or drop it as unrelated; with none, say "no overlap with this board's work". `
+    + "2. What the board's work says to consider that no review or comment above has said. 3. Line-level only as the line above says. "
+    + `Repeat no point already made; with nothing to add, post nothing: review record ${pr.number} --state posted, and say so in the reply to a Slack ask. `
+    + `Hold it with review record ${pr.number} --state needs --file <draft.md> instead on a blocker, a disagreement with a task's decision or a clash with a task in progress`);
   return lines;
 }
 

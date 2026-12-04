@@ -76,3 +76,42 @@ test('a prototype brief wait says each prototype, and each owner request, is a r
   const next = wait('brief', { items: [card({ phase: 'prototyping', briefs: [{ kind: 'prototype', at: at(5), ask: { text: 'Show me' } }] })] });
   assert.match(next, /; name each prototype to draw as its own round, and each owner request the task owes \(a Prototype tap, a no-pick answer\) as a round of its own$/);
 });
+
+// docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md: the words only SKILL.md held
+// are said by the wait whose moment they are.
+test("a routed ask's intake wait says to pass it on down the Router's ranking when it isn't this board's", () => {
+  const routed = { reason: 'checkout is the shop', via: 'hub', by: 'love', at: at(1), id: 'r1', next: [{ route: 'hub', reason: 'the hub next' }] };
+  const next = wait('intake', {
+    events: [{ id: 'a1', ts: at(1), kind: 'ask', data: { text: 'Fix the basket', routed }, reply: null }],
+    items: [card({ id: 'T-1', title: 'Fix the basket', from_ask: 'a1' })],
+  });
+  assert.match(next, /^The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move a1 --next "<why, 76 characters at most>"\. Triage/);
+  const plain = wait('intake', { events: [{ id: 'a1', ts: at(1), kind: 'ask', data: { text: 'Fix the basket' }, reply: null }], items: [card({ id: 'T-1', title: 'Fix the basket', from_ask: 'a1' })] });
+  assert.doesNotMatch(plain, /ask move/);
+});
+
+test("a posted review's limbo wait says a review or audit task ends on its report and Done, never Implement", () => {
+  const next = wait('limbo', { items: [card({ phase: 'discussing' })], agents: { A1: { reviewer: { kind: 'reviewer', started: at(4), done: at(8) } } } });
+  assert.match(next, /^A1's reviewer posted its findings: fold them into the notes, then reply w\/A1\. A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing \(File as a task or Skip\), file each pick as its own task, and end on thread w\/A1 --close, never --implement$/);
+});
+
+test("the owner's word on a building task says its builder never sees it until relayed with --quote", () => {
+  const said = { id: 'm5', ts: at(5), kind: 'item-message', data: { key: 'w/A1', text: 'Use red' }, reply: null };
+  const next = wait('reply', { items: [card({ lane: 'progress' })], agents: { A1: { main: { kind: 'claude', started: at(1) } } }, events: [said] });
+  assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id>, or answer it$/);
+});
+
+test("the owner's word after a final visual owes the next final visual's brief", () => {
+  const said = { id: 'm5', ts: at(6), kind: 'item-message', data: { key: 'w/A1', text: 'Make the dot bigger' }, reply: null };
+  const briefs = [{ kind: 'visual', at: at(2), final: true, brief: { at: at(3), final: true, file: 'b.md' } }];
+  const next = wait('reply', { items: [card({ phase: 'discussing', briefs })], events: [said] });
+  assert.match(next, /A note after a final visual owes the next one: item brief w\/A1 --kind visual --final --file <draft\.md>$/);
+});
+
+test("a hand-back's calls wait says to file a Found call, retry a rebase run once, and record an owner step", () => {
+  const handed = { A1: { main: { kind: 'claude', started: at(1), done: at(5), handed_back: at(5), calls: [{ at: at(3), text: 'x' }] } } };
+  const next = wait('calls', { items: [card({ lane: 'progress', next: "Verify the builder's judgment calls" })], agents: handed });
+  assert.match(next, /file each "Found:" call as a task \(item add\), the task it came from closed or not/);
+  assert.match(next, /a rebase run that hands back is yours to try once before the owner/);
+  assert.match(next, /a step only the owner can do once the code lands goes on the task with item set w\/A1 --owner-step "<the step>" \[--check "<check>"\]; then builder verified/);
+});

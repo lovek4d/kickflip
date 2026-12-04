@@ -107,6 +107,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     url is http(s), or a site page such as prototype-<topic>.html?q=<id>, stored as given.
     Prototype options keep take order, ids matching take keys; recommended: true tags the recommendation.
     existing: true badges, in grey, the option that keeps today's behaviour unchanged; one per question at most.
+    A question about changing behaviour that exists today includes one existing: true option, worded as what happens now.
     suggested: {option, task, answer, reason?} pre-checks the option the owner already chose on an earlier task, with a blue
     line above its description, Orchestrator choice: <reason>; give a reason, your own words for why. Without one the line
     reads Orchestrator choice: you answered this on <task>: "<answer>"; task is that task's ref, answer their words.
@@ -632,7 +633,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       under its own name (lowercase, "-", not main, visual-… or reviewer-…), its record <id>@<name> requested until
       then. It launches at once, on its task's implementer slot; one with --writes works in its own worktree, branch
       <id>-<name> from the task's, so it needs the task's worktree. --model else builder pick's Claude model. Its
-      lines carry its name
+      lines carry its name. Launch board work this way, never as an in-process subagent the board can't see.
   agent wait <file>/<id> --name <n> [--agent <me>] [--timeout <minutes>]
       blocks until the helper's builder done, then prints its --text and, for one that writes, its branch. Refuses
       after --timeout (9) minutes, saying whether it runs or waits to launch, and once its process is gone without

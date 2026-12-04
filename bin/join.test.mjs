@@ -187,6 +187,7 @@ test('--watch with --session is today\'s join: the starter kit, the owner, the w
   assert.equal(out.url, 'https://mac.tail.ts.net/learn/');
   assert.equal(out.createdFromStarter, true);
   assert.match(out.watcher, /wait-events\.mjs learn s-learn$/);
+  assert.equal(out.runWatcher, "as a background Bash task (run_in_background), never with &: a detached copy takes events no one reads; relaunch it once this wake's events and waits are handled");
   assert.equal(out.brief, undefined, 'only a session the hub started fresh gets the brief');
   const entry = manifest().learn;
   assert.deepEqual([entry.owner.session, entry.watch, entry.cmd.at(-1)], ['s-learn', ['data/events.jsonl'], path.join(state, 'sites', 'learn', 'server.mjs')]);

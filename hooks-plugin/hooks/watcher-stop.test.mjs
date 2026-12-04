@@ -26,7 +26,7 @@ test('the Stop hook blocks once while a board the session owns has no live watch
 
   const blocked = stop({ session_id: 's1' });
   assert.equal(blocked.decision, 'block');
-  assert.match(blocked.reason, /^Your board has no watcher, so its events wait unheard\. Relaunch it as a background Bash task, then end your turn: \/orch: \S+ \S+wait-events\.mjs orch s1$/);
+  assert.match(blocked.reason, /^Your board has no watcher, so its events wait unheard\. Relaunch it as a background Bash task, never with &, then end your turn: \/orch: \S+ \S+wait-events\.mjs orch s1$/);
   assert.equal(stop({ session_id: 's1', stop_hook_active: true }), null);
   assert.equal(stop({ session_id: 's3' }), null);
   assert.equal(stop({ session_id: 's1', hook_event_name: 'SubagentStop' }), null);

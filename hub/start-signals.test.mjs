@@ -113,6 +113,6 @@ test("a board session's settings carry the watcher Stop hook, which blocks a tur
   };
   const blocked = stop('s-orch');
   assert.equal(blocked.decision, 'block');
-  assert.match(blocked.reason, /Relaunch it as a background Bash task, then end your turn: \/orch: \S+ \S+wait-events\.mjs orch s-orch$/);
+  assert.match(blocked.reason, /Relaunch it as a background Bash task, never with &, then end your turn: \/orch: \S+ \S+wait-events\.mjs orch s-orch$/);
   assert.equal(stop('s-other'), null);
 });

@@ -15,7 +15,7 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 // A watcher in this process on a clock the test turns: each step ends one of its sleeps and returns once it reaches the
 // next, or exits. It reads the home from HOME, so the test points that at its own for its length, and its session
 // never dies unless the test says so.
-function inProcess(t, home, { pid, session = 's1', gone = () => false } = {}) {
+function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [] } = {}) {
   const savedHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = savedHome; });
@@ -24,7 +24,7 @@ function inProcess(t, home, { pid, session = 's1', gone = () => false } = {}) {
   let reached = null;
   let finished = false;
   const sleep = () => new Promise((resolve) => { release = resolve; reached?.(); });
-  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), log: (line) => lines.push(line), pid, links: () => [] }).then((code) => { finished = true; reached?.(); return code; });
+  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
   const arrival = () => (release || finished ? Promise.resolve() : new Promise((resolve) => { reached = resolve; }));
   const step = async () => {
     await arrival();
@@ -82,7 +82,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   assert.doesNotMatch(out.stdout, /"kind":"item-message"|Use the blue/);
   // A builder's ask wakes the session while usage is paused: the builder is mid-build.
   assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"builder-ask".*\nask1 from A1's builder: Stay orange\? \(builder answer it, or builder defer it\)$/m);
-  assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"orchestrator-waits".*\nwaiting on you now: w\/A3 · still waiting on you: A1 calls for 2h: Verify the builder's judgment calls$/m);
+  assert.match(out.stdout, /^event data\/events.jsonl .*"kind":"orchestrator-waits".*\nwaiting on you now: w\/A3 · still waiting on you: A1 calls for 2h: Verify the builder's judgment calls \u00b7 a wait that is wrong \(owed by a done task, already answered, impossible to clear\) is a board bug: file a fix task naming it, never skip it$/m);
   assert.doesNotMatch(out.stdout, /"kind":"github-change"|"kind":"check-github"|"kind":"card-unblocked"/);
   // Every wake walks the cards idle on the orchestrator, lanes top-down, after the events and before the rules.
   assert.match(out.stdout, /Stay orange\? \(builder answer it, or builder defer it\)\nwaits calls A1 w\/A1 since 2026-11-04T10:00:00.000Z: Verify the builder's judgment calls\nwaits answer A2 w\/A2 bumped since 2026-11-04T10:05:00.000Z, picked up 2026-11-04T10:06:00.000Z: Act on the owner's answer\nrule hub /);
@@ -98,7 +98,7 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   const resumed = { stdout: second.out() };
   for (const kind of ['github-change', 'check-github', 'card-unblocked']) assert.ok(resumed.stdout.includes(`"kind":"${kind}"`));
   // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-  assert.match(resumed.stdout, /"reason":"morning".*\nthe daily wake: run one GitHub tick, then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else$/m);
+  assert.match(resumed.stdout, /"reason":"morning".*\nthe daily wake: run one GitHub tick: .*; then walk every lane top-down once: clear each blocked-until condition that holds, and act on any task stuck with no wait; a thread line on each task you act on, nothing else$/m);
   assert.doesNotMatch(resumed.stdout, /item-message|usage paused/);
   assert.equal(JSON.parse(fs.readFileSync(cursor, 'utf8')).$usageHeld, undefined);
 });
@@ -122,7 +122,7 @@ test("a board's own pause holds its hub work as a usage pause does and names its
   const out = first.out();
   assert.match(out, /^new reply on A1: inbox read w\/A1$/m);
   assert.doesNotMatch(out, /"kind":"github-change"/);
-  assert.match(out, new RegExp(`\\nusage paused ${until} manual board\\n`));
+  assert.match(out, new RegExp(`\\nusage paused ${until} manual board\\nheld: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand\\n`));
   const second = inProcess(t, home, { pid: 900002 });
   await second.pass(2);
   assert.equal(second.finished(), false);
@@ -130,7 +130,26 @@ test("a board's own pause holds its hub work as a usage pause does and names its
   assert.equal(await second.run(), 0);
   const resumed = second.out();
   assert.match(resumed, /"kind":"github-change"/);
-  assert.doesNotMatch(resumed, /usage paused/);
+  assert.doesNotMatch(resumed, /usage paused|held: /);
+});
+
+// docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md: a link line says whose fix it is,
+// and the lines that end the watcher say not to relaunch it.
+test('a link line says to fix what is yours and tell the owner the rest; a handover and a removed route say not to relaunch', async (t) => {
+  const { home, dir } = shop(t);
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  const w = inProcess(t, home, { pid: 900001, links: () => ['link reviewers Ann has no Slack link'] });
+  fs.appendFileSync(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'w2', kind: 'board-ask', ts: new Date().toISOString(), data: { from: { route: 'other' }, text: 'Which port?' } }) + '\n');
+  assert.equal(await w.run(), 0);
+  assert.match(w.out(), /^link reviewers Ann has no Slack link: fix it now if it is yours \(a missing reviewer link, a stopped watcher\), else tell the owner$/m);
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: { shop: { dir, watch: ['data/events.jsonl'], owner: { session: 's2' } } } });
+  const handed = inProcess(t, home, { pid: 900002 });
+  assert.equal(await handed.run(), 0);
+  assert.match(handed.out(), /^handed-over \{"session":"s2"\}: another session owns the route now, so stop and don't relaunch the watcher$/m);
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: {} });
+  const removed = inProcess(t, home, { pid: 900003 });
+  assert.equal(await removed.run(), 0);
+  assert.equal(removed.out(), "site-removed: the route left the hub, so stop and don't relaunch the watcher\n");
 });
 
 const WATCHER = new URL('./wait-events.mjs', import.meta.url).pathname;

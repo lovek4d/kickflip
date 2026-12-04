@@ -51,7 +51,7 @@ test('a grilling or prototyping card with no brief, planner, request or open que
 
 test("a card whose reviewer posted last waits to fold the findings into the notes, then reply", () => {
   const reviewer = { kind: 'reviewer', started: at(4), done: at(8) };
-  assert.deepEqual(waits({ items: [card()], agents: { A1: { reviewer } } }), [['w/A1', 'limbo', at(8), "A1's reviewer posted its findings: fold them into the notes, then reply w/A1"]]);
+  assert.deepEqual(waits({ items: [card()], agents: { A1: { reviewer } } }), [['w/A1', 'limbo', at(8), "A1's reviewer posted its findings: fold them into the notes, then reply w/A1. A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread w/A1 --close, never --implement"]]);
   assert.deepEqual(waits({ items: [card()], agents: { A1: { reviewer, grill: { kind: 'grill', started: at(9), done: at(12) } } } }), [['w/A1', 'limbo', at(12), LIMBO]], 'a later planner end is the plain limbo');
 });
 
@@ -160,7 +160,7 @@ test("each answer submission from the cutoff on waits on the orchestrator's repl
   const owner = { items: [ask('q1', 'Which?'), ask('q2', 'How?')] };
   const answer = (id, q, minute, note = '', reply = null) => ({ id, ts: late(minute), kind: 'owner-answer', data: { id: q, choice: 'a', note }, reply });
   const submission = [answer('a1', 'q1', 5, 'why not both?'), answer('a2', 'q2', 5)];
-  const NEXT = 'Reply under the owner\'s answers: reply a1 --text "<your reply to the answers>", with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: Which? (q1): "why not both?"';
+  const NEXT = 'Reply under the owner\'s answers: reply a1 --text "<your reply to the answers>", with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: Which? (q1): "why not both?"; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner\'s Done or Implement';
   const answerWaits = (extra) => waits({ items: [card()], owner, events: submission, ...extra }).filter((w) => w[1] === 'answer');
   assert.deepEqual(answerWaits({}), [['w/A1', 'answer', late(5), NEXT]], 'one wait for the submission, quoting its note');
   // A thread line, a command line, an agent start or a build don't end it.
@@ -177,7 +177,7 @@ test("each answer submission from the cutoff on waits on the orchestrator's repl
   // Two submissions wait apart; a submission without notes still waits, its Next naming no notes.
   const two = answerWaits({ events: [...submission, answer('a3', 'q1', 7)] });
   assert.deepEqual(two.map((w) => w[2]), [late(5), late(7)]);
-  assert.equal(two[1][3], 'Reply under the owner\'s answers: reply a3 --text "<your reply to the answers>"');
+  assert.equal(two[1][3], 'Reply under the owner\'s answers: reply a3 --text "<your reply to the answers>"; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner\'s Done or Implement');
   // The thread shows the submission waiting until the reply, whatever the orchestrator writes meanwhile.
   const state = (events, threads = {}) => built({ items: [card()], owner, events, threads }).threadViews['w/A1'].find((m) => m.kind === 'owner-answer').state;
   assert.equal(state(submission, { 'w/A1': [{ ts: late(8), who: 'claude', text: 'On it.' }] }), 'waiting');

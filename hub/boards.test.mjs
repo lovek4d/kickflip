@@ -635,7 +635,7 @@ test("a board whose repo fetch fails gets a Repo fetch link that settles, reads 
     const { watch } = await import('../bin/wait-events.mjs');
     const watched = [];
     assert.equal(await watch({ route: 'shop', session: 's-shop', sleep: async () => {}, sessionGone: () => null, log: (line) => watched.push(line), pid: 900001 }), 0);
-    assert.ok(watched.includes(`link repo-fetch ${detail}`), watched.join('\n'));
+    assert.ok(watched.includes(`link repo-fetch ${detail}: fix it now if it is yours (a missing reviewer link, a stopped watcher), else tell the owner`), watched.join('\n'));
     fs.rmSync(failing);
     await poll();
     const cleared = await repoFetch();

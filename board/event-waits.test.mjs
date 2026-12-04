@@ -15,7 +15,7 @@ test('a pr-review waits until review post or review record records a review at i
   const events = [{ id: 'e1', ts: AT, kind: 'pr-review', data: { pr: 12, head: 'aaa', title: 'Fix limiter' } }];
   const waits = eventWaits(events, { incoming });
   assert.deepEqual(brief(waits), [{ key: 'e1', ref: 'PR #12', kind: 'pr-review', since: AT, picked: null, link: '#review=12' }]);
-  assert.match(waits[0].next, /as SKILL\.md's Incoming reviews says: review overlap 12 first, then review post 12 --file <review\.md> --read-at <time>/);
+  assert.match(waits[0].next, /^Review PR #12 at its head: review overlap 12 first and follow the steps it prints, then review post 12 --file <review\.md> --read-at <time>/);
   assert.match(waits[0].next, /review record 12 --state posted\|needs/);
   assert.deepEqual(eventWaits(events, { incoming, reviews: { 12: { number: 12, head: 'aaa', state: 'posted', at: LATER } } }), []);
   // A review recorded at an older head, or before the ask, leaves it waiting.
@@ -43,7 +43,12 @@ test("an arch-review waits until its audit task asks its findings or closes, and
   const audit = { key: 'w/T-9', ref: 'T-9', lane: 'progress' };
   const waits = eventWaits(events, { items: [audit] });
   assert.deepEqual(brief(waits), [{ key: 'e3', ref: 'T-9', kind: 'arch-review', since: AT, picked: null, link: '#selectedCard=w%2FT-9' }]);
+  assert.match(waits[0].next, /^Review \/code\/kickflip on main by improve-codebase-architecture's SKILL\.md \(read it under ~\/\.claude\/skills\/\): /);
   assert.match(waits[0].next, /question add/);
+  assert.match(waits[0].next, /; as the owner answers, arch file w\/T-9 files each pick$/);
+  assert.doesNotMatch(waits[0].next, /scope/);
+  const scoped = eventWaits([{ ...events[0], data: { ...events[0].data, scope: { paths: ['hub/', 'board/'], data: ['~/x.json'] } } }], { items: [audit] });
+  assert.match(scoped[0].next, /staying inside hub\/, board\/ and reading ~\/x\.json for its shapes only/);
   assert.deepEqual(eventWaits(events, { items: [{ ...audit, questions: { open: 2, first: 'q1' } }] }), []);
   assert.deepEqual(eventWaits(events, { items: [{ ...audit, lane: 'done' }] }), []);
   assert.deepEqual(eventWaits(events, { items: [] }), [], 'an audit task gone from the board has nothing to wait on');

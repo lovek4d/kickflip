@@ -34,7 +34,7 @@ try {
     const reasons = [];
     if (silent.length) {
       const steps = silent.map((b) => `/${b.route}: ${watcherCommand(b.route, input.session_id)}`);
-      reasons.push(`Your board has no watcher, so its events wait unheard. Relaunch it as a background Bash task, then end your turn: ${steps.join('; ')}`);
+      reasons.push(`Your board has no watcher, so its events wait unheard. Relaunch it as a background Bash task, never with &, then end your turn: ${steps.join('; ')}`);
     }
     const boards = await Promise.all(owned.map(async (b) => ({ route: b.route, ...(await owedOn(b)) })));
     const unread = boards.flatMap((b) => b.unread.map((w) => `/${b.route} ${w.ref} ${w.kind === 'intake' ? 'ask' : 'reply'}`));
