@@ -61,3 +61,19 @@ test("a builder's unverified judgment calls read the calls wait: waiting, then t
   assert.deepEqual([calls(build(), [line(4)]).state, calls(build(), [line(4)]).since], ['working', at(4)], "picked up at the orchestrator's first line on it");
   assert.equal(calls(build({ at: at(10), note: '' })).state, undefined, 'verified: no wait, no state');
 });
+
+// docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
+test("an answered message names the first orchestrator line after it was handed over, which it draws above; one cleared without a line names none", () => {
+  const answeredBy = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.state, m.answeredBy]);
+  const delivered = stamps([reply.id], 8);
+  const lines = [line(7), { ...line(9), kind: 'status' }, line(10), line(12)];
+  assert.deepEqual(answeredBy({ events: [reply], delivered, threads: lines }), [['answered', at(10)]], 'a line before the handover and a status line answer nothing');
+  assert.deepEqual(answeredBy({ events: [reply], delivered, threads: [line(7)] }), [['working', undefined]]);
+  const cleared = buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [reply], threads: {}, working: {}, delivered, actedOn: { 'w/A1': at(11) },
+    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card] } }] }).threadViews['w/A1'];
+  assert.deepEqual(cleared.filter((m) => m.eventId).map((m) => [m.state, m.answeredBy]), [['answered', undefined]], 'acted on with no line');
+  const submit = [answer('q1'), answer('q2')];
+  assert.deepEqual(answeredBy({ events: submit, delivered: stamps(submit.map((e) => e.id), 6), threads: [line(7)] }), [['answered', at(7)]], 'a folded submit');
+  const slack = { ...reply, data: { ...reply.data, via: 'slack', slack: { channel: 'C1', ts: '1.1' } } };
+  assert.deepEqual(thread({ events: [slack], delivered, threads: [line(10)] }).filter((m) => m.eventId).map((m) => m.answeredBy), [undefined], 'a line answers no Slack message');
+});

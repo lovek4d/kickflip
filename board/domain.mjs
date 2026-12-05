@@ -1337,8 +1337,10 @@ const requestOf = (e, asked) => {
 };
 // A Claude line answers the owner's messages before it; an agent's lines, the orchestrator's answer to a builder and its
 // visual request don't.
-const claudeAtOf = (msgs) => [...msgs.filter((m) => m.who === 'claude' && !['status', 'agent', 'command', MOVE, BUILDER_ASK.answer, 'visual-request'].includes(m.kind)).map((m) => m.ts),
-  ...msgs.filter((m) => m.kind === 'ask').map((m) => m.reply?.at)].filter(Boolean).map(String).sort().pop() || '';
+// → the times of those lines and of an ask's reply, oldest first.
+const claudeTimesOf = (msgs) => [...msgs.filter((m) => m.who === 'claude' && !['status', 'agent', 'command', MOVE, BUILDER_ASK.answer, 'visual-request'].includes(m.kind)).map((m) => m.ts),
+  ...msgs.filter((m) => m.kind === 'ask').map((m) => m.reply?.at)].filter(Boolean).map(String).sort();
+const claudeAtOf = (msgs) => claudeTimesOf(msgs).pop() || '';
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
 // The event log and owner questions grouped once per build, so each card's thread picks its own instead of scanning
 // them all: byKey the item events by card key, answers the owner-answer events by their question's topic, asks the
@@ -1484,7 +1486,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   // (actedAt) ends the working of the messages before it, as a later Claude line does, and so does the card's close (clearedAt).
   // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md: a line or
   // action of the orchestrator's answers a message only once the message was handed to it (handedAt).
-  const lastClaude = [claudeAtOf(msgs), String(actedAt || '')].sort().pop();
+  const claudeTimes = claudeTimesOf(msgs);
+  const lastClaude = [claudeTimes.at(-1) || '', String(actedAt || '')].sort().pop();
   const { edits, editFiles } = index;
   for (const m of msgs) {
     if (!m.eventId) continue;
@@ -1501,6 +1504,9 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       : owesReply(m) ? { replied: repliedSubmits.has(String(m.ts)), picked: mark, listening, turn }
       : { replied: Boolean(m.reply), cleared: linked || acted.has(m.eventId) || String(clearedAt || '') > String(m.ts),
         handed: m.handed, answeredAt: lastClaude, picked: mark, listening, turn }));
+    // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md: the first line that
+    // answered it, which the page draws it above. A Slack message and a submission only a reply answers have none.
+    if (m.state === 'answered' && m.via !== 'slack' && !owesReply(m) && m.handed) m.answeredBy = claudeTimes.find((t) => t > String(m.handed));
   }
   return foldSubmits(msgs);
 }
@@ -1519,7 +1525,7 @@ function foldSubmits(msgs) {
     if (group[0] !== m) return [];
     return [{ ...m, text: group.map((a) => a.text).join('\n\n'), files: group.flatMap((a) => a.files),
       state: group.map((a) => a.state).sort((a, b) => STATE_ORDER.indexOf(a) - STATE_ORDER.indexOf(b))[0],
-      reply: undefined, notes: group.flatMap((a) => a.notes), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
+      reply: undefined, answeredBy: group.map((a) => a.answeredBy).filter(Boolean).sort()[0], notes: group.flatMap((a) => a.notes), answers: group.map((a) => ({ eventId: a.eventId, state: a.state, reply: a.reply, replies: a.replies, text: a.text })) }];
   });
 }
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md

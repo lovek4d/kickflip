@@ -60,17 +60,32 @@
   };
   // The owner's messages, the board's events and the outbox's, also show where they are in their footer.
   const footed = (m) => Boolean(m.eventId || m.sendId);
-  // Each reply becomes Claude's own message at the time it was written, quoting the owner's message
-  // when other messages came between them. A reply with no time follows its message. A reply to a Slack message, which
-  // posts to its Slack thread, carries slack: who it answered, '' for the owner's own
+  // Each reply becomes Claude's own message at the time it was written, quoting the owner's message unless that sits
+  // directly above it. A reply with no time follows its message. A reply to a Slack message, which posts to its Slack
+  // thread, carries slack: who it answered, '' for the owner's own
   // (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md).
+  // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
+  // The order lines draw in, each keeping its own ts: an owner message still on its way to an answer (a PICK_UP state)
+  // is last, under everything; an answered one is just above what answered it, its first reply or the line threadOf
+  // names (answeredBy); every other line is at its ts. Each line's place, a string that sorts in that order, is what the
+  // window's top edge is kept as.
+  const isPending = (m) => m.who === 'love' && Object.hasOwn(PICK_UP, m.state);
+  const repliesOf = (a) => (a.eventId && a.reply ? (a.replies?.length ? a.replies : [a.reply]) : []);
+  const answeredAt = (m) => (m.who === 'love' && ['answered', 'replied'].includes(m.state)
+    ? [m.answeredBy, ...(m.answers || [m]).flatMap(repliesOf).map((r) => r.at)].filter(Boolean).map(String).sort()[0] : undefined);
+  const LAST = '~';
+  // A window's top edge as it is kept: a line drawn at its own time is that time alone, any other its whole place.
+  const edgeOf = (place) => { const [at, ts] = place.split(' '); return at === ts ? at : place; };
+  const placeOf = (edge) => (edge.includes(' ') ? edge : `${edge} ${edge}`);
   const withReplies = (msgs) => {
     // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
-    const out = msgs.flatMap((m, i) => [{ m, at: String(m.ts), i, part: 0 },
-      ...(m.answers || [m]).filter((a) => a.eventId && a.reply).flatMap((a) => (a.replies?.length ? a.replies : [a.reply]).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' ? { slack: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, at: String(reply.at || m.ts), i, part: 1 })))]);
-    out.sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
-    return out.map(({ m, of, whole, quoted, later }, n) => (of ? { ...m, quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : m));
+    const out = msgs.flatMap((m, i) => {
+      const own = { m, last: isPending(m), at: answeredAt(m) || String(m.ts), i, part: 0 };
+      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' ? { slack: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
+    });
+    out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
+    return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
   };
   // A request or board line's one tone, from its kind or command (hub-lines.mjs HUB_LINES, domain.mjs COMMAND_TONES); style.css
   // colours its icon, words and link from this class alone. Grey and a kind with no tone take the line's own colour.
@@ -198,7 +213,7 @@
     const unreadSpan = firstUnread < 0 ? 0 : counted.filter((i) => i >= firstUnread).length;
     const want = Math.max(STEP, Math.min(UNREAD_CAP, unreadSpan)) + STEP * more;
     // Once drawn, the top edge is `from` and Show more taps move it back, so a deleted message leaves a gap.
-    const edge = from ? lines.findIndex((m) => String(m.ts) >= from) : -1;
+    const edge = from ? lines.findIndex((m) => m.place >= placeOf(from)) : -1;
     const before = counted.filter((i) => i < edge);
     const back = STEP * more;
     const top = edge < 0 ? (counted.length > want ? counted[counted.length - want] : 0) : back && before.length >= back ? before[before.length - back] : back ? 0 : edge;
@@ -209,11 +224,15 @@
   // A Run card nobody has run or declined waits on the owner, so one whose place is before the window's start draws
   // above Show more, uncounted in it; every other draws in its place.
   const waitingRun = (m) => m.script?.state === 'waiting';
-  // The ts of the oldest line the window draws, null when it hides none: the open card's `from`.
+  // The edge of the oldest line the window draws, null when it hides none: the open card's `from`. A message drawn
+  // last moves up once answered, so a window opening at one is kept as everything after the line above those.
   function threadFrom(msgs, view) {
     const lines = foldStatus(withReplies(msgs));
     const { start } = threadWindow(lines, view);
-    return start ? String(lines[start].ts) : null;
+    if (!start) return null;
+    if (!lines[start].place.startsWith(LAST)) return edgeOf(lines[start].place);
+    const above = lines.slice(0, start).findLast((m) => !m.place.startsWith(LAST));
+    return above ? `${above.place}\0` : null;
   }
   const moreButton = (hidden) => `<button type="button" class="thread-more" data-thread-more>Show more <span class="n">· ${hidden} previous message${hidden === 1 ? '' : 's'}</span></button>`;
 

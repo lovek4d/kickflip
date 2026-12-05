@@ -2368,12 +2368,12 @@ test('a builder status line, and an agent starting or finishing, reads as one li
   const requests = ui.threadMessages([
     { ts: ago(2), who: 'love', via: 'site', kind: 'grill-more', request: true, text: 'Grill requested', eventId: 'g1', state: 'waiting', files: [] },
     { ts: ago(1), who: 'love', via: 'site', kind: 'prototype-request', request: true, text: 'Prototype requested', eventId: 'p1', state: 'waiting', files: [] },
-    { ts: ago(0.5), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange', by: 'Dana Reyes' },
+    { ts: ago(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange', by: 'Dana Reyes' },
   ]);
-  assert.match(requests, new RegExp(`^<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span>waiting…</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
+  assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span>waiting…</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
   assert.ok(requests.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Marked as staged']}</span>Marked as staged <span class="muted">· Dana Reyes · `));
   assert.doesNotMatch(requests, /class="who"|data-event/);
-  assert.match(requests, /Marked as staged <span class="muted">· Dana Reyes · [^<]+<\/span><\/div>$/);
+  assert.match(requests, /Marked as staged <span class="muted">· Dana Reyes · [^<]+<\/span><\/div>/);
 });
 
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
@@ -2402,10 +2402,12 @@ test("a request with text, a question's prototype request and an answer are the 
   assert.match(replied, /<blockquote class="quote">a2\?\n→ B<\/blockquote>/);
   assert.doesNotMatch(replied, /<blockquote class="quote">a1/);
   // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the first
-  // answer is the submission's, drawn under it with no quote, or quoting the whole submission once other lines came between.
+  // answer is the submission's, drawn under it with no quote, also once other lines came between, or quoting the whole
+  // submission while it still draws last, apart from that reply.
   const whole = { ...submit, answers: [{ ...submit.answers[0], state: 'replied', reply: { md: 'Both, then.', at: ago(0) } }, submit.answers[1]] };
-  assert.doesNotMatch(ui.threadMessages([whole]), /<blockquote class="quote">/);
-  const between = ui.threadMessages([whole, { ts: ago(0.5), who: 'claude', text: 'On it.', html: null }]);
+  const later = { ts: ago(0.5), who: 'claude', text: 'On it.', html: null };
+  assert.doesNotMatch(ui.threadMessages([{ ...whole, state: 'replied' }, later]), /<blockquote class="quote">/);
+  const between = ui.threadMessages([whole, later]);
   assert.match(between, /<blockquote class="quote">a1\?\n→ A\n\na2\?\n→ B<\/blockquote>/);
   // An owner message with no tap behind it keeps its plain footer.
   assert.equal(foot(ui.threadMessages([msg({ kind: 'item-message', status: undefined })])), waiting);
@@ -2522,7 +2524,7 @@ test("an open card's thread shows its newest 3 messages with the lines between t
   assert.deepEqual(shown(slack), ['Four', 'Opened #1', 'Five', 'Opus builder finished', 'Six', 'CI green']);
 
   const waiting = ui.threadMessages(msgs.map((m) => (m.eventId ? { ...m, state: 'waiting', reply: null } : m)), {},read);
-  assert.deepEqual(shown(waiting), shown(newest));
+  assert.deepEqual(shown(waiting), ['Five', 'Opus builder finished', 'Six', 'CI green', 'Two?']);
   assert.equal(more(waiting), 'Show more · 3 previous messages');
 });
 
@@ -2718,14 +2720,61 @@ test('a reply is Claude’s own message at its time, quoting the owner’s messa
     { ts: '2026-10-23T10:10:00Z', who: 'claude', text: 'Reading app.js' },
     { ts: '2026-10-23T10:30:00Z', who: 'love', text: 'And blue?', eventId: 'e2', state: 'replied', reply: { html: '<p>Links.</p>', at: '2026-10-23T10:31:00Z' } },
   ];
-  assert.deepEqual(ui.withReplies(msgs).map((m) => [m.who, m.kind || '', m.quote ?? null]), [
-    ['love', '', null], ['claude', '', null], ['claude', 'reply', 'Why red?'], ['love', '', null], ['claude', 'reply', ''],
+  // The answered message moves down to sit above its reply, so the reply needs no quote.
+  assert.deepEqual(ui.withReplies(msgs).map((m) => [m.who, m.kind || '', m.text ?? null, m.quote ?? null]), [
+    ['claude', '', 'Reading app.js', null], ['love', '', 'Why red?', null], ['claude', 'reply', null, ''], ['love', '', 'And blue?', null], ['claude', 'reply', null, ''],
   ]);
   const html = ui.threadMessages(msgs);
   assert.equal((html.match(/class="msg claude reply-msg"/g) || []).length, 2);
-  assert.match(html, /<blockquote class="quote">Why red\?<\/blockquote><div class="body"><p>Offline\.<\/p>/);
-  assert.doesNotMatch(html, /quote">And blue/);
-  assert.doesNotMatch(html, /class="reply">/);
+  assert.doesNotMatch(html, /class="quote"|class="reply">/);
+});
+
+// docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
+const clock = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
+const said = (n, text, extra) => ({ ts: clock(n), who: 'love', kind: 'item-message', text, eventId: `e${n}`, reply: null, ...extra });
+const wrote = (n, text, extra) => ({ ts: clock(n), who: 'claude', text, ...extra });
+const drawn = (msgs) => ui.withReplies(msgs).map((m) => m.text ?? m.reply.md);
+
+test('a message still sending, waiting or thinking draws last, under every later line, the waiting ones in the order sent', () => {
+  for (const state of ['sending', 'held', 'failed', 'waiting', 'working']) {
+    assert.deepEqual(drawn([said(1, 'Mine', { state }), wrote(2, 'A line'), wrote(3, 'Builder reading', { kind: 'status' })]), ['A line', 'Builder reading', 'Mine'], state);
+  }
+  const msgs = [said(1, 'First', { state: 'working' }), said(2, 'Second', { state: 'replied', reply: { md: 'To second', at: clock(4) } }), said(3, 'Third', { state: 'waiting' }), wrote(5, 'Later')];
+  assert.deepEqual(drawn(msgs), ['Second', 'To second', 'Later', 'First', 'Third']);
+  // A bare tap's line moves as a message does; a builder's unverified calls are not the owner's, and keep their place.
+  const tap = { ts: clock(1), who: 'love', kind: 'grill-more', request: true, text: 'Grill requested', eventId: 'g1', state: 'waiting' };
+  assert.deepEqual(drawn([tap, wrote(2, 'calls', { kind: 'calls', state: 'waiting', calls: [] }), wrote(3, 'A line')]), ['calls', 'A line', 'Grill requested']);
+});
+
+test('an answered message draws just above what answered it, with its own time; one cleared without a line keeps its place', () => {
+  const msgs = [said(1, 'Asked', { state: 'answered', answeredBy: clock(5) }), said(2, 'Also', { state: 'answered', answeredBy: clock(5) }), wrote(3, 'Before'), wrote(5, 'Answer'), wrote(6, 'After')];
+  assert.deepEqual(drawn(msgs), ['Before', 'Asked', 'Also', 'Answer', 'After']);
+  assert.equal(ui.withReplies(msgs)[1].ts, clock(1));
+  assert.deepEqual(drawn([said(1, 'Acted on', { state: 'answered' }), wrote(3, 'Later')]), ['Acted on', 'Later']);
+  // A reply wins over a line between the handover and it, and every later reply stays at its own time.
+  const replied = said(1, 'Why?', { state: 'replied', reply: { md: 'Because', at: clock(4) }, replies: [{ md: 'Because', at: clock(4) }, { md: 'Also', at: clock(8) }] });
+  assert.deepEqual(drawn([replied, wrote(2, 'Looking'), wrote(6, 'Between')]), ['Looking', 'Why?', 'Because', 'Between', 'Also']);
+  // A reply with no time follows its message.
+  assert.deepEqual(drawn([said(1, 'Old', { state: 'replied', reply: { md: 'Yes' } }), wrote(2, 'Line')]), ['Old', 'Yes', 'Line']);
+});
+
+test("a submit still waiting on one answer draws last, and a reply to another answer keeps its place, quoting it", () => {
+  const submit = said(1, 'a1\n\na2', { kind: 'owner-answer', state: 'waiting', answers: [{ eventId: 'a1', state: 'waiting', text: 'a1' }, { eventId: 'a2', state: 'replied', text: 'a2', reply: { md: 'To a2', at: clock(2) } }] });
+  const out = ui.withReplies([submit, wrote(3, 'Line')]);
+  assert.deepEqual(out.map((m) => m.text ?? m.reply.md), ['To a2', 'Line', 'a1\n\na2']);
+  assert.equal(out[0].quote, 'a2');
+});
+
+test('the window opens at a waiting message without hiding it once it is answered', () => {
+  const msgs = [wrote(1, 'One'), wrote(2, 'Two'), said(3, 'Three', { state: 'waiting' }), wrote(4, 'Four'), said(5, 'Five', { state: 'waiting' }), said(6, 'Six', { state: 'waiting' })];
+  const words = (html) => [...html.matchAll(/>(One|Two|Three|Four|Five|Six|Seven)</g)].map((m) => m[1]);
+  const read = { seenAt: clock(59), more: 0, upto: clock(6) };
+  assert.deepEqual(words(ui.threadMessages(msgs, {}, read)), ['Three', 'Five', 'Six']);
+  const from = ui.threadFrom(msgs, read);
+  const answered = [...msgs.slice(0, 2), { ...msgs[2], state: 'answered', answeredBy: clock(7) }, ...msgs.slice(3), wrote(7, 'Seven')];
+  const after = words(ui.threadMessages(answered, {}, { ...read, from }));
+  assert.deepEqual(after.slice(after.indexOf('Three')), ['Three', 'Seven', 'Five', 'Six']);
+  assert.ok(!after.includes('One') && !after.includes('Two'));
 });
 
 test('an HTML line and a reply link refs in their text but leave existing links and preformatted text alone', () => {
@@ -3608,7 +3657,8 @@ test("a bare visual request is a request line led by the image mark, and the age
     { ts: ago(2), who: 'love', via: 'site', kind: 'visual-request', request: true, text: 'Artifact requested', eventId: 'v1', state: 'waiting', files: [] },
     { ts: ago(1), who: 'claude', kind: 'visual', text: 'How a land <moves>', link: 'visuals/A1/how-a-land-moves.html' },
   ]);
-  const [request, page] = html.split(/(?=<div class="msg )/);
+  // The waiting request draws last, under the page.
+  const [page, request] = html.split(/(?=<div class="msg )/);
   assert.match(request, /^<div class="msg status-line request">/);
   assert.ok(request.includes(ui.MARK_ICONS['Artifact requested']), 'led by the image mark');
   assert.notEqual(ui.MARK_ICONS['Artifact requested'], ui.MARK_ICONS.Implement);
