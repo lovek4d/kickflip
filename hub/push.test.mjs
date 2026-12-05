@@ -69,26 +69,21 @@ test('an immediate push goes at once in the day, replacing a queued one with its
   assert.deepEqual(read(pushFile('queue.json')).items.map((i) => i.tag), [undefined, 'item-w/A1']);
 });
 
-test('flushing the queue sends a board\'s one push as it is, its several as one summary of what waits now, and a failed send keeps them queued', async () => {
-  await deliver({ title: '2 questions need you', body: 'Which layout?', url: '/orch/questions.html', tag: 'questions-orch' }, { kind: 'action', at: NOON });
-  await deliver({ title: 'B5 needs you', body: 'Pick one', url: '/orch/#selectedCard=w%2FB5', tag: 'item-w/B5' }, { kind: 'action', at: NOON });
-  await deliver({ title: 'A3 waits on Merge', url: '/orch/' }, { kind: 'action', at: NOON });
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+test('flushing the queue sends each push as itself, the newest of a tag, with the badge, and a failed send keeps them queued', async () => {
+  await deliver({ title: '#624 stalled for 15 minutes', body: 'One', url: '/orch/#selectedCard=w%2FA1', tag: 'stalled-w/A1' }, { kind: 'reminder', at: NOON });
+  await deliver({ title: 'T-5 stalled for 15 minutes', body: 'Five', url: '/orch/#selectedCard=w%2FT-5', tag: 'stalled-w/T-5' }, { kind: 'reminder', at: NOON });
   await deliver({ title: 'I2 waits on Ready', url: '/ios/#selectedCard=w%2FI2', tag: 'item-w/I2' }, { kind: 'action', at: NOON });
+  await deliver({ title: '#624 stalled for 15 minutes', body: 'One, newer', url: '/orch/#selectedCard=w%2FA1', tag: 'stalled-w/A1' }, { kind: 'reminder', at: NOON });
   device.needs = orchWaits(4, '2 questions · 2 drafts waiting on Ready');
   const r = await flushQueue();
-  assert.deepEqual([r.count, r.sent, r.ok], [4, 2, true]);
+  assert.deepEqual([r.count, r.sent, r.ok], [3, 3, true]);
   assert.deepEqual(seen(), [
-    { title: '4 need you on orch', body: '2 questions · 2 drafts waiting on Ready', url: '/orch/', tag: 'summary:orch' },
+    { title: 'T-5 stalled for 15 minutes', body: 'Five', url: '/orch/#selectedCard=w%2FT-5', tag: 'stalled-w/T-5' },
     { title: 'I2 waits on Ready', body: '', url: '/ios/#selectedCard=w%2FI2', tag: 'item-w/I2' },
+    { title: '#624 stalled for 15 minutes', body: 'One, newer', url: '/orch/#selectedCard=w%2FA1', tag: 'stalled-w/A1' },
   ]);
-  assert.deepEqual(device.received.map((m) => m.badge), [5, 5]);
-  assert.deepEqual(read(pushFile('queue.json')).items, []);
-
-  await deliver({ title: 'A4 waits on Ready', url: '/orch/', tag: 'item-w/A4' }, { kind: 'action', at: NOON });
-  await deliver({ title: 'A5 waits on Ready', url: '/orch/', tag: 'item-w/A5' }, { kind: 'action', at: NOON });
-  device.needs = orchWaits(0, '');
-  assert.deepEqual(await flushQueue(), { count: 2, sent: 0, ok: true, results: [] });
-  assert.equal(device.received.length, 2);
+  assert.deepEqual(device.received.map((m) => m.badge), [5, 5, 5]);
   assert.deepEqual(read(pushFile('queue.json')).items, []);
 
   write(pushFile('subs.json'), [{ ...device.subscription, endpoint: 'https://gone.push.test/device' }]);
@@ -242,17 +237,17 @@ test("a silent push updates its notification at once, through quiet hours; while
   assert.deepEqual(device.received.map(({ title, tag, silent }) => [title, tag, silent]), [['Orch (2)', 'board-orch', true]], 'a silent update alerts nothing, so quiet hours do not hold it');
   assert.equal(fs.existsSync(pushFile('queue.json')), false);
 
-  const held = await deliver({ title: 'A1: Answer 1 question', body: 'Keep?', url: '/learn/questions.html#q1', tag: 'board-learn' }, { kind: 'action', immediate: true, at: NIGHT });
+  const held = await deliver({ title: 'A1: Answer 1 question', body: 'Keep?', url: '/learn/#selectedCard=w%2FA1', tag: 'board-learn' }, { kind: 'action', immediate: true, at: NIGHT });
   assert.equal(held.queued.held, true, 'the first alert waits out quiet hours');
-  const rewritten = await deliver({ title: 'Learn (2)', body: '1 build waits on you · 1 question', url: '/learn/questions.html', tag: 'board-learn' }, { kind: 'action', silent: true, at: NIGHT });
+  const rewritten = await deliver({ title: 'Learn (2)', body: '1 build waits on you · 1 question', url: '/learn/', tag: 'board-learn' }, { kind: 'action', silent: true, at: NIGHT });
   assert.equal(rewritten.queued.replaced, true);
   assert.equal(device.received.length, 1, 'the held alert is rewritten, not sent');
   assert.deepEqual(read(pushFile('queue.json')).items.map(({ title, tag, silent }) => [title, tag, silent]), [['Learn (2)', 'board-learn', undefined]]);
 
   device.needs = orchWaits(0, '');
   await flushQueue();
-  assert.deepEqual(device.received.slice(1).map(({ title, url, tag, silent }) => [title, url, tag, silent]), [['Learn (2)', '/learn/questions.html', 'board-learn', undefined]],
-    'the live row goes as itself, alerting, though it opens the filtered board');
+  assert.deepEqual(device.received.slice(1).map(({ title, url, tag, silent }) => [title, url, tag, silent]), [['Learn (2)', '/learn/', 'board-learn', undefined]],
+    'the rewritten alert goes alerting once the hold ends');
 
   await push.setNotifications({ on: false }, NOON, home);
   assert.deepEqual(await deliver({ title: 'Orch (1)', url: '/orch/', tag: 'board-orch' }, { kind: 'action', silent: true, at: NOON }), { dropped: true });

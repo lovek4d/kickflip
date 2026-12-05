@@ -2626,43 +2626,6 @@ export function bellStep(items, actions, seen) {
   return { pushes, seen: next };
 }
 
-// docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-// The board's one live notification, tagged board-<route>, for actions (ownerActions), or null when nothing waits on
-// the owner. One action reads as itself; several are titled "<board title> (N)", with a body of what the owner's taps
-// unblock, in ROW_PARTS' order, and open the board showing only the cards with Action needed or Questions (#show=,
-// docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md). url is relative to the site root.
-// → {tag, title, body, url} | null
-const waits = (n) => (n === 1 ? 'waits' : 'wait');
-const ROW_PARTS = [
-  [[ACTION_KIND.stalled], (n) => `${n} stalled`],
-  [[ACTION_KIND.implement, ACTION_KIND.pick], (n) => `${plural(n, 'build')} ${waits(n)} on you`],
-  [[ACTION_KIND.merge, ACTION_KIND.steps], (n) => `${plural(n, 'merge')} ${waits(n)} on you`],
-  [[ACTION_KIND.ready], (n) => `${plural(n, 'draft')} to review`],
-  [[ACTION_KIND.script], (n) => `${plural(n, 'script')} to run`],
-  [[ACTION_KIND.questions], (n) => plural(n, 'question'), (a) => a.questions.length],
-  [['review'], (n) => `${plural(n, 'review')} held`],
-  [[ACTION_KIND.close], (n) => `${n} to close`],
-];
-export function ownerRow(actions, { route, title }) {
-  const tag = `board-${route}`;
-  if (actions.length <= 1) return actions.length ? { tag, title: actions[0].title, body: actions[0].body, url: actions[0].url } : null;
-  const body = ROW_PARTS.map(([kinds, words, count = () => 1]) => {
-    const n = actions.filter((a) => kinds.includes(a.kind)).reduce((sum, a) => sum + count(a), 0);
-    return n && words(n);
-  }).filter(Boolean).join(' · ');
-  return { tag, title: `${title} (${actions.length})`, body, url: '#show=action,questions' };
-}
-
-// docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-// The action kinds each alert switch (hub/schedule.mjs ALERTS) covers.
-export const ALERT_KINDS = Object.freeze({ implement: [ACTION_KIND.implement], merge: [ACTION_KIND.merge, ACTION_KIND.steps] });
-// The actions that sound a board's open live row as they join it: of a kind whose switch is on in `alerts`
-// ({<switch>: boolean}), and not in the row with that kind at the last check, `pushed` ({<tag>: kind}).
-export function rowAlerts(actions, pushed, alerts) {
-  const kinds = Object.entries(ALERT_KINDS).filter(([name]) => alerts[name]).flatMap(([, k]) => k);
-  return actions.filter((a) => kinds.includes(a.kind) && pushed[a.tag] !== a.kind);
-}
-
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
 // Strictly idle, for a built board and pulled the cards the pull started builds on: no agent running on an open card, so
 // nothing building, grilling or prototyping, no grill or prototype request under way, no card waiting in Orchestrator
@@ -2707,10 +2670,11 @@ const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) &&
 // (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
 const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes(it.storedPhase || 'new') || unplanned(it, questioned)) && !it.unsorted && !it.action
   && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
-// docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md: the waits a block holds. Staging, limbo
-// and unblocked drop while their card is blocked: a blocked card can't go ready, so its staging judgment waits for the
-// block's end (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
-// Once the block ends it is owed from then (unblocked_at), and a pickup from before is void.
+// docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md: the waits a block holds. Staging, limbo,
+// unblocked, calls and checking drop while their card is blocked: a blocked card can't go ready, so its staging judgment
+// waits for the block's end (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md),
+// and a blocked build's calls and check wait for it too (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
+// Once the block ends it is owed from then (unblocked_at).
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
 const REPORT_ENDS = (key) => `A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
 // Whether the newest agent to end on a card is its reviewer.
@@ -2727,7 +2691,7 @@ function laneSinceOf(it) {
   return it.closedAt || movedIn;
 }
 
-const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked']);
+const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked', 'calls', 'checking']);
 // The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
 // (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
 function replyNext(it) {
@@ -2811,7 +2775,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
   return (open.length > 1 ? open.filter((wait) => wait.kind !== 'limbo') : open).map((wait) => {
     const blockEnded = HELD_BY_BLOCK.has(wait.kind) && facts.unblockedAt && String(facts.unblockedAt) > String(wait.since);
     const since = String(blockEnded ? facts.unblockedAt : wait.since);
-    const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && (!blockEnded || String(t) >= since));
+    // A pickup from before the wait's since is another wait's.
+    const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
     return { kind: wait.kind, since, picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
@@ -3065,6 +3030,25 @@ export function waitsHistoryLines({ kinds, over }) {
 // WAIT_AUDIT_AFTER or more unpicked, named to the orchestrator.
 export function longWaitsLine({ day, waits }) {
   return `waits that sat ${spanWords(WAIT_AUDIT_AFTER)} or more unpicked on ${day}: ${waits.map((w) => `${w.kind} ${w.ref} ${spanWords(w.unpicked)}`).join(' · ')} (the owner audits them with waits history; act on any still in your waits lines)`;
+}
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+// How long a card's orchestrator wait stays open before it pushes the owner.
+export const STALLED_AFTER = 15 * 60000;
+// One check of the cards stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: since} (null before
+// the first check), and waits, the cards' orchestrator waits (orchestratorWaits): a card is stalled while one of its
+// waits other than limbo has been open STALLED_AFTER. A card that turns stalled pushes once, from its oldest such
+// wait, unless covered (the hub's not-listening push covers the board), when it is recorded unpushed; it closes once
+// none of its waits is that old. The first check records what is stalled without pushing.
+// → {state, push: [wait], close: [key]}
+export function stalledStep(state, waits, now, { covered = false } = {}) {
+  const stalled = new Map();
+  for (const w of waits.filter((w) => w.kind !== 'limbo' && now - Date.parse(w.since) >= STALLED_AFTER).sort(bySince)) {
+    if (!stalled.has(w.key)) stalled.set(w.key, w);
+  }
+  const was = state || {};
+  const next = Object.fromEntries([...stalled].map(([key, w]) => [key, was[key] ?? w.since]));
+  const push = state && !covered ? [...stalled.values()].filter((w) => !(w.key in state)) : [];
+  return { state: next, push, close: Object.keys(was).filter((key) => !stalled.has(key)) };
 }
 // How long a board stays strictly idle before the idle notification pushes.
 const IDLE_MINUTES = 15;

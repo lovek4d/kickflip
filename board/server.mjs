@@ -247,10 +247,9 @@
 //                                (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md).
 //                                An owner-answer stays in the thread, and one that leaves an unstarted
 //                                card with nothing open goes to discussing, its Implement ask waiting (questions.mjs settleAnswers).
-//                                What waits on the owner (domain.mjs ownerActions) is one live notification per board,
-//                                tagged board-<route> (domain.mjs ownerRow), tracked in data/action-pushes.json: its
-//                                first push alerts, each change re-pushes it silently, and once nothing waits it drops
-//                                its queued push, or closes the one already on the owner's devices (hub/push.mjs withdraw).
+//                                What waits on the owner (domain.mjs ownerActions) pushes nothing: the page and the
+//                                app badge show it, and the idle push covers it
+//                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
 //                                Within a minute of an owner block's until or pick_up_at the server unblocks it
 //                                (cards.mjs pickUp), at most once per time even across a restart.
 //                                Each minute, unless the board is paused, it fires the board's schedules that are due
@@ -282,12 +281,14 @@
 //                                each still waiting 15 minutes on from its last wake, or an hour once picked up
 //                                (domain.mjs waitsStep), and each wait that clears, or opens picked up, appends
 //                                waits-history {opened, cleared}, and the first check of a new day appends long-waits
-//                                {day, waits} naming the last day's waits 15 minutes or more unpicked; it never
-//                                pushes the owner (checkWaits), checked on every board change and each minute
+//                                {day, waits} naming the last day's waits 15 minutes or more unpicked; a card whose
+//                                wait has been open 15 minutes pushes "<ref> stalled for 15 minutes" once, tagged
+//                                stalled-<key> and closed once none of its waits is that old (checkWaits, domain.mjs
+//                                stalledStep), checked on every board change and each minute
 //                                Each minute it passes the owner a finished grill's questions left 15 minutes unscreened
 //                                by the orchestrator (questions.mjs publishUnscreened)
 //                                With idle_notification on, a board strictly idle for 15 minutes (domain.mjs
-//                                strictlyIdle) pushes "<board> has gone idle" once per idle stretch, checked on every
+//                                strictlyIdle) pushes "<board> idle for 15 minutes" once per idle stretch, checked on every
 //                                board change and each minute, tracked in data/idle.json (checkIdle)
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
@@ -400,8 +401,8 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, ownerRow, rowAlerts, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
-import { alertsOf, localDay, quietAt, quietMiddleOf, quietOf } from '../hub/schedule.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { localDay, quietAt, quietMiddleOf, quietOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
@@ -422,7 +423,7 @@ import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readJSON, readLog, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, startingAt, listenState, sessionBusy, linksOf } from '../hub/boards.mjs';
+import { boardAt, startingAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
 import { issueBacklog } from '../hub/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -1825,18 +1826,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
-  // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
-  // docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-  // docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-  // data/action-pushes.json {row: {title, body, url} | null, items: {<tag>: kind}}: the board's live notification at the
-  // last check (domain.mjs ownerRow) and the kind of each action in it. A row where there was none pushes and alerts; a
-  // changed row pushes silently, so only its first push alerts until it closes, unless an action joins it of a kind whose
-  // alert switch is on in settings.json (domain.mjs rowAlerts), read each check: that push alerts, held as a first push
-  // is. An action of a task with a reminder at the check (pushReminders) neither opens the row alerting nor sounds it as
-  // it joins. A file without items takes the row's actions now as already pushed. A row gone drops its queued push, or closes the one already sent (hub/push.mjs
-  // withdraw). The first check records the row without pushing it. A file from before the live row, {<tag>: {kind, ids}}
-  // with a tag per card, counts as a row open when it held any, and its card tags are withdrawn. A check asked for while
-  // one runs runs again after it.
+  // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
+  // Each check pushes the reminders and bells of the board's tasks (pushReminders). What waits on the owner pushes
+  // nothing else (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md). A check asked
+  // for while one runs runs again after it.
   let checkingActions = null;
   let actionsAgain = false;
   function checkActions() {
@@ -1886,39 +1879,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await writeJSON(file, step.seen, { told: false });
   }
   async function pushActions() {
+    const built = await sharedBoard();
+    await pushReminders(built.items, ownerActions(built));
+    // The live row's file from before needs-you pushes went: its notification closes once, and the file goes.
     const file = path.join(data, 'action-pushes.json');
     const previous = await readJSON(file, null);
-    const built = await sharedBoard();
-    const actions = ownerActions(built);
-    // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md: a task with a reminder at this check
-    // sounds its reminder, not the live row.
-    const reminded = new Set(built.items.filter((it) => it.remindWhen).map((it) => pushTag(it.key)));
-    await pushReminders(built.items, actions);
-    const sounding = actions.filter((a) => !reminded.has(a.tag));
-    const row = ownerRow(actions, { route, title: (await config()).title || route });
-    const current = { row: row && { title: row.title, body: row.body, url: row.url }, items: Object.fromEntries(actions.map((a) => [a.tag, a.kind])) };
-    const legacy = previous && !('row' in previous) ? Object.keys(previous) : [];
-    const wasOpen = Boolean(previous?.row) || legacy.length > 0;
-    const tag = `board-${route}`;
-    const key = actions.length === 1 && actions[0].tag.startsWith('item-') ? actions[0].tag.slice(5) : undefined;
-    if (legacy.length) await withdraw(legacy, route);
-    const joined = wasOpen && row
-      ? rowAlerts(sounding, previous.items ?? current.items, alertsOf(await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {}))) : [];
-    // A count that falls, or words that change, send nothing: only something new joining the row pushes.
-    const arrived = wasOpen && row ? actions.filter((a) => !(a.tag in (previous.items ?? current.items))) : [];
-    if (previous && row && (!wasOpen || joined.length || arrived.length)) {
-      const alert = (!wasOpen && sounding.length > 0) || joined.length > 0;
-      const reason = !wasOpen ? `Something waits on the owner, and the board had no notification open${alert ? '' : ": its task's reminder sounds instead"}.`
-        : joined.length ? `${joined.map((a) => a.title).join(', ')} joined the board's open notification, and the owner's alert for it is on.`
-          : `${arrived.map((a) => a.title).join(', ')} joined the board's open notification, and the owner's alert for it is off.`;
-      await sendOwnPush({ kind: 'action', title: row.title, body: row.body, url: `/${route}/${row.url}`, tag, now: alert, silent: !alert },
-        { key, reason, inputs: { was: previous.row ?? null, count: actions.length, silent: !alert, ...(joined.length ? { alerts: joined.map((a) => a.tag) } : {}) } });
-    }
-    if (previous && !row && wasOpen) {
-      const { closed } = await withdraw([tag], route);
-      if (closed.length) logCall({ call: 'push', reason: 'Nothing waits on the owner, and the board\'s notification already went out.', inputs: { tag }, result: 'closed' });
-    }
-    if (JSON.stringify(current) !== JSON.stringify(previous)) await writeJSON(file, current, { told: false });
+    if (!previous) return;
+    if (previous.row) await withdraw([`board-${route}`], route);
+    await remove(file, { told: false });
   }
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
@@ -1931,7 +1899,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // again with a new kind or since; again each one still waiting past its re-wake time (domain.mjs waitsStep), so
   // reading the event lines alone misses no wait. It appends at most one record-only waits-history {opened, cleared}
   // too: the waits that joined already picked up, and each that left, with when it was picked up and cleared, which
-  // board.mjs waits history audits. A wait never pushes the owner: the re-wake is the reminder. Each owner's-last-word wait that ends appends a line to
+  // board.mjs waits history audits. The re-wake is the orchestrator's reminder; a card stalled on it pushes the owner
+  // (pushStalled). Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits.jsonl (domain.mjs ownerWordEnds). Checked on every board change and each minute; a check asked for while one runs runs again after it.
   let checkingWaits = null;
   let waitsAgain = false;
@@ -1959,7 +1928,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: each event no task
     // holds, after the triage.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
-    const current = [...orchestratorWaits(built), ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
+    const cardWaits = orchestratorWaits(built);
+    const current = [...cardWaits, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.
@@ -1982,11 +1952,29 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: waking, again: step.again });
     const quiet = step.opened.filter((w) => w.picked);
     if (quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: quiet, cleared: step.cleared });
+    await pushStalled(cardWaits);
+  }
+
+  // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+  // data/stalled-pushes.json {<key>: since}: the cards stalled on the orchestrator at the last check (domain.mjs
+  // stalledStep). A card turning stalled pushes "<ref> stalled for 15 minutes" with its title, opening the card, tagged
+  // stalled-<key>, held in quiet hours (--now), and not while the hub's not-listening push covers the board (hub/boards.mjs
+  // deafPushed); a card no longer stalled drops its queued push, or closes the one sent (hub/push.mjs withdraw).
+  async function pushStalled(waits) {
+    const file = path.join(data, 'stalled-pushes.json');
+    const previous = await readJSON(file, null);
+    const step = stalledStep(previous, waits, now(), { covered: deafPushed(route) });
+    for (const w of step.push) {
+      await sendOwnPush({ kind: 'reminder', title: `${w.ref} stalled for 15 minutes`, body: w.title, url: `/${route}/#selectedCard=${encodeURIComponent(w.key)}`, tag: `stalled-${w.key}`, now: true },
+        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator 15 minutes.`, inputs: { kind: w.kind, since: w.since } });
+    }
+    if (step.close.length) await withdraw(step.close.map((key) => `stalled-${key}`), route);
+    if (JSON.stringify(step.state) !== JSON.stringify(previous)) await writeJSON(file, step.state, { told: false });
   }
 
   // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
   // With idle_notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
-  // idle, and once a stretch reaches IDLE_MINUTES it pushes "<board> has gone idle" with what closed since the last idle
+  // idle, and once a stretch reaches IDLE_MINUTES it pushes "<board> idle for 15 minutes", tagged idle-<route>, with what closed since the last idle
   // push (idleSummary). A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
   // Off, the file goes, so turning it on starts a fresh stretch. A check asked for while one runs runs again after it.
   let checkingIdle = null;
@@ -2010,7 +1998,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const idle = strictlyIdle(built, { pulled: await sentOf(PULL) });
     const { state, push } = idleStep(previous, { idle, now: now() });
     if (push) {
-      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} has gone idle`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: 'idle', now: true },
+      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for 15 minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true },
         { reason: 'The board has been strictly idle long enough, with idle notifications on.', inputs: { previous } });
     }
     if (JSON.stringify(state) !== JSON.stringify(previous)) await writeJSON(file, state, { told: false });

@@ -1,5 +1,7 @@
 # A board's needs-you pushes are one live row
 
+Superseded by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): nothing pushes when a card needs the owner; the page and the badge show it.
+
 Card #765 (T-190), from the owner on T-151: "make another ticket to revisit what push notifications come through, it has gotten noisy." The week of 11/08–11/14 sent 568 board pushes, 334 at once on weekdays (questions 157, Tap Implement 75, prototype pick 44), about 67 a weekday and 28 in the worst hour, each card under its own tag, so they stacked. The first grill settled on batching them through a 5-minute window; the owner then asked whether a board should have one notification, updated in place, "never multiple stacked for a single board unless there are faults, or the board is idle", and chose it (t190-live, t190-realert, t190-window2). This amends [the board records what it knows, and commands make the rule calls](2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md) and [pushes go out by kind, and each arrives on its own](2026-10-29-1639-pushes-go-by-kind-and-each-arrives-on-its-own.md) for action pushes.
 
 ## Decision

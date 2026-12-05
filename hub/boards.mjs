@@ -425,6 +425,10 @@ export async function checkListening({ manifest, now = new Date(), running = liv
   return { pushed, failed };
 }
 
+// Whether route's not-listening push went out for an outage still on (checkListening), so a board's stalled pushes
+// hold off (board/domain.mjs stalledStep).
+export const deafPushed = (route) => Boolean(routeRecord(readJSON(deafStateFile(), {}), route));
+
 // ---------- handshake ----------
 // data/handshake.json {ping: {id, at, session}, ack: {id, at} | null, done_at?}: board/settings.mjs
 // ackPing records the session's answer, and the board shows its setup checklist until that and the GitHub link pass.

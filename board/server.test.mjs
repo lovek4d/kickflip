@@ -133,81 +133,6 @@ const pushes = () => (fs.existsSync(path.join(home, 'push-calls.jsonl')) ? fs.re
 const markPushNow = () => fs.writeFileSync(path.join(site, 'data', 'push-state.json'), JSON.stringify({ last_push: new Date().toISOString() }));
 const flag = (call, name) => (call.includes(`--${name}`) ? call[call.indexOf(`--${name}`) + 1] : undefined);
 
-// docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-test("what waits on the owner is one live notification for the board: its first push alerts, something new joining updates it silently, a falling count or new words push nothing, and once nothing waits it drops its queued push", async () => {
-  const queue = path.join(home, '.claude', 'kickflip', 'push', 'queue.json');
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  const ask = (id, topic, question) => ({ id, topic, question, options: [{ id: 'A', label: 'Keep' }] });
-  const answer = (id) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice: 'A' }) });
-  const before = pushes().length;
-  const row = () => pushes().slice(before).filter((c) => flag(c, 'tag') === 'board-site').map((c) => [flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), c.includes('--silent')]);
-  await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Pushed', lane: 'progress' }] }));
-  fs.writeFileSync(ownerFile, JSON.stringify({ topics: [{ id: 'plan', title: 'Plan' }], items: [ask('p1', 'item:t/P1', 'Keep the badge?')] }));
-  try {
-    await heard(ownerFile);
-    const [first] = pushes().slice(before);
-    assert.deepEqual([flag(first, 'kind'), flag(first, 'tag'), first.includes('--now')], ['action', 'board-site', true]);
-    assert.deepEqual(row(), [['P1: Answer 1 question', 'Keep the badge?', '/site/questions.html?from=push#p1', false]], 'one item reads as itself, and the first push alerts');
-    fs.writeFileSync(ownerFile, JSON.stringify({ topics: [{ id: 'plan', title: 'Plan' }], items: [ask('p1', 'item:t/P1', 'Keep the badge?'), ask('p2', 'item:t/P1', 'Keep the dot?'), ask('p3', 'plan', 'Ship it?')] }));
-    await heard(ownerFile);
-    assert.deepEqual(row().slice(1), [['T (2)', '3 questions', '/site/#show=action,questions', true]], 'several are counted and open the board filtered to them, silently');
-    await ok200(answer('p1'));
-    await heard(ownerFile);
-    await ok200(answer('p2'));
-    await heard(ownerFile);
-    assert.equal(row().length, 2, 'a count going down pushes nothing');
-    fs.mkdirSync(path.dirname(queue), { recursive: true });
-    const keep = [{ tag: 'board-site', url: '/site-other/' }, { tag: 'unrelated', url: '/site/' }];
-    fs.writeFileSync(queue, JSON.stringify({ items: [{ tag: 'board-site', url: '/site/#show=action,questions' }, ...keep] }));
-    // The answer resolves p3 in owner.json, a write the server's checks run on once it is told of it.
-    await ok200(answer('p3'));
-    await heard(ownerFile);
-    assert.deepEqual(JSON.parse(fs.readFileSync(queue, 'utf8')), { items: keep });
-    assert.equal(row().length, 2);
-    assert.equal(pushes().length - before, 2, 'no push but the live row');
-    assert.deepEqual(pushes().slice(before).map((c) => [c.includes('--now'), c.includes('--silent')]), [[true, false], [false, true]], 'kickflip push takes --now or --silent, not both');
-  } finally {
-    fs.writeFileSync(ownerFile, '{"items":[]}');
-    fs.rmSync(queue, { force: true });
-    await heard(ownerFile);
-  }
-});
-
-// docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-test("with an alert switched on, a card of that kind joining the board's open live notification sounds it once; with it off the update stays silent", async () => {
-  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
-  const ownerFile = path.join(site, 'data', 'owner.json');
-  const alerts = (a) => fs.writeFileSync(settings, JSON.stringify({ alerts: a }));
-  const before = pushes().length;
-  const row = () => pushes().slice(before).filter((c) => flag(c, 'tag') === 'board-site').map((c) => [flag(c, 'title'), c.includes('--now'), c.includes('--silent')]);
-  const merge = (id) => ({ id, title: 'Held', branch: id, merge_ready: { branch: id, at: '2026-11-04T10:00:00Z' } });
-  const implement = (id) => ({ id, title: 'Talked', phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-11-15T00:25:16Z', phase: 'discussing', lane: 'todo' } });
-  const asked = { id: 'Q1', title: 'Asked', lane: 'progress' };
-  alerts({ merge: true });
-  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'a1', topic: 'item:t/Q1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] }] }));
-  try {
-    await putWave(JSON.stringify({ items: [asked] }));
-    await heard(ownerFile);
-    assert.deepEqual(row(), [['Q1: Answer 1 question', true, false]], 'the row opens alerting');
-    await putWave(JSON.stringify({ items: [asked, merge('AM1')] }));
-    assert.deepEqual(row().slice(1), [['T (2)', true, false]], 'a merge joining the open row sounds it, with merge ready on');
-    await putWave(JSON.stringify({ items: [asked, merge('AM1'), implement('AI1')] }));
-    assert.deepEqual(row().slice(2), [['T (3)', false, true]], 'Implement needed is off: its joining stays silent');
-    await putWave(JSON.stringify({ items: [asked, merge('AM1'), implement('AI1'), merge('AM2')] }));
-    assert.deepEqual(row().slice(3), [['T (4)', true, false]], 'each merge joining sounds once');
-    alerts({ implement: true });
-    await putWave(JSON.stringify({ items: [asked, merge('AM1'), implement('AI1'), merge('AM2'), implement('AI2'), merge('AM3')] }));
-    assert.deepEqual(row().slice(4), [['T (6)', true, false]], 'switches are read at each check: a new Implement sounds, the one already in the row does not');
-    await putWave(JSON.stringify({ items: [asked, merge('AM1'), implement('AI1'), merge('AM2'), implement('AI2')] }));
-    assert.equal(row().length, 5, 'one leaving pushes nothing');
-  } finally {
-    fs.rmSync(settings, { force: true });
-    fs.writeFileSync(ownerFile, '{"items":[]}');
-    await putWave(JSON.stringify({ items: [] }));
-    await heard(ownerFile);
-  }
-});
-
 // docs/adr/2026-11-07-0700-staging-then-ready.md
 test("the owner's last answer on a grilling card leaves it discussing, held or blocked too, and wakes no session to start it", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
@@ -975,24 +900,28 @@ test("a resend of anything the board recorded under its sendId answers 200 and w
     await ok200(post(implement));
     assert.deepEqual(staged().map((m) => m.sendId), ['vt4-implement']);
     assert.deepEqual([await sent('vt4-implement', 't/VT4'), await sent('vt4-implement')], [true, false], "a thread line is looked up in the card's thread");
-  // The cleared owner file closes this test's live notification; heard here, that close is sent before the next test's device exists.
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); await heard(ownerFile); }
 });
 
-test("a Tap Implement push already sent is closed on the owner's devices once its card is staged", async (t) => {
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+test("what waits on the owner pushes nothing, and the live row a board left open closes once as its file goes", async (t) => {
   const { startFakeDevice } = await import('../hub/fake-device.mjs');
   const device = await startFakeDevice();
   const subs = path.join(home, '.claude', 'kickflip', 'push', 'subs.json');
+  const file = path.join(site, 'data', 'action-pushes.json');
   fs.mkdirSync(path.dirname(subs), { recursive: true });
   fs.writeFileSync(subs, JSON.stringify([device.subscription]));
   process.env.KICKFLIP_HUB_PORT = String(device.port);
   t.after(async () => { fs.rmSync(subs, { force: true }); delete process.env.KICKFLIP_HUB_PORT; await device.close(); });
+  const before = pushes().length;
+  fs.writeFileSync(file, JSON.stringify({ row: { title: 'T (2)', body: '2 builds wait on you', url: '#show=action,questions' }, items: {} }));
   const mark = { on: 'implement', at: '2026-11-15T00:25:16Z', phase: 'discussing', lane: 'todo' };
   await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Closed', phase: 'discussing', waits_on_owner: mark }] }));
-  assert.equal(pushes().filter((c) => flag(c, 'tag') === 'board-site' && flag(c, 'title') === 'CL1: Tap Implement').length, 1, 'Tap Implement pushes');
-  await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Closed', phase: 'staging', waits_on_owner: mark }] }));
-  assert.deepEqual(device.received.map((m) => m.close), ['board-site']);
+  assert.deepEqual(pushes().slice(before).filter((c) => flag(c, 'kind') === 'action'), [], 'Tap Implement pushes nothing');
+  assert.deepEqual(device.received.map((m) => m.close), ['board-site'], 'the open row closes');
+  assert.equal(fs.existsSync(file), false);
   await putWave(JSON.stringify({ items: [] }));
+  assert.deepEqual(device.received.map((m) => m.close), ['board-site'], 'once');
 });
 
 test("a hidden thread message leaves the item's thread", async () => {
@@ -2471,7 +2400,7 @@ test("the board's version depends on its data alone: a minute later with nothing
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
 // When an idle stretch pushes is domain.test.mjs's (idleStep, idleSummary); this checks the server's wiring.
-test('with Idle notification on, the board pushes "<board> has gone idle" 15 minutes into an idle stretch, with what closed since, and turning it off forgets the stretch', () => {
+test('with Idle notification on, the board pushes "<board> idle for 15 minutes" 15 minutes into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2510,7 +2439,57 @@ test('with Idle notification on, the board pushes "<board> has gone idle" 15 min
     const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
     const [push] = out.pushes;
     assert.deepEqual([out.pushes.length, flag(push, 'kind'), flag(push, 'title'), flag(push, 'body'), flag(push, 'url'), flag(push, 'tag')],
-      [1, 'reminder', 'Idle board has gone idle', '1 task landed: I2', '/site/', 'idle']);
+      [1, 'reminder', 'Idle board idle for 15 minutes', '1 task landed: I2', '/site/', 'idle-site']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+// When a card counts as stalled is domain.test.mjs's (stalledStep); this checks the server's wiring.
+test('a card waiting on the orchestrator 15 minutes pushes "<ref> stalled for 15 minutes" once, opening it, and none while the board\'s not-listening push covers it', () => {
+  const dir = fs.realpathSync(tempDir('board-stalled-'));
+  const at = path.join(dir, 'site');
+  fs.mkdirSync(path.join(at, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'Stalled board', items: 'data/items.json', slug: 'i' }));
+  const t0 = '2026-12-05T10:00:00.000Z';
+  const staged = (id) => ({ id, title: `Staged ${id}`, phase: 'staging', staged_at: t0 });
+  fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [staged('S1')] }));
+  fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
+  const calls = path.join(dir, 'push-calls.jsonl');
+  const deaf = path.join(dir, '.claude', 'kickflip', 'deaf-state.json');
+  const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
+  try {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import fs from 'node:fs';
+      import { mock } from 'node:test';
+      mock.timers.enable({ apis: ['Date'], now: Date.parse(${JSON.stringify(t0)}) + 60000 });
+      const wave = ${JSON.stringify(path.join(at, 'data', 'items.json'))};
+      const state = ${JSON.stringify(path.join(at, 'data', 'stalled-pushes.json'))};
+      const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
+      const { startServer } = await import(${JSON.stringify(server)});
+      const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
+      const write = async (items) => { fs.writeFileSync(wave, JSON.stringify({ items })); board.changed(wave); await board.settled(); };
+      const staged = (id) => ({ id, title: 'Staged ' + id, phase: 'staging', staged_at: ${JSON.stringify(t0)} });
+      await board.settled();
+      if (fs.readFileSync(state, 'utf8').trim() !== '{}') throw new Error('the first check recorded no state');
+      mock.timers.tick(15 * 60000);
+      await write([staged('S1')]);
+      await write([staged('S1'), { id: 'X1', title: 'Other' }]);
+      const first = pushes().length;
+      fs.mkdirSync(${JSON.stringify(path.dirname(deaf))}, { recursive: true });
+      fs.writeFileSync(${JSON.stringify(deaf)}, JSON.stringify({ site: { at: ${JSON.stringify(t0)}, since: ${JSON.stringify(t0)} } }));
+      await write([staged('S1'), staged('S2')]);
+      const covered = pushes().length;
+      await write([{ ...staged('S1'), phase: 'ready' }, staged('S2')]);
+      console.log(JSON.stringify({ pushes: pushes(), first, covered, state: JSON.parse(fs.readFileSync(state, 'utf8')) }));
+      process.exit(0);
+    `], { env: { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
+    const stalled = out.pushes.filter((c) => String(flag(c, 'tag')).startsWith('stalled-'));
+    assert.deepEqual(stalled.map((c) => [flag(c, 'kind'), flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), flag(c, 'tag'), c.includes('--now')]),
+      [['reminder', 'INT-1 stalled for 15 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
+    assert.equal(out.covered, out.first, 'the deaf board pushed nothing more');
+    assert.deepEqual(out.state, { 'i/S2': '2026-12-05T10:00:00.000Z' }, 'S1 left once its wait ended; S2 is recorded unpushed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -2677,13 +2656,12 @@ test('a symlink in the board\'s public folder that leads outside its roots is no
 });
 
 // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-test("a task's reminder pushes once through every hold when it needs the owner or is done, then clears, and its task leaves the live row silent", async () => {
+test("a task's reminder pushes once through every hold when it needs the owner or is done, then clears", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   markPushNow();
   const before = pushes().length;
   const since = () => pushes().slice(before);
   const reminders = () => since().filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title'), flag(c, 'body'), c.includes('--urgent')]);
-  const row = () => since().filter((c) => flag(c, 'tag') === 'board-site').map((c) => [flag(c, 'title'), c.includes('--now'), c.includes('--silent')]);
   const stored = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
   const sent = (id) => (fs.existsSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`)) ? fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8') : '')
     .split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => String(m.line || '').startsWith('reminder')).map((m) => [m.line, m.text]);
@@ -2697,7 +2675,6 @@ test("a task's reminder pushes once through every hold when it needs the owner o
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'rn1', topic: 'item:t/RN', question: 'Blue or green?', options: [{ id: 'A', label: 'Blue' }] }] }));
     await heard(ownerFile);
     assert.deepEqual(reminders(), [['reminder-t/RN', 'RN: Answer 1 question', 'Blue or green?', true]], 'needs you: one urgent push, as its action reads');
-    assert.deepEqual(row(), [['RN: Answer 1 question', false, true]], 'the live row opens silently: the reminder sounded for it');
     assert.equal('remind_when' in stored('RN'), false, 'a fired reminder is cleared');
     assert.deepEqual(sent('RN'), [['reminder-sent', 'Reminder sent: it needs you']]);
     await wave({ RN: { ...cards.RN, remind_when: undefined }, RD: { ...cards.RD, ...done }, RC: { ...cards.RC, ...done } });

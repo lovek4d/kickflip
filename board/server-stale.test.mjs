@@ -546,7 +546,7 @@ test("a question's prototype request still waiting 30 minutes on with no prototy
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a card that comes to wait on the orchestrator wakes the session, again every 15 minutes until picked up and hourly after, and pushes the owner once 30 minutes on, across a restart', async (t) => {
+test('a card that comes to wait on the orchestrator wakes the session, again every 15 minutes until picked up and hourly after, and pushes the owner it stalled once, across a restart', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'orchestrator-waits', Date.parse('2026-10-30T10:00:00Z'));
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const waitsFile = path.join(dataDir, 'orchestrator-waits.json');
@@ -588,20 +588,20 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
   clock.advance(14);
   await board.minute();
   assert.equal(wakes().length, 1, 'not yet 15 minutes since the wake');
+  assert.deepEqual(pushes().map((c) => [flag(c, 'title'), flag(c, 'tag')]), [['A1 stalled for 15 minutes', 'stalled-t/A1']], 'the wait is past 15 minutes old');
   clock.advance(1);
   await board.minute();
   assert.equal(wakes().length, 2, 'woken again 15 minutes on');
   assert.deepEqual(wakes()[1], { opened: [], again: [again] });
   clock.advance(11);
   await board.minute();
-  assert.equal(pushes().length, 0, 'no push 30 minutes on: the reminder is the re-wake');
-  assert.equal(waits()[0].pushed, undefined);
+  assert.equal(pushes().length, 1, 'the stalled push goes once');
   assert.equal(wakes().length, 2, 'nothing wakes at 30 minutes');
   await board.stop();
   await board.start();
   await board.minute();
   assert.equal(wakes().length, 2, 'no wake after a restart before its time');
-  assert.equal(pushes().length, 0, 'no push after a restart');
+  assert.equal(pushes().length, 1, 'no second push after a restart');
   clock.advance(4);
   await board.minute();
   assert.equal(wakes().length, 3, 'the restart kept the last wake: woken 15 minutes after it');

@@ -1,5 +1,7 @@
 # Alerts opt in to sounding the live row as Implement or a merge joins
 
+Superseded by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): the live row is gone, so the switches sound nothing.
+
 Card #1013 (T-431), a follow-up of [a board's needs-you pushes are one live row](2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md), whose only-the-first-push-alerts rule left "the owner may opt in to alerts for chosen kinds later". The grill offered three kinds: Implement needed, merge ready and new ticket. The owner dropped new ticket (t431-ticket), chose hub-wide switches (t431-scope-2), and asked for "one 'Alerts' row that opens a sheet of toggles" (t431-place). This amends the live-row ADR's **Only the first push alerts**.
 
 ## Decision

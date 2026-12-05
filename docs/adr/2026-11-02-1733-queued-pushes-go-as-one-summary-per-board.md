@@ -1,5 +1,7 @@
 # Queued pushes go as one summary per board
 
+Superseded by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): each queued push goes as itself, with no count of what needs the owner.
+
 The owner asked on hub/INT-214, after a weekend's hold sent 40 queued pushes at once and 11 more at the Monday 8am slot: "Summarize and dedupe them, at least by card or work item, and maybe more broadly. Sending them all at once is janky." Each card's push already replaced its older one by tag, so the 40 were 40 different cards, asks and prompts. This replaces "How several arrive" in [pushes go out by kind, and each arrives on its own](2026-10-29-1639-pushes-go-by-kind-and-each-arrives-on-its-own.md).
 
 - **One summary per board.** Every flush of the queue (the slot poll, Send now and `board.mjs checked`) groups the queued pushes by the board their url opens, `/<route>/…`, after keeping the newest of each tag. A board with one push sends it unchanged. A board with 2 or more sends one summary instead (`hub/schedule.mjs` `notifications`, owner `push-group` A and `push-when` A).

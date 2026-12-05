@@ -1,5 +1,7 @@
 # A wait a block held is owed from the block's end
 
+Amended by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): a block holds calls and checking too, and a pickup before a wait's since never picks it up.
+
 Card #1002, the owner's codebase-design follow-up to [a staging wait that returns at unblock wakes the orchestrator](2026-11-17-1930-a-staging-wait-that-returns-at-unblock-wakes-the-orchestrator.md).
 Each wait kind worked out for itself what a block meant: staging and limbo checked `!it.blocked`, the past-Todo
 unblocked wait read `unblocked_at`, a ready card's block's end had its own `recheck_at` and `recheck` wait, and only

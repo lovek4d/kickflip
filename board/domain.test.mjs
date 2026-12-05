@@ -3,7 +3,7 @@ import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { reviewLinks } from './review.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn } from './domain.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, ownerRow, rowAlerts, ALERT_KINDS, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, stalledStep, STALLED_AFTER, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("landStep gives a verified card's land one step for every way its lander can end", () => {
@@ -2793,6 +2793,44 @@ test("a visual-unplaced line is an orchestrator wait held until a page lands or 
   assert.deepEqual(waits({ agents: visual('2026-11-04T10:30:00Z') }), [], 'a newer visual agent clears it');
 });
 
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+test("a block holds a card's calls and checking waits as it holds staging, and a pickup from before a wait's since doesn't pick it up", () => {
+  const at = '2026-11-04T10:00:00Z';
+  const built = ({ items, agents = {}, events = [], working = {} }) => buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events, threads: {}, working,
+    files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
+  const waits = (item, rest = {}) => orchestratorWaits(built({ items: [{ id: 'A1', title: 'One', lane: 'progress', ...item }], ...rest }))
+    .filter((w) => w.kind !== 'limbo').map(({ kind, since, picked }) => [kind, since, picked]);
+  const handed = { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at, handed_back: at, calls: [{ at: '2026-11-04T09:30:00Z', text: 'x' }] } } };
+  const verified = { A1: { main: { ...handed.A1.main, verified: { at: '2026-11-04T10:20:00Z' } } } };
+  assert.deepEqual(waits({}, { agents: handed }), [['calls', at, null]]);
+  assert.deepEqual(waits({ blocked_until: 'the load eases', block_reason: 'host busy' }, { agents: handed }), [], 'a block holds the calls');
+  assert.deepEqual(waits({ blocked_until: 'the load eases', block_reason: 'host busy' }, { agents: verified }), [], 'and the check');
+  assert.deepEqual(waits({ unblocked_at: '2026-11-04T10:40:00Z' }, { agents: handed }), [['unblocked', '2026-11-04T10:40:00Z', null], ['calls', '2026-11-04T10:40:00Z', null]],
+    'the calls are owed from the block\'s end, beside the block\'s own wait');
+  // A grill asked at 09:00 and marked working at 09:30 picks up the grill, not the calls that opened at 10:00.
+  const grill = { id: 'g1', ts: '2026-11-04T09:00:00Z', kind: 'grill-more', data: { key: 'w/A1' }, reply: null };
+  assert.deepEqual(waits({}, { agents: handed, events: [grill], working: { g1: '2026-11-04T09:30:00Z' } }).find((w) => w[0] === 'calls'), ['calls', at, null]);
+});
+
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+test("stalledStep pushes each card once its wait has been open 15 minutes, one per card, closes it when no wait of the card is that old, and skips it while the deaf push covers the board", () => {
+  assert.equal(STALLED_AFTER, 15 * 60000);
+  const t0 = Date.parse('2026-12-05T10:00:00Z');
+  const at = (m) => new Date(t0 + m * 60000);
+  const wait = (key, kind, m) => ({ key, ref: key === 'w/A1' ? '#624' : 'T-2', title: `Card ${key}`, kind, since: at(m).toISOString() });
+  const step = (state, waits, m, covered = false) => stalledStep(state, waits, at(m), { covered });
+  const brief = (r) => ({ state: r.state, push: r.push.map((w) => [w.key, w.ref, w.since]), close: r.close });
+  assert.deepEqual(brief(step(null, [wait('w/A1', 'calls', 0)], 20)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'the first check records without pushing');
+  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 14)), { state: {}, push: [], close: [] }, 'under 15 minutes');
+  const one = step({}, [wait('w/A1', 'calls', 0), wait('w/A1', 'reply', 5)], 15);
+  assert.deepEqual(brief(one), { state: { 'w/A1': at(0).toISOString() }, push: [['w/A1', '#624', at(0).toISOString()]], close: [] }, 'one push per card, from its oldest wait');
+  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'reply', 5), wait('w/B2', 'staging', 1)], 30)),
+    { state: { 'w/A1': at(0).toISOString(), 'w/B2': at(1).toISOString() }, push: [['w/B2', 'T-2', at(1).toISOString()]], close: [] }, 'another card pushes beside it; the first sounds no more while a wait of it stays old');
+  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'reply', 25)], 30)), { state: {}, push: [], close: ['w/A1'] }, 'closed once no wait of the card is 15 minutes old');
+  assert.deepEqual(brief(step({}, [wait('w/A1', 'limbo', 0)], 60)), { state: {}, push: [], close: [] }, 'a limbo wait is backlog');
+  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 20, true)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'skipped, never pushed later, while the deaf push covers the board');
+});
+
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 test('the board lists each card idle on the orchestrator, Todo then In Progress, with since and when it was picked up', () => {
   const at = '2026-11-04T10:00:00Z';
@@ -2868,7 +2906,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md: a verified build whose block
   // ended is its land step's, so it waits on the lander, never on a second look from the session.
   const verifiedBack = { A1: { main: { kind: 'claude', started: '2026-11-04T09:00:00Z', done: at, handed_back: at, verified: { at } } } };
-  assert.deepEqual(shape(one({ lane: 'progress', unblocked_at: later }, { agents: verifiedBack })), [['w/A1', 'checking', at, null]]);
+  assert.deepEqual(shape(one({ lane: 'progress', unblocked_at: later }, { agents: verifiedBack })), [['w/A1', 'checking', later, null]], 'owed from the block\'s end');
 
   assert.deepEqual(one({ ...unblocked, blocked_until: 'the API ships' }), [], 'blocked again');
   assert.equal(one(unblocked, { threads: { 'w/A1': [{ ts: later, who: 'claude', text: 'On it.' }] } }).length, 0, 'the session wrote on it');
@@ -3482,40 +3520,11 @@ test("a Done card with a landed sha has a commit, linking its repo's GitHub comm
   assert.equal(view('o/r', { lane: 'progress', landed_sha: sha }), null);
 });
 
-// docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-test("ownerRow is the board's one live notification: nothing owed is none, one entry reads as itself, several are '<Board> (N)' with what each tap unblocks and open the board filtered to Action needed and Questions", () => {
-  const board = { route: 'hub-orchestrator', title: 'Hub Orchestrator' };
-  const action = (kind, more = {}) => ({ tag: `item-w/${kind}`, kind, title: `T-1: ${kind}`, body: 'The card', url: '#selectedCard=w%2FT-1', questions: [], ...more });
-  assert.equal(ownerRow([], board), null);
-  const question = action('questions', { title: 'T-190: Answer 1 question', body: 'Keep the badge?', url: 'questions.html#q1', questions: [{ id: 'q1', question: 'Keep the badge?' }] });
-  assert.deepEqual(ownerRow([question], board), { tag: 'board-hub-orchestrator', title: 'T-190: Answer 1 question', body: 'Keep the badge?', url: 'questions.html#q1' });
-  const two = { ...question, questions: [{ id: 'q1', question: 'Keep?' }, { id: 'q2', question: 'Ship?' }] };
-  assert.deepEqual(ownerRow([action('implement'), two, action('pick')], board),
-    { tag: 'board-hub-orchestrator', title: 'Hub Orchestrator (3)', body: '2 builds wait on you · 2 questions', url: '#show=action,questions' });
-  const every = ['close', 'review', 'questions', 'script', 'ready', 'steps', 'merge', 'implement', 'stalled'].map((kind) => action(kind, kind === 'questions' ? { questions: [{ id: 'q', question: 'Q?' }] } : {}));
-  assert.equal(ownerRow(every, board).body, '1 stalled · 1 build waits on you · 2 merges wait on you · 1 draft to review · 1 script to run · 1 question · 1 review held · 1 to close');
-});
-
-// docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-test("rowAlerts names the actions that sound the open live row: of a kind switched on, and not in the row with that kind at the last push", () => {
-  const action = (key, kind) => ({ tag: `item-w/${key}`, kind, title: `${key}: ${kind}` });
-  const actions = [action('A1', 'implement'), action('A2', 'merge'), action('A3', 'steps'), action('A4', 'pick'), action('A5', 'questions')];
-  assert.deepEqual(ALERT_KINDS, { implement: ['implement'], merge: ['merge', 'steps'] });
-  assert.deepEqual(rowAlerts(actions, {}, { implement: false, merge: false }), [], 'every switch off: nothing sounds');
-  assert.deepEqual(rowAlerts(actions, {}, { implement: true, merge: false }).map((a) => a.tag), ['item-w/A1'], 'a prototype pick is no Implement needed');
-  assert.deepEqual(rowAlerts(actions, {}, { implement: false, merge: true }).map((a) => a.tag), ['item-w/A2', 'item-w/A3'], 'merge ready is merge and its steps');
-  const pushed = { 'item-w/A1': 'implement', 'item-w/A2': 'questions' };
-  assert.deepEqual(rowAlerts(actions, pushed, { implement: true, merge: true }).map((a) => a.tag), ['item-w/A2', 'item-w/A3'],
-    'one already in the row as itself sounds no more; a card that turns into a merge joins as one');
-});
-
 // docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md
-test("a card's Tap Done is an owner action like any other: it pushes and counts in the board's row as N to close", () => {
+test("a card's Tap Done is an owner action like any other", () => {
   const item = (key, kind) => ({ key, ref: key, title: 'The card', action: { kind, label: kind, url: `#${key}` } });
   const built = { items: [item('w/A1', 'close'), item('w/A2', 'close'), item('w/A3', 'implement')], needs: [], owner: [], reviews: { cards: [] } };
-  const actions = ownerActions(built);
-  assert.deepEqual(actions.map((a) => [a.tag, a.kind]), [['item-w/A1', 'close'], ['item-w/A2', 'close'], ['item-w/A3', 'implement']]);
-  assert.equal(ownerRow(actions, { route: 'hub-orchestrator', title: 'Hub Orchestrator' }).body, '1 build waits on you · 2 to close');
+  assert.deepEqual(ownerActions(built).map((a) => [a.tag, a.kind]), [['item-w/A1', 'close'], ['item-w/A2', 'close'], ['item-w/A3', 'implement']]);
 });
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md

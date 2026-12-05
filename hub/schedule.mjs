@@ -13,8 +13,9 @@ export const DEFAULTS = Object.freeze({
   notifications: Object.freeze({ on: true, weekends_off: false, snoozed_until: null }),
 });
 
-// The alert switches (docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md): `alerts` in settings.json, beside `notifications`,
-// each kind sounding a board's open live notification again as a task of it joins. Every switch is off unless stored true.
+// The alert switches (docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md): `alerts` in settings.json, beside `notifications`.
+// Every switch is off unless stored true. Nothing reads them since the live row went
+// (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
 export const ALERTS = Object.freeze({ implement: false, merge: false });
 export const alertsOf = (file) => Object.fromEntries(Object.keys(ALERTS).map((kind) => [kind, file?.alerts?.[kind] === true]));
 
@@ -206,44 +207,18 @@ export function wakesDue(now, s, sent = {}) {
   return atOn(now, w) <= now && sent?.[w] !== localDay(now) ? [w] : [];
 }
 
-// The board a push's url opens, `/<route>/…`, or null for a url outside any site.
-const routeOf = (url) => /^\/([^/?#]+)(?:[/?#]|$)/.exec(url || '')?.[1] ?? null;
-
-// A board's live notification (board/domain.mjs ownerRow), tagged board-<route>.
-const isLiveRow = (item) => /^board-/.test(item.tag || '');
 // A push to a questions link: one held when its hold ends is left out, since its card on the board keeps it.
 const isQuestionLink = (url) => /^\/[^/?#]+\/questions\.html(?:[?#]|$)/.test(url || '');
 
-// The notifications a queue of {id, title, body, url, tag, kind}, oldest first, goes out as, keeping only the newest
-// push of each tag: a board with one push sends it unchanged; a board with more sends one summary of what waits on it
-// now, from `sites`, the /_hub/needs.json `sites` ({<route>: {count, summary} | null}), and nothing when nothing
-// waits. A board missing from `sites`, or null there, gets "N updates" with the first titles. Each comes out as
-// {title, body, url, tag, kind, members: the queued ids it stands for}, in queue order of each board's first push kept
-// (docs/adr/2026-11-02-1733-queued-pushes-go-as-one-summary-per-board.md). A board's live notification goes as itself,
-// even to a questions link, never in its board's summary
-// (docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md).
-export function notifications(items, sites = {}) {
+// The notifications a queue of {id, title, body, url, tag, kind}, oldest first, goes out as: each push as itself,
+// keeping only the newest of each tag, in queue order of those kept, each {title, body, url, tag, kind, members: [its
+// queued id]}. No count of what needs the owner goes out, as it goes stale on the phone
+// (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
+export function notifications(items) {
   const newest = new Map();
   items.forEach((i, k) => { if (i.tag) newest.set(i.tag, k); });
-  const groups = new Map();
-  items.filter((i, k) => (isLiveRow(i) || !isQuestionLink(i.url)) && (!i.tag || newest.get(i.tag) === k)).forEach((i) => {
-    const key = isLiveRow(i) ? Symbol(i.id) : routeOf(i.url) ?? Symbol(i.id);
-    groups.set(key, [...(groups.get(key) || []), i]);
-  });
-  return [...groups].flatMap(([route, group]) => {
-    if (group.length === 1) {
-      const [i] = group;
-      return [{ title: i.title, body: i.body || '', url: i.url || '/', tag: i.tag || undefined, kind: i.kind, members: [i.id] }];
-    }
-    const needs = sites[route];
-    if (needs && !needs.count) return [];
-    const where = route === '_hub' ? 'Hub' : route;
-    const titles = group.map((i) => i.title);
-    const title = needs ? `${needs.count} need${needs.count === 1 ? 's' : ''} you on ${where}` : `${group.length} updates on ${where}`;
-    const body = needs ? needs.summary : [...titles.slice(0, 2), ...(titles.length > 2 ? [`and ${titles.length - 2} more`] : [])].join(' · ');
-    const kind = group.every((i) => i.kind === 'action') ? 'action' : group.find((i) => i.kind !== 'action').kind;
-    return [{ title, body, url: `/${route}/`, tag: `summary:${route}`, kind, members: group.map((i) => i.id) }];
-  });
+  return items.filter((i, k) => !isQuestionLink(i.url) && (!i.tag || newest.get(i.tag) === k))
+    .map((i) => ({ title: i.title, body: i.body || '', url: i.url || '/', tag: i.tag || undefined, kind: i.kind, members: [i.id] }));
 }
 
 // When queued pushes go, a flushAt result, as words: a clock time, or "once the snooze ends" while snoozed until ended.

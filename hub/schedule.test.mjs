@@ -121,7 +121,7 @@ test('notifications sends a board\'s one push as it is, keeping the newest of a 
     { id: '3', title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action' },
     { id: '4', title: 'Hub is down', kind: 'fault' },
   ];
-  assert.deepEqual(notifications(queue, { x: { count: 0, summary: '' } }), [
+  assert.deepEqual(notifications(queue), [
     { title: 'Allow Bash?', body: '', url: '/y/', tag: undefined, kind: 'prompt', members: ['2'] },
     { title: 'Answered: keep it?', body: 'Latest', url: '/x/#selectedCard=ask%3Ae1', tag: 'ask-e1', kind: 'action', members: ['3'] },
     { title: 'Hub is down', body: '', url: '/', tag: undefined, kind: 'fault', members: ['4'] },
@@ -136,42 +136,20 @@ test('notifications leaves a held question push out, alone or beside others', ()
   assert.deepEqual(notifications([question, other]).map((n) => n.members), [['o']]);
 });
 
-// docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-test("notifications sends a board's live row as itself, beside the board's other pushes and though it opens the filtered board", () => {
-  const row = { id: 'r', title: 'X (2)', body: '2 builds wait on you', url: '/x/questions.html', tag: 'board-x', kind: 'action' };
-  const idle = { id: 'i', title: 'X has gone idle', url: '/x/', tag: 'idle', kind: 'reminder' };
-  const wait = { id: 'w', title: 'A1 waits on the orchestrator', url: '/x/#selectedCard=w%2FA1', tag: 'wait-w/A1', kind: 'reminder' };
-  assert.deepEqual(notifications([row]), [{ title: 'X (2)', body: '2 builds wait on you', url: '/x/questions.html', tag: 'board-x', kind: 'action', members: ['r'] }]);
-  assert.deepEqual(notifications([row, idle, wait]).map((n) => [n.tag, n.members]), [['board-x', ['r']], ['summary:x', ['i', 'w']]]);
-});
-
-test('notifications sends a board with several pushes as one summary of what waits on it now, and nothing when nothing waits', () => {
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
+test('notifications sends every queued push as itself, the newest of each tag, with no summary of a board or count of what needs the owner', () => {
   const queue = [
-    { id: '1', title: 'A1 asks: Which layout?', url: '/x/#selectedCard=w%2FA1', tag: 'item-w/A1', kind: 'action' },
-    { id: '2', title: 'B5 waits on Ready', url: '/y/#selectedCard=w%2FB5', tag: 'item-w/B5', kind: 'action' },
-    { id: '3', title: 'A2 waits on Merge', url: '/x/#selectedCard=w%2FA2', tag: 'item-w/A2', kind: 'action' },
-    { id: '4', title: 'Allow Bash?', url: '/y/', tag: 'prompt-p1', kind: 'prompt' },
-    { id: '5', title: 'C1 waits on Ready', url: '/z/#selectedCard=w%2FC1', kind: 'action' },
-    { id: '6', title: 'C2 waits on Ready', url: '/z/#selectedCard=w%2FC2', kind: 'action' },
-    { id: '7', title: 'D1 asks: Keep it?', url: '/w/#selectedCard=w%2FD1', kind: 'action' },
-    { id: '8', title: 'D2 waits on Ready', url: '/w/', kind: 'action' },
-    { id: '9', title: 'D3 waits on Merge', url: '/w/', kind: 'action' },
-    { id: '10', title: 'A1 asks: Which colour?', url: '/x/#selectedCard=w%2FA1', tag: 'item-w/A1', kind: 'action' },
+    { id: '1', title: '#624 stalled for 15 minutes', body: 'One', url: '/x/#selectedCard=w%2FA1', tag: 'stalled-w/A1', kind: 'reminder' },
+    { id: '2', title: 'T-2 stalled for 15 minutes', body: 'Two', url: '/x/#selectedCard=w%2FT-2', tag: 'stalled-w/T-2', kind: 'reminder' },
+    { id: '3', title: 'X idle for 15 minutes', body: 'Nothing closed', url: '/x/', tag: 'idle-x', kind: 'reminder' },
+    { id: '4', title: 'Allow Bash?', url: '/x/', kind: 'prompt' },
+    { id: '5', title: 'X idle for 15 minutes', body: '1 task landed: A1', url: '/x/', tag: 'idle-x', kind: 'reminder' },
   ];
-  const sites = {
-    x: { count: 3, summary: '1 question · 2 drafts waiting on Ready' },
-    y: { count: 1, summary: '1 prompt' },
-    z: { count: 0, summary: '' },
-    w: null,
-  };
-  assert.deepEqual(notifications(queue, sites), [
-    { title: '1 needs you on y', body: '1 prompt', url: '/y/', tag: 'summary:y', kind: 'prompt', members: ['2', '4'] },
-    { title: '3 need you on x', body: '1 question · 2 drafts waiting on Ready', url: '/x/', tag: 'summary:x', kind: 'action', members: ['3', '10'] },
-    { title: '3 updates on w', body: 'D1 asks: Keep it? · D2 waits on Ready · and 1 more', url: '/w/', tag: 'summary:w', kind: 'action', members: ['7', '8', '9'] },
-  ]);
-  assert.deepEqual(notifications(queue.slice(0, 4)).map((n) => [n.title, n.body, n.tag]), [
-    ['2 updates on x', 'A1 asks: Which layout? · A2 waits on Merge', 'summary:x'],
-    ['2 updates on y', 'B5 waits on Ready · Allow Bash?', 'summary:y'],
+  assert.deepEqual(notifications(queue).map((n) => [n.title, n.tag, n.url, n.members]), [
+    ['#624 stalled for 15 minutes', 'stalled-w/A1', '/x/#selectedCard=w%2FA1', ['1']],
+    ['T-2 stalled for 15 minutes', 'stalled-w/T-2', '/x/#selectedCard=w%2FT-2', ['2']],
+    ['Allow Bash?', undefined, '/x/', ['4']],
+    ['X idle for 15 minutes', 'idle-x', '/x/', ['5']],
   ]);
 });
 

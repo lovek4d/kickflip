@@ -721,8 +721,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       lands", "tell me when it needs me"): stored on the task as remind_when, with a Reminder line in its thread,
       replacing one it has; refused on a task already done. The board server pushes it once, as kind reminder through
       quiet hours and a snooze, when the task reaches Done (done) or gains Action needed or a question (needs-you),
-      then clears it with a Reminder sent line; a needs-you one on a task that closes ends with no push. While a task
-      has one, its joining the board's live notification leaves it silent
+      then clears it with a Reminder sent line; a needs-you one on a task that closes ends with no push
   remind <file>/<id> --cancel   takes the task's reminder off, with a line in its thread
   push --kind fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--now | --urgent]
       runs kickflip push with these flags, adding "· and N replies" to the body for the replies written since the

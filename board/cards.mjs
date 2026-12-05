@@ -1367,8 +1367,8 @@ export async function pickUp(site, key, until, { announce = true } = {}) {
 }
 
 // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-// The events a task's reminder waits on: done, its lane Done; needs-you, an Action needed or a question of its own in
-// the board's live row (domain.mjs ownerActions).
+// The events a task's reminder waits on: done, its lane Done; needs-you, an Action needed or a question of its own
+// among what waits on the owner (domain.mjs ownerActions).
 export const REMIND_WHEN = ['done', 'needs-you'];
 // board.mjs remind: stores reminder `when` on card key, its item's remind_when, replacing one it has, or with cancel
 // takes it off, each a Reminder line in its thread. A task already done takes none. → {when} | {cancelled: true}
