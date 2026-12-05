@@ -280,13 +280,17 @@
     return [...mine, ...others].join('');
   }
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
-  // Action needed, whatever the card waits on the owner for: last of the time line's orange words, linking to what the
-  // owner acts on, which the Next line names (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
-  // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md).
+  // The card's action as the time line's link to what the owner acts on, which the Next line names: blue "N open items"
+  // for questions or a pick, which counts as one, else orange Action needed, a tap that blocks the workflow
+  // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
+  // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md).
   function actionWords(it) {
     if (!it.action) return '';
     const external = it.action.kind === ACTION_KIND.ready ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
-    return `<a class="card-action" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`Action needed: ${it.action.label}`)}"${external}>Action needed</a>`;
+    const open = ASKS.has(it.action.kind);
+    const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
+    const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
+    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
   }
   // The server's blocked entry (domain.mjs footerOf): each unfinished dep linking to its card after the lead
   // ("blocked by #53, #54"), then its tail's words
@@ -529,8 +533,8 @@
   // (phaseWord),
   // then the server's footer words (footerWord), then an In Progress card's phase bars
   // (docs/adr/2026-11-03-1519-a-building-cards-phase-bars-end-its-time-row.md). The row under it, drawn only when it has
-  // something: Action needed and the unread messages in bold orange, new questions counting as one (app-cards.js takes
-  // the count away when the card opens), then stalled in red, rightmost
+  // something, in bold: Action needed in orange or the open items in blue, then the unread messages in blue, new
+  // questions counting as one (app-cards.js takes the count away when the card opens), then stalled in red, rightmost
   // (docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md,
   // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
   // docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).

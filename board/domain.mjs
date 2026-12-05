@@ -2026,12 +2026,14 @@ function needsOf(items, topics, questions) {
   const fromItems = items.map((it) => {
     const asking = it.questions && it.questions.state !== 'resolved' && it.questions.open > 0 ? { open: it.questions.open, url: `questions.html#${it.questions.first}` } : null;
     const ready = it.waitsOn === 'ready' ? it.pr.url : null;
-    // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md: every card with Action needed gets a line.
-    const other = !asking && !ready && it.action ? { kind: it.action.kind, label: it.action.label, url: it.action.url } : null;
+    // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md: every card with an owner action gets a line.
+    // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md: its kind follows the card's action, as
+    // its footer does, so questions beside a blocking one read Action needed.
+    const other = it.action && !ASKING.has(it.action.kind) && it.action.kind !== ACTION_KIND.ready ? { kind: it.action.kind, label: it.action.label, url: it.action.url } : null;
     if (!asking && !ready && !other) return null;
     const title = `${it.ref}: ${it.title}`;
     const text = [title, asking && plural(asking.open, 'question'), ready && 'Ready on GitHub', other?.label].filter(Boolean).join(' · ');
-    return { kind: asking ? 'Question' : ready ? 'Tap Ready' : 'Action needed', title, text, url: `#selectedCard=${encodeURIComponent(it.key)}`, key: it.key, questions: asking, ready, action: other,
+    return { kind: other ? 'Action needed' : asking ? 'Question' : 'Tap Ready', title, text, url: `#selectedCard=${encodeURIComponent(it.key)}`, key: it.key, questions: asking, ready, action: other,
       since: it.created || null, progress: it.lane === 'progress' };
   }).filter(Boolean);
   return [...fromItems, ...fromTopics.sort(oldestFirst)];
@@ -2574,7 +2576,7 @@ export function tapPlan(card, kind, body) {
 export const pushTag = (key) => (key.startsWith('ask:') ? `ask-${key.slice(4)}` : `item-${key}`);
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
-// What waits on the owner in a built board, one entry per push tag: each card with Action needed (pushTag), each
+// What waits on the owner in a built board, one entry per push tag: each card with an owner action (pushTag), each
 // Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>. questions are the open questions behind it, oldest
 // first. url is relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {

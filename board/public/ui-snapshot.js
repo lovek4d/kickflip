@@ -170,7 +170,7 @@
   };
 
   // The board's items as the answer outbox has them drawn: a card whose open questions all have an answer set in it,
-  // sending or sent and not failed, draws as answered, with no Action needed and its Questions button not orange, until the
+  // sending or sent and not failed, draws as answered, with no open items and its Questions button not orange, until the
   // board's snapshot shows them answered. A set that failed puts the card back as the board has it, and a card with a
   // question no set answers is untouched. owner: the board's questions; sets: the answer outbox (ui-questions.js ANSWER_OUTBOX).
   const answered = (items, sets, owner) => {

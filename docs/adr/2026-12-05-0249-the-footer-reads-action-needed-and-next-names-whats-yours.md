@@ -8,3 +8,5 @@ An In Review task ended its first footer line with "pending review" or "pending 
 - **In Review draws no "pending review" or "pending merge".** Its first line keeps the time, and draft or stale. A task waiting only on its reviewers has nothing under the time; their chips say it. The stored phases are unchanged.
 
 This replaces [a card asking questions reads Open items, not Action needed](2026-11-12-2355-a-card-asking-questions-reads-open-items-not-action-needed.md) and the blue Open items of [planning phases read grey, and Open items reads blue](2026-11-15-2230-planning-phases-read-grey-and-open-items-blue.md), and amends [every lane has phases](2026-11-11-1200-every-lane-has-phases.md).
+
+2026-12-05: open questions and picks read blue "N open items" in the footer again, and Action needed is only a tap that blocks the workflow: [questions alone read open items, not Action needed](2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md).

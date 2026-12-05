@@ -3857,7 +3857,7 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub to wake 
   b.view.unmount();
 });
 
-test("an open card shows its workflow buttons below a final details line of Notes, Install and GitHub links, and colours orange the control that clears Action needed: Questions links to its first question, a grill whose brief the orchestrator owes reads preheating in blue", async () => {
+test("an open card shows its workflow buttons below a final details line of Notes, Install and GitHub links, and colours orange the control that clears the card's action: Questions links to its first question, a grill whose brief the orchestrator owes reads preheating in blue", async () => {
   const draft = { state: 'OPEN', isDraft: true, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
   const ready = { ...draft, isDraft: false };
   const install = { url: 'itms-services://?action=download-manifest&url=https://m/x/manifest.plist', label: null, older: false };
@@ -10322,15 +10322,15 @@ test('on a phone the search bar is fixed just above the bottom bar, mirroring th
 });
 
 // docs/adr/2026-11-17-2100-a-sent-answer-clears-its-cards-questions-marks-at-once.md
-// A card asking `n` questions, as the board draws it: Action needed and an orange Questions button.
+// A card asking `n` questions, as the board draws it: its open items and an orange Questions button.
 const asking = (n) => workCard('T1', { questions: { first: 'q1', open: n, answered: 0, replied: 0, state: 'open' }, action: { kind: 'questions', url: 'questions.html#q1', label: `Answer ${n} questions` } });
 const marks = (v) => {
   const card = v.root.querySelector('details.item[data-key="w/T1"]');
   const chip = v.root.querySelector('.pane-chip[data-pane-show="questions"] b')?.textContent;
-  return [card.querySelector('.card-alert .card-action') !== null, card.querySelector('.action-row button[data-questions]')?.getAttribute('class').split(' ').includes('resolves'), chip];
+  return [card.querySelector('.card-open-items') !== null,card.querySelector('.action-row button[data-questions]')?.getAttribute('class').split(' ').includes('resolves'), chip];
 };
 
-test("sending answers to every open question of a card clears its Action needed and its Questions button's orange at once, before the board replies, and counts it out of the questions chip", async () => {
+test("sending answers to every open question of a card clears its open items and its Questions button's orange at once, before the board replies, and counts it out of the questions chip", async () => {
   const gate = { promise: new Promise(() => {}) };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(2)], questions: [rowQuestion('q1', 'item:w/T1'), rowQuestion('q2', 'item:w/T1')], at: 'q1', gate });
   await v.settle();
@@ -10343,7 +10343,7 @@ test("sending answers to every open question of a card clears its Action needed 
   v.unmount();
 });
 
-test("answering one of a card's two open questions leaves its Action needed and orange button", async () => {
+test("answering one of a card's two open questions leaves its open items and orange button", async () => {
   const gate = { promise: new Promise(() => {}) };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(2)], questions: [rowQuestion('q1', 'item:w/T1'), rowQuestion('q2', 'item:w/T1')], at: 'q1', gate });
   await v.settle();
@@ -10353,7 +10353,7 @@ test("answering one of a card's two open questions leaves its Action needed and 
   v.unmount();
 });
 
-test("a send that fails brings the card's Action needed and orange button back", async () => {
+test("a send that fails brings the card's open items and orange button back", async () => {
   const gate = { promise: Promise.resolve(), down: true };
   const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], items: [asking(1)], questions: [rowQuestion('q1', 'item:w/T1')], at: 'q1', gate });
   await v.settle();

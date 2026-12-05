@@ -1,6 +1,7 @@
-// docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
-// A card's face through the board's build and the page's card markup: the footer's second row reads Action needed for
-// anything of the owner's, and only the Next line under the title names it.
+// docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md,
+// docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md
+// A card's face through the board's build and the page's card markup: the footer's second row reads Action needed for a
+// tap that blocks the workflow, which only the Next line under the title names, and N open items for questions or a pick.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,12 +18,13 @@ const APPROVED = { ...PR, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' 
 const QUESTIONS = [1, 2].map((n) => ({ id: `q${n}`, topic: 'item:w/A1', question: 'Which?', options: [{ id: 'A', label: 'One' }] }));
 const SCRIPT = { ts: at(5), who: 'claude', text: 'Stops it.', script: { id: 's1', body: 'echo hi', sha: 'x', host: 'h', user: 'u' } };
 
-const built = ({ item = {}, pr = PR, questions = [], thread = [], autoMerge = false, now = Date.parse(at(59)) } = {}) => buildBoard({
+const build = ({ item = {}, pr = PR, questions = [], thread = [], autoMerge = false, now = Date.parse(at(59)) } = {}) => buildBoard({
   now, fromWaves: false, autoMerge, events: [], working: {}, owner: { items: questions }, threads: { 'w/A1': thread },
   prs: pr ? { 'o/r#7': pr } : {},
   files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
     items: [{ id: 'A1', title: 'One', created: at(0), review_sent: { Ann: `${Date.parse(at(0)) / 1000}.000100` }, ...(pr ? { pr: 7 } : {}), ...item }] } }],
-}).items.find((i) => i.key === 'w/A1');
+});
+const built = (opts) => build(opts).items.find((i) => i.key === 'w/A1');
 
 const plain = (html) => html.replace(/<[^>]+>/g, '');
 const row = (html, cls) => { const m = html.match(new RegExp(`<div class="${cls}[^"]*">(.*?)</div>`)); return m ? plain(m[1]) : null; };
@@ -38,10 +40,11 @@ test('a card waiting only on reviewers keeps its time alone, with no row under i
   assert.deepEqual(look(), ['', null, 'Next: Waiting for PR reviewers']);
 });
 
-test('open questions read Action needed in the footer and their count in Next', () => {
-  assert.deepEqual(look({ questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items']);
-  assert.deepEqual(look({ questions: QUESTIONS.slice(1) }), ['', 'Action needed', 'Next: 1 open item']);
-  assert.deepEqual(look({ pr: null, questions: [{ ...QUESTIONS[0], url: 'prototype-x.html?q=q1' }] }), ['new', 'Action needed', 'Next: 1 open item']);
+test('open questions and a pick read their open items, in the footer and in Next, with no Action needed', () => {
+  assert.deepEqual(look({ questions: QUESTIONS }), ['', '2 open items', 'Next: 2 open items']);
+  assert.deepEqual(look({ questions: QUESTIONS.slice(1) }), ['', '1 open item', 'Next: 1 open item']);
+  assert.deepEqual(look({ pr: null, questions: [{ ...QUESTIONS[0], url: 'prototype-x.html?q=q1' }] }), ['new', '1 open item', 'Next: 1 open item']);
+  assert.match(face(built({ questions: QUESTIONS })).html, /<a class="card-action card-open-items" href="questions\.html#q1" title="Answer 2 questions" aria-label="2 open items: Answer 2 questions">/);
 });
 
 test('a waiting script reads Run the script in Next, a Done card’s too, which keeps it when slimmed', () => {
@@ -65,7 +68,8 @@ test("the owner's Done reads Done in Next, and an owner step its own words", () 
 });
 
 test('several things of the owner’s read the first in order, then how many more', () => {
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items +1']);
+  // The footer follows the card's action: questions hold the Merge back, and a waiting script goes ahead of them.
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: 2 open items +1']);
   assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', 'Action needed', 'Next: 2 open items +2']);
   assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script +1']);
 });
@@ -85,6 +89,17 @@ test('answers sent from the page clear the footer row and the count at once', ()
   const sets = [{ answers: [{ id: 'q1' }, { id: 'q2' }] }];
   const [drawn] = ui.answered([it], sets, QUESTIONS.map((q) => ({ ...q, state: 'open' })));
   assert.deepEqual([face(drawn).alert, face(drawn).next === 'Next: 2 open items'], [null, false]);
+});
+
+// The Show row's boxes and Needs you's kind read the same action the footer does.
+test('the filter and Needs you agree with the footer: a Question for questions alone, Action needed once a script waits too', () => {
+  const read = (opts) => {
+    const board = build(opts);
+    const it = board.items.find((i) => i.key === 'w/A1');
+    return [[...ui.FILTER_BOXES.filter((b) => b.matches(it)).map((b) => b.id)], board.needs.map((n) => [n.kind, n.text])];
+  };
+  assert.deepEqual(read({ questions: QUESTIONS }), [['questions'], [['Question', 'A1: One · 2 questions']]]);
+  assert.deepEqual(read({ questions: QUESTIONS, thread: [SCRIPT] }), [['action', 'questions'], [['Action needed', 'A1: One · 2 questions · Run or decline the script']]]);
 });
 
 test('a change in what the Next line names counts as the card’s update', () => {

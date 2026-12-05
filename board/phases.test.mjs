@@ -211,16 +211,17 @@ test('a stale review reads one stale; a blocked ready card shows ready, then its
   assert.doesNotMatch(grilling, /phase-bars/);
 });
 
-test("every owner action reads Action needed on the card's footer row", async () => {
+test("questions and a pick read their open items on the card's footer row, every other owner action Action needed", async () => {
   const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
-  for (const kind of ['questions', 'pick', 'implement']) assert.deepEqual(actionOf(kind), ['card-action', 'Action needed'], kind);
+  for (const kind of ['questions', 'pick']) assert.deepEqual(actionOf(kind), ['card-action card-open-items', '1 open item'], kind);
+  assert.deepEqual(actionOf('implement'), ['card-action', 'Action needed']);
 });
 
-test('new messages read bold blue in every lane; Action needed is the only orange', async () => {
+test('new messages and open items read bold blue in every lane; Action needed is the only orange', async () => {
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.card-alert \{ font-weight: 600; \}/);
   assert.match(css, /\.card-alert \.card-action \{ color: var\(--color-notice\); \}/);
-  assert.doesNotMatch(css, /card-open-items/);
+  assert.match(css, /\.card-alert \.card-action\.card-open-items \{ color: var\(--color-info\); \}/);
   assert.match(css, /\.card-alert \.card-unread \{ color: var\(--color-info\); \}/);
   assert.doesNotMatch(css, /\.lane\[data-lane="done"\] \.card-alert/);
 });
