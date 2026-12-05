@@ -105,8 +105,8 @@ test('file-backed checks see changes immediately while gh and tailscale stay cac
   assert.ok(!JSON.stringify(rows).includes('secret'));
 });
 
-test('readiness uses the extracted Tailscale checks with an asynchronous runner', async () => {
-  const { tailscaleState } = await import('../bin/install.mjs');
+test('readiness uses the Tailscale adapter’s checks with an asynchronous runner', async () => {
+  const { check: tailscaleState } = await import('../shared/tailscale.mjs');
   const seen = [];
   let root = 'http://127.0.0.1:4501/';
   const run = async (command, args) => {

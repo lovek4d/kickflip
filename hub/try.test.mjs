@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { advance, buildScriptError, calls, clock, commit, execFileAsync, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, buildScriptError, calls, clock, commit, execFileAsync, fetchTimed, config, fakeRelays, freePort, git, installWorktree, kill, listBoards, listing, manager, manifest, ownerGate, prober, read, relayOf, repo, root, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 
 test('an app run uses only the fixed script and arguments, worktree cwd and build env, writes a private replacement log, and leaves builders and threads alone', async () => {
   setScript(`require('node:fs').writeFileSync('called.json', JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), board: process.env.KICKFLIP_BOARD, host: process.env.HOST, base: process.env.KICKFLIP_BASE })); console.log('stdout'); console.error('stderr');`);
@@ -184,7 +184,7 @@ test('a web run waits for its port and stays up with no visits while its card is
   }
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.deepEqual(manager.lookup('orch', 'a1', { manifest }), { key: 'w/A1', port: state().cards['w/A1'].port });
-  assert.equal(calls().includes('serve --https=8500 off'), false);
+  assert.equal(calls().includes('unserve 8500'), false);
   assert.deepEqual(thread(), []);
 });
 
@@ -264,12 +264,6 @@ if (runs <= Number(fs.readFileSync(${JSON.stringify(exits)}, 'utf8'))) setInterv
   assert.equal(launches(), 4);
   assert.equal(state().cards['w/A1'].state, 'failed');
   assert.match(thread()[0].detail, /The serve exited on its own 4 times within 10 minutes/);
-});
-
-test('the stand-in tailscale keeps every mapping of serves that run at once, as tailscaled does', async () => {
-  const mapped = Array.from({ length: 30 }, (_, i) => 8600 + i);
-  await Promise.all(mapped.map((port) => execFileAsync(path.join(bin, 'tailscale'), ['serve', '--bg', `--https=${port}`, `http://127.0.0.1:${port + 100}`])));
-  assert.deepEqual(Object.keys(read(path.join(home, 'tailscale.status')).TCP).sort(), mapped.map(String));
 });
 
 test('a serve past the hub’s Maximum parallel serves is refused, a busy host asks first, and Auto serve waits for room', async (t) => {
@@ -387,7 +381,7 @@ test('Kill stops a running or ready serve, frees its port, and Auto serve leaves
   assert.equal(state().cards['w/A1'].state, 'ready');
   await kill();
   assert.equal(manager.lookup('orch', 'A1', { manifest }), null);
-  assert.ok(calls().includes('serve --https=8500 off'));
+  assert.ok(calls().includes('unserve 8500'));
   await assert.rejects(kill(), (e) => e.status === 409);
   await manager.stop();
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {} }));
@@ -671,7 +665,7 @@ take();`);
 });
 
 test("a web script serves root paths and upgrades through the relay to the owner alone, and keeps its port across a new commit and Retry", async () => {
-  const gate = ownerGate({ addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [], name: 'studio.tail1234.ts.net' }), tailnet: () => true });
+  const gate = ownerGate({ login: tailnet.visitor, addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [], name: 'studio.tail1234.ts.net' }), tailnet: () => true });
   const logged = [];
   setManager(tryManager({ now: () => clock, log: (line) => logged.push(line), gate }));
   const server = http.createServer();
@@ -686,7 +680,7 @@ test("a web script serves root paths and upgrades through the relay to the owner
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.equal(manager.lookup('orch', 'a1', { manifest }).port, port);
   assert.equal(state().cards['w/A1'].https, 8500);
-  assert.match(calls().find((call) => call.includes('--bg')), /^serve --bg --https=8500 http:\/\/127\.0\.0\.1:\d+$/);
+  assert.match(calls().find((call) => call.startsWith('serve ')), /^serve 8500 http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal(await (await fetch(relayOf(8500) + '/nested')).text(), 'served /nested');
   const upgraded = await new Promise((resolve, reject) => {
     const request = http.request(relayOf(8500) + '/socket', { headers: { connection: 'Upgrade', upgrade: 'test' } });
@@ -701,9 +695,9 @@ test("a web script serves root paths and upgrades through the relay to the owner
   });
   assert.equal(upgraded, '/socket');
   // tailscale serve sends the owner's phone with its login, and anyone else is refused before the app.
-  const phone = { 'x-forwarded-for': '100.70.1.2', 'tailscale-user-login': 'lovek4d@github' };
+  const phone = { 'x-forwarded-for': '100.70.1.2', 'tailnet-user-login': 'lovek4d@github' };
   assert.equal(await (await fetch(relayOf(8500) + '/nested', { headers: phone })).text(), 'served /nested');
-  const friend = { 'x-forwarded-for': '100.70.1.3', 'tailscale-user-login': 'friend@github' };
+  const friend = { 'x-forwarded-for': '100.70.1.3', 'tailnet-user-login': 'friend@github' };
   // A foreign Host is refused and the log names the verdict, the port, and the Host and Origin names.
   const foreign = await new Promise((resolve, reject) => http.get(relayOf(8500) + '/nested', { headers: { ...phone, host: 'Evil.example:8500', origin: 'https://evil.example/path?x=1' } }, (res) => { res.resume(); resolve(res.statusCode); }).on('error', reject));
   assert.equal(foreign, 403);
@@ -735,25 +729,25 @@ test("a web script serves root paths and upgrades through the relay to the owner
     assert.equal(await (await fetch(relayOf(8500) + '/')).text(), 'served /');
   }
   await manager.stop();
-  assert.equal(calls().filter((call) => call === 'serve --https=8500 off').length, 2, 'a stopping hub leaves the port mapped');
+  assert.equal(calls().filter((call) => call === 'unserve 8500').length, 2, 'a stopping hub leaves the port mapped');
 });
 
-test('the relay hands the app an owner’s request without tailscale serve’s identity headers, so a gated demo hub behind it serves it', async () => {
-  const gate = ownerGate({ addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [] }), tailnet: () => true });
+test('the relay hands the app an owner’s request without the tailnet proxy’s identity headers, so a gated demo hub behind it serves it', async () => {
+  const gate = ownerGate({ login: tailnet.visitor, addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [] }), tailnet: () => true });
   setManager(tryManager({ now: () => clock, log() {}, gate }));
   const server = http.createServer();
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   await new Promise((resolve) => server.close(resolve));
-  // A demo hub's own gate: a login or a forwarded address sends it to its stubbed tailscale, which doesn't answer.
-  setScript(`const asked = (h) => ['tailscale-user-login', 'tailscale-user-name', 'tailscale-user-profile-pic', 'x-forwarded-for'].filter((n) => n in h);
+  // A demo hub's own gate: a login or a forwarded address sends it to its stubbed tailnet, which doesn't answer.
+  setScript(`const asked = (h) => [...${JSON.stringify(tailnet.identityHeaders)}, 'x-forwarded-for'].filter((n) => n in h);
   const server = require('node:http').createServer((req, res) => asked(req.headers).length ? res.writeHead(503).end("Tailscale didn't answer") : res.end('served ' + req.url));
   server.on('upgrade', (req, socket) => socket.end('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: test\\r\\n\\r\\n' + asked(req.headers).join(',')));
   server.listen(${port}, '127.0.0.1', () => console.log('port ${port}'));`);
   await start();
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
-  const phone = { 'x-forwarded-for': '100.70.1.2', 'tailscale-user-login': 'lovek4d@github', 'tailscale-user-name': 'Love', 'tailscale-user-profile-pic': 'https://pic' };
+  const phone = { 'x-forwarded-for': '100.70.1.2', 'tailnet-user-login': 'lovek4d@github' };
   const page = await fetch(relayOf(8500) + '/demo/', { headers: phone });
   assert.deepEqual([page.status, await page.text()], [200, 'served /demo/']);
   const upgraded = await new Promise((resolve, reject) => {
@@ -841,49 +835,49 @@ test('a stopping hub leaves its try ports mapped, and each tick serves a gone or
   await manager.settled();
   assert.equal(state().cards['w/A1'].state, 'ready');
   const relay = `http://127.0.0.1:${relays[0].address().port}`;
-  const served = () => calls().filter((call) => call === `serve --bg --https=8500 ${relay}`).length;
+  const served = () => calls().filter((call) => call === `serve 8500 ${relay}`).length;
   assert.equal(served(), 1);
   await tick();
   assert.equal(served(), 1, 'a mapping that is the relay stays');
-  write(path.join(home, 'tailscale.status'), { TCP: { 443: { HTTPS: true } } });
+  tailnet.serve({});
   await tick();
   assert.equal(served(), 2);
   assert.ok(logs.includes('try port 8500: its serve mapping was gone; serving it again'));
-  write(path.join(home, 'tailscale.status'), { TCP: { 8500: { HTTPS: true } }, Web: { 'mac.ts.net:8500': { Handlers: { '/': { Proxy: 'http://127.0.0.1:32123' } } } } });
+  tailnet.serve({ 8500: 'http://127.0.0.1:32123' });
   await tick();
   assert.equal(served(), 3);
   assert.ok(logs.includes('try port 8500: its serve mapping was changed; serving it again'));
   await manager.stop();
-  assert.ok(!calls().includes('serve --https=8500 off'));
-  assert.equal(read(path.join(home, 'tailscale.status')).Web['mac.ts.net:8500'].Handlers['/'].Proxy, relay);
+  assert.ok(!calls().includes('unserve 8500'));
+  assert.deepEqual(await tailnet.servedPorts(), { 8500: relay });
 });
 
-test('with the tailnet off a serve answers on its try port on this host and nothing runs tailscale, and turning it on maps that port at the next tick', async () => {
+test('with the tailnet off a serve answers on its try port on this host and the tailnet isn’t asked, and turning it on maps that port at the next tick', async () => {
   let on = false;
   const relayAt = await freePort();
   setManager(tryManager({ now: () => clock, log() {}, tailnet: () => on, relayPort: (port) => (port === 8500 ? relayAt : assert.fail(`relay asked for ${port}`)) }));
   const port = await freePort();
   setScript(`require('node:http').createServer((req, res) => res.end('served ' + req.url)).listen(${port}, '127.0.0.1', () => console.log('port ${port}'));`);
-  const tailscaleCalls = () => fs.readFileSync(path.join(home, 'tailscale.calls'), 'utf8');
+  const tailnetCalls = () => calls().join('\n');
   await start();
   await manager.settled();
   assert.deepEqual([state().cards['w/A1'].state, state().cards['w/A1'].https], ['ready', 8500]);
   assert.equal(await visit(`http://127.0.0.1:${relayAt}/nested`), 'served /nested');
   await tick();
-  assert.equal(tailscaleCalls(), '', 'off, nothing runs tailscale');
+  assert.equal(tailnetCalls(), '', 'off, the tailnet isn’t asked');
   on = true;
   await tick();
   assert.equal(relayOf(8500), `http://127.0.0.1:${relayAt}`, 'on, the tick maps the try port to the relay already listening');
   await kill();
-  assert.ok(calls().includes('serve --https=8500 off'), 'on, a Kill unmaps the port the tick mapped');
+  assert.ok(calls().includes('unserve 8500'), 'on, a Kill unmaps the port the tick mapped');
   await assert.rejects(visit(`http://127.0.0.1:${relayAt}/`));
   on = false;
-  const before = tailscaleCalls();
+  const before = tailnetCalls();
   await start();
   await manager.settled();
   assert.equal(await visit(`http://127.0.0.1:${relayAt}/again`), 'served /again');
   await kill();
-  assert.equal(tailscaleCalls(), before, 'off, a serve and its Kill run no tailscale');
+  assert.equal(tailnetCalls(), before, 'off, a serve and its Kill ask no tailnet');
 });
 
 test("a relay whose try port another process still holds waits for it, as a restart's new hub waits for the old one's relays", async () => {

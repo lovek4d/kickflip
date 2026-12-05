@@ -24,47 +24,12 @@ for (const name of ['claude', 'gh', 'codex', 'launchctl', 'systemctl']) {
   write(path.join(bin, name), '#!/bin/sh\nexit 1\n');
   fs.chmodSync(path.join(bin, name), 0o700);
 }
-write(path.join(bin, 'tailscale'), `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const args = process.argv.slice(2);
-fs.appendFileSync(path.join(process.env.HOME, 'tailscale.calls'), args.join(' ') + '\\n');
-if (args.join(' ') === 'serve status --json') {
-  console.error('version warning');
-  console.log(fs.readFileSync(path.join(process.env.HOME, 'tailscale.status'), 'utf8'));
-} else if (args.join(' ') === 'status --json') {
-  // tailscale.node, when written, is the node this daemon answers as.
-  const node = path.join(process.env.HOME, 'tailscale.node');
-  console.log(JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'mac.ts.net.', HostName: 'mac', ...(fs.existsSync(node) && { ID: fs.readFileSync(node, 'utf8') }) } }));
-} else if (args.join(' ') === 'debug prefs') {
-  console.log(JSON.stringify({ OperatorUser: require('node:os').userInfo().username }));
-} else if (args.includes('--bg') && fs.existsSync(path.join(process.env.HOME, 'tailscale.fail'))) {
-  console.error('permission denied by tailscaled'); process.exit(1);
-} else if (args[0] === 'serve' && args.some((a) => a.startsWith('--https='))) {
-  // The serve config keeps what serve --bg sets and off removes, as tailscaled does.
-  // Calls that run at once take turns on the file, as tailscaled's one config does.
-  const file = path.join(process.env.HOME, 'tailscale.status');
-  const lock = file + '.lock';
-  for (;;) {
-    try { fs.mkdirSync(lock); break; } catch (e) { if (e.code !== 'EEXIST') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); }
-  }
-  try {
-    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const port = args.find((a) => a.startsWith('--https=')).slice('--https='.length);
-    config.TCP ||= {}; config.Web ||= {};
-    if (args.at(-1) === 'off') { delete config.TCP[port]; delete config.Web['mac.ts.net:' + port]; }
-    else { config.TCP[port] = { HTTPS: true }; config.Web['mac.ts.net:' + port] = { Handlers: { '/': { Proxy: args.at(-1) } } }; }
-    fs.writeFileSync(file + '.next', JSON.stringify(config));
-    fs.renameSync(file + '.next', file);
-  } finally { fs.rmdirSync(lock); }
-}
-`);
-fs.chmodSync(path.join(bin, 'tailscale'), 0o700);
-// Without the pick's daemon check, which runs when this Mac has its own tailscale on PATH too.
-export const calls = () => fs.readFileSync(path.join(home, 'tailscale.calls'), 'utf8').trim().split('\n').filter((call) => call && call !== 'status --json');
-export const relayOf = (port) => calls().filter((call) => call.startsWith(`serve --bg --https=${port} `)).at(-1)?.split(' ').at(-1);
 process.env.PATH = `${bin}:${process.env.PATH}`;
-process.env.KICKFLIP_TAILSCALE = path.join(bin, 'tailscale');
+// The tailnet is hub-fixture's fake adapter (../shared/fake-tailnet.mjs): the try ports it serves, and its calls.
+export const tailnet = await import('../shared/fake-tailnet.mjs');
+// Without the owner gate's reads of the host's node.
+export const calls = () => tailnet.calls().filter((call) => call !== 'node');
+export const relayOf = (port) => calls().filter((call) => call.startsWith(`serve ${port} `)).at(-1)?.split(' ').at(-1);
 export const { createTryManager, installWorktree, fetchTryBranches: fetchTimed } = await import('./try.mjs');
 // The manager and the poll run each command as they would, without its time limit, so a slow host only slows a test.
 export const execFileAsync = promisify(execFile);
@@ -164,9 +129,7 @@ export function fakeRelays(t) {
 }
 
 beforeEach(() => {
-  write(path.join(home, 'tailscale.calls'), '');
-  write(path.join(home, 'tailscale.status'), {});
-  fs.rmSync(path.join(home, 'tailscale.fail'), { force: true });
+  tailnet.reset();
   clock = Date.now();
   site = fs.mkdtempSync(path.join(home, 'site-'));
   repo = path.join(site, 'repo');

@@ -9,10 +9,12 @@ const node = { login: 'lovek4d@github', addresses: tailnet };
 // The tailnet's switch (shared/tailnet.mjs tailnetOn), which the host reads on each request.
 const on = () => true;
 const served = (address, login = 'lovek4d@github') => ({ 'x-forwarded-for': address, 'tailscale-user-login': login, 'tailscale-user-name': 'Love' });
+// The host's reading of that login, as the Tailscale adapter's visitor (shared/tailscale.mjs).
+const login = (req) => req.headers['tailscale-user-login'] || '';
 
 test("a request is from the host when tailscale serve names one of the host's own addresses, or when it came straight to loopback", async () => {
   let asked = 0;
-  const host = { addresses: () => ['127.0.0.1', '::1', ...tailnet], node: async () => { asked++; return node; }, tailnet: on };
+  const host = { login, addresses: () => ['127.0.0.1', '::1', ...tailnet], node: async () => { asked++; return node; }, tailnet: on };
   const at = (headers, remote = '127.0.0.1') => fromHost({ headers, socket: { remoteAddress: remote } }, host);
   assert.equal(await at(served('100.81.98.101')), true);
   assert.equal(await at(served('fd7a:115c:a1e0::8601:62c1')), true);
@@ -28,7 +30,7 @@ test("a request is from the host when tailscale serve names one of the host's ow
 });
 
 test("with the host's tailnet address on no interface, the host is the request whose user and forwarded address are the host node's", async () => {
-  const at = (headers, found = node) => fromHost({ headers, socket: { remoteAddress: '127.0.0.1' } }, { addresses: () => ['127.0.0.1', '::1'], node: async () => found, tailnet: on });
+  const at = (headers, found = node) => fromHost({ headers, socket: { remoteAddress: '127.0.0.1' } }, { login, addresses: () => ['127.0.0.1', '::1'], node: async () => found, tailnet: on });
   assert.equal(await at(served('100.81.98.101')), true);
   assert.equal(await at(served('::ffff:100.81.98.101')), true);
   assert.equal(await at(served('fd7a:115c:a1e0::8601:62c1')), true);
@@ -42,7 +44,7 @@ test("with the host's tailnet address on no interface, the host is the request w
 
 test("the gate lets in the host, a direct loopback caller and any device signed in as the host node's user, reading that user once", async () => {
   let asked = 0;
-  const gate = ownerGate({ addresses: () => ['127.0.0.1', '::1', ...tailnet], node: async () => { asked++; return node; }, tailnet: on });
+  const gate = ownerGate({ login, addresses: () => ['127.0.0.1', '::1', ...tailnet], node: async () => { asked++; return node; }, tailnet: on });
   const at = (headers, remote = '127.0.0.1') => gate({ headers, socket: { remoteAddress: remote } });
   // The host and a direct loopback caller are the owner without asking tailscale.
   assert.equal(await at(served('100.81.98.101')), 'owner');
@@ -62,7 +64,7 @@ test("until tailscale names the host's user, a signed-in request is unread, and 
   let clock = 0;
   let answer = null;
   let asked = 0;
-  const gate = ownerGate({ addresses: () => ['127.0.0.1', '::1'], node: async () => { asked++; return answer; }, tailnet: on }, { now: () => clock });
+  const gate = ownerGate({ login, addresses: () => ['127.0.0.1', '::1'], node: async () => { asked++; return answer; }, tailnet: on }, { now: () => clock });
   const at = (headers) => gate({ headers, socket: { remoteAddress: '127.0.0.1' } });
   assert.equal(await at(served('100.70.1.2')), 'unread');
   assert.equal(await at(served('100.70.1.3', 'friend@github')), 'unread');
@@ -86,7 +88,7 @@ test("until tailscale names the host's user, a signed-in request is unread, and 
 test("with the tailnet off, only a loopback client is the host and the owner, and tailscale's login is never read", async () => {
   let asked = 0;
   let tailnetOn = false;
-  const host = { addresses: () => ['127.0.0.1', '::1', '192.168.1.40', ...tailnet], node: async () => { asked++; return node; }, tailnet: () => tailnetOn };
+  const host = { login, addresses: () => ['127.0.0.1', '::1', '192.168.1.40', ...tailnet], node: async () => { asked++; return node; }, tailnet: () => tailnetOn };
   const gate = ownerGate(host);
   const request = (headers, remote = '127.0.0.1') => ({ headers, socket: { remoteAddress: remote } });
   const both = async (headers, remote) => [await fromHost(request(headers, remote), host), await gate(request(headers, remote))];
@@ -108,22 +110,21 @@ test("with the tailnet off, only a loopback client is the host and the owner, an
 });
 
 // docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
-test('a sign-in client is its tailnet node by name through tailscale serve, else its address', async () => {
-  const status = { Self: { TailscaleIPs: ['100.81.98.101'], DNSName: 'Studio.tail1234.ts.net.' }, Peer: { a: { TailscaleIPs: ['100.64.0.31', 'fd7a::1'], DNSName: 'pixel-8.tail1234.ts.net.' } } };
-  const identify = clientIdentity(async () => status);
+test('a sign-in client is its tailnet node by name through the tailnet proxy, else its address', async () => {
+  const names = { '100.64.0.31': 'pixel-8', '100.81.98.101': 'studio' };
+  const identify = clientIdentity(async (ip) => names[ip] || '');
   const forwarded = (ip) => ({ headers: { 'x-forwarded-for': ip }, socket: { remoteAddress: '127.0.0.1' } });
   assert.deepEqual(await identify(forwarded('100.64.0.31')), { key: 'node:pixel-8', name: 'pixel-8', ip: '100.64.0.31' });
   assert.deepEqual(await identify(forwarded('100.81.98.101')), { key: 'node:studio', name: 'studio', ip: '100.81.98.101' });
-  assert.deepEqual(await identify(forwarded('100.64.9.9')), { key: 'ip:100.64.9.9', name: '', ip: '100.64.9.9' }, 'a node tailscale doesn\'t list');
-  assert.deepEqual(await clientIdentity(async () => null)(forwarded('100.64.0.31')), { key: 'ip:100.64.0.31', name: '', ip: '100.64.0.31' }, 'tailscale not answering');
+  assert.deepEqual(await identify(forwarded('100.64.9.9')), { key: 'ip:100.64.9.9', name: '', ip: '100.64.9.9' }, 'a node the tailnet doesn\'t name');
   let asked = false;
-  const loopback = await clientIdentity(async () => { asked = true; return status; })({ headers: {}, socket: { remoteAddress: '::ffff:127.0.0.1' } });
-  assert.deepEqual([loopback, asked], [{ key: 'ip:127.0.0.1', name: '', ip: '127.0.0.1' }, false], 'a loopback client asks no tailscale');
+  const loopback = await clientIdentity(async () => { asked = true; return 'studio'; })({ headers: {}, socket: { remoteAddress: '::ffff:127.0.0.1' } });
+  assert.deepEqual([loopback, asked], [{ key: 'ip:127.0.0.1', name: '', ip: '127.0.0.1' }, false], 'a loopback client asks no tailnet');
 });
 
 test("the gate refuses a foreign Host, and a foreign Origin on an upgrade, before it asks who the client is", async () => {
   const named = { ...node, name: 'studio.tail1234.ts.net' };
-  const gate = (tailnetOn) => ownerGate({ addresses: () => ['127.0.0.1', '::1'], node: async () => named, tailnet: () => tailnetOn });
+  const gate = (tailnetOn) => ownerGate({ login, addresses: () => ['127.0.0.1', '::1'], node: async () => named, tailnet: () => tailnetOn });
   const at = (g, headers, remote = '127.0.0.1') => g({ headers, socket: { remoteAddress: remote } });
   const off = gate(false);
   for (const host of ['127.0.0.1:4500', 'localhost', 'LOCALHOST:8501', '[::1]:4500']) assert.equal(await at(off, { host }), 'owner', host);
@@ -148,7 +149,7 @@ test("the gate refuses a foreign Host, and a foreign Origin on an upgrade, befor
   assert.equal(await at(on_, { ...upgrade, host: 'studio.tail1234.ts.net', origin: 'https://evil.example', ...served('100.70.1.2') }), 'host');
   assert.equal(await at(off, { host: '127.0.0.1', origin: 'https://evil.example' }), 'owner');
   // Tailscale not answering leaves the tailnet name unknown.
-  const silent = ownerGate({ addresses: () => ['127.0.0.1'], node: async () => null, tailnet: () => true });
+  const silent = ownerGate({ login, addresses: () => ['127.0.0.1'], node: async () => null, tailnet: () => true });
   assert.equal(await at(silent, { host: 'studio.tail1234.ts.net', ...served('100.70.1.2') }), 'unread');
   assert.equal(await at(silent, { host: '127.0.0.1' }), 'owner');
 });

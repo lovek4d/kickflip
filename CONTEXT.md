@@ -27,7 +27,7 @@ The one server on the host that answers on the host (`http://127.0.0.1:<port>/`)
 _Avoid_: portal, gateway
 
 **Tailnet**:
-The owner's opt-in that puts the hub on their Tailscale network, so the phone reaches it: `kickflip tailnet on` maps Tailscale `/` to the hub and records `tailnet: true` in the hub's settings, `kickflip tailnet off` unmaps it. Off by default, an install that already maps `/` included; off, the hub serves the host only and nothing runs tailscale ([the tailnet is opt-in with kickflip tailnet](docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md)).
+The owner's opt-in that puts the hub on their Tailscale network, so the phone reaches it: `kickflip tailnet on` maps Tailscale `/` to the hub and records `tailnet: true` in the hub's settings, `kickflip tailnet off` unmaps it. Off by default, an install that already maps `/` included; off, the hub serves the host only and nothing runs tailscale ([the tailnet is opt-in with kickflip tailnet](docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md)). Kickflip reaches it through one **tailnet adapter**, Tailscale's, which a fork deletes to drop the tailnet ([the tailnet sits behind one removable adapter](docs/adr/2026-12-05-0221-the-tailnet-sits-behind-one-removable-adapter.md)).
 _Avoid_: Tailscale (for the setting), sharing, remote
 
 **Host**:

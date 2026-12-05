@@ -9,9 +9,7 @@ import { linearStatus } from './linear.mjs';
 import { slackStatus } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { readSettings, subscriptions } from './push.mjs';
-import { tailscaleState } from '../bin/install.mjs';
-import { tailscaleDaemon, tailscaleInstallCommand } from '../shared/tailscale.mjs';
-import { tailnetOn } from '../shared/tailnet.mjs';
+import { tailnetOn, adapter } from '../shared/tailnet.mjs';
 
 // The third entry is the sentence a missing integration shows, or null for a row that shows none. Linear and Slack rows carry keyButton, the words of the
 // button that opens their key modal on the Hub page, in every state (docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md).
@@ -46,18 +44,10 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
         ? { ready: false, refused: true, missing: SLACK_UNREACHABLE[value.error] || `Claude's Slack connector didn't answer: ${value.error}`, fix: { text: 'Connect Slack in claude.ai, and sign in to claude.ai on the host' }, keyButton: 'Configure' }
         : !value.answered_at ? { ready: false, missing: "Claude's Slack connector hasn't answered yet", keyButton: 'Configure' }
         : { ready: true, detail: `Claude's Slack connector answers${value.read_at ? ` · DMs read ${clock(new Date(value.read_at), new Date(now))}` : ''}`, keyButton: 'Configure' };
-      // value: {off: true} while the tailnet is off (../shared/tailnet.mjs), a grey row nothing waits on; else tailscaleState.
-      case 'tailscale': {
-        if (value.off) return { ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null };
-        let missing, command;
-        if (!value.installed) { missing = "Tailscale isn't installed on the host"; command = tailscaleInstallCommand(platform); }
-        else if (value.elsewhere) { missing = `Tailscale's recorded daemon isn't running; ${value.elsewhere} answered in its place`; command = 'kickflip doctor --fix'; }
-        else if (!value.signedIn) { missing = "Tailscale isn't signed in"; command = 'tailscale up'; }
-        else if (!value.pointsAtHub) { missing = 'Tailscale / is not serving the hub'; command = 'kickflip doctor --fix'; }
-        else if (value.operatorChecked && value.operator !== value.username) { missing = `Tailscale operator is ${value.operator || 'none'} (expected ${value.username})`; command = 'sudo tailscale set --operator=$USER'; }
-        return missing ? { ready: false, missing, fix: { command } }
-          : { ready: true, detail: `Serving ${value.dns}${value.operatorChecked ? ' · operator ' + value.operator : ''}` };
-      }
+      // value: {off: true} while the tailnet is off (../shared/tailnet.mjs), a grey row nothing waits on; else the
+      // tailnet adapter's check, which words its own row.
+      case 'tailscale': return value.off ? { ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null }
+        : adapter.readinessRow(value, { platform });
       case 'notifications': return value.on && value.devices.length ? { ready: true, detail: `Pushes on · ${value.devices.length} device${value.devices.length === 1 ? '' : 's'}`, devices: value.devices.map(({ id, kind, browser, added }) => ({ id, kind, browser, added })) }
         : { ready: false, missing: value.on ? 'No device has turned on notifications' : 'Pushes are off', fix: settingsFix('notifications', 'Notifications', 'Turn on notifications in') };
     }
@@ -78,7 +68,7 @@ export function readinessReader({ home = os.homedir(), env = process.env, now = 
     codex,
     linear: () => linearStatus(home),
     slack: () => slackStatus(home),
-    tailscale: () => tailscaleState({ run: asyncRun(env), port, tailscale: tailscaleDaemon({ env, home, port }) }),
+    tailscale: () => adapter.check({ run: asyncRun(env), env, home, port }),
     notifications: () => ({ on: readSettings(home).notifications.on, devices: subscriptions(home) }),
     ...probes,
   };

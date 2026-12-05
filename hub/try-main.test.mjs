@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, listing, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, listing, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 
 const mainDir = (side) => path.join(home, '.claude/kickflip/try', `orch-main-${side}`);
 const mainPortScript = (port) => setScript(`console.log('port ${port}'); setInterval(() => {}, 1000);`, repo);
@@ -49,8 +49,8 @@ test('a main re-serve keeps the old server on its port until the new one answers
   assert.equal(manager.lookup('orch', 'main', { manifest }).port, 32124);
   assert.equal(relayOf(8500), 'http://127.0.0.1:49001');
   assert.ok(relays[0].closed);
-  assert.ok(!calls().includes('serve --https=8500 off'), 'the old run leaves the port its successor holds');
-  assert.equal(read(path.join(home, 'tailscale.status')).Web['mac.ts.net:8500'].Handlers['/'].Proxy, 'http://127.0.0.1:49001');
+  assert.ok(!calls().includes('unserve 8500'), 'the old run leaves the port its successor holds');
+  assert.equal((await tailnet.servedPorts())[8500], 'http://127.0.0.1:49001');
   await tick();
   assert.equal(relayOf(8500), 'http://127.0.0.1:49001');
   answering.add(32125);
@@ -116,7 +116,7 @@ test('a build that prints the old main server’s port stops the old server befo
   assert.ok(probes.every(([port, stopped]) => port === 32123 && stopped), 'the old server is gone before the new port is probed');
   assert.equal(state().main.serving, undefined);
   assert.equal(relayOf(8500), 'http://127.0.0.1:49001');
-  assert.equal(read(path.join(home, 'tailscale.status')).Web['mac.ts.net:8500'].Handlers['/'].Proxy, 'http://127.0.0.1:49001');
+  assert.equal((await tailnet.servedPorts())[8500], 'http://127.0.0.1:49001');
 });
 
 // A dev server that allows one server per project, as next dev does: it exits while another of its servers runs.

@@ -9,9 +9,8 @@ import { codexStatus } from '../shared/codex.mjs';
 import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
 import { readInstall } from '../shared/hub-settings.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
-import { tailscaleDaemon, otherDaemons } from '../shared/tailscale.mjs';
-import { tailnetOn, localUrl } from '../shared/tailnet.mjs';
-import { inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, hubStatus, tailscaleState, runInstall } from './install.mjs';
+import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
+import { inspectLinks, installPrefix, ownsStatusLine, hasWatcherStop, hubStatus, runInstall } from './install.mjs';
 
 const FIX = 'kickflip doctor --fix';
 const MARKS = { ok: 'ok', fixable: 'fixable', yours: 'yours', optional: 'optional', note: 'note' };
@@ -59,8 +58,9 @@ function oldBoardClones({ home = os.homedir(), cloneRoot = runningClone() } = {}
 // → [{group: prereqs|setup|hub, item, state, detail, fix}]. state is ok; fixable, which `doctor --fix` sets up; yours,
 // which only the person can fix with the fix command; optional, yours but not needed for the hub; or note, which the
 // hub handles itself. Reads only: runs the read commands through run(command, argv, {env}) and asks the hub on port.
-// tailnet: whether the tailnet is on (../shared/tailnet.mjs); off runs no tailscale and shows one Tailnet row for it.
-export async function doctorReport({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, username = os.userInfo().username, fetch = globalThis.fetch, tailnet = tailnetOn(home), tailscale = tailnet ? tailscaleDaemon({ env, platform, home, port }) : null, others = tailnet ? otherDaemons(tailscale, { env, platform }) : [] } = {}) {
+// tailnet: whether the tailnet is on (../shared/tailnet.mjs); off asks no adapter and shows one Tailnet row for it.
+// tailnetOptions go to the adapter's check.
+export async function doctorReport({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, username = os.userInfo().username, fetch = globalThis.fetch, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
   const hints = INSTALL[platform === 'darwin' ? 'darwin' : 'other'];
   const items = [];
   let group;
@@ -99,7 +99,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   const unset = git ? ['user.name', 'user.email'].filter((key) => !execute('git', ['config', key]).stdout?.trim()) : [];
   add('git identity', git && !unset.length ? 'ok' : 'yours', !git ? 'needs git' : unset.length ? `git ${unset.join(' and ')} not set; builders’ commits need ${unset.length === 1 ? 'it' : 'them'}` : 'user.name and user.email set',
     unset.length ? unset.map((key) => `git config --global ${key} "<${key === 'user.name' ? 'your name' : 'your email'}>"`).join(' && ') : hints.git);
-  const ts = tailnet ? await tailscaleState({ run: (command, argv) => execute(command, argv), platform, uid, username, port, tailscale, others }) : null;
+  const ts = tailnet ? await adapter.check({ thorough: true, ...tailnetOptions, run: (command, argv) => execute(command, argv), env, home, platform, uid, username, port }) : null;
   if (ts) for (const entry of ts.prereqs) add(entry.item, entry.state, entry.detail, entry.fix);
   else add('Tailnet', 'optional', `off; the hub serves this host only, at ${localUrl(undefined, port)}`, 'kickflip tailnet on');
   // Only a hub board's session needs tmux (../hub/sessions.mjs hubSession).
@@ -173,7 +173,7 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   // A service restarting its hub: the old one still answers until it exits, so the row follows the service's state.
   if (login.stopping) add('hub', 'note', `stopping; ${hub ? 'still answering' : 'not answering'} on 127.0.0.1:${port}`);
   else add('hub', hub ? 'ok' : 'fixable', `${hub ? 'running' : 'not running'} on 127.0.0.1:${port}`, FIX);
-  if (ts) add(ts.root.item, ts.root.state, ts.root.detail, ts.root.fix);
+  if (ts?.root) add(ts.root.item, ts.root.state, ts.root.detail, ts.root.fix);
 
   let sites = hub?.sites;
   if (!sites) {

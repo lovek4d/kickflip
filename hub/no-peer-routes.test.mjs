@@ -7,15 +7,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ownerGate } from '../board/on-host.mjs';
+import * as tailnet from '../shared/fake-tailnet.mjs';
 
-const STATUS = { BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.81.98.101'], DNSName: 'MacA.tail1234.ts.net.' }, User: { 7: { LoginName: 'lovek4d@github' } } };
-// A request from the other Mac's hub through tailscale serve: Node's fetch sends no Origin, and serve names the login.
-const otherMac = { 'x-forwarded-for': '100.70.1.2', 'tailscale-user-login': 'lovek4d@github' };
+// A request from the other Mac's hub through the tailnet's proxy: Node's fetch sends no Origin, and the proxy names the
+// login.
+const otherMac = { 'x-forwarded-for': '100.70.1.2', 'tailnet-user-login': 'lovek4d@github' };
 const json = { 'content-type': 'application/json' };
 
-// The tailscale the owner gate runs answers `status --json` with STATUS.
-write(path.join(bin, 'tailscale'), `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify(STATUS))});\n`);
-fs.chmodSync(path.join(bin, 'tailscale'), 0o755);
+// The tailnet the owner gate asks (hub-fixture's fake adapter) names this Mac's node.
+tailnet.setNode({ login: 'lovek4d@github', addresses: ['100.81.98.101'], name: 'maca.tail1234.ts.net' });
 write(path.join(home, 'stand-in', 'board', 'server.mjs'), 'setInterval(() => {}, 2 ** 30);\n');
 
 test("another hub's old peer routes and this host's agent's old peers routes need the sign-in and file nothing", async (t) => {

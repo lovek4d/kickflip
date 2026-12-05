@@ -33,7 +33,7 @@ async function startHub(t) {
     orch: { port: await standIn(t, 'orch'), title: 'Orch', dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] },
   } });
   // No tailscale answers, so each client is its address: X-Forwarded-For's, as tailscale serve sends it, else loopback.
-  const hub = await inProcessHub(t, { gate: async () => 'owner', signedIn: (req) => signedIn(req, home), identify: clientIdentity(async () => null) });
+  const hub = await inProcessHub(t, { gate: async () => 'owner', signedIn: (req) => signedIn(req, home), identify: clientIdentity(async () => '') });
   await hub.settled();
   return hub.base;
 }

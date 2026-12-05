@@ -186,3 +186,54 @@ test('the install hint names the download page and the cask on macOS, the instal
   assert.equal(tailscaleInstallCommand('darwin'), 'brew install --cask tailscale-app');
   assert.equal(tailscaleInstallCommand('linux'), 'curl -fsSL https://tailscale.com/install.sh | sh');
 });
+
+// The Tailscale adapter (docs/adr/2026-12-05-0221-the-tailnet-sits-behind-one-removable-adapter.md).
+const CLI_DAEMON = { kind: 'cli', cli: 'tailscale' };
+// An async runner that answers `tailscale <args>` from outputs and records each call's args as one line.
+function asyncTailscale(outputs = {}) {
+  const calls = [];
+  const exec = async (_command, argv) => {
+    const key = argv.join(' ');
+    calls.push(key);
+    if (outputs[key] instanceof Error) throw outputs[key];
+    return { stdout: typeof outputs[key] === 'string' ? outputs[key] : JSON.stringify(outputs[key] ?? {}) };
+  };
+  return { exec, calls };
+}
+
+test('with the app recorded and quit, a try port is refused with the recorded-daemon fault and no serve lands on the daemon that answered', async () => {
+  const { servePort } = await import('./tailscale.mjs');
+  // The quit app's CLI falls through to brew's socket, so the daemon that answers is brew's node.
+  const { exec, calls } = asyncTailscale({ 'status --json': { BackendState: 'Running', Self: { ID: 'nBrew', HostName: 'mac' } } });
+  const recorded = { kind: 'app', cli: 'tailscale', node: 'nApp' };
+  await assert.rejects(servePort(8500, 'http://127.0.0.1:4', { exec, tailscale: recorded }),
+    /^Error: Tailscale's recorded daemon isn't running \(mac answered in its place\); start it, or run kickflip doctor --fix to pick again$/);
+  assert.deepEqual(calls, ['status --json']);
+  await servePort(8500, 'http://127.0.0.1:4', { exec, tailscale: { ...recorded, node: 'nBrew' } });
+  assert.deepEqual(calls.slice(1), ['status --json', 'serve --bg --https=8500 http://127.0.0.1:4']);
+});
+
+test('the served ports are every port the serve config maps besides /, each with the target it proxies', async () => {
+  const { servedPorts, unservePort } = await import('./tailscale.mjs');
+  const config = { TCP: { 443: {}, 8500: {}, 8501: {} }, Web: { 'mac.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4500' } } }, 'mac.ts.net:8500': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4' } } } } };
+  const { exec, calls } = asyncTailscale({ 'serve status --json': config });
+  assert.deepEqual(await servedPorts({ exec, tailscale: CLI_DAEMON }), { 8500: 'http://127.0.0.1:4', 8501: null });
+  await unservePort(8501, { exec, tailscale: CLI_DAEMON });
+  assert.deepEqual(calls, ['serve status --json', 'serve --https=8501 off']);
+});
+
+test("the host's node is its user, addresses and lower-cased name, and a device is named by its node's first label", async () => {
+  const { node, nodeName, visitor } = await import('./tailscale.mjs');
+  const status = { BackendState: 'Running', Self: { ID: 'n1', UserID: 7, TailscaleIPs: ['100.81.98.101'], DNSName: 'Studio.tail1234.ts.net.' }, User: { 7: { LoginName: 'love@github' } }, Peer: { a: { TailscaleIPs: ['100.64.0.31', 'fd7a::1'], DNSName: 'pixel-8.tail1234.ts.net.' } } };
+  const { exec } = asyncTailscale({ 'status --json': status });
+  const tailscale = { ...CLI_DAEMON, node: 'n1' };
+  assert.deepEqual(await node({ exec, tailscale }), { login: 'love@github', addresses: ['100.81.98.101'], name: 'studio.tail1234.ts.net' });
+  assert.equal(await nodeName('100.64.0.31', { exec, tailscale }), 'pixel-8');
+  assert.equal(await nodeName('100.81.98.101', { exec, tailscale }), 'studio');
+  assert.equal(await nodeName('100.64.9.9', { exec, tailscale }), '', "a node tailscale doesn't list");
+  // Another daemon answering for the recorded one, or none answering, names nobody.
+  assert.equal(await node({ exec, tailscale: { ...tailscale, node: 'n2' } }), null);
+  assert.equal(await nodeName('100.64.0.31', { exec: asyncTailscale({ 'status --json': new Error('down') }).exec, tailscale }), '');
+  assert.equal(await node({ tailscale: null }), null);
+  assert.equal(visitor({ headers: { 'tailscale-user-login': 'love@github' } }), 'love@github');
+});

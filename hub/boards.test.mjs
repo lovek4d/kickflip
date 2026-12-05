@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { reposDir } from '../shared/repos.mjs';
+import * as tailnet from '../shared/fake-tailnet.mjs';
 import { startFakeDevice } from './fake-device.mjs';
 import { fakeGh, prView, writePR, writeUser, queried } from '../shared/fake-gh.mjs';
 import { freePorts, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
@@ -426,10 +427,8 @@ test('the proxy preserves browser origin, fetch metadata and the external host f
   // The tailnet is on and this Mac's tailnet node is named host, so the gate admits that Host and no other.
   const settings = path.join(web, 'settings.json');
   const settingsBefore = fs.existsSync(settings) ? fs.readFileSync(settings, 'utf8') : null;
-  const tailscale = path.join(bin, 'tailscale');
-  const tailscaleBefore = fs.readFileSync(tailscale, 'utf8');
   write(settings, { ...(settingsBefore && JSON.parse(settingsBefore)), tailnet: true });
-  write(tailscale, `#!/bin/sh\necho '${JSON.stringify({ BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.81.98.101'], DNSName: `${host}.` }, User: { 7: { LoginName: 'owner@github' } } })}'\n`);
+  tailnet.setNode({ login: 'owner@github', addresses: ['100.81.98.101'], name: host });
   try {
   for (const headers of [
     { host, origin: `https://${host}` },
@@ -445,7 +444,7 @@ test('the proxy preserves browser origin, fetch metadata and the external host f
   ]) await expect(403, headers);
   assert.equal(events('orch', 'proxy-guard').length, before);
   } finally {
-    write(tailscale, tailscaleBefore);
+    tailnet.setNode(undefined);
     if (settingsBefore === null) fs.rmSync(settings, { force: true }); else write(settings, settingsBefore);
   }
 });

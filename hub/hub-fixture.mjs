@@ -1,17 +1,18 @@
 // An in-process hub for tests (hub.mjs startHub). Several hub modules (push, prompts, boards, live, router, sessions)
 // read os.homedir() as they load, so this module sets HOME as it loads: a test file imports it before anything else,
 // and its tests share that one scratch home. The home's bin holds stand-ins that fail for every tool the hub would
-// otherwise run on the host (gh, tailscale, launchctl, claude, tmux, …).
+// otherwise run on the host (gh, launchctl, claude, tmux, …), and the tailnet is the fake adapter.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 export const home = fs.realpathSync(tempDir('hub-test-'));
 export const web = path.join(home, '.claude', 'kickflip');
 export const bin = path.join(home, 'bin');
 process.env.HOME = home;
-for (const tool of ['gh', 'tailscale', 'launchctl', 'systemctl', 'codex', 'caffeinate', 'claude', 'tmux']) {
+for (const tool of ['gh', 'launchctl', 'systemctl', 'codex', 'caffeinate', 'claude', 'tmux']) {
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
 }
@@ -19,7 +20,8 @@ Object.assign(process.env, {
   PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`,
   KICKFLIP_CLAUDE: '/usr/bin/false',
   KICKFLIP_TMUX: '/usr/bin/false',
-  KICKFLIP_TAILSCALE: path.join(bin, 'tailscale'),
+  // The tailnet is the fake adapter, which keeps its state in this home (../shared/fake-tailnet.mjs).
+  KICKFLIP_TAILNET_ADAPTER: fileURLToPath(new URL('../shared/fake-tailnet.mjs', import.meta.url)),
 });
 
 export const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };

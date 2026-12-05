@@ -1,16 +1,37 @@
-// The tailnet opt-in (docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md). The hub listens on
-// 127.0.0.1 only; `kickflip tailnet on` maps Tailscale / to it so the phone reaches it over the tailnet, and records
-// `tailnet: true` in the hub's settings.json. Unset is off: the hub serves this host only, and nothing runs tailscale
+// The tailnet: the one module the rest of kickflip calls for it
+// (docs/adr/2026-12-05-0221-the-tailnet-sits-behind-one-removable-adapter.md), and its opt-in
+// (docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md). The hub listens on 127.0.0.1 only;
+// `kickflip tailnet on` has the adapter serve / on the tailnet to it so the phone reaches it, and records
+// `tailnet: true` in the hub's settings.json. Unset is off: the hub serves this host only, and the adapter isn't asked
 // until the owner turns it on. Every caller reads tailnetOn on each call, since the command changes it underneath.
-// ./tailscale.mjs stays the daemon layer: which Tailscale daemon, and how to reach it.
+// The adapter is ./tailscale.mjs; a fork that deletes it gets ./no-tailnet.mjs, and tests name ./fake-tailnet.mjs.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { read, update } from './hub-settings.mjs';
-import { runCommand } from './service.mjs';
-import { tailscaleDaemon, repickDaemon, tailscaleArgv, recordedFault, tailscaleRoot, tailscaleInstallHint } from './tailscale.mjs';
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const hubPort = () => Number(process.env.KICKFLIP_HUB_PORT || 4500);
+
+// What every adapter exports. name: how it's named; address(): https://<this host's tailnet name>, throwing the reason
+// it has none; serveHub({port, pick}): serves / on the tailnet to the hub; unserveHub({ports}): undoes it and unserves
+// each port ports(port) names, → the words saying what it did; servePort(port, target), unservePort(port),
+// servedPorts() → {port: target}: the try ports; node() → {login, addresses, name} of this host's own node, or null;
+// nodeName(ip) → a tailnet device's name, or ''; visitor(req) → the login the tailnet's proxy named on a request, or
+// ''; identityHeaders: the headers that carry it; check(options) → {prereqs: doctor's rows, root: the / row or null,
+// ...state}; readinessRow(state) → the Tailnet row's {ready, missing, fix} or {ready, detail}. A refusal for want of
+// a tailnet carries code NO_TAILNET.
+export const INTERFACE = ['name', 'address', 'serveHub', 'unserveHub', 'servePort', 'unservePort', 'servedPorts', 'node', 'nodeName', 'visitor', 'identityHeaders', 'check', 'readinessRow'];
+
+// → the adapter module's path: the one env KICKFLIP_TAILNET_ADAPTER names, else ./tailscale.mjs while it's there, else
+// ./no-tailnet.mjs.
+export function adapterFile({ env = process.env, exists = fs.existsSync } = {}) {
+  if (env.KICKFLIP_TAILNET_ADAPTER) return env.KICKFLIP_TAILNET_ADAPTER;
+  const tailscale = path.join(here, 'tailscale.mjs');
+  return exists(tailscale) ? tailscale : path.join(here, 'no-tailnet.mjs');
+}
+export const adapter = await import(pathToFileURL(adapterFile()).href);
 
 export const tailnetOn = (home = os.homedir()) => read(home).tailnet === true;
 
@@ -19,69 +40,31 @@ export const setTailnet = (on, home = os.homedir()) => update(({ tailnet: _, ...
 // The hub, or a site at route, on this host.
 export const localUrl = (route, port = hubPort()) => `http://127.0.0.1:${port}/${route ? route + '/' : ''}`;
 
-// The HTTPS address the phone opens: tailscale / is the hub, so the hub is at https://<host>/ and a site at
-// https://<host>/<route>/. Throws the one-line reason when Tailscale isn't installed or running, or the tailnet has no
-// HTTPS certificate for this host. tailscale: the daemon (./tailscale.mjs).
-export function tailnetUrl(route, { run = runCommand, platform = process.platform, tailscale = tailscaleDaemon({ platform }) } = {}) {
-  if (!tailscale) throw new Error(`Tailscale isn't installed on this host; ${tailscaleInstallHint(platform)}`);
-  const r = run(...tailscaleArgv(tailscale, ['status', '--json']));
-  let status = null;
-  try { status = r.status === 0 ? JSON.parse(r.stdout) : null; } catch {}
-  const fault = recordedFault(tailscale, r.stdout);
-  if (fault) throw new Error(fault);
-  if (status?.BackendState !== 'Running') throw new Error("Tailscale isn't running on this host; start it, or run tailscale up");
-  const host = status.Self?.DNSName?.replace(/\.$/, '') || '';
-  if (!host || !status.CertDomains?.includes(host)) throw new Error("HTTPS isn't on for this tailnet; turn on HTTPS Certificates on the DNS page of the Tailscale admin console");
-  return `https://${host}/${route ? route + '/' : ''}`;
-}
+// The HTTPS address the phone opens: the tailnet's / is the hub, so the hub is at https://<host>/ and a site at
+// https://<host>/<route>/. Throws the adapter's one-line reason when it has none. options go to the adapter.
+export const tailnetUrl = (route, options) => `${adapter.address(options)}/${route ? route + '/' : ''}`;
 
-// The hub's or a site's address: the tailnet's while it's on, else this host's. Off runs no tailscale.
+// The hub's or a site's address: the tailnet's while it's on, else this host's. Off asks no adapter.
 export const hubUrl = (route, { home = os.homedir(), port = hubPort(), ...options } = {}) => (tailnetOn(home) ? tailnetUrl(route, options) : localUrl(route, port));
 
-// Maps tailscale / to the hub on port through the recorded daemon, and unmaps each old per-site mount the manifest
-// still names. Throws the recorded-daemon fault, or serve's error.
-export function mapHub({ tailscale, port = hubPort(), home = os.homedir(), run = runCommand, env = process.env }) {
-  const fault = tailscale.node && recordedFault(tailscale, run(...tailscaleArgv(tailscale, ['status', '--json']), { env }).stdout);
-  if (fault) throw new Error(fault);
-  const mapped = run(...tailscaleArgv(tailscale, ['serve', '--bg', String(port)]), { env });
-  if (mapped.status !== 0) throw new Error(mapped.error || 'tailscale serve failed');
-  let config;
-  try { config = JSON.parse(run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env }).stdout); } catch { return; }
-  let sites = {};
-  try { sites = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites || {}; } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  for (const route of tailscaleRoot(config).paths) {
-    if (route !== '/' && Object.hasOwn(sites, route.replace(/^\//, '').replace(/\/$/, ''))) run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=' + route, 'off']), { env });
-  }
-}
-
-// Unmaps tailscale / and every try port (../hub/try.mjs) on the recorded daemon. → the words saying what it did, '' with
-// no daemon.
-export async function unmapHub({ tailscale, run = runCommand, env = process.env }) {
-  if (!tailscale) return '';
-  const fault = tailscale.node && recordedFault(tailscale, run(...tailscaleArgv(tailscale, ['status', '--json']), { env }).stdout);
-  if (fault) return `tailscale / left mapped: ${fault}`;
-  run(...tailscaleArgv(tailscale, ['serve', '--https=443', '--set-path=/', 'off']), { env });
+// The tailnet's / and every try port (../hub/try.mjs) unserved. → the words saying what it did.
+export async function unserveAll(options) {
   // try.mjs reaches back to install's checks through readiness, so it loads only here.
   const { isTryPort } = await import('../hub/try.mjs');
-  let config = null;
-  try { config = JSON.parse(run(...tailscaleArgv(tailscale, ['serve', 'status', '--json']), { env }).stdout); } catch {}
-  const ports = Object.keys(config?.TCP || {}).filter(isTryPort);
-  for (const port of ports) run(...tailscaleArgv(tailscale, ['serve', `--https=${port}`, 'off']), { env });
-  return `tailscale /${ports.length ? ` and try port${ports.length > 1 ? 's' : ''} ${ports.join(', ')}` : ''} unmapped`;
+  return adapter.unserveHub({ ...options, ports: isTryPort });
 }
 
-// kickflip tailnet on: maps / through init's daemon pick, then records on. → the line to print. Throws, leaving it off,
-// when there's no Tailscale or the mapping fails.
-export async function turnOn({ home = os.homedir(), port = hubPort(), run = runCommand, env = process.env, platform = process.platform, tailscale = repickDaemon({ env, platform, home, port }) } = {}) {
-  if (!tailscale) throw new Error(`Tailscale isn't installed on this host; ${tailscaleInstallHint(platform)}`);
-  mapHub({ tailscale, port, home, run, env });
+// kickflip tailnet on: serves / to the hub, then records on. → the line to print. Throws, leaving it off, when there's
+// no tailnet or serving fails.
+export async function turnOn({ home = os.homedir(), port = hubPort(), ...options } = {}) {
+  await adapter.serveHub({ ...options, home, port, pick: true });
   await setTailnet(true, home);
-  try { return `tailnet on: the hub is at ${tailnetUrl(undefined, { run, platform, tailscale })}`; } catch (e) { return `tailnet on; ${e.message}`; }
+  try { return `tailnet on: the hub is at ${tailnetUrl(undefined, options)}`; } catch (e) { return `tailnet on; ${e.message}`; }
 }
 
-// kickflip tailnet off: unmaps / and the try ports, then records off. → the line to print.
-export async function turnOff({ home = os.homedir(), port = hubPort(), run = runCommand, env = process.env, platform = process.platform, tailscale = tailscaleDaemon({ env, platform, home, port }) } = {}) {
-  const unmapped = await unmapHub({ tailscale, run, env });
+// kickflip tailnet off: unserves / and the try ports, then records off. → the line to print.
+export async function turnOff({ home = os.homedir(), port = hubPort(), ...options } = {}) {
+  const unmapped = await unserveAll({ ...options, home, port });
   await setTailnet(false, home);
   return `tailnet off${unmapped ? `; ${unmapped}` : ''}. The hub serves this host at ${localUrl(undefined, port)}`;
 }

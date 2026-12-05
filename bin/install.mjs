@@ -4,8 +4,7 @@ import path from 'node:path';
 import { SKILLS_SOURCE, addArgv, addCommand, missingSkills } from '../shared/skills.mjs';
 import { cloneRoot as runningClone } from '../shared/repos.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
-import { tailscaleDaemon, repickDaemon, tailscaleArgv, answeredBy, daemonLabel, tailscaleRoot, servesHub, tailscaleInstallHint } from '../shared/tailscale.mjs';
-import { tailnetOn, localUrl, mapHub } from '../shared/tailnet.mjs';
+import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
 
 // Homebrew's node link survives `brew upgrade`, which removes the versioned Cellar folder process.execPath names.
 // Another install (nvm, a system node) keeps its own execPath.
@@ -122,45 +121,9 @@ export async function hubStatus({ port = Number(process.env.KICKFLIP_HUB_PORT ||
   } catch { return null; }
 }
 
-// tailscale: the daemon to run (../shared/tailscale.mjs), null when there is none; others: the other running daemons,
-// [{daemon, machine}], which doctor names. elsewhere: the machine of another daemon that answered for the recorded one,
-// which then isn't running.
-export async function tailscaleState({ others = [], run = runCommand, platform = process.platform, uid = process.getuid(), username = os.userInfo().username, port = Number(process.env.KICKFLIP_HUB_PORT || 4500), tailscale = tailscaleDaemon({ platform, port }) } = {}) {
-  const execute = async (args) => {
-    try { return await run(...tailscaleArgv(tailscale, args)); } catch (e) { return { status: 1, error: e.message }; }
-  };
-  const json = (r) => { try { return r.status === 0 ? JSON.parse(r.stdout) : null; } catch { return null; } };
-  const version = tailscale ? await execute(['version']) : null;
-  const installed = version?.status === 0;
-  const status = installed ? json(await execute(['status', '--json'])) : null;
-  const elsewhere = answeredBy(tailscale, status);
-  const signedIn = status?.BackendState === 'Running' && !elsewhere;
-  const dns = signedIn ? status.Self?.DNSName?.replace(/\.$/, '') || '' : '';
-  const operatorChecked = installed && !elsewhere && platform === 'linux' && uid !== 0;
-  const operator = operatorChecked ? json(await execute(['debug', 'prefs']))?.OperatorUser : null;
-  const serveConfig = installed && !elsewhere ? json(await execute(['serve', 'status', '--json'])) : null;
-  const serve = tailscaleRoot(serveConfig);
-  const pointsAtHub = servesHub(serveConfig, port);
-  const entry = (item, ok, detail, fix, state = 'yours') => ({ item, state: ok ? 'ok' : state, detail, fix: ok ? null : fix });
-  const machine = signedIn && (status.Self?.HostName || dns.split('.')[0]);
-  const running = others.map(({ daemon, machine }) => `${daemonLabel(daemon)}${machine ? ` on ${machine}` : ''}`).join(' and ');
-  // A recorded daemon that's down stays chosen; with another running, doctor --fix picks again (owner, gh481-recorded-down).
-  const repick = Boolean(elsewhere || others.length);
-  const prereqs = [
-    entry('Tailscale', installed, installed ? `${(version.stdout || 'installed').trim().split('\n')[0]} (${daemonLabel(tailscale)})${machine ? ` on ${machine}` : ''}${running ? `; also running: ${running}` : ''}` : `not on this session’s PATH${platform === 'darwin' ? ' or in Applications' : ''}`, tailscaleInstallHint(platform)),
-    entry('Tailscale signed in', signedIn, signedIn ? `signed in${dns ? ' as ' + dns : ''}` : elsewhere ? `the recorded daemon isn’t running; ${elsewhere} answered in its place` : installed ? 'not connected' : 'needs Tailscale',
-      repick ? 'kickflip doctor --fix' : 'tailscale up', repick ? 'fixable' : 'yours'),
-  ];
-  if (operatorChecked) prereqs.push(entry('Tailscale operator', operator === username, operator === username ? username : `${operator || 'none'} (expected ${username})`, 'sudo tailscale set --operator=$USER'));
-  const mounts = serve.paths.filter((route) => route !== '/');
-  const fixable = signedIn || repick;
-  const root = entry('tailscale /', pointsAtHub, `${serve.root || 'nothing'}${pointsAtHub ? '' : ` (expected the hub on ${port})`}${mounts.length ? '; other mounts: ' + mounts.join(', ') : ''}`, fixable ? 'kickflip doctor --fix' : installed ? 'tailscale up' : tailscaleInstallHint(platform), fixable ? 'fixable' : 'yours');
-  return { installed, signedIn, elsewhere, dns, operatorChecked, operator, username, pointsAtHub, prereqs, root, serveConfig };
-}
-
-// tailnet: whether the tailnet is on (../shared/tailnet.mjs); off leaves Tailscale alone, an existing mapping too.
-// tailscale: the daemon to map / on while it's on; by default init's pick made again and recorded (../shared/tailscale.mjs repickDaemon).
-export async function runInstall({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), fetch = globalThis.fetch, dryRun = false, log = console.log, tailnet = tailnetOn(home), tailscale = dryRun || !tailnet ? null : repickDaemon({ env, platform, home, port }) } = {}) {
+// tailnet: whether the tailnet is on (../shared/tailnet.mjs); off leaves the tailnet alone, an existing mapping too.
+// While it's on the adapter serves / to the hub with init's pick of its daemon; tailnetOptions go to it.
+export async function runInstall({ home = os.homedir(), cloneRoot = runningClone(), port = Number(process.env.KICKFLIP_HUB_PORT || 4500), uid = process.getuid(), env = process.env, run = runCommand, platform = process.platform, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), fetch = globalThis.fetch, dryRun = false, log = console.log, tailnet = tailnetOn(home), ...tailnetOptions } = {}) {
   const state = path.join(home, '.claude', 'kickflip');
   const service = hubService({ platform, home, uid, env, run });
   if (dryRun) {
@@ -171,7 +134,7 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
     const missing = missingSkills(home);
     if (missing.length) log(`would add ${missing.join(', ')} from ${SKILLS_SOURCE} with ${addCommand(missing)}`);
     for (const note of await service.install(null, { wait, dryRun })) log(note);
-    log(tailnet ? `would map tailscale / to the hub on ${port} and remove old site mounts` : 'would leave Tailscale alone: the tailnet is off');
+    log(tailnet ? `would serve ${adapter.name} / to the hub on ${port} and remove old site mounts` : 'would leave the tailnet alone: it is off');
     return;
   }
   for (const { link, target, created, replaced } of installLinks({ home, cloneRoot })) log(`${created || replaced ? 'linked' : 'checked'} ${link} -> ${target}`);
@@ -195,9 +158,9 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
   }
   if (!up) throw new Error('hub did not start; see ' + hubLog);
   if (!tailnet) return log(`the tailnet is off: the hub serves this host at ${localUrl(undefined, port)}; kickflip tailnet on adds it to your tailnet`);
-  // With no Tailscale the hub still serves this host, so a board starts and lands; doctor and the hub's Tailnet row say what's missing.
-  if (!tailscale) return log(`skipped mapping tailscale / to the hub: Tailscale isn't installed on this host; ${tailscaleInstallHint(platform)}`);
-  mapHub({ tailscale, port, home, run, env });
+  // With no tailnet the hub still serves this host, so a board starts and lands; doctor and the hub's Tailnet row say what's missing.
+  try { await adapter.serveHub({ ...tailnetOptions, port, home, run, env, platform, pick: true }); }
+  catch (e) { if (e.code !== 'NO_TAILNET') throw e; log(`skipped serving / on the tailnet to the hub: ${e.message}`); }
 }
 
 // State files in ~/.claude/kickflip that no code reads any more.

@@ -236,7 +236,7 @@ test('init --dry-run CLI writes no setup and invokes no service', async () => {
   fs.rmSync(path.join(fixture.scratch, '.claude', 'kickflip', 'settings.json'));
   const result = await fixture.run('init', '--dry-run');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /would leave Tailscale alone: the tailnet is off/);
+  assert.match(result.stdout, /would leave the tailnet alone: it is off/);
   // The prereq check reads (it asks launchctl print and mdfind); nothing starts a service or maps tailscale.
   assert.deepEqual(fixture.calls().filter(([command, sub]) => (command === 'launchctl' && sub !== 'print') || command === 'systemctl' && sub !== '--user' || command === 'tailscale' && sub === 'serve'), []);
   for (const written of ['Library', '.config', path.join('.claude', 'settings.json'), path.join('.claude', 'statusline.sh'), path.join('.claude', 'skills', 'kickflip'), path.join('.claude', 'skills', 'kickflip-hooks'), path.join('.claude', 'kickflip', 'settings.json')]) {

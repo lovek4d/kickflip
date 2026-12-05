@@ -7,25 +7,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { ownerGate } from '../board/on-host.mjs';
+// The hub's tailnet is hub-fixture's fake adapter, which names the host's node once it's set, and logs each read.
+import * as tailnet from '../shared/fake-tailnet.mjs';
 
-const STATUS = { BackendState: 'Running', Self: { UserID: 7, TailscaleIPs: ['100.81.98.101'], DNSName: 'studio.tail1234.ts.net.' }, User: { 7: { LoginName: 'lovek4d@github', DisplayName: 'Love' } } };
-const phone = { 'x-forwarded-for': '100.70.1.2', 'tailscale-user-login': 'lovek4d@github' };
-const friend = { 'x-forwarded-for': '100.70.1.3', 'tailscale-user-login': 'friend@github' };
+const NODE = { login: 'lovek4d@github', addresses: ['100.81.98.101'], name: 'studio.tail1234.ts.net' };
+const phone = { 'x-forwarded-for': '100.70.1.2', 'tailnet-user-login': 'lovek4d@github' };
+const friend = { 'x-forwarded-for': '100.70.1.3', 'tailnet-user-login': 'friend@github' };
 const tagged = { 'x-forwarded-for': '100.70.1.4' };
 const html = { accept: 'text/html,application/xhtml+xml' };
-
-// The tailscale the hub runs answers `status --json` from <home>/tailscale.status (failing while it's missing) and
-// logs each call.
-write(path.join(bin, 'tailscale'), `#!${process.execPath}
-const fs = require('node:fs');
-const path = require('node:path');
-const args = process.argv.slice(2).join(' ');
-fs.appendFileSync(path.join(process.env.HOME, 'tailscale.calls'), args + '\\n');
-const file = path.join(process.env.HOME, 'tailscale.status');
-if (args !== 'status --json' || !fs.existsSync(file)) process.exit(1);
-console.log(fs.readFileSync(file, 'utf8'));
-`);
-fs.chmodSync(path.join(bin, 'tailscale'), 0o755);
 // The board server the hub runs for /orch only stays up: the test's own server on the board's port answers for it.
 write(path.join(home, 'stand-in', 'board', 'server.mjs'), 'setInterval(() => {}, 2 ** 30);\n');
 
@@ -39,13 +28,13 @@ async function standIn(t, board = null) {
   return server.address().port;
 }
 
-// A hub on a fresh kickflip folder, beside a site /app, whose owner gate reads tailscale on a clock the test moves
-// (clock.ms). board: a board.json for a board site /orch, whose server the hub runs. Resolves once the hub's startup
-// pass has started /orch.
-async function startHub(t, { status, board }) {
+// A hub on a fresh kickflip folder, beside a site /app, whose owner gate reads the tailnet on a clock the test moves
+// (clock.ms). node: the host's node the tailnet names, or null while it doesn't answer. board: a board.json for a
+// board site /orch, whose server the hub runs. Resolves once the hub's startup pass has started /orch.
+async function startHub(t, { node, board }) {
   fs.rmSync(web, { recursive: true, force: true });
-  for (const file of ['tailscale.calls', 'tailscale.status']) fs.rmSync(path.join(home, file), { force: true });
-  if (status) write(path.join(home, 'tailscale.status'), status);
+  tailnet.reset();
+  tailnet.setNode(node);
   const sites = { app: { port: await standIn(t), title: 'App' } };
   if (board) {
     const dir = path.join(home, 'orch');
@@ -53,12 +42,12 @@ async function startHub(t, { status, board }) {
     sites.orch = { port: await standIn(t, 'orch'), title: 'Orch', dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] };
   }
   write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites });
-  // These tests are the tailnet's devices reaching the hub through tailscale serve, so the tailnet is on.
+  // These tests are the tailnet's devices reaching the hub through its proxy, so the tailnet is on.
   write(path.join(web, 'settings.json'), { tailnet: true });
   const clock = { ms: 0 };
   const hub = await inProcessHub(t, { gate: ownerGate(undefined, { now: () => clock.ms }) });
   await hub.settled();
-  const statusAsks = () => { try { return fs.readFileSync(path.join(home, 'tailscale.calls'), 'utf8').split('\n').filter((l) => l === 'status --json').length; } catch { return 0; } };
+  const statusAsks = () => tailnet.calls().filter((call) => call === 'node').length;
   return { base: hub.base, hub, clock, statusAsks };
 }
 
@@ -81,8 +70,8 @@ const upgrade = (base, pathname, headers) => new Promise((resolve, reject) => {
 });
 
 test('every hub path answers only the owner: the Mac, loopback callers and devices signed in as its user', async (t) => {
-  const { base, statusAsks } = await startHub(t, { status: STATUS });
-  // Loopback callers (the CLI, hooks, builders) and the owner's phone through tailscale serve.
+  const { base, statusAsks } = await startHub(t, { node: NODE });
+  // Loopback callers (the CLI, hooks, builders) and the owner's phone through the tailnet's proxy.
   assert.equal((await fetch(`${base}/_hub/status.json`)).status, 200);
   assert.equal(await (await fetch(`${base}/app/x`)).text(), 'app /x');
   for (const p of ['/_hub/status.json', '/_hub/needs.json', '/_hub/api/hub', '/sw.js', '/manifest.webmanifest', '/_hub/kickflip.png']) {
@@ -117,7 +106,7 @@ test('every hub path answers only the owner: the Mac, loopback callers and devic
 });
 
 test("while tailscale can't name the owner, signed-in devices get a page saying so, and the Mac still gets in", async (t) => {
-  const { base, clock, statusAsks } = await startHub(t, { status: null });
+  const { base, clock, statusAsks } = await startHub(t, { node: null });
   assert.equal((await fetch(`${base}/_hub/status.json`)).status, 200);
   const page = await fetch(`${base}/_hub/`, { headers: { ...phone, ...html } });
   assert.equal(page.status, 503);
@@ -129,7 +118,7 @@ test("while tailscale can't name the owner, signed-in devices get a page saying 
   assert.equal(statusAsks(), 1, 'a failed read is not retried at once');
   // A tagged node is refused whether or not tailscale answers.
   assert.equal((await fetch(`${base}/_hub/api/hub`, { headers: tagged })).status, 403);
-  write(path.join(home, 'tailscale.status'), STATUS);
+  tailnet.setNode(NODE);
   clock.ms += 4999;
   assert.equal((await fetch(`${base}/_hub/api/hub`, { headers: phone })).status, 503, 'nor before its retry is due');
   assert.equal(statusAsks(), 1);
@@ -149,13 +138,13 @@ const rawGet = (base, raw, headers) => new Promise((resolve, reject) => {
 });
 
 test('a login a board.json still lists under its old share is refused like anyone else, on every path and upgrade', async (t) => {
-  const { base, hub: running } = await startHub(t, { status: STATUS, board: { title: 'Orch', share: ['friend@github', { login: 'pat@github', level: 'full' }] } });
-  for (const who of [friend, { 'x-forwarded-for': '100.70.1.5', 'tailscale-user-login': 'pat@github' }]) {
-    const headers = { ...who, 'tailscale-user-name': 'Friend Person' };
+  const { base, hub: running } = await startHub(t, { node: NODE, board: { title: 'Orch', share: ['friend@github', { login: 'pat@github', level: 'full' }] } });
+  for (const who of [friend, { 'x-forwarded-for': '100.70.1.5', 'tailnet-user-login': 'pat@github' }]) {
+    const headers = { ...who };
     for (const [method, p] of [['GET', '/orch/'], ['GET', '/orch/api/board'], ['GET', '/_hub/sidebar.json'], ['GET', '/_hub/app/app.js'], ['GET', '/_hub/'],
       ['POST', '/orch/_claude/events'], ['POST', '/orch/api/upload']]) {
       const r = await fetch(base + p, { method, headers: { ...headers, 'content-type': 'application/json' }, body: method === 'POST' ? '{}' : undefined });
-      assert.deepEqual([r.status, await r.text()], [403, '{}'], `${who['tailscale-user-login']} ${method} ${p}`);
+      assert.deepEqual([r.status, await r.text()], [403, '{}'], `${who['tailnet-user-login']} ${method} ${p}`);
     }
     const page = await fetch(`${base}/orch/`, { headers: { ...headers, ...html, 'sec-fetch-dest': 'document' } });
     assert.equal(page.status, 403);

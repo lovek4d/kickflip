@@ -9,8 +9,7 @@ import { listBoards, readManifest, readJSON, saveJSON, appendEvent, githubStateF
 import { boardRepo, githubFromOrigin, mainRefOf } from './board-repo.mjs';
 import { gitReachFault, remoteFromInput, remoteGitEnv } from './repos.mjs';
 import { readiness } from './readiness.mjs';
-import { tailscaleDaemon, tailscaleArgv, recordedFault } from '../shared/tailscale.mjs';
-import { tailnetOn, hubUrl, localUrl } from '../shared/tailnet.mjs';
+import { tailnetOn, hubUrl, localUrl, adapter } from '../shared/tailnet.mjs';
 import { buildNameOf, buildScriptError, scriptFileOf, scriptHomeOf, scriptsDirOf } from '../board/build-script.mjs';
 import { appendStatus, setItem } from '../board/cards.mjs';
 import { refileDropped } from '../board/onboarding.mjs';
@@ -49,8 +48,8 @@ const BUSY_ASK = 'The host is busy, start this serve anyway?';
 // How long a relay waits for its try port while another process holds it: the hub a restart replaces closes its relays
 // as it stops.
 const PORT_HELD_MS = 15_000;
-// What tailscale serve adds to say who a request is from; the try relay drops them before the app.
-const IDENTITY_HEADERS = ['tailscale-user-login', 'tailscale-user-name', 'tailscale-user-profile-pic', 'x-forwarded-for'];
+// What the tailnet's proxy adds to say who a request is from (../shared/tailnet.mjs); the try relay drops them before the app.
+const IDENTITY_HEADERS = [...adapter.identityHeaders, 'x-forwarded-for'];
 // A request's headers as the app gets them: without the identity headers, and without the owner's sign-in cookie.
 // Its Host, and its Origin where it has one, are the loopback address the relay dials, not the tailnet name the owner typed:
 // the app's own host check refuses any name but its own, and the relay has already judged the visitor. X-Forwarded-Host
@@ -197,11 +196,11 @@ export async function installWorktree(board, key, manifest, { run = execFileAsyn
   } catch { return ''; }
 }
 
-// run: the commands it runs (git, ps, lsof, tailscale); grace: how long a stopped run's process group has after SIGTERM
-// before SIGKILL. tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off nothing
-// runs tailscale. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
+// run: the commands it runs (git, ps, lsof); grace: how long a stopped run's process group has after SIGTERM before
+// SIGKILL. tailnet: whether the tailnet is on (../shared/tailnet.mjs), read on each call; while it's off the adapter
+// serves no try port. relayPort(port): the port a run's relay listens on for its try port, that port itself. signedIn(req):
 // whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn).
-export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, busy = () => readMachineState().state === 'busy', run: exec = execFileAsync, grace = 4000, daemon: daemonOf = tailscaleDaemon, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
+export function createTryManager({ now = Date.now, answers = probe, lingers = probe, log = console.log, waiting = async () => null, event = appendEvent, gate = hubGate, busy = () => readMachineState().state === 'busy', run: exec = execFileAsync, grace = 4000, tailnet = () => tailnetOn(), relayPort = (port) => port, signedIn = (req) => ownerSignedIn(req), hubAddress = () => { try { return hubUrl(''); } catch { return localUrl(''); } } } = {}) {
   const git = gitBy(exec);
   const boards = new Map();
   const runs = new Map();
@@ -365,20 +364,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     } else cardPorts.set(id, port);
     return port;
   }
-  // Each call first checks the recorded daemon answers, so no serve lands on another (shared/tailscale.mjs recordedFault).
-  const tailscale = async (args) => {
-    const daemon = daemonOf();
-    if (!daemon) throw new Error("Tailscale isn't installed on this host");
-    const options = { encoding: 'utf8', timeout: 10_000 };
-    if (daemon.node) {
-      const status = await exec(...tailscaleArgv(daemon, ['status', '--json']), options).catch(() => ({ stdout: '' }));
-      const fault = recordedFault(daemon, status.stdout);
-      if (fault) throw new Error(fault);
-    }
-    return exec(...tailscaleArgv(daemon, args), options);
-  };
   async function removePort(port) {
-    try { await tailscale(['serve', `--https=${port}`, 'off']); }
+    try { await adapter.unservePort(port); }
     catch (e) { log(`try port ${port}: could not close port: ${(e.stderr || e.message).trim()}`); }
   }
   async function openPort(run) {
@@ -427,7 +414,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     catch (e) { throw new Error(`Couldn't open try port ${run.https}: ${e.code === 'EADDRINUSE' ? `another program listens on 127.0.0.1:${run.https}` : e.message}`); }
     if (run.stopped || !tailnet()) return;
     run.exposed = true;
-    try { await tailscale(['serve', '--bg', `--https=${run.https}`, `http://127.0.0.1:${run.relay.address().port}`]); }
+    try { await adapter.servePort(run.https, `http://127.0.0.1:${run.relay.address().port}`); }
     catch (e) { throw new Error(`Couldn't open try port ${run.https}: ${(e.stderr || e.message).trim()}`); }
   }
   async function closePort(run) {
@@ -450,17 +437,17 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     if (!tailnet()) return;
     const open = live().filter((run) => run.ready && run.relay?.address() && !run.closing);
     if (!open.length) return;
-    let config;
-    try { config = JSON.parse((await tailscale(['serve', 'status', '--json'])).stdout); }
+    let served;
+    try { served = await adapter.servedPorts(); }
     catch (e) { log(`try ports check: ${(e.stderr || e.message).trim()}`); return; }
     for (const run of open) {
       // A run stopped while the status was read, such as Main's old run once its successor took the port, keeps no mapping.
       if (run.stopped) continue;
       const relay = `http://127.0.0.1:${run.relay.address().port}`;
-      const web = Object.entries(config?.Web || {}).find(([host]) => host.endsWith(`:${run.https}`))?.[1];
-      if (web?.Handlers?.['/']?.Proxy === relay) continue;
-      log(`try port ${run.https}: its serve mapping was ${web ? 'changed' : 'gone'}; serving it again`);
-      try { await tailscale(['serve', '--bg', `--https=${run.https}`, relay]); run.exposed = true; }
+      const target = served[run.https];
+      if (target === relay) continue;
+      log(`try port ${run.https}: its serve mapping was ${target ? 'changed' : 'gone'}; serving it again`);
+      try { await adapter.servePort(run.https, relay); run.exposed = true; }
       catch (e) { log(`try port ${run.https}: could not serve it again: ${(e.stderr || e.message).trim()}`); }
     }
   }
@@ -470,11 +457,9 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     for (const board of listBoards(manifest)) stateOf(board);
     initializing = (async () => {
       for (const board of listBoards(manifest)) await sweepGroups(board).catch((e) => log(`try startup sweep /${board.route}: ${e.message}`));
-      // With the tailnet off nothing runs tailscale: kickflip tailnet off unmapped the try ports.
+      // With the tailnet off the adapter isn't asked: kickflip tailnet off unserved the try ports.
       if (tailnet()) try {
-        const { stdout } = await tailscale(['serve', 'status', '--json']);
-        const status = JSON.parse(stdout);
-        for (const port of Object.keys(status?.TCP || {})) {
+        for (const port of Object.keys(await adapter.servedPorts())) {
           if (isTryPort(port) && ![...runs.values()].some((run) => run.https === Number(port))) await removePort(port);
         }
       } catch (e) { log(`try startup cleanup: ${(e.stderr || e.message).trim()}`); }

@@ -11,37 +11,20 @@
 // The hub listens on 127.0.0.1 alone, so only a local process can send that header past tailscale serve, which is why
 // the gate isn't the owner's proof: past it, every request needs the owner's sign-in cookie, or is an agent path
 // (../shared/owner-sign-in.mjs; docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md).
-// While the tailnet is off (../shared/tailnet.mjs), the host and the owner are a loopback client alone, and tailscale is
-// never asked: a tailscale serve mapping left in place still forwards each tailnet device with its own address, which
-// isn't loopback.
+// The tailnet adapter (../shared/tailnet.mjs) reads the login and the host's node; tailscale's are named here.
+// While the tailnet is off, the host and the owner are a loopback client alone, and the adapter is never asked: a
+// tailscale serve mapping left in place still forwards each tailnet device with its own address, which isn't loopback.
 import os from 'node:os';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
-import { tailnetOn } from '../shared/tailnet.mjs';
+import { tailnetOn, adapter } from '../shared/tailnet.mjs';
 
-const run = promisify(execFile);
 const bare = (address) => String(address || '').trim().replace(/^::ffff:/, '');
 const isLoopback = (address) => address === '::1' || /^127\.\d+\.\d+\.\d+$/.test(address);
 
 const interfaceAddresses = () => Object.values(os.networkInterfaces()).flat().map((a) => a.address);
-// The host as the gate reads it on each request: its interfaces' addresses, its tailnet node, and whether the tailnet is on.
-const thisHost = { addresses: interfaceAddresses, node: tailnetNode, tailnet: () => tailnetOn() };
-
-// → {login, addresses, name} of the host's own tailnet node, or null when tailscale isn't installed, doesn't answer, or another
-// daemon answers for the recorded one
-async function tailnetNode() {
-  const tailscale = tailscaleDaemon();
-  if (!tailscale) return null;
-  try {
-    const { stdout } = await run(...tailscaleArgv(tailscale, ['status', '--json']), { timeout: 5000 });
-    const status = JSON.parse(stdout);
-    if (answeredBy(tailscale, status)) return null;
-    const { Self, User } = status;
-    const user = User?.[Self.UserID];
-    return { login: user?.LoginName, addresses: Self.TailscaleIPs || [], name: String(Self.DNSName || '').replace(/\.$/, '').toLowerCase() };
-  } catch { return null; }
-}
+// The host as the gate reads it on each request: its interfaces' addresses, its tailnet node ({login, addresses, name},
+// or null when the tailnet doesn't answer), the login the tailnet's proxy named on a request, and whether the tailnet
+// is on.
+const thisHost = { addresses: interfaceAddresses, node: () => adapter.node(), login: (req) => adapter.visitor(req), tailnet: () => tailnetOn() };
 
 const clientOf = (req) => {
   const forwarded = req.headers['x-forwarded-for'];
@@ -49,13 +32,13 @@ const clientOf = (req) => {
 };
 
 // req: {headers, socket: {remoteAddress}}; host: {addresses: () => [address], node: async () => {login, addresses} | null,
-// tailnet: () => boolean} → true on the host
+// login: (req) => the login the tailnet's proxy named or '', tailnet: () => boolean} → true on the host
 export async function fromHost(req, host = thisHost) {
   const forwarded = req.headers['x-forwarded-for'];
   const client = clientOf(req);
   if (!host.tailnet()) return isLoopback(client);
   if (host.addresses().includes(client)) return true;
-  const login = req.headers['tailscale-user-login'];
+  const login = host.login(req);
   if (!forwarded || !login) return false;
   const node = await host.node();
   return Boolean(node) && node.login === login && node.addresses.includes(client);
@@ -85,7 +68,7 @@ export function ownerGate(host = thisHost, { now = Date.now, retryMs = 5000 } = 
     if (named !== 'ok') return named;
     if (!host.tailnet()) return isLoopback(clientOf(req)) ? 'owner' : 'other';
     if (host.addresses().includes(clientOf(req))) return 'owner';
-    const login = req.headers['tailscale-user-login'];
+    const login = host.login(req);
     if (!login) return 'other';
     const found = await ownerNode();
     return !found ? 'unread' : found.login === login ? 'owner' : 'other';
@@ -115,28 +98,12 @@ async function hostVerdict(req, host, ownerNode) {
 // The hub process's one gate, shared by its own server and its try relays.
 export const hubGate = ownerGate();
 
-// docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md
-// status: `tailscale status --json`, ip: a tailnet address → the first label of the node's MagicDNS name, or ''
-function nodeNameOf(status, ip) {
-  const node = [status?.Self, ...Object.values(status?.Peer || {})].find((n) => n?.TailscaleIPs?.includes(ip));
-  return node ? String(node.DNSName || node.HostName || '').split('.')[0].toLowerCase() : '';
-}
-
-async function tailnetStatus() {
-  const tailscale = tailscaleDaemon();
-  if (!tailscale) return null;
-  try {
-    const { stdout } = await run(...tailscaleArgv(tailscale, ['status', '--json']), { timeout: 5000 });
-    const status = JSON.parse(stdout);
-    return answeredBy(tailscale, status) ? null : status;
-  } catch { return null; }
-}
-
 // Who typed a sign-in PIN, the client its misses and block are kept under: its tailnet node, by name, for a request
-// tailscale serve forwarded, else its address. readStatus: `tailscale status --json`, or null when it doesn't answer.
-// → async (req) => {key: 'node:<name>' | 'ip:<address>', name: the node's name or '', ip}
-export const clientIdentity = (readStatus = tailnetStatus) => async (req) => {
+// the tailnet's proxy forwarded, else its address
+// (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md). nodeName(ip): the
+// tailnet device's name, or ''. → async (req) => {key: 'node:<name>' | 'ip:<address>', name: the node's name or '', ip}
+export const clientIdentity = (nodeName = (ip) => adapter.nodeName(ip)) => async (req) => {
   const ip = clientOf(req);
-  const name = req.headers['x-forwarded-for'] ? nodeNameOf(await readStatus(), ip) : '';
+  const name = req.headers['x-forwarded-for'] ? await nodeName(ip) : '';
   return { key: name ? `node:${name}` : `ip:${ip}`, name, ip };
 };

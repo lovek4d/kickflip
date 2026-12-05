@@ -5,16 +5,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { advance, calls, clock, commit, config, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
+import { advance, calls, clock, commit, config, fakeRelays, git, kill, manager, manifest, prober, repo, script, setManager, setScript, signal, signals, site, start, state, tailnet, thread, tick, tryManager, until, worktree, write } from './try-fixture.mjs';
 
 test('the hub build route enforces loopback and fixed inputs', async (t) => {
   setScript("require('node:http').createServer((req, res) => res.end('ok')).listen(0, '127.0.0.1', function () { console.log('port ' + this.address().port); });");
   const web = path.join(home, '.claude/kickflip');
   write(path.join(web, 'manifest.json'), manifest);
   write(path.join(web, 'settings.json'), { quiet: { start: '23:59', end: '00:00', hold: false } });
+  // Try builds wait until the tailnet serves the hub (readiness.mjs), which the fake tailnet always does.
   const { port } = await inProcessHub(t);
-  // Try builds wait until Tailscale serves the hub on the port it listens on (readiness.mjs), here this hub's.
-  write(path.join(home, 'tailscale.status'), { Web: { 'mac.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${port}` } } } } });
   // Resolves once the board's try.json holds a ready w/A1. The hub's try manager replaces the file on each change, so
   // each change ends the watch on the file it replaced, and the wait watches the new one before it reads it again.
   const ready = () => new Promise((resolve) => {
@@ -116,47 +115,26 @@ test('an automatic validation refusal records one failed head and useful thread 
   assert.equal(fs.existsSync(path.join(home, '.claude/kickflip/try/orch-main-b')), false);
 });
 
-test('startup removes only unowned in-range ports and parses stdout despite a version warning', async () => {
-  write(path.join(home, 'tailscale.status'), { TCP: { 443: {}, 8499: {}, 8500: {}, 8599: {}, 8600: {} } });
+test('startup removes only unowned in-range ports', async () => {
+  tailnet.serve({ 8499: 'x', 8500: 'x', 8599: 'x', 8600: 'x' });
   await manager.initialize(manifest);
-  assert.deepEqual(calls(), ['serve status --json', 'serve --https=8500 off', 'serve --https=8599 off']);
+  assert.deepEqual(calls(), ['served', 'unserve 8500', 'unserve 8599']);
 });
 
-test('with the app recorded and quit, a try port is refused with the recorded-daemon fault and no serve lands on the daemon that answered', async (t) => {
-  fakeRelays(t);
-  // The quit app's CLI falls through to brew's socket, so the daemon that answers is brew's node.
-  write(path.join(home, 'tailscale.node'), 'nBrew');
-  t.after(() => fs.rmSync(path.join(home, 'tailscale.node'), { force: true }));
-  const recorded = { kind: 'app', cli: path.join(bin, 'tailscale'), node: 'nApp' };
-  setManager(tryManager({ answers: async () => true, log() {}, daemon: () => recorded }));
-  setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
-  await start();
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'failed');
-  assert.match(thread()[0].detail, /Couldn't open try port 8500: Tailscale's recorded daemon isn't running \(mac answered in its place\); start it, or run kickflip doctor --fix to pick again/);
-  assert.deepEqual(calls().filter((call) => call.startsWith('serve')), []);
-  // Once the recorded node answers, the port is served.
-  recorded.node = 'nBrew';
-  await start();
-  await manager.settled();
-  assert.equal(state().cards['w/A1'].state, 'ready');
-  assert.ok(calls().some((call) => call.startsWith('serve --bg --https=8500 ')));
-});
-
-test('a failed Tailscale registration fails the run with stderr and removes the port, and a served card whose server dies serves again', async (t) => {
+test('a failed tailnet serve fails the run with its error and removes the port, and a served card whose server dies serves again', async (t) => {
   const relays = fakeRelays(t);
   setManager(tryManager({ answers: async () => true, log() {} }));
-  write(path.join(home, 'tailscale.fail'), 'yes');
+  tailnet.failServes(true);
   setScript("console.log('port 32123'); setInterval(() => {}, 1000);");
   await start();
   await manager.settled();
   assert.equal(thread().length, 1);
   assert.equal(state().cards['w/A1'].state, 'failed');
   assert.equal(state().cards['w/A1'].https, undefined);
-  assert.match(thread()[0].detail, /Couldn't open try port 8500: permission denied by tailscaled/);
+  assert.match(thread()[0].detail, /Couldn't open try port 8500: fake tailnet refused/);
   assert.ok(relays[0].closed);
-  assert.ok(calls().includes('serve --https=8500 off'));
-  fs.rmSync(path.join(home, 'tailscale.fail'));
+  assert.ok(calls().includes('unserve 8500'));
+  tailnet.failServes(false);
   setScript("require('node:fs').writeFileSync('server.pid', String(process.pid)); console.log('port 32123'); setInterval(() => {}, 1000);");
   await start();
   await manager.settled();
@@ -169,7 +147,7 @@ test('a failed Tailscale registration fails the run with stderr and removes the 
   await manager.settled();
   assert.equal(relays.length, 3);
   assert.equal(state().cards['w/A1'].https, 8500);
-  assert.equal(calls().filter((call) => call === 'serve --https=8500 off').length, 2);
+  assert.equal(calls().filter((call) => call === 'unserve 8500').length, 2);
   assert.ok(relays.slice(0, 2).every((relay) => relay.closed));
   assert.equal(thread().length, 1);
 });
@@ -187,7 +165,7 @@ test('card ports skip every board’s fixed main port, including closed boards, 
   assert.equal(state().cards['w/A1'].state, 'ready');
   assert.equal(state().cards['w/A1'].https, 8502);
   await kill();
-  assert.ok(calls().includes('serve --https=8502 off'));
+  assert.ok(calls().includes('unserve 8502'));
   assert.equal(state().main_port, 8501);
   write(path.join(site, 'data/agents/A2.json'), { worktree: { path: worktree, repo } });
   await start({ key: 'w/A2' });
@@ -196,7 +174,7 @@ test('card ports skip every board’s fixed main port, including closed boards, 
   assert.equal(state().cards['w/A2'].https, 8502);
   manifest.sites = {};
   await tick();
-  assert.equal(calls().filter((call) => call === 'serve --https=8502 off').length, 2);
+  assert.equal(calls().filter((call) => call === 'unserve 8502').length, 2);
   assert.equal(state().cards['w/A2'], undefined);
 });
 
@@ -213,15 +191,16 @@ test('exhausted try ports fail clearly without adding a serve entry', async () =
   await manager.settled();
   assert.equal(thread().length, 1);
   assert.match(thread()[0].detail, /No try ports available \(8500–8599\)/);
-  assert.equal(calls().some((call) => call.includes('--bg')), false);
+  assert.equal(calls().some((call) => call.startsWith('serve ')), false);
 });
 
 test('startup cleanup failure logs and still allows a build', async () => {
   const logs = [];
   setManager(tryManager({ log: (line) => logs.push(line) }));
-  write(path.join(home, 'tailscale.status'), 'not json');
+  tailnet.failServes(true);
   await manager.initialize(manifest);
-  assert.match(logs[0], /try startup cleanup/);
+  tailnet.failServes(false);
+  assert.match(logs[0], /try startup cleanup: fake tailnet refused/);
   setScript('process.exit(0);');
   await start();
   await manager.settled();

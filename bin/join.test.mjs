@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { MISSES } from '../hub/answering.mjs';
 import { freePorts } from '../shared/test-helpers.mjs';
+import * as tailnet from '../shared/fake-tailnet.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The starter server the hub runs for learn listens on the port its manifest entry names, so it takes one that was free.
@@ -74,9 +75,8 @@ const asked = [];
 
 before(async () => {
   fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(path.join(bin, 'tailscale'), '#!/bin/sh\necho \'{"BackendState":"Running","Self":{"DNSName":"mac.tail.ts.net."}}\'\n');
-  fs.chmodSync(path.join(bin, 'tailscale'), 0o755);
-  // The tailnet is on here, so the URLs join prints are the tailnet's (../shared/tailnet.mjs).
+  // The tailnet is on here, so the URLs join prints are the tailnet's (../shared/tailnet.mjs): the fake adapter's node.
+  tailnet.setNode({ name: 'mac.tail.ts.net' });
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ tailnet: true }));
   fs.writeFileSync(fakeClaude, `#!${process.execPath}

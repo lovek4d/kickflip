@@ -48,6 +48,11 @@
     "board/suite-run.test.mjs": [
       "board/exit-with-run.mjs"
     ],
+    "shared/tailnet.mjs": [
+      "shared/tailscale.mjs",
+      "shared/no-tailnet.mjs",
+      "shared/fake-tailnet.mjs"
+    ],
     "board/questions-sheet-footer.test.mjs": [
       "shared/colors.css"
     ]

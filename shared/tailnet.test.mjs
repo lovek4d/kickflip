@@ -2,7 +2,8 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tailnetOn, setTailnet, localUrl, hubUrl, mapHub, turnOn, turnOff, tailnetStatus } from './tailnet.mjs';
+import { tailnetOn, setTailnet, localUrl, hubUrl, turnOn, turnOff, tailnetStatus } from './tailnet.mjs';
+import { serveHub } from './tailscale.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const CLI = { kind: 'cli', cli: 'tailscale' };
@@ -54,15 +55,15 @@ test('off, the hub’s and a site’s address are on this host and no tailscale 
   assert.equal(hubUrl(undefined, { home, port: PORT, run, tailscale: CLI }), 'https://mac.tail.ts.net/');
 });
 
-test('mapping / serves the hub on the recorded daemon and removes old site mounts, and refuses when another daemon answers', () => {
+test('mapping / serves the hub on the recorded daemon and removes old site mounts, and refuses when another daemon answers', async () => {
   fs.mkdirSync(path.join(home, '.claude', 'kickflip'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'manifest.json'), JSON.stringify({ sites: { shop: { port: 19461 } } }));
   const config = JSON.stringify({ Web: { 'mac.tail.ts.net:443': { Handlers: { '/': { Proxy: `http://127.0.0.1:${PORT}` }, '/shop/': { Proxy: 'http://127.0.0.1:19461' }, '/other/': { Proxy: 'http://127.0.0.1:9' } } } } });
   const { run, calls } = tailscale({ 'status --json': RUNNING, 'serve status --json': config });
-  mapHub({ tailscale: { ...CLI, node: 'n1' }, port: PORT, home, run });
+  await serveHub({ tailscale: { ...CLI, node: 'n1' }, port: PORT, home, run });
   assert.deepEqual(calls, ['tailscale status --json', `tailscale serve --bg ${PORT}`, 'tailscale serve status --json', 'tailscale serve --https=443 --set-path=/shop/ off']);
   const other = tailscale({ 'status --json': JSON.stringify({ BackendState: 'Running', Self: { ID: 'n2', HostName: 'brew-mac' } }) });
-  assert.throws(() => mapHub({ tailscale: { ...CLI, node: 'n1' }, port: PORT, home, run: other.run }), /^Error: Tailscale's recorded daemon isn't running \(brew-mac answered in its place\)/);
+  await assert.rejects(serveHub({ tailscale: { ...CLI, node: 'n1' }, port: PORT, home, run: other.run }), /^Error: Tailscale's recorded daemon isn't running \(brew-mac answered in its place\)/);
   assert.deepEqual(other.calls, ['tailscale status --json']);
 });
 

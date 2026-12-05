@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import { execFileSync, spawn } from 'node:child_process';
-import { advance, clock, commit, fakeRelays, git, kill, listing, manager, manifest, ownerGate, prober, relayOf, repo, script, setManager, setScript, site, start, state, thread, tick, tryManager, visit, worktree, write } from './try-fixture.mjs';
+import { advance, clock, commit, fakeRelays, git, kill, listing, manager, manifest, ownerGate, prober, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, thread, tick, tryManager, visit, worktree, write } from './try-fixture.mjs';
 
 test("the prototype serve's relay drops the headers that refuse a frame, and a card's relay keeps them", async () => {
-  const gate = ownerGate({ addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [] }), tailnet: () => true });
+  const gate = ownerGate({ login: tailnet.visitor, addresses: () => ['127.0.0.1', '::1'], node: async () => ({ login: 'lovek4d@github', addresses: [] }), tailnet: () => true });
   setManager(tryManager({ now: () => clock, answers: async () => true, log() {}, gate }));
   const base = path.join(home, '.claude', 'kickflip', 'worktrees', 'orch-prototypes');
   git(repo, 'worktree', 'add', '--quiet', '--detach', base, 'main');

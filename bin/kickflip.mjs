@@ -236,7 +236,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import readline from 'node:readline/promises';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ICON_KEYS } from '../hub/icons.mjs';
 import { liveSessions } from '../hub/live.mjs';
@@ -248,8 +248,7 @@ import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './i
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
 import { hubService } from '../shared/service.mjs';
-import { tailscaleDaemon, tailscaleArgv, answeredBy } from '../shared/tailscale.mjs';
-import { tailnetOn, localUrl, hubUrl, unmapHub, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
+import { tailnetOn, localUrl, hubUrl, unserveAll, turnOn, turnOff, tailnetStatus } from '../shared/tailnet.mjs';
 import { blockedClients, devicesOf, makePin, pinState, removeDevice, signOutEverywhere, unblock, voidPin } from '../shared/owner-sign-in.mjs';
 import { runDoctor } from './doctor.mjs';
 import { cloneRoot, reposDir } from '../shared/repos.mjs';
@@ -338,18 +337,8 @@ async function withLock(fn) {
 // A port for a new site (../hub/board-site.mjs freePort), or a failure when none is free.
 const freePort = (m) => findPort(m).catch((e) => fail(e.message));
 
-// The host's tailnet name, or '' while the tailnet is off (../shared/tailnet.mjs), or Tailscale isn't installed or its
-// recorded daemon isn't running, so a site's address falls back to loopback.
-function tailnetHost() {
-  if (!tailnetOn()) return '';
-  const tailscale = tailscaleDaemon();
-  if (!tailscale) return '';
-  try {
-    const s = JSON.parse(execFileSync(...tailscaleArgv(tailscale, ['status', '--json']), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
-    return answeredBy(tailscale, s) ? '' : (s.Self?.DNSName || '').replace(/\.$/, '');
-  } catch { return ''; }
-}
-const siteUrl = (route) => { const h = tailnetHost(); return h ? `https://${h}/${route}/` : localUrl(route, HUB_PORT); };
+// A site's address: the tailnet's while it's on and has one (../shared/tailnet.mjs), else loopback.
+const siteUrl = (route) => { try { return hubUrl(route, { port: HUB_PORT }); } catch { return localUrl(route, HUB_PORT); } };
 
 // ms → how long ago, as "just now", "4m ago", "5h ago" or "2d ago"
 function ageOf(ms) {
@@ -1027,8 +1016,7 @@ const commands = {
   // that expired or was voided; piped, each PIN prints on a line of its own. Once a device signs in with the PIN, its
   // line reads who and the command exits; Ctrl-C voids it.
   async link() {
-    const host = tailnetHost();
-    out(host ? `https://${host}/` : localUrl('', HUB_PORT));
+    out(siteUrl(''));
     const tty = process.stdout.isTTY;
     const spaced = (pin) => `${pin.slice(0, 4)} ${pin.slice(4)}`;
     const line = (text) => (tty ? process.stdout.write(`\r\x1b[2K${text}`) : out(text));
@@ -1137,8 +1125,8 @@ const commands = {
     const service = hubService();
     service.remove();
     caffeinate({ log: out }).end();
-    // Off leaves Tailscale alone; on unmaps through the recorded daemon only (../shared/tailnet.mjs unmapHub).
-    const unmapped = tailnetOn() ? await unmapHub({ tailscale: tailscaleDaemon() }) : '';
+    // Off leaves the tailnet alone; on unserves / and the try ports (../shared/tailnet.mjs unserveAll).
+    const unmapped = tailnetOn() ? await unserveAll() : '';
     out(`hub stopped and removed from ${service.manager ?? 'the host'}${unmapped ? `; ${unmapped}` : ''}. The manifest and sites are kept in ${HOME}`);
     if (readInstall() === 'fork') try { dropForkLink({ log: out }); } catch (e) { fail(e.message); }
   },

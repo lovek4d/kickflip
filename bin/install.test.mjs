@@ -1032,7 +1032,7 @@ test('doctor --fix --dry-run and install preview all steps without runners, netw
   assert.deepEqual(fs.readdirSync(skills).sort(), before);
   assert.equal(fs.existsSync(settingsFile()), false);
   assert.equal(fs.existsSync(path.join(home, 'Library')), false);
-  assert.ok(output.includes('would leave Tailscale alone: the tailnet is off'));
+  assert.ok(output.includes('would leave the tailnet alone: it is off'));
 });
 
 test('the installed usage hook reminds sessions, denies only new agents while paused and stays silent on errors', () => {
@@ -1223,7 +1223,7 @@ test('with no tailscale, install still starts the hub and skips only the mapping
   });
   assert.ok(calls.includes(`launchctl bootstrap gui/501 ${path.join(home, 'Library', 'LaunchAgents', 'local.claude.kickflip-hub.plist')}`));
   assert.ok(!calls.some((call) => /tailscale/i.test(call)));
-  assert.equal(logs.at(-1), "skipped mapping tailscale / to the hub: Tailscale isn't installed on this host; install Tailscale from https://tailscale.com/download, or brew install --cask tailscale-app");
+  assert.equal(logs.at(-1), "skipped serving / on the tailnet to the hub: Tailscale isn't installed on this host; install Tailscale from https://tailscale.com/download, or brew install --cask tailscale-app");
 });
 
 test('with the app recorded and quit, install refuses to map / with the recorded-daemon fault, and serves nothing on the daemon that answered', async () => {
@@ -1340,7 +1340,7 @@ test('with the tailnet off, install starts the hub, runs no tailscale and leaves
   assert.equal(logs.at(-1), 'the tailnet is off: the hub serves this host at http://127.0.0.1:19460/; kickflip tailnet on adds it to your tailnet');
   const dry = [];
   await runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', dryRun: true, log: (line) => dry.push(line), run: () => ({ status: 0, stdout: '' }) });
-  assert.equal(dry.at(-1), 'would leave Tailscale alone: the tailnet is off');
+  assert.equal(dry.at(-1), 'would leave the tailnet alone: it is off');
 });
 
 test('with the tailnet off, doctor shows one optional Tailnet row with the command and runs no tailscale', async () => {
