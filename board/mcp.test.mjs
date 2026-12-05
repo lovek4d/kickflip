@@ -1,0 +1,124 @@
+import { home } from '../shared/scratch-home.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { startBoard } from '../shared/start-board.mjs';
+import { COMMANDS } from './commands.mjs';
+import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
+
+// docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md
+// The board's MCP endpoint: POST /mcp/<role>, JSON-RPC in and out, the role's tools only, each running the command
+// commands.mjs runCommand runs for the CLI.
+const route = 'mcpshop';
+const site = path.join(home, '.claude', 'kickflip', 'sites', route);
+process.env.KICKFLIP_HUB_PORT = '1';
+process.env.KICKFLIP_RENDER_CHECK = 'off';
+
+async function withBoard(t, run) {
+  fs.rmSync(site, { recursive: true, force: true });
+  fs.mkdirSync(path.join(site, 'data', 'threads'), { recursive: true });
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'Shop', items: 'data/items.json', slug: 's' }));
+  fs.writeFileSync(path.join(site, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'discussing' }] }));
+  fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
+  fs.writeFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), JSON.stringify({ ts: '2026-12-05T10:00:00.000Z', who: 'love', text: 'Make it blue' }) + '\n');
+  const b = await startBoard(t, { site });
+  await b.settled();
+  let n = 0;
+  const rpc = async (role, method, params) => {
+    const r = await fetch(`${b.base}/mcp/${role}`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method, params }) });
+    return { status: r.status, body: r.status === 200 ? await r.json() : await r.text() };
+  };
+  const call = async (role, name, args) => (await rpc(role, 'tools/call', { name, arguments: args })).body;
+  await run({ ...b, rpc, call });
+}
+
+test('initialize names the server, echoes a version it speaks, and offers tools and resources', (t) => withBoard(t, async ({ rpc }) => {
+  const { status, body } = await rpc('builder', 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+  assert.equal(status, 200);
+  assert.equal(body.result.protocolVersion, '2025-06-18');
+  assert.equal(body.result.serverInfo.name, 'kickflip');
+  assert.ok(body.result.capabilities.tools && body.result.capabilities.resources);
+  assert.match(body.result.instructions, /\/mcpshop/);
+}));
+
+test('a notification is accepted with no body, and a path with no role is not found', (t) => withBoard(t, async ({ base }) => {
+  const r = await fetch(`${base}/mcp/builder`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+  assert.equal(r.status, 202);
+  assert.equal(await r.text(), '');
+  assert.equal((await fetch(`${base}/mcp/janitor`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' })).status, 404);
+  assert.equal((await fetch(`${base}/mcp/builder`)).status, 405, 'no server-sent stream: a GET is refused');
+}));
+
+test("each role lists only its own tools, a builder's about 15, and the orchestrator's every command", (t) => withBoard(t, async ({ rpc }) => {
+  for (const [role, names] of Object.entries(ROLES)) {
+    const { body } = await rpc(role, 'tools/list', {});
+    assert.deepEqual(body.result.tools.map((tool) => tool.name).sort(), [...names].sort(), role);
+  }
+  assert.ok(ROLES.builder.length <= 15, `the builder has ${ROLES.builder.length} tools`);
+  const covered = new Set(ROLES.orchestrator.map((name) => COMMANDS[TOOLS[name].command]));
+  const missing = Object.keys(COMMANDS).filter((name) => !covered.has(COMMANDS[name]));
+  assert.deepEqual(missing, [], 'every command is a tool of the orchestrator');
+}));
+
+test('every tool runs a command, its positionals and flags are ones the command takes, and its schema is closed', () => {
+  for (const [name, tool] of Object.entries(TOOLS)) {
+    const command = COMMANDS[tool.command];
+    assert.ok(command, `${name} runs ${tool.command}, which is no command`);
+    const [params, allowed] = command;
+    const flags = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
+    // An optional positional the command also takes as a flag (builder progress's detail or --text) is the flag alone.
+    const needed = params.filter((p) => !p.endsWith('?'));
+    assert.ok(tool.args.length >= needed.length && tool.args.length <= params.length, `${name} names each positional of ${tool.command}`);
+    for (const prop of Object.keys(tool.input.properties)) {
+      assert.ok(tool.args.includes(prop) || flags.has(prop), `${name}.${prop} is no positional or flag of ${tool.command}`);
+    }
+    assert.equal(tool.input.additionalProperties, false, name);
+    assert.ok(tool.description.length > 20, `${name} says what it does`);
+  }
+});
+
+test('a tool call maps its input onto the command: positionals in order, a string or number a value, true a bare flag, a list repeated', () => {
+  assert.deepEqual(callOf('builder_progress', { key: 's/A1', phase: 'building', text: 'the tests' }), { name: 'builder progress', args: ['s/A1'], flags: { phase: ['building'], text: ['the tests'] } });
+  assert.deepEqual(callOf('ask', { route: 'other', question: 'Why X?', from: 's/A1' }), { name: 'ask', args: ['other', 'Why X?'], flags: { from: ['s/A1'] } });
+  const minutes = 5;
+  assert.deepEqual(callOf('asks', { wait: true, timeout: minutes }), { name: 'asks', args: [], flags: { wait: true, timeout: ['5'] } });
+  assert.deepEqual(callOf('asks', { wait: false }), { name: 'asks', args: [], flags: {} });
+  assert.throws(() => callOf('builder_done', { key: 's/A1', 'body-file': 'body.md' }), /--body-file takes an absolute path/);
+});
+
+test('a tool call runs its command in the server and returns what the CLI prints', (t) => withBoard(t, async ({ call, settled }) => {
+  const read = await call('builder', 'item_thread', { key: 's/A1' });
+  assert.equal(read.result.isError, false);
+  assert.match(read.result.content[0].text, /Make it blue/);
+  const wrote = await call('orchestrator', 'thread', { key: 's/A1', text: 'Looking at it.' });
+  assert.equal(wrote.result.isError, false, wrote.result.content[0].text);
+  assert.match(wrote.result.content[0].text, /thread line on/);
+  await settled();
+  assert.match(fs.readFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), 'utf8'), /Looking at it\./);
+}));
+
+test("a refusal comes back as the tool's error, and a tool outside the role as the call's", (t) => withBoard(t, async ({ call }) => {
+  const refused = await call('builder', 'item_thread', { key: 's/Z9' });
+  assert.equal(refused.result.isError, true);
+  assert.match(refused.result.content[0].text, /Z9/);
+  const outside = await call('builder', 'thread', { key: 's/A1', text: 'x' });
+  assert.equal(outside.error.code, -32602);
+  assert.match(outside.error.message, /no tool thread for the builder role/);
+  const unknown = await call('builder', 'item_thread', { key: 's/A1', colour: 'blue' });
+  assert.equal(unknown.result.isError, true);
+  assert.match(unknown.result.content[0].text, /item_thread takes no colour/);
+}));
+
+test("a task's thread, notes and summary are resources, and waits a tool", (t) => withBoard(t, async ({ rpc, call }) => {
+  const { body: templates } = await rpc('builder', 'resources/templates/list', {});
+  assert.ok(templates.result.resourceTemplates.some((r) => r.uriTemplate === `kickflip://${route}/{file}/{id}/thread`));
+  const { body: thread } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/A1/thread` });
+  assert.match(thread.result.contents[0].text, /Make it blue/);
+  const { body: summary } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/A1` });
+  assert.equal(JSON.parse(summary.result.contents[0].text).title, 'One');
+  const { body: missing } = await rpc('builder', 'resources/read', { uri: `kickflip://${route}/s/Z9` });
+  assert.match(missing.error.message, /no task s\/Z9/);
+  const waits = await call('orchestrator', 'waits', {});
+  assert.equal(waits.result.isError, false);
+}));

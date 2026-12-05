@@ -411,6 +411,7 @@ import { withdraw } from '../hub/push.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
+import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
@@ -474,6 +475,9 @@ async function pageHeaders(html) {
 // sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
 // hub's writes (files.mjs changed, ../hub/boards.mjs appendEvent).
 const AGENT_PATHS = new Set(['GET /_claude/health', 'GET /_claude/needs', 'GET /api/stream', 'GET /api/working', 'POST /_claude/changed', 'POST /_claude/events']);
+// docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md: an agent session's MCP calls, by
+// its role (mcp.mjs), which a process on this host posts with no cookie as it does an event.
+const MCP_PATH = /^\/mcp\/([a-z]+)$/;
 // A read of a file that may be one of the app's or the site's own, never an API's or an upload; its page, an .html,
 // needs the sign-in still (the static branch refuses it).
 const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
@@ -1086,6 +1090,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
+  // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
+  // notifications alone, else the answers as JSON.
+  async function answerMcpCall(req, res, role) {
+    if (!mcpRoles.includes(role)) return json(res, 404, { error: `no MCP tools for a ${role}` });
+    if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end(); return; }
+    const answered = await answerMcp({ site: here, route: boardAt(here)?.route ?? path.basename(here), role }, await readBody(req, 1024 * 1024));
+    if (!answered) { res.writeHead(202, { 'cache-control': 'no-store' }).end(); return; }
+    return json(res, 200, answered);
+  }
+
   async function answer(req, res) {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') dataVersion++;
@@ -1103,8 +1117,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // the owner's, ownerKind), and reads of files that aren't pages: the app's code, and the site's own preview files,
       // which a sandboxed preview loads with no cookie.
       const owner = signedIn(req);
-      if (!owner && !(agentCaller(req) && AGENT_PATHS.has(`${req.method} ${p}`)) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
+      if (!owner && !(agentCaller(req) && (AGENT_PATHS.has(`${req.method} ${p}`) || (req.method === 'POST' && MCP_PATH.test(p)))) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
       if (p === '/_claude/health') return json(res, 200, { ok: true });
+      const mcp = MCP_PATH.exec(p);
+      if (mcp) return answerMcpCall(req, res, mcp[1]);
       if (p === '/api/board') {
         const b = await answerBoard(req, String(url.searchParams.get('since') || ''));
         const etag = `W/"${b.version}"`;

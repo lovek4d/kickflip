@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
-import { withKickflip } from '../shared/board-cli.mjs';
+import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
+import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
 
 // The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
@@ -18,9 +19,15 @@ const AGENTS = {
   // claude -p in auto mode on model, Opus when none is given, and with resume, in that session, carrying on from it
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its log is one stream-json
   // event per line, which the board's log sheet reads (app-reader.js); the first, the init event, carries the session id.
+  // With role, the board's MCP tools for that role, left to auto mode as Bash is
+  // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md).
   claude: {
     bin: claudeBin,
-    args: ({ prompt, model = 'opus', resume }) => [...(resume ? ['--resume', resume] : []), '-p', prompt, '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose'],
+    args: ({ prompt, model = 'opus', resume, site, role }) => [
+      ...(resume ? ['--resume', resume] : []), '-p', prompt,
+      ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role)] : []),
+      '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
+    ],
     session: (line) => { try { const e = JSON.parse(line); return e.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; } catch { return null; } },
   },
   // codex exec under workspace-write: a worker runs the board CLI, which writes the board's site folder, and commits,
@@ -61,11 +68,13 @@ function sessionOf(child, log, offset, session, wait) {
 // Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
 // Hub settings' Builders priority is Normal, detached in cwd, without the launching session's CLAUDE_* environment, its
 // output going to log as it runs. builder is false for a planner or reviewer, which stays at background priority.
+// role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual or
+// reviewer; none, the CLI alone. A Codex agent keeps the CLI.
 // model is Claude's (opus | sonnet); resume a Claude session id to carry
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
-export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, role, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
@@ -77,7 +86,7 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
-  const argv = [command, ...agent.args({ prompt, model, cwd, site, resume })];
+  const argv = [command, ...agent.args({ prompt, model, cwd, site, resume, role })];
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
   const [wrapper, ...wrapped] = builder && readBuildersNormalPriority() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {

@@ -504,7 +504,9 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   // The record names the process and its log from the spawn, before the session id arrives, so a restart in that gap
   // still finds what resume needs (sessionIdOf reads the id from the log).
   let atSpawn = Promise.resolve();
-  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, ...(planner ? { builder: false } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
+  // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
+  const tools = visual ? 'visual' : reviewer ? 'reviewer' : planner ? 'planner' : 'builder';
+  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
   if (!launched) return null;
   await atSpawn;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
@@ -623,7 +625,7 @@ export async function resumeBuilder(site, { key, kind = 'claude', model, session
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, 'main', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, log: logFile(key.split('/')[1], 'builder') }, { claim });
+  const launched = await launchClaimed(site, key, 'main', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, { claim });
   if (!launched) return null;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, 'main', path.basename(launched.log));
   return { ...launched, resumed: true };

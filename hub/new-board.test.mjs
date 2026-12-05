@@ -24,6 +24,7 @@ const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
 // The hub's board-github migration through the runner, as a starting hub runs it. → the lines it logged
 const migrateBoardRepos = async ({ run }) => { const lines = []; await runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'board-github'), run, log: (l) => lines.push(l) }); return lines; };
 const { startingBoards, STARTING_WAIT, BG_SETTINGS } = await import('./sessions.mjs');
+const { mcpArgs } = await import('../shared/board-cli.mjs');
 const { routeFromName, ROUTE_RE } = await import('./routes.mjs');
 const { saveJSON, readManifest, listBoards, prsOf, linksOf, servedSites, startingAt, isBoardSite } = await import('./boards.mjs');
 const { linearClient } = await import('./linear.mjs');
@@ -94,7 +95,7 @@ test('new repo requests clone before starting a session and store the board bran
   assert.deepEqual(config(), { numStartups: 7, projects: { '/elsewhere': { allowedTools: ['Bash'] }, [repo]: { allowedTools: ['Read'], hasTrustDialogAccepted: true } } });
   assert.equal(fs.statSync(claudeConfig).mode & 0o777, 0o640);
   assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR), ['.claude.json']);
-  assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
+  assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
     `/kickflip board 'Bob'\\''s audit' --description 'Review $HOME changes'`] }]);
   const rec = readManifest().starting['bob-s-audit'];
   assert.equal(started.session, rec.session);

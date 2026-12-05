@@ -21,6 +21,9 @@ const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
 const { checkSessions, RESUME_AFTER, COMEBACK_WAIT, BG_SETTINGS } = await import('./sessions.mjs');
+const { mcpArgs } = await import('../shared/board-cli.mjs');
+// A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
+const tools = (route) => mcpArgs(route, 'orchestrator', 1);
 const { WAIT_MS } = await import('./prompts.mjs');
 
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
@@ -269,7 +272,7 @@ test('start runs claude --bg in the folder, in auto mode with isolation off, and
   const r = json(await cli(['start', 'shop', '--prompt', 'Pick up INT-9']));
   const [call] = calls();
   const { id } = call;
-  assert.deepEqual(call.argv, ['--bg', '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', "/kickflip board 'Shop' Pick up INT-9"]);
+  assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', "/kickflip board 'Shop' Pick up INT-9"]);
   const settings = JSON.parse(BG_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['worktree', 'permissions', 'hooks']);
   assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionRequest', 'PermissionDenied', 'Stop']]);
@@ -295,7 +298,7 @@ test('start on a route with no site waits in starting until that session joins',
   const call = calls()[before];
   assert.deepEqual([call.argv.at(-1), call.cwd, call.argv[call.argv.indexOf('--model') + 1]], ["/kickflip board 'fresh'", otherRepo, 'opus']);
   assert.deepEqual(manifest().starting.fresh, { ...manifest().starting.fresh, session: r.session, repo: otherRepo });
-  assert.deepEqual([manifest().starting.fresh.title, manifest().starting.fresh.asked_at, call.argv[2]], [pending.title, pending.asked_at, pending.title]);
+  assert.deepEqual([manifest().starting.fresh.title, manifest().starting.fresh.asked_at, call.argv[call.argv.indexOf('--name') + 1]], [pending.title, pending.asked_at, pending.title]);
   assert.equal(manifest().sites.fresh, undefined);
   assert.match((await cli(['sessions'])).stdout, new RegExp(`^/fresh  ${r.session}  not live  ${otherRepo}  \\(starting: not joined yet\\)$`, 'm'));
   json(await cli(['join', '--name', 'fresh', '--session', r.session], { cwd: otherRepo }));
@@ -330,7 +333,7 @@ test('resume runs claude --resume <id> --bg in the recorded folder, and start an
   const before = calls().length;
   const r = json(await cli(['resume', 'shop']));
   const call = calls()[before];
-  assert.deepEqual(call.argv.slice(0, -1), ['--resume', session, '--bg', '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
+  assert.deepEqual(call.argv.slice(0, -1), ['--resume', session, '--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
   assert.ok(call.argv.at(-1).startsWith("/kickflip board 'Shop'\n"));
   assert.match(call.argv.at(-1), new RegExp(`Rejoin the board as session ${session} `));
   assert.deepEqual([call.cwd, r.session, r.repo], [repo, session, repo]);
@@ -621,7 +624,7 @@ test('hub starts the hub board owner in a tmux session in the foreground, in its
   assert.equal(env, '/usr/bin/env');
   assert.ok(unset.join(' ').includes('-u CLAUDECODE'));
   const argv = tmuxClaude(made[1]);
-  assert.deepEqual(argv.slice(0, -1), ['--resume', 's-hub', '--name', 'Hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
+  assert.deepEqual(argv.slice(0, -1), ['--resume', 's-hub', ...tools('dev-hub'), '--name', 'Hub', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
   assert.match(argv.at(-1), /You are the hub session/);
   assert.ok(argv.at(-1).includes(path.join(SKILL, 'docs', 'hub-session.md')));
   assert.ok(argv.at(-1).startsWith("/kickflip board 'dev-hub'\n"), 'a resumed hub session rejoins with no --hub, which its entry keeps');

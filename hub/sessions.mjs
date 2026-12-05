@@ -36,7 +36,7 @@ import { WAIT_MS, actionOf, pending, readPrompts, shown } from './prompts.mjs';
 import { lastTurn as transcriptWrite, sessionActivity } from './session-activity.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 import { reposDir } from '../shared/repos.mjs';
-import { withKickflip } from '../shared/board-cli.mjs';
+import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
 import { trustFolder } from './trust.mjs';
 import { contextFull, contextReading } from './usage.mjs';
@@ -134,7 +134,8 @@ export function logStartPrompt(input, { manifest = readManifest(), now = new Dat
 // (docs/adr/2026-11-04-0036-a-board-session-never-stalls-on-a-workflow-prompt.md). The allow rule lets a session run
 // `kickflip doctor`, which only reads, without a prompt, since a starting session that checks a failed step with it
 // would otherwise stall on one (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md);
-// `--fix` still asks. The Stop hook keeps a board's session from ending a turn while its board has no watcher
+// `--fix` still asks.
+// The Stop hook keeps a board's session from ending a turn while its board has no watcher
 // (hooks-plugin/hooks/watcher-stop.mjs); it comes with every session the hub launches, so the guard holds whatever the
 // host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
 // The hub service's PATH may have no
@@ -326,8 +327,10 @@ function runForeground(bin, argv) {
 }
 
 // Every board's orchestrator runs on Hub settings' Orchestrators (push.mjs readOrchestratorModel), read at each start
-// (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md).
-const common = ({ name }) => ['--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', readOrchestratorModel()];
+// (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md). A board's, with its route, gets the board's
+// MCP tools, every one, which BG_SETTINGS allows by name; a course's session, with none, the CLI alone
+// (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md).
+const common = ({ name, route }) => [...(route ? mcpArgs(route, 'orchestrator') : []), '--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', readOrchestratorModel()];
 // The session passes the board name to kickflip board through its shell, so the name stays one quoted word.
 const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 // The skill's board entry point, which starts and resumes every board's session alike
@@ -337,20 +340,20 @@ const notYours = (id) => `If your session id (the folder above your scratchpad) 
 // first, when given, is the whole first prompt in place of the board line and prompt (a course's /teach, new-course.mjs).
 // dirs are more folders the session may read (a course's source, new-course.mjs): --add-dir takes values until the next
 // flag, so it goes before common's.
-export const startArgv = ({ route, name, prompt, first, dirs = [] }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}`];
+export const startArgv = ({ route, name, prompt, first, dirs = [] }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}`];
 export const resumePrompt = (route, id, title) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening. Rejoin the board as session ${id} and relaunch its watcher as a background task, then go on with what its events ask. ${notYours(id)}`;
 // A background session resumed with any flag starts as a copy under a new id, so one goes without them and keeps the
 // options it started with; a session that never ran in the background gets them (Claude Code's `note:` line says which).
 // prompt, when given, is the whole resume prompt in place of the board's (a course's next lesson, new-course.mjs).
-export const resumeArgv = ({ id, route, name, background, prompt }) => ['--resume', id, '--bg', ...(background ? [] : common({ name })), prompt || resumePrompt(route, id, name)];
+export const resumeArgv = ({ id, route, name, background, prompt }) => ['--resume', id, '--bg', ...(background ? [] : common({ name, route: prompt ? null : route })), prompt || resumePrompt(route, id, name)];
 
 const HUB_PROMPT = `You are the hub session: read \`${path.join(SKILL_DIR, 'docs', 'hub-session.md')}\`.`;
 // The hub board's session in the foreground: the recorded one resumed; with fresh, a new one under id, which the
 // manifest already names as the owner (freshHubSession); else a new one that joins with --hub.
 export const hubArgv = ({ route, title, id, fresh = false }) => {
-  if (fresh) return ['--session-id', id, ...common({ name: title }), `${boardLine(route, title)}\n${HUB_PROMPT}`];
+  if (fresh) return ['--session-id', id, ...common({ name: title, route }), `${boardLine(route, title)}\n${HUB_PROMPT}`];
   return [
-    ...(id ? ['--resume', id] : []), ...common({ name: title }),
+    ...(id ? ['--resume', id] : []), ...common({ name: title, route }),
     id ? `${boardLine(route, title)}\n${HUB_PROMPT} ${notYours(id)}` : `${boardLine(route, title)} --hub\n${HUB_PROMPT}`,
   ];
 };

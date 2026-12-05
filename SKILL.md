@@ -37,7 +37,7 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - When an ask belongs on another board, add a question "Move to <board>" on it first; on Move run `handoff`.
 - Hand a long build or investigation to a builder; run full suites, hubs, screenshots and `land` in the background.
 - Notes are the current understanding: append a dated section as things settle; later sections override.
-- Every write goes through `kickflip board --site <route> <command>`, one plain command with no script around it; hand edits skip the checks.
+- Every write goes through the command's MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`; hand edits skip the checks.
 - An action you are denied that the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose; nothing the task doesn't need.
 - Stop a board run with `builder stop` or `land stop`, never a raw kill.
 - Leave the shared clone's checkout where it is.

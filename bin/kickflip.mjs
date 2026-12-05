@@ -144,7 +144,7 @@
 //   kickflip restart [route]
 //               restarts the site at that route; with no route, restarts the hub through its service
 //   kickflip logs <route> [--lines <n>]
-//   kickflip init [--dry-run | --fork | --base] | uninstall
+//   kickflip init [--dry-run | --fork | --base]
 //               init is the first-run name for doctor --fix. It links the running package or clone, hooks plugin
 //               and status line, configures Claude settings, starts the hub's service in place of the running one (../shared/service.mjs:
 //               a launchd login item on macOS; a systemd user unit on Linux),
@@ -163,7 +163,8 @@
 //               Every init and doctor --fix on a fork host, --fork included, keeps an open board on the checkout, joins
 //               it as kickflip when it has none, and asks "Reopen closed kickflip board?" (y/n) when its board is
 //               closed; with no terminal a closed board stays closed, and --dry-run changes no board.
-//               uninstall stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
+//   kickflip uninstall
+//               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
 //               Claude settings and skill links are kept
 //   kickflip update [--no-restart]
@@ -1247,10 +1248,23 @@ const commands = {
   },
 };
 
+// The setup and config commands, the ones help lists; the rest are for scripts and the hub.
+const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff']);
 if (!commands[cmd]) {
   const lines = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
-  out(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
-  process.exit(cmd ? 2 : 0);
+  const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));
+  // A block runs from its "  kickflip <cmd>" line to the next one, its indented paragraphs included; of the
+  // unindented lines only the first, naming kickflip, shows.
+  let shown = true;
+  const help = header.filter((l) => {
+    const name = l.match(/^ {2}kickflip (\S+)/)?.[1];
+    if (name) shown = LISTED.has(name);
+    else if (!l.startsWith(' ')) shown = l.startsWith('kickflip:');
+    return shown;
+  });
+  help.push('kickflip board --site <route> --help lists the board commands, which agents and scripts call; docs/reference.md has the rest.');
+  out(help.join('\n'));
+  process.exit(!cmd || cmd === '--help' || cmd === '-h' ? 0 : 2);
 }
 try {
   await commands[cmd]();

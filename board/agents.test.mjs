@@ -66,6 +66,28 @@ test("launchAgent runs codex exec in the worktree under workspace-write, with th
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md
+test("launchAgent with a role gives claude its board's MCP tools for that role through the hub, left to auto mode, and the line naming them", async () => {
+  const dir = tmp('agent-mcp-');
+  const port = process.env.KICKFLIP_HUB_PORT;
+  process.env.KICKFLIP_HUB_PORT = '4611';
+  try {
+    // The fake records its argv before it prints its init event, so the launch reading the session id has seen it.
+    const fake = fakeAgent(dir, 'claude', { stdout: `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', cwd: dir })}\n`, stays: true });
+    await launchAgent({ kind: 'claude', bin: fake.bin, model: 'opus', cwd: dir, site: path.join(dir, 'shop'), prompt: 'Build it.', role: 'builder', log: path.join(dir, 'A1.log'), sessionWait: Infinity });
+    const argv = fake.seen().argv;
+    const config = JSON.parse(argv[argv.indexOf('--mcp-config') + 1]);
+    assert.deepEqual(config, { mcpServers: { kickflip: { type: 'http', url: 'http://127.0.0.1:4611/shop/mcp/builder' } } });
+    assert.ok(!argv.includes('--allowedTools'), 'auto mode judges the tools, as it does Bash');
+    assert.match(argv[argv.indexOf('--append-system-prompt') + 1], /mcp__kickflip__builder_progress/);
+    assert.equal(argv[argv.indexOf('--mcp-config') + 2], '--append-system-prompt', 'a flag ends --mcp-config\'s values');
+    assert.deepEqual(argv.slice(0, 2), ['-p', 'Build it.']);
+  } finally {
+    if (port === undefined) delete process.env.KICKFLIP_HUB_PORT; else process.env.KICKFLIP_HUB_PORT = port;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('launchAgent gives no session id for an agent that exits without one, and rejects when the agent does not start', async () => {
   const dir = tmp('agent-none-');
   try {

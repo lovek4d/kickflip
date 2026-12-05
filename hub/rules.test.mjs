@@ -109,8 +109,9 @@ test('codex-share prints the setting in effect, refuses a change while Codex is 
   const file = path.join(home, '.claude', 'kickflip', 'settings.json');
   const auth = path.join(home, '.codex', 'auth.json');
   try {
-    const help = spawnSync(process.execPath, [path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs')], { env, encoding: 'utf8' });
-    assert.equal(help.status, 0);
+    // codex-share is for the hub's page, so help leaves it out: its words are bin/kickflip.mjs's header.
+    const header = fs.readFileSync(path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), 'utf8').split('\n').slice(1);
+    const help = { stdout: header.slice(0, header.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') };
     assert.match(help.stdout, /prints the Codex setting in effect for every board; with a value, saves it and prints it\./);
     assert.match(help.stdout, /auto \(also when unset\): Codex builds and reviews; while Codex is past the pause line or out of usage, Opus\n\s+builders take over until it resets\./);
     assert.match(help.stdout, /always \(Always on\): the same past the pause line; while Codex is out of usage, that work pauses until a\n\s+usage-reset check succeeds\./);
