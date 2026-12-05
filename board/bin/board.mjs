@@ -377,19 +377,15 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       this repo doesn't explain why something is the way it is and that board owns it. There it shows in the New strip
       and waits on its orchestrator, which answers with answer; while none listens it stays queued. --from names the
       task asking: it gets a quiet "Asked <route>: <question>" line, then the answer as that board's message. Prints
-      "asked /<route>: <id>"; carry on. <hub>/<route> asks a board on another of your hubs, <hub> its tailnet machine
-      name, through this hub; it needs the tailnet on at both. While that hub is offline or runs an older kickflip,
-      this hub queues the question and sends it once it can: "queued: <hub> is offline"
+      "asked /<route>: <id>"; carry on. Only boards on this hub are asked: hubs don't talk to each other
   asks [--wait] [--timeout <min>]   prints each question this board asked, then its answer, "waiting on /<route>'s
-      orchestrator" or "queued" while none listens there, or, for another hub, while this hub holds it ("queued: <hub>
-      is offline"), or "not sent" once that hub refused it. --wait blocks until every one is answered, giving up after
-      --timeout minutes (9)
+      orchestrator" or "queued" while none listens there, or "no answer" for one asked of another hub before hubs
+      stopped talking. --wait blocks until every one is answered, giving up after --timeout minutes (9)
   kfb <text>   posts text as a comment on the board's Linear project, its first line the board's !kfb line
       ("!kfb Love's Hub Orchestrator board"), for the orchestrators of every board on that project to hear: a
       statement, never a question or an instruction. Only a board whose tickets are in Linear posts, with Hub's
       Linear key. Prints "posted on the Linear project: <url>"
-  boards   lists this hub's boards as "<route>: <title>", then each of your other hubs' online now as <hub>/<route>,
-      or why a hub can't be listed: the routes ask takes
+  boards   lists this hub's boards as "<route>: <title>": the routes ask takes
   brief   what a fresh orchestrator session reads after its join: the cards In Progress with their builder state, the
       cards waiting on the owner, the owner's messages, asks and answers of the last 24 h, and the memory index of the
       board session's folder. The open waits print on the watcher's first wake
@@ -407,7 +403,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       ISO time
   answer <askId> --text <t>   answers a question another board asked this one (its waits line names it), from what
       this board knows, links welcome: it ends the wait and its New strip entry, posts the answer on the asking task,
-      and wakes that board; to another hub that is offline or older, this hub queues it
+      and wakes that board; one asked from another hub before hubs stopped talking is answered here alone
   reviewers set --file <json>   the board's reviewers in board.json, replacing them: [{name, slack_user, dm, github}],
       as in an item file. The settings page lists them; new item files copy them
   reviewers add --file <json>   one reviewer or an array; replaces the same name

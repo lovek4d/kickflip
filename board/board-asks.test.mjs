@@ -148,7 +148,8 @@ test('a board-ask marked working stops reading working once its answer is writte
 test("a builder's and a planner's brief say to ask another board when the repo doesn't explain why", () => {
   const card = { route: 'orch', key: 'w/A1', ref: 'A1', title: 'feat: one', thread: '/t.jsonl', worktree: '/wt', base: 'main', repo: '/repo', brief: { heading: 'Brief', text: 'Grill it.' } };
   for (const brief of [builderBrief(card), plannerBrief({ ...card, kind: 'grill' }), plannerBrief({ ...card, kind: 'prototype' })]) {
-    assert.match(brief, /When this repo doesn't explain why .* ask that board's orchestrator with `kickflip board --site orch ask <route> "<question>" --from w\/A1` and carry on; a board on another of your hubs is <hub>\/<route>, and `kickflip board --site orch boards` lists every one\./);
+    assert.match(brief, /When this repo doesn't explain why .* ask that board's orchestrator with `kickflip board --site orch ask <route> "<question>" --from w\/A1` and carry on; `kickflip board --site orch boards` lists the boards\./);
+    assert.doesNotMatch(brief, /<hub>\/<route>|another of your hubs/);
   }
 });
 

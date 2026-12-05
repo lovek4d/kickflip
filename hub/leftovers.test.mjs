@@ -88,3 +88,12 @@ test('the sweep leaves the staging folder, whose cut-off builds the next build c
   assert.deepEqual(swept.worktrees, []);
   assert.ok(fs.existsSync(staged));
 });
+
+// docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md
+test('the sweep removes the peer outbox the asks between hubs left', async (t) => {
+  onHome(t);
+  const outbox = at('kickflip', 'peer-outbox.json');
+  write(outbox, [{ id: 'o1', hub: 'macb', what: 'ask', body: {}, at: '2026-11-20T10:00:00.000Z', queued: 'macb is offline' }]);
+  await sweepLeftovers();
+  assert.equal(fs.existsSync(outbox), false);
+});

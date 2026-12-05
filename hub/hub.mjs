@@ -170,15 +170,6 @@
 //                     → 409 {error, ask: 'busy'}
 //   /_hub/kill        POST {route, key}, loopback only: a card's Kill, stopping its serve → {status: 'stopped'}, or
 //                     409 when none runs (try.mjs kill)
-//   /_hub/peer/boards GET {boards: [{route, title}]}; /_hub/peer/ask POST {route, text, from {hub, host, route, title,
-//                     key?, ref?}} → {id, listening}; /_hub/peer/answer POST {id, route, text, from {hub, route, title}}
-//                     → {}: another of the owner's hubs, through the owner gate alone (peers.mjs; ../board/asks.mjs
-//                     takePeerAsk, takePeerAnswer), 400 {error} when refused
-//   /_hub/peers/boards GET, /_hub/peers/ask and /_hub/peers/answer POST {hub, ...}, loopback only: board.mjs boards, ask
-//                     <hub>/<route> and answer, relayed to /_hub/peer/<same> on the hub named (every one for boards),
-//                     from naming this hub → that hub's answer; 202 {queued} for an ask or answer that waits in the
-//                     peer outbox while that hub is offline or older, sent on the minute job (peer-outbox); or {error}
-//                     saying why it can't be sent (peers.mjs sendToPeer, retryOutbox, peerBoards)
 //   /_hub/pull        POST {route}, loopback only: Main's refresh icon on a local board. Fast-forwards the board's
 //                     branch from origin now and rebuilds Main when that brought commits → {commits, error?} (try.mjs)
 //   /_hub/prompts     POST a PermissionRequest hook's input (permission-hook.mjs) → {id, deadline}: a pending prompt in
@@ -198,7 +189,7 @@
 // every path (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). Nothing is shared with anyone else
 // (docs/adr/2026-11-18-0700-the-hub-has-no-sharing-only-the-owners-tailnet-identity-gets-in.md).
 // Then every request and upgrade needs the owner's sign-in cookie (../shared/owner-sign-in.mjs), but the app's code and
-// icons, a process on this host's agent paths (AGENT_PATHS), another of the owner's hubs on /_hub/peer/*, and a board site's paths, whose server checks them; without
+// icons, a process on this host's agent paths (AGENT_PATHS), and a board site's paths, whose server checks them; without
 // it a browser gets front-door.mjs's sign-in page (401), or its blocked page (403) from a client blocked for wrong PINs
 // (docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md).
 //   /_hub/sign-in     GET: the PIN page, or / for a signed-in device; POST {pin, next} form-encoded from it: a live PIN
@@ -211,7 +202,7 @@
 //                     DELETE signs that device out, and /_hub/blocked/<key> DELETE unblocks that client
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing or proxying (403 plain text).
 // Routes that parse JSON require application/json; settings forms and raw uploads keep their own types.
-// /_hub/build, /_hub/kill, /_hub/pull and /_hub/peers/* also require loopback and refuse Origin and forwarded headers.
+// /_hub/build, /_hub/kill and /_hub/pull also require loopback and refuse Origin and forwarded headers.
 // It also runs every site: it starts each manifest entry's `cmd`, restarts it
 // when it exits, restarts it when its entry changes, and stops every one before it exits itself. A site with a port and
 // no `cmd` runs its own server: the hub only probes it, and it reads Down while nothing answers
@@ -313,9 +304,6 @@ import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
 import { saveUpload } from '../board/cards.mjs';
-import { takePeerAsk, takePeerAnswer } from '../board/asks.mjs';
-import { BoardError } from '../board/checks.mjs';
-import { tailnetPeers, sendToPeer, retryOutbox, peerBoards } from './peers.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
 import { defaultBacklog } from './issue-pull.mjs';
@@ -370,17 +358,13 @@ function browserOf(ua = '') {
 const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '/_hub/kickflip.png', '/_hub/hub.css', '/_hub/colors.css']);
 // The hub's paths a process on this host calls with no cookie (needOf 'agent'), [method, path]: builds, serves and pulls
 // (board.mjs build, a board server's Serve and Main refresh), the permission hooks' prompts, the CLI's poll, status and
-// board rename and restart, push.mjs's needs, and board.mjs's sends to the owner's other hubs. A prompt's answer is the owner's.
+// board rename and restart, and push.mjs's needs. A prompt's answer is the owner's.
 const AGENT_PATHS = [
   ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|prompts|permission-denied)$/],
   ['GET', /^\/_hub\/prompts\/[\w-]+\/wait$/],
   ['DELETE', /^\/_hub\/prompts\/[\w-]+$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
-  ['GET', /^\/_hub\/peers\/boards$/],
-  ['POST', /^\/_hub\/peers\/(ask|answer)$/],
 ];
-// Another of the owner's hubs (needOf 'peer'): it passes the owner gate on its Tailscale identity and has no cookie.
-const PEER_PATH = /^\/_hub\/peer\/(ask|answer|boards)$/;
 
 // Whether something listens on the port, within PROBE_TIMEOUT.
 const PROBE_TIMEOUT = 2000;
@@ -439,7 +423,6 @@ const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 //   answers(port) → whether a board server that is up answers HTTP (reconcile's hung check);
 //   readMachine() → the host's {load, cores, pressure, swapped, stall} for the busy gate (shared/machine-gate.mjs);
 //   gate: the owner gate every request passes (board/on-host.mjs ownerGate);
-//   peers: the owner's other hubs and how to reach them (peers.mjs tailnetPeers);
 //   signedIn(req) → whether the request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn),
 //   which the hub and its try relays ask;
 //   awake: the Keep awake controller (awake.mjs caffeinate);
@@ -449,11 +432,11 @@ const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 //   killAfter: how long close() gives each site it stops to exit on SIGTERM before it sends SIGKILL;
 //   backoff(n) → the ms a server waits before its next start after its nth exit or failed start in a row;
 //   exit(code) ends the process once the hub has stopped (shutdown()).
-// → {port, reconcile(), hung(), tick(), poll(options), outbox(), settled(), close(), shutdown()}: reconcile, hung, tick,
-// poll and outbox (the peer outbox's retry) run one pass and resolve when it is done; settled() resolves once every pass started so far, by a call, a timer or a
+// → {port, reconcile(), hung(), tick(), poll(options), settled(), close(), shutdown()}: reconcile, hung, tick and
+// poll run one pass and resolve when it is done; settled() resolves once every pass started so far, by a call, a timer or a
 // request, is done; close() stops every site and the server; shutdown() runs close(), at most STOP_WITHIN, then exit(0),
 // as the hub does on SIGTERM and to restart itself.
-export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, peers = tailnetPeers, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = KILL_AFTER, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
+export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = KILL_AFTER, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
   const HOME = path.join(os.homedir(), '.claude', 'kickflip');
   const MANIFEST = path.join(HOME, 'manifest.json');
   const LOGS = path.join(HOME, 'logs');
@@ -875,14 +858,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (r.due.length) log(`wake ${r.due.join(', ')}: check-github → ${r.events.map((e) => e.route).join(', ') || 'no board'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('wake failed:', e.message)).finally(() => { waking = null; });
     return track(waking);
-  }
-
-  // docs/adr/2026-11-18-2250-asks-between-hubs-wait-in-an-outbox-while-the-other-hub-is-offline-or-older.md: the asks
-  // and answers to the owner's other hubs that couldn't go yet, sent again once a minute, one pass at a time.
-  let outboxing = null;
-  function runOutbox() {
-    outboxing ||= retryOutbox({ peers, log }).catch((e) => log('peer outbox failed:', e.message)).finally(() => { outboxing = null; });
-    return track(outboxing);
   }
 
   // The nightly full suite (nightly-suite.mjs), every 15 minutes on the 15 s clock, apart from the tick: a run takes
@@ -1576,35 +1551,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return sendJSON(202, await startBuild(input, { manifest: loadManifest(), log }));
       } catch (e) { if (e instanceof BuildError) return sendJSON(e.status, { error: e.message, ...(e.ask ? { ask: e.ask } : {}) }); throw e; }
     }
-    // docs/adr/2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md
-    // Another of the owner's hubs, through the owner gate alone (its Tailscale-User-Login is the owner's): GET boards,
-    // and POST ask or answer for a board here.
-    const peerIn = /^\/_hub\/peer\/(ask|answer|boards)$/.exec(p);
-    if (peerIn) {
-      if (peerIn[1] === 'boards') return req.method === 'GET' ? sendJSON(200, { boards: listBoards(loadManifest()).map(({ route, title }) => ({ route, title })) }) : false;
-      if (req.method !== 'POST') return false;
-      let input;
-      try { input = await readJSONBody(req); } catch (e) { return sendJSON(e.status || 400, { error: 'Send the ask or answer as JSON.' }); }
-      try { return sendJSON(200, await (peerIn[1] === 'ask' ? takePeerAsk : takePeerAnswer)(input)); }
-      catch (e) { if (e instanceof BoardError) return sendJSON(400, { error: e.message }); throw e; }
-    }
-    // This host's agents (board.mjs ask, answer and boards), loopback only as /_hub/build: each relayed to the other
-    // hub named, or for boards every one, with from naming this hub.
-    const peerOut = /^\/_hub\/peers\/(ask|answer|boards)$/.exec(p);
-    if (peerOut) {
-      if (!fromLoopback(req)) return sendJSON(403, { error: 'Only an agent on this host sends to your other hubs, over loopback.' });
-      if (peerOut[1] === 'boards') {
-        if (req.method !== 'GET') return false;
-        const { status, body } = await peerBoards({ peers });
-        return sendJSON(status, body);
-      }
-      if (req.method !== 'POST') return false;
-      let input;
-      try { input = await readJSONBody(req); } catch (e) { return sendJSON(e.status || 400, { error: 'Send the ask or answer as JSON.' }); }
-      const { hub, ...rest } = input;
-      const { status, body } = await sendToPeer(hub, peerOut[1], rest, { peers });
-      return sendJSON(status, body);
-    }
     if (p === '/sw.js') return send(200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(HUB_DIR, 'sw.js')), { 'service-worker-allowed': '/' });
     if (p === '/manifest.webmanifest') return send(200, 'application/manifest+json', manifestJson());
     const icon = /^\/_hub\/icon-(180|192|512)\.png$/.exec(p);
@@ -2028,7 +1974,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const url = requestURL(req);
       if (url.pathname === '/_hub/sign-in') return signIn(req, res, url).catch((e) => { if (!res.headersSent) res.writeHead(e.status || 500, { 'content-type': 'text/plain' }); res.end(String(e.message || e)); });
       const need = needOf(req, url);
-      if (need === 'open' || need === 'peer' || need === 'board' || (need === 'agent' && agentCaller(req))) return serve(req, res);
+      if (need === 'open' || need === 'board' || (need === 'agent' && agentCaller(req))) return serve(req, res);
       if (signedIn(req)) { track(noteSeen(req).catch((e) => log(`sign-in: last seen not written: ${e.message}`))); return serve(req, res); }
       return identify(req).then((client) => refuse(req, res, isBlocked(client) ? 'blocked' : 'signed-out'));
     });
@@ -2036,15 +1982,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   // What a request needs past the gate: 'open' for the app's code, its icons and the web app manifest, which a browser
   // fetches with no cookie, as a sandboxed preview's loads are; 'agent' for the paths the CLI, hooks and boards use from
-  // this host (../shared/owner-sign-in.mjs agentCaller), which need no cookie from such a caller; 'peer' for another of
-  // the owner's hubs' /_hub/peer/* paths, which the owner gate alone admits; 'board' for a board
-  // site's paths but its shell, which its own server checks (board/server.mjs needOf); else 'owner'.
+  // this host (../shared/owner-sign-in.mjs agentCaller), which need no cookie from such a caller; 'board' for a board site's
+  // paths but its shell, which its own server checks (board/server.mjs needOf); else 'owner'.
   function needOf(req, url) {
     const p = url.pathname;
     const read = req.method === 'GET' || req.method === 'HEAD';
     if (read && (OPEN_PATHS.has(p) || /^\/_hub\/icon-\d+\.png$/.test(p) || p.startsWith('/_hub/app/'))) return 'open';
     if (AGENT_PATHS.some(([method, pattern]) => method === req.method && pattern.test(p))) return 'agent';
-    if (PEER_PATH.test(p)) return 'peer';
     if (p === '/' || p.startsWith('/_hub/')) return 'owner';
     const served = servedSites(loadManifest());
     const site = routeRecord(served, currentRoute(p.split('/')[1]));
@@ -2179,7 +2123,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     'self-restart': () => (codeRestarts ? track(selfRestart.check()).catch((e) => log('self-restart check failed:', e.message)) : null), // poll: self-restart
     'nightly-suite': runSuite, // poll: nightly-suite
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
-    'peer-outbox': runOutbox, // poll: peer-outbox
     reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
     'slack-poll': () => track(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
   };
@@ -2190,7 +2133,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       timers.push(setInterval(() => { n++; for (const p of dueOn(clock, n)) jobs[p.id](); }, ms)); // poll: none, each job names its own
     }
   }
-  return { port: PORT, reconcile, hung: checkHung, tick, poll: runPoll, outbox: runOutbox, sweep: runSweep, settled, close, shutdown };
+  return { port: PORT, reconcile, hung: checkHung, tick, poll: runPoll, sweep: runSweep, settled, close, shutdown };
 }
 
 // node hub/hub.mjs: the hub on KICKFLIP_HUB_PORT, else 4500, until SIGTERM or SIGINT.

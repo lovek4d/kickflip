@@ -4,6 +4,8 @@ status: accepted
 
 # The owner signs in with a link that sets a device cookie
 
+Superseded in part by [hubs stop talking over the tailnet](2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md): another of the owner's hubs gets no path without the cookie, and the agent paths no longer include `/_hub/peers/*`.
+
 The link is replaced by a PIN: [a device signs in with a 60-second PIN, and three misses block it](2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md).
 The cookie and what needs it stand as below.
 

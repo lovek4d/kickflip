@@ -1,5 +1,7 @@
 # A board asks a board on another of your hubs while it's online
 
+Superseded by [hubs stop talking over the tailnet](2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md): a board asks only boards on its own hub, and there are no routes between hubs.
+
 #1060 (hub/T-666), split 1 of T-389: the owner's other Mac runs its own hub, and an agent there should be able to ask a board here, and the reverse, as [a board asks another board](2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md) does within one hub. The owner's T-389 answers: `<hub>` is the other Mac's tailnet machine name; `boards` lists every hub's boards as `<hub>/<route>`; an offline or older hub is queued, which is split 2 (T-667). This slice refuses it instead. What's exposed (T-389, owner's "what will we be able to ask, what is exposed?"): one line of text in, one line of text back, and the list of board routes and titles. No cards, threads, notes, files or code, and nothing runs.
 
 - **Peers are found, not listed.** `hub/peers.mjs peersOf` reads `tailscale status --json` (through the recorded daemon) on each send: a peer is a node whose `UserID` is `Self`'s, `Online`, and not iOS or Android, named by the first label of its MagicDNS name, lowercased. Its hub is `https://<MagicDNS name>/`, where that hub's own `kickflip tailnet on` maps Tailscale `/`. Nothing is cached, since machines come and go.

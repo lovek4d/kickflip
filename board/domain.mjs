@@ -2811,16 +2811,17 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
 }
 
 // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
-// The questions other boards asked this one (asks.mjs askBoard, takePeerAsk), each from its board-ask event {text, from
-// {route, title, key?, ref?, hub?, host?}}, hub and host naming another of the owner's hubs, with the answer its
-// board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
+// The questions other boards asked this one (asks.mjs askBoard), each from its board-ask event {text, from {route,
+// title, key?, ref?, hub?, host?}}, hub and host naming another of the owner's hubs on a question from before hubs
+// stopped talking, with the answer its board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
 // → [{id, at, text, from, answer: {text, at} | null}], in asked order.
 export function boardAsksOf(events) {
   const answers = new Map(events.filter((e) => e.kind === 'board-ask-answered').map((e) => [e.data?.id, { text: String(e.data?.text || ''), at: String(e.ts) }]));
   return events.filter((e) => e.kind === 'board-ask').map((e) => ({ id: e.id, at: String(e.ts), text: String(e.data?.text || ''), from: e.data?.from || {}, answer: answers.get(e.id) || null }));
 }
-// docs/adr/2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md: a question from another of
-// the owner's hubs names its board <hub>/<route>, and links it at that hub's tailnet address (from.host).
+// docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: a question from another of the owner's hubs, asked
+// before hubs stopped talking, still names its board <hub>/<route>, and links it at that hub's tailnet address
+// (from.host).
 const askingBoard = (from) => (from.hub ? `${from.hub}/${from.route}` : `/${from.route}`);
 const askedFrom = (from) => `${askingBoard(from)}${from.ref ? ` · ${from.ref}` : ''}`;
 // Each unanswered question as an orchestrator wait, as an overnight triage is one: not tied to a card, key the event id

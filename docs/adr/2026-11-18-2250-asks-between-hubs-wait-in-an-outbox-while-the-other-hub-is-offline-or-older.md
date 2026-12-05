@@ -1,5 +1,7 @@
 # Asks between hubs wait in an outbox while the other hub is offline or older
 
+Superseded by [hubs stop talking over the tailnet](2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md): there is no peer outbox, and the leftovers sweep removes its file.
+
 #1066 (hub/T-667), split 2 of T-389. [A board asks a board on another of your hubs while it's online](2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md) refused an ask, or an answer going back, when the other hub couldn't take it. The owner's T-389 answers: while the other hub is offline, "queue and retry until delivered, no limit"; while it runs an older kickflip, "queue until it updates". This replaces those refusals.
 
 - **One outbox per hub.** `~/.claude/kickflip/peer-outbox.json`, a list, oldest first, of `{id, hub, what: ask | answer, body, at, queued}`. Only the hub writes it, one write at a time (`hub/peers.mjs sendToPeer`, `retryOutbox`); it holds the asks this hub's boards put to other hubs and the answers they send back, so both directions of a conversation queue on the hub doing the sending.

@@ -1,8 +1,8 @@
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
-// landed, and one a running build still works in), folders there git no longer lists, and the agent and land logs
-// past 7 days. It runs in the hub's process, so every git call and file read, removal and stat is async: the
+// landed, and one a running build still works in), folders there git no longer lists, the agent and land logs past 7
+// days, and the peer outbox the asks between hubs left. It runs in the hub's process, so every git call and file read, removal and stat is async: the
 // biggest sweep, the first, never holds the hub's event loop.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -114,5 +114,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
     } catch (e) { failed.push(`${dir}: ${e.message}`); }
   }
   for (const repo of repos) await gitAsync(repo, 'worktree', 'prune');
+  // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
+  await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   return { worktrees, logs: await expireLogs(path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now, manifest), failed };
 }
