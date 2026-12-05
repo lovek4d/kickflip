@@ -2948,7 +2948,7 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
   const near = gateOf(84);
   const slowing = hub.pauseBanner(near);
-  assert.match(slowing, /hold-banner ub-banner ub-paused/);
+  assert.match(slowing, /class="hold-banner ub-banner" role="status"/);
   assert.equal(text(slowing), 'Approaching usage limit, reducing parallel tasks in progress Keep going');
   assert.match(slowing, /action="\/_hub\/settings\/keep-going"><button class="btn quiet" name="value" value="on">/);
   const together = hub.pauseBanner(gateOf(84, { ...keep, near: true }));
@@ -2989,6 +2989,33 @@ test('the pause line stepper, both tools’ ticks, banners and status slots foll
   assert.doesNotMatch(degradedPaused, PAUSED);
   assert.match(ui.statusLine(ago(0), { pause }), new RegExp(`^<span class="fresh" title="Paused until ${until}\\. Updated [^"]*">now</span>$`));
   assert.doesNotMatch(ui.statusLine(null, { pause: gateOf(91, keep) }), /paused/i);
+});
+
+// docs/adr/2026-12-05-0730-the-pause-banner-is-red-for-work-paused-and-orange-for-reducing.md
+test("the pause banner's icon and tint are red while work is paused or going, and orange while parallel tasks reduce", () => {
+  const css = fs.readFileSync(new URL('./public/hub.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selectors, body]) => ({ selectors: selectors.split(/,(?![^()]*\))/).map((x) => x.trim()), body }));
+  // The colour tokens a banner of these classes takes, from the last rule that names each of its box and its icon.
+  const tones = (html) => {
+    const classes = /class="(hold-banner[^"]*)"/.exec(html)[1].split(' ');
+    const toneOfPart = (part) => {
+      const hit = rules.filter((r) => r.selectors.some((x) => {
+        const m = /^\.hub-view \.hold-banner((?:\.[\w-]+)*)(.*)$/.exec(x);
+        return m && m[2] === part && m[1].split('.').filter(Boolean).every((c) => classes.includes(c));
+      })).at(-1);
+      return [...new Set([...hit.body.matchAll(/var\(--color-(\w+)\)/g)].map((m) => m[1]))];
+    };
+    return { box: toneOfPart(''), icon: toneOfPart(' > svg') };
+  };
+  const red = { box: ['danger'], icon: ['danger'] };
+  const orange = { box: ['notice'], icon: ['notice'] };
+  const later = new Date(NOW + 3600_000).toISOString();
+  const gate = (used, more) => usageGate({ claude: { five_hour: { used_percentage: used, resets_at: later, state: 'live' } }, now: NOW, ...more });
+  const draw = (pause) => plain(tones(context.HubUI.pauseBanner(pause)));
+  assert.deepEqual(draw(gate(91)), red, 'work paused by usage');
+  assert.deepEqual(draw(usageGate({ hubPause: later, now: NOW })), red, 'work paused by hand');
+  assert.deepEqual(draw(gate(84)), orange, 'reducing parallel tasks');
+  assert.deepEqual(draw(gate(91, { keepGoing: { window: 'five_hour', until: later } })), red, 'going, as before');
 });
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
