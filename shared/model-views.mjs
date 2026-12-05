@@ -4,7 +4,7 @@
 // (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md).
 // → {name, label, value: the choice on, choices: [{value, label, on}], description}
 
-const NAMES = { opus: 'Opus', auto: 'Auto', sonnet: 'Sonnet', on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All', oldest: 'Oldest first', newest: 'Newest first' };
+const NAMES = { opus: 'Opus', auto: 'Auto', sonnet: 'Sonnet', on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All', background: 'Background', normal: 'Normal' };
 
 // docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md
 const BUILDERS = {
@@ -28,14 +28,6 @@ const view = (name, label, words, value) => ({
 export const buildersView = (value) => view('builders', 'Builders', BUILDERS, value);
 // value: hub/push.mjs readOrchestratorModel.
 export const orchestratorsView = (value) => view('orchestrators', 'Orchestrators', ORCHESTRATORS, value);
-
-// docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md
-const PULL_ORDER = {
-  oldest: 'Each board pulls its topmost Ready task first, the oldest by creation. Bumped tasks still go first.',
-  newest: 'Each board pulls the Ready task readied last first, and its Ready lane lists it on top. Bumped tasks still go first.',
-};
-// value: hub-settings.mjs readPullOrder.
-export const pullOrderView = (value) => view('pull_order', 'Pull order', PULL_ORDER, value);
 
 // The Auto settings by board.json key, in the section's order: each one's label and words for on and off.
 const AUTO = {
@@ -71,10 +63,18 @@ const AUTO = {
 // value on or off, or the word a setting with choices holds.
 export const autoViews = (defaults) => Object.entries(AUTO).map(([key, [label, words]]) => view(key, label, words, typeof defaults[key] === 'boolean' ? (defaults[key] ? 'on' : 'off') : defaults[key]));
 
-// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-const TEST_PRIORITY = {
-  off: 'Test scripts run at background priority, as builds do. The Mac stays responsive while they run slower.',
-  on: 'Test scripts finish sooner, but the Mac slows while they run. Builds and node test runs stay at background priority.',
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+// Hub settings' Priority section.
+const BUILDERS_PRIORITY = {
+  background: 'Builders run at background priority. The Mac stays responsive while they run slower.',
+  normal: 'Builders finish sooner, but the Mac slows while they run. Planners stay at background priority.',
 };
-// on: hub-settings.mjs readTestsNormalPriority.
-export const testPriorityView = (on) => view('tests_normal_priority', 'Test scripts at normal priority', TEST_PRIORITY, on ? 'on' : 'off');
+const TEST_SUITES_PRIORITY = {
+  background: 'Test suites run at background priority. The Mac stays responsive while they run slower.',
+  normal: 'Test suites finish sooner, but the Mac slows while they run. A suite a Background builder runs itself, its own land included, stays in the background.',
+};
+const priorityOf = (normal) => (normal ? 'normal' : 'background');
+// normal: hub-settings.mjs readBuildersNormalPriority.
+export const buildersPriorityView = (normal) => view('builders_priority', 'Builders', BUILDERS_PRIORITY, priorityOf(normal));
+// normal: hub-settings.mjs readTestsNormalPriority.
+export const testSuitesPriorityView = (normal) => view('tests_normal_priority', 'Test Suites', TEST_SUITES_PRIORITY, priorityOf(normal));

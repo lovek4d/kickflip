@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { backgroundArgv, onPath, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
 import { nodeTests, repoRun } from './worktree.mjs';
-import { setTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { setBuildersNormalPriority, setTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -94,22 +94,46 @@ test("a land's test run starts through the background wrapper", async (t) => {
   assert.match(wrapped()[0], /--test .*one\.test\.mjs/);
 });
 
-// docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-test("with Hub settings' normal priority on, a board's test script starts without the background wrapper; node test runs keep it", async (t) => {
-  const wrapped = fakeWrapper(t);
-  const dir = tempDir('script-priority-');
+// A scratch HOME for a test that changes Hub settings. → its path
+function scratchHome(t) {
+  const dir = tempDir('priority-home-');
   const oldHome = process.env.HOME;
   process.env.HOME = dir;
   t.after(() => { process.env.HOME = oldHome; fs.rmSync(dir, { recursive: true, force: true }); });
+  return dir;
+}
+
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+test('with Builders at Normal, a launched builder starts without the background wrapper; a planner keeps it', async (t) => {
+  const wrapped = fakeWrapper(t);
+  const dir = scratchHome(t);
+  const bin = path.join(dir, 'claude');
+  const init = JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1' });
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(init)});\n`, { mode: 0o755 });
+  const launch = (log, extra) => launchAgent({ kind: 'claude', bin, model: 'opus', cwd: dir, site: dir, prompt: 'x', log: path.join(dir, log), sessionWait: Infinity, ...extra });
+  await setBuildersNormalPriority('normal', dir);
+  assert.equal((await launch('A1.log')).sessionId, 's1');
+  assert.deepEqual(wrapped(), [], 'the builder starts as itself');
+  assert.equal((await launch('A2.log', { builder: false })).sessionId, 's1');
+  assert.equal(wrapped().length, 1, 'a planner stays at background priority');
+  await setBuildersNormalPriority('background', dir);
+  await launch('A3.log');
+  assert.equal(wrapped().length, 2);
+});
+
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+test("with Test Suites at Normal, a board's test script and a node test run start without the background wrapper", async (t) => {
+  const wrapped = fakeWrapper(t);
+  const dir = scratchHome(t);
   fs.mkdirSync(path.join(dir, '.kickflip'));
   fs.writeFileSync(path.join(dir, '.kickflip', 'test'), '#!/bin/sh\necho ran\n', { mode: 0o755 });
   const script = repoRun({ say: () => {} });
   assert.equal((await script(dir)).ok, true);
-  assert.deepEqual(wrapped().map((line) => line.split(' ')[0]), [wrapper], 'off: the script runs at background priority');
-  await setTestsNormalPriority(true, dir);
-  assert.equal((await script(dir)).ok, true);
-  assert.equal(wrapped().length, 1, 'on: the script starts without the wrapper');
   fs.writeFileSync(path.join(dir, 'one.test.mjs'), "import test from 'node:test';\ntest('runs', () => {});\n");
   assert.deepEqual(await nodeTests(dir), { ok: true, pass: 1, fail: 0 });
-  assert.equal(wrapped().length, 2, 'a node test run keeps background priority');
+  assert.deepEqual(wrapped().map((line) => line.split(' ')[0]), [wrapper, wrapper], 'Background: both are wrapped');
+  await setTestsNormalPriority('normal', dir);
+  assert.equal((await script(dir)).ok, true);
+  assert.deepEqual(await nodeTests(dir), { ok: true, pass: 1, fail: 0 });
+  assert.equal(wrapped().length, 2, 'Normal: neither is');
 });

@@ -102,16 +102,23 @@ export async function setTestMinutes(value, home = os.homedir()) {
   await update((file) => ({ ...file, testMinutes: n }), home);
   return n;
 }
-// Test scripts at normal priority: whether a board's test script runs without the background wrapper
-// (board/background.mjs). Off unless settings.json says true.
-export const readTestsNormalPriority = (home = os.homedir()) => read(home).testsNormalPriority === true;
-// value: on, off, or a boolean. Throws {status: 400} for another. → the value saved
-export async function setTestsNormalPriority(value, home = os.homedir()) {
-  const on = value === true || value === 'on' ? true : value === false || value === 'off' ? false : null;
-  if (on === null) throw Object.assign(new Error('tests-normal-priority takes on or off'), { status: 400 });
-  await update((file) => ({ ...file, testsNormalPriority: on }), home);
-  return on;
-}
+
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+// Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/worktree.mjs nodeTests,
+// scriptTests) start without the background wrapper (board/background.mjs). Each is Background unless settings.json says
+// true.
+const normalPriority = (key, route) => ({
+  read: (home = os.homedir()) => read(home)[key] === true,
+  // value: background or normal. Throws {status: 400} for another. → whether it is normal
+  async set(value, home = os.homedir()) {
+    if (value !== 'background' && value !== 'normal') throw Object.assign(new Error(`${route} takes background or normal`), { status: 400 });
+    const normal = value === 'normal';
+    await update((file) => ({ ...file, [key]: normal }), home);
+    return normal;
+  },
+});
+export const { read: readBuildersNormalPriority, set: setBuildersNormalPriority } = normalPriority('buildersNormalPriority', 'builders-normal-priority');
+export const { read: readTestsNormalPriority, set: setTestsNormalPriority } = normalPriority('testsNormalPriority', 'tests-normal-priority');
 
 // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md
 // Maximum tasks in progress: the cards In Progress at once across every board on the host, 1 to 99,
@@ -127,21 +134,6 @@ export async function setTasksInProgress(value, home = os.homedir()) {
   if (!validCount(n)) throw Object.assign(new Error('tasks-in-progress takes a whole number from 1 to 99'), { status: 400 });
   await update((file) => ({ ...file, tasksInProgress: n }), home);
   return n;
-}
-
-// docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md
-// Pull order: which ready card the pull takes first, after bumped cards and the cards blocking one In Progress. oldest is
-// Todo's order by creation, newest the last readied. A missing or unknown stored value is oldest.
-const PULL_ORDER_VALUES = ['oldest', 'newest'];
-export const readPullOrder = (home = os.homedir()) => {
-  const stored = read(home).pullOrder;
-  return PULL_ORDER_VALUES.includes(stored) ? stored : 'oldest';
-};
-// Throws {status: 400} for a value that isn't a choice.
-export async function setPullOrder(value, home = os.homedir()) {
-  if (!PULL_ORDER_VALUES.includes(value)) throw Object.assign(new Error('pull-order takes oldest or newest'), { status: 400 });
-  await update((file) => ({ ...file, pullOrder: value }), home);
-  return value;
 }
 
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md

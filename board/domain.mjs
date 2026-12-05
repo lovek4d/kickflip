@@ -430,8 +430,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     doneWait: awaitsDone ? { step: ownerStep, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
-    // docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md: when a ready Todo card was first readied, which Newest first orders by.
-    readyAt: lane === 'todo' && it.phase === 'ready' ? it.ready_first || it.ready_at || it.created || null : null,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
@@ -1822,7 +1820,6 @@ export function buildBoard(snapshot) {
     // docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md
     // sortAt, the time its lane sorts by. Done: when the card closed, else its latest activity. Every other lane: when it
     // was made, which the start-up backfill (migrations.mjs migrateCreated) sets; a card without it has no sortAt there.
-    it.pullAt = snapshot.pullOrder === 'newest' ? it.readyAt ?? null : null;
     it.sortAt = (it.lane === 'done' ? it.closedAt || it.updatedAt : it.created) || null;
     it.laneSince = laneSinceOf(it);
   }
@@ -2061,7 +2058,7 @@ export const bumpIn = (items) => {
 // or an open owner question waits on (docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md,
 // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md). A card in any other lane takes none.
 // pullable lists the cards ready to build, in board order, so bumped first and the
-// rest by the hub's Pull order, oldest first by creation or last readied first (docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md, docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
+// rest oldest first by creation (docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md, docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
 // waiting lists the pulled cards not yet started that still hold a slot: the pullable ones. held counts the cards In Progress and waiting, and free is the slots left, the cap less held.
 // queue lists the pullable cards not pulled, the order the hub's turns take this board's cards in (build-turns.mjs), and pulls the ones that fit the free slots, the bumped ones first (byBump), then the ones blocking a card In Progress (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md,
 // docs/adr/2026-11-05-0802-todo-has-no-queue.md). helpers lists every requested helper, {key, name}: a card's helpers

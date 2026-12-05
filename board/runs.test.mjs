@@ -223,6 +223,18 @@ test("each agent of a card is its own claim, and a stop or a closed record frees
   assert.equal(launched.length, 4, 'a launch given up frees its claim');
 });
 
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+test('a launch tells the agent seam a planner is no builder, so Builders priority passes it by', async (t) => {
+  const { site } = board([{ id: 'C4', title: 'fix(board): roles', lane: 'progress' }]);
+  const { launch } = launcher(t);
+  const asked = [];
+  const seen = (args) => { asked.push(args.builder ?? true); return launch(args); };
+  await launchBuilder(site, { key: 't/C4' }, { launch: seen });
+  await launchBuilder(site, { key: 't/C4', agent: 'helper-a', kind: 'helper' }, { launch: seen });
+  await launchBuilder(site, { key: 't/C4', agent: 'grill', kind: 'grill', brief: { heading: 'Brief', text: 'Ask what the roles are.' } }, { launch: seen });
+  assert.deepEqual(asked, [true, true, false]);
+});
+
 test('a launch that rejects frees its claim, so the next pass tries again', async (t) => {
   const { site } = board([{ id: 'C3', title: 'fix(board): rejects', lane: 'progress' }]);
   const { launched, launch } = launcher(t);

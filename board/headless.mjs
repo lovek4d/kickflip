@@ -477,7 +477,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   // The record names the process and its log from the spawn, before the session id arrives, so a restart in that gap
   // still finds what resume needs (sessionIdOf reads the id from the log).
   let atSpawn = Promise.resolve();
-  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
+  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, ...(planner ? { builder: false } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
   if (!launched) return null;
   await atSpawn;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));

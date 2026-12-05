@@ -7,7 +7,7 @@ import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mj
 import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
-import { autoViews, buildersView, orchestratorsView, pullOrderView, testPriorityView } from '../shared/model-views.mjs';
+import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
@@ -69,14 +69,14 @@ const boardDefaultsView = (model, orchestrator, defaults) => ({
 });
 
 // sidebar: the /_hub/sidebar.json data, and hub.restart is true while the hub runs older code than its files, for the Hub row's Restart hub; rows: hub.mjs status() rows, whose restart (restart-board.mjs restartable) gives a board its Restart; links: Map of route to linksOf; code: {running, onDisk}, the hub's code hashes
-// (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; landTests: push.mjs readLandTests; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes, the three drawn in capacity; testMinutes: hub-settings.mjs readTestMinutes; testsNormalPriority: hub-settings.mjs readTestsNormalPriority; pullOrder: hub-settings.mjs readPullOrder, these drawn there too;
+// (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; landTests: push.mjs readLandTests; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes; testMinutes: hub-settings.mjs readTestMinutes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;
 // codex: a shared/codex.mjs codexStatus; awake: {on: awake.mjs awakeOn, unsupported: awake.mjs awakeUnsupported}, which Health's Keep awake row shows.
 // Boards and Pages stay apart, as in the sidebar (board/public/ui-sidebar.js). routed: router.mjs routedRows, the New
 // strip under Boards (docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md). restarts: auto-restarts.mjs
 // restartLines, the line a board's row adds for its last automatic restart.
 // hold, for the page's banner, is null unless pushes are held or snoozed; its text matches the sidebar moon's tooltip,
 // and end is true when End can lift it, which only a snooze allows.
-export function hubView({ now, st, sidebar, rows, links = new Map(), code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], remembered = new Map(), integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, testsNormalPriority = false, pullOrder = 'oldest', codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [], restarts = new Map() }) {
+export function hubView({ now, st, sidebar, rows, links = new Map(), code = {}, host = '', version, update = { latest: null, auto: true, clone: false }, rules = [], remembered = new Map(), integrations = [], codexShare = 'off', claudeModel = 'auto', orchestratorModel = 'opus', boardDefaults = BOARD_DEFAULT_BUILT_INS, landTests = MAX_LAND_TESTS, tasksInProgress = MAX_TASKS_IN_PROGRESS, serves = MAX_SERVES, testMinutes = TEST_MINUTES, buildersNormalPriority = false, testsNormalPriority = false, codex = codexStatus({ installed: false }), awake = { on: false, unsupported: null }, routed = [], restarts = new Map() }) {
   const boards = new Set(sidebar.sites.filter((x) => x.board).map((x) => x.route));
   const current = Boolean(code.running && code.running === code.onDisk);
   const codeLine = current ? ` · runs the code in its files (${code.onDisk})` : '';
@@ -99,7 +99,8 @@ export function hubView({ now, st, sidebar, rows, links = new Map(), code = {}, 
     codex: codexView(codexShare, codex, claudeModel),
     claude: claudeView(claudeModel),
     boardDefaults: boardDefaultsView(claudeModel, orchestratorModel, boardDefaults),
-    capacity: { tasksInProgress, serves, landTests, testMinutes, testPriority: testPriorityView(testsNormalPriority), pullOrder: pullOrderView(pullOrder) },
+    capacity: { tasksInProgress, serves, landTests, testMinutes },
+    priority: { builders: buildersPriorityView(buildersNormalPriority), testSuites: testSuitesPriorityView(testsNormalPriority) },
     empty: rows.length === 0,
     notifications: { on: st.settings.notifications.on, text: sidebar.notifications.text, device: deviceLine(st, now) },
     hold: st.hold && st.hold.why !== 'off' ? { text: `Notifications ${holdLine(st.hold, now)}`, end: st.hold.why === 'snoozed' } : null,

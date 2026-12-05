@@ -333,8 +333,8 @@ export const testConcurrency = (runs = 1) => Math.max(1, Math.floor(Math.max(2, 
 // The `node --test` arguments of a run over files.
 export const testArgs = (testLimit, files, concurrency = testConcurrency()) => ['--test', '--test-reporter=tap', `--test-concurrency=${concurrency}`, `--test-timeout=${testLimit}`, ...files];
 
-// The worktree's tests, as a promise: files, repo-relative, else every *.test.mjs file in it, concurrency of them at once
-// (testArgs). NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
+// The worktree's tests, as a promise, at background priority unless Hub settings' Test Suites priority is Normal: files,
+// repo-relative, else every *.test.mjs file in it, concurrency of them at once (testArgs). NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
 // run loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
@@ -371,7 +371,7 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE, background: !readTestsNormalPriority() });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});
     const { stdout, stderr, left } = run;
@@ -488,7 +488,7 @@ const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
 // buildScriptError), under nodeTests' limit and process-group kill, at background priority unless Hub settings' Test
-// scripts at normal priority is on. report, when given, is told its start and result, the result ending with its last
+// Suites priority is Normal. report, when given, is told its start and result, the result ending with its last
 // line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
 // {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
 // test file, so passTests never reruns it on the base.
@@ -926,7 +926,7 @@ export async function untilHostEases({ say = console.log, report, wait = sleep }
 
 // docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
 // A land's turn to run its tests on the host: fn runs holding one of the host's land-tests locks (hub/locks.mjs), as
-// many as Maximum parallel land tests says (hub-settings.mjs readLandTests), and is handed {concurrency}, that run's
+// many as Maximum parallel test suites says (hub-settings.mjs readLandTests), and is handed {concurrency}, that run's
 // share of the cores (testConcurrency). A land finding every turn held waits for a run to end. The wait has no time
 // limit, and a holder that died hands its turn on at once. The first wait says TEST_TURN, to say and to report's live
 // line. A land inside a test run (inTest: the run's KICKFLIP_TEST_RUN, or a node --test file's NODE_TEST_CONTEXT)

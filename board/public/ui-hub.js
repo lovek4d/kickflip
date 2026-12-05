@@ -123,11 +123,16 @@
   const capacityCard = (capacity) => `<section class="capacity"><h2 class="label">Capacity</h2><div class="group">`
     + countControl('Maximum tasks in progress', capacity.tasksInProgress, '/_hub/settings/tasks-in-progress', 'Hub-wide. Each counts from its build starting until it lands. Boards take turns, one card each.')
     + countControl('Maximum parallel serves', capacity.serves, '/_hub/settings/serves', 'Hub-wide. Each open task worktree keeps one serve up. Installs aren’t counted. A busy host asks before it starts another. Boards take turns, one card each.')
-    + countControl('Maximum parallel land tests', capacity.landTests, '/_hub/settings/land-tests', 'Hub-wide. How many land test runs share half the Mac’s cores. Lands run the tests their change affects. Boards take turns, one card each.')
+    + countControl('Maximum parallel test suites', capacity.landTests, '/_hub/settings/land-tests', 'Hub-wide. How many test suites share half the Mac’s cores. Lands run the tests their change affects. Boards take turns, one card each.')
     // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-    + countControl('Test time limit', capacity.testMinutes, '/_hub/settings/test-minutes', 'Hub-wide. A land’s test run is cut off once this passes with no test finishing, or a test script once it passes at all.', { step: 5, min: 5, max: 240, unit: ' min' })
-    + `<div class="block">${modelControl(capacity.testPriority, '/_hub/settings/tests-normal-priority')}</div>`
-    + `<div class="block">${modelControl(capacity.pullOrder, '/_hub/settings/pull-order')}</div>`
+    + countControl('Test time limit', capacity.testMinutes, '/_hub/settings/test-minutes', 'Hub-wide. A land’s test suite is cut off once this passes with no test finishing, or a test script once it passes at all.', { step: 5, min: 5, max: 240, unit: ' min' })
+    + '</div></section>';
+
+  // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+  // The Priority section, right below Capacity: priority is hub/views.mjs hubView's priority.
+  const priorityCard = (priority) => '<section class="priority"><h2 class="label">Priority</h2><div class="group">'
+    + `<div class="block">${modelControl(priority.builders, '/_hub/settings/builders-normal-priority')}</div>`
+    + `<div class="block">${modelControl(priority.testSuites, '/_hub/settings/tests-normal-priority')}</div>`
     + '</div></section>';
 
   // data is the usage reading; claude, when given, draws Claude's block even without a reading; codex, when given, draws Codex's block even without a reading: the Codex share control
@@ -152,5 +157,5 @@
     return `<section class="usage"><h2 class="label" style="margin-top:4px">Usage</h2><div class="group">${blocks}${buffer}</div></section>`;
   }
 
-  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, holdBanner, pauseBanner, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard };
+  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, holdBanner, pauseBanner, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard };
 })();

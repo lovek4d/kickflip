@@ -7,6 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
 import { withKickflip } from '../shared/board-cli.mjs';
+import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
 
 // The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
 function gitCommonDir(cwd) {
@@ -57,12 +58,14 @@ function sessionOf(child, log, offset, session, wait) {
   });
 }
 
-// Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), detached in cwd, without the launching session's CLAUDE_*
-// environment, its output going to log as it runs. model is Claude's (opus | sonnet); resume a Claude session id to carry
+// Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
+// Hub settings' Builders priority is Normal, detached in cwd, without the launching session's CLAUDE_* environment, its
+// output going to log as it runs. builder is false for a planner or reviewer, which stays at background priority.
+// model is Claude's (opus | sonnet); resume a Claude session id to carry
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
-export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, sessionWait = SESSION_WAIT_MS, onSpawn }) {
+export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);
   const command = bin ?? agent.bin();
@@ -74,7 +77,9 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
-  const [wrapper, ...wrapped] = backgroundArgv([command, ...agent.args({ prompt, model, cwd, site, resume })]);
+  const argv = [command, ...agent.args({ prompt, model, cwd, site, resume })];
+  // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+  const [wrapper, ...wrapped] = builder && readBuildersNormalPriority() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {
     const child = spawn(wrapper, wrapped, { cwd, env, detached: true, stdio: ['ignore', out, out] });
     child.once('spawn', async () => {

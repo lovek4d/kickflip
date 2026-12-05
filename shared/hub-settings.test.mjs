@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readPullOrder, setPullOrder, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 
@@ -45,19 +45,31 @@ test('the setters refuse a bad value with a status and write nothing', async () 
 });
 
 // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
-test('Test time limit reads 15 minutes until set, and saves 5 to 240 in steps of 5; normal priority for test scripts is off until turned on', async () => {
+test('Test time limit reads 15 minutes until set, and saves 5 to 240 in steps of 5', async () => {
   const h = home();
   assert.equal(readTestMinutes(h), TEST_MINUTES);
   assert.equal(TEST_MINUTES, 15);
   for (const value of ['0', '7', '245', '1.5', 'x']) await assert.rejects(setTestMinutes(value, h), { status: 400, message: 'test-minutes takes 5 to 240 minutes, in steps of 5' });
   assert.equal(await setTestMinutes('45', h), 45);
   assert.equal(readTestMinutes(h), 45);
-  assert.equal(readTestsNormalPriority(h), false);
-  await assert.rejects(setTestsNormalPriority('yes', h), { status: 400, message: 'tests-normal-priority takes on or off' });
-  assert.equal(await setTestsNormalPriority('on', h), true);
-  assert.equal(readTestsNormalPriority(h), true);
-  assert.equal(await setTestsNormalPriority('off', h), false);
-  assert.deepEqual(read(h), { testMinutes: 45, testsNormalPriority: false });
+});
+
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
+test('Builders and Test Suites priority read Background until set to Normal, save only those two words, and a stored test scripts On reads Normal', async () => {
+  for (const [isNormal, set, key, route] of [[readBuildersNormalPriority, setBuildersNormalPriority, 'buildersNormalPriority', 'builders-normal-priority'], [readTestsNormalPriority, setTestsNormalPriority, 'testsNormalPriority', 'tests-normal-priority']]) {
+    const h = home();
+    fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
+    assert.equal(isNormal(h), false);
+    for (const value of ['on', 'yes']) await assert.rejects(set(value, h), { status: 400, message: `${route} takes background or normal` });
+    assert.equal(await set('normal', h), true);
+    assert.equal(isNormal(h), true);
+    assert.equal(await set('background', h), false);
+    assert.deepEqual(read(h), { [key]: false });
+  }
+  const h = home();
+  fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
+  fs.writeFileSync(settingsFile(h), JSON.stringify({ testsNormalPriority: true }));
+  assert.deepEqual([readTestsNormalPriority(h), readBuildersNormalPriority(h)], [true, false]);
 });
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md,
@@ -109,18 +121,6 @@ test('updateSync writes before it returns and leaves no lock behind', async () =
   assert.equal(fs.existsSync(`${settingsFile(h)}.lock`), false);
   await update((file) => ({ ...file, c: 3 }), h);
   assert.deepEqual(read(h), { a: 1, b: 2, c: 3 });
-});
-
-// docs/adr/2026-11-28-0300-a-hub-setting-orders-the-pull.md
-test('Pull order reads oldest until settings.json says newest, and saves only its two words', async () => {
-  const h = home();
-  assert.equal(readPullOrder(h), 'oldest');
-  assert.equal(await setPullOrder('newest', h), 'newest');
-  assert.equal(readPullOrder(h), 'newest');
-  await assert.rejects(setPullOrder('random', h), { status: 400 });
-  assert.equal(readPullOrder(h), 'newest');
-  fs.writeFileSync(settingsFile(h), JSON.stringify({ pullOrder: 'sideways' }));
-  assert.equal(readPullOrder(h), 'oldest');
 });
 
 test('the install choice reads null until init records fork or base, and refuses another word', async () => {

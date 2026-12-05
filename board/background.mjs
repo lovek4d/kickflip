@@ -1,9 +1,10 @@
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 // The one seam every process the board starts for building goes through: builders, landers and planners
-// (agents.mjs launchAgent), a land's test run (worktree.mjs nodeTests, and scriptTests unless Hub settings' Test
-// scripts at normal priority is on: docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md),
-// render checks (render-check.mjs) and try serves (hub/try.mjs). Each wrapper execs the command, so the process keeps
-// the pid and process group spawn gives it.
+// (agents.mjs launchAgent, which skips it for a builder while Hub settings' Builders priority is Normal), a test suite
+// (worktree.mjs nodeTests and scriptTests, which skip it while Test Suites priority is Normal:
+// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md), render checks
+// (render-check.mjs) and try serves (hub/try.mjs). Each wrapper execs the command, so the process keeps the pid and
+// process group spawn gives it.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';

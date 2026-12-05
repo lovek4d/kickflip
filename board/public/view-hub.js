@@ -91,7 +91,7 @@
 
   function html(d, { flash, prompts, restarting, restartingHub, unsent, open }) {
     const { row, tile } = HubUI;
-    const usage = HubUI.usageCard(d.usage, d.codex, d.pause, d.claude) + HubUI.boardDefaultsCard(d.boardDefaults) + HubUI.capacityCard(d.capacity);
+    const usage = HubUI.usageCard(d.usage, d.codex, d.pause, d.claude) + HubUI.boardDefaultsCard(d.boardDefaults) + HubUI.capacityCard(d.capacity) + HubUI.priorityCard(d.priority);
     // The status word is plain text, except while the hub runs older code: then it opens the Restart hub confirm and waits like that button.
     const word = d.hub.restart
       ? `<button type="button" class="st ${esc(d.hub.tone)}" data-restart-hub${restartingHub ? BoardUI.BUSY : ''}>${esc(d.hub.word)}</button>`
@@ -504,7 +504,7 @@ ${BoardNewTask.markup()}`,
       });
       // The settings whose answer is /_hub/api/hub's JSON, which repaints the page in place.
       const REPAINTS = ['/_hub/settings/codex', '/_hub/settings/claude-model', '/_hub/settings/orchestrator-model', '/_hub/settings/auto-build', '/_hub/settings/auto-review', '/_hub/settings/auto-merge', '/_hub/settings/idle-notification', '/_hub/settings/stage-splits', '/_hub/settings/pull-issues',
-        '/_hub/settings/tasks-in-progress', '/_hub/settings/serves', '/_hub/settings/land-tests', '/_hub/settings/test-minutes', '/_hub/settings/tests-normal-priority', '/_hub/settings/pull-order', '/_hub/settings/pause-at', '/_hub/settings/keep-going'];
+        '/_hub/settings/tasks-in-progress', '/_hub/settings/serves', '/_hub/settings/land-tests', '/_hub/settings/test-minutes', '/_hub/settings/builders-normal-priority', '/_hub/settings/tests-normal-priority','/_hub/settings/pause-at', '/_hub/settings/keep-going'];
       // Whether a submit to action is Pull in issues' default turned on from Off, which asks first (below).
       const pullAsks = (action) => action === '/_hub/settings/pull-issues' && last?.boardDefaults?.auto?.find((v) => v.name === 'pull_issues')?.value === 'off';
       const forms = HubKit.forms(B, {
