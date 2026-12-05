@@ -101,13 +101,6 @@ test("the owner's word on a building task says its builder never sees it until r
   assert.match(next, /Its builder never sees the owner's words: relay what belongs in the build with builder resume w\/A1 --quote <its event id>, or answer it$/);
 });
 
-test("the owner's word after a final visual owes the next final visual's brief", () => {
-  const said = { id: 'm5', ts: at(6), kind: 'item-message', data: { key: 'w/A1', text: 'Make the dot bigger' }, reply: null };
-  const briefs = [{ kind: 'visual', at: at(2), final: true, brief: { at: at(3), final: true, file: 'b.md' } }];
-  const next = wait('reply', { items: [card({ phase: 'discussing', briefs })], events: [said] });
-  assert.match(next, /A note after a final visual owes the next one: item brief w\/A1 --kind visual --final --file <draft\.md>$/);
-});
-
 test("a hand-back's calls wait says to file a Found call, retry a rebase run once, and record an owner step", () => {
   const handed = { A1: { main: { kind: 'claude', started: at(1), done: at(5), handed_back: at(5), calls: [{ at: at(3), text: 'x' }] } } };
   const next = wait('calls', { items: [card({ lane: 'progress', next: "Verify the builder's judgment calls" })], agents: handed });

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { buildBoard } from './domain.mjs';
+import { buildBoard, orchestratorWaits } from './domain.mjs';
 import { at, board, home, site, read, write } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);
@@ -47,6 +47,26 @@ test('the grill-briefs migration owes a grill brief on each grilling Todo card w
   assert.deepEqual(await oweGrillBriefs(audit()), ['audit: 1 grilling task owes its grill brief']);
   assert.deepEqual(items().map((i) => (i.briefs || []).map((b) => [b.kind, Boolean(b.brief)])), [[['grill', false]], [['grill', true]], [], [], [], []]);
   assert.deepEqual(await oweGrillBriefs(audit()), []);
+});
+
+// docs/adr/2026-12-04-1900-a-final-visual-brief-left-owed-is-dropped-by-a-migration.md
+test('the final-visual-briefs migration drops the visual brief a take pick left owed, so its wait goes, and keeps a written brief and an owner\'s own request, once', async () => {
+  await store();
+  const { MIGRATIONS } = await import('./migrations.mjs');
+  const run = () => MIGRATIONS.find((m) => m.id === 'final-visual-briefs').run({ site: audit() });
+  const owed = { kind: 'visual', at: '2026-12-04T19:22:47Z', ask: { question: 'q1', choice: 'A' }, final: true };
+  const grill = { kind: 'grill', at: '2026-12-04T19:00:00Z' };
+  const written = { ...owed, brief: { heading: 'Brief for visual round 1', text: 'x', at: '2026-12-04T20:00:00Z', final: true } };
+  const tapped = { ...owed, ask: { text: 'Draw it' }, tap: true };
+  const proto = (id, briefs) => ({ id, title: id, created: '2026-12-04T18:00:00Z', lane: 'todo', phase: 'prototyping', briefs });
+  write(audit('data', 'items.json'), { items: [proto('T-1', [owed]), proto('T-2', [grill, owed]), proto('T-3', [written]), proto('T-4', [tapped])] });
+  const briefWaits = () => orchestratorWaits(buildBoard({ now: Date.parse('2026-12-05T00:00:00Z'), owner: {}, events: [], threads: {}, working: {},
+    files: [{ slug: 'audit', agents: {}, itemFile: { internal: true, items: items() } }] })).filter((w) => w.kind === 'brief').map((w) => w.key);
+  assert.ok(briefWaits().includes('audit/T-1'), 'the stored brief shows as a wait before');
+  assert.deepEqual(await run(), ['audit: 2 tasks dropped the final-visual brief left owed']);
+  assert.deepEqual(items().map((i) => i.briefs), [undefined, [grill], [written], [tapped]]);
+  assert.ok(!briefWaits().includes('audit/T-1'), 'and not after');
+  assert.deepEqual(await run(), []);
 });
 
 test('fileAsks makes each ask with no card a T-<n> card in asked order: answered ones closed in Done at their answer time, a New one New, and nothing for a deleted, folded, moved or filed ask', async () => {

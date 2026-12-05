@@ -476,6 +476,27 @@ async function dropWaves(site) {
   return changed;
 }
 
+// docs/adr/2026-12-04-1900-a-final-visual-brief-left-owed-is-dropped-by-a-migration.md
+// An unwritten visual brief marked final, which a take pick left owed, goes, so its wait goes with it; a written one,
+// and one the owner's own Visual request joined (tap), stay. Run by the board server as it starts.
+// → one line per item file changed.
+const leftFinal = (b) => b.final && !b.brief && !b.tap;
+export const dropFinalVisualBriefs = (site) => ticketWrite(site, async () => {
+  const lines = [];
+  for (const entry of await itemSources(site)) {
+    const itemFile = await readJSON(entry.file, null);
+    const owing = (Array.isArray(itemFile?.items) ? itemFile.items : []).filter((it) => it.briefs?.some(leftFinal));
+    if (!owing.length) continue;
+    for (const it of owing) {
+      it.briefs = it.briefs.filter((b) => !leftFinal(b));
+      if (!it.briefs.length) delete it.briefs;
+    }
+    await writeJSON(entry.file, itemFile);
+    lines.push(`${entry.slug}: ${owing.length} ${owing.length === 1 ? 'task' : 'tasks'} dropped the final-visual brief left owed`);
+  }
+  return lines;
+});
+
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
@@ -503,6 +524,7 @@ export const MIGRATIONS = [
   { id: 'return-helper-cards', scope: 'board', run: ({ site }) => returnHelperCards(site) },
   { id: 'dead-fields', scope: 'board', run: async ({ site, archived }) => { await stripDeadFields(site, archived); return []; } },
   { id: 'grill-briefs', scope: 'board', run: ({ site }) => oweGrillBriefs(site) },
+  { id: 'final-visual-briefs', scope: 'board', run: ({ site }) => dropFinalVisualBriefs(site) },
 ];
 
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);

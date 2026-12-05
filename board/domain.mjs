@@ -2625,12 +2625,10 @@ function laneSinceOf(it) {
 
 const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked']);
 // The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
-// (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md); on a Todo card whose final
-// visual was briefed, a note asks for the next one (docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md).
+// (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
 function replyNext(it) {
   const next = "Act on the owner's reply: answer it in the thread, or act and let the action's line answer it";
   if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with builder resume ${it.key} --quote <its event id>, or answer it`;
-  if (it.lane === 'todo' && it.briefs.some((b) => b.kind === VISUAL && b.brief?.final)) return `${next}. A note after a final visual owes the next one: item brief ${it.key} --kind visual --final --file <draft.md>`;
   return next;
 }
 function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }) {
