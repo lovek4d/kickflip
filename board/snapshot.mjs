@@ -10,7 +10,7 @@ import { boardConfig, itemSources, readJSON, readLog } from './files.mjs';
 import { askedCard, buildBoard, cardWords } from './domain.mjs';
 import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
-import { alive as runAlive, landable, queuedPlanners, readLanders } from './runs.mjs';
+import { alive as runAlive, landable, queuedPlanners, readLanders, unlaunched } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readWorking, replyFilesOf, threadFile } from './cards.mjs';
 import { itemNotes, readScreening } from './questions.mjs';
@@ -19,7 +19,8 @@ import { boardAt, githubStateFile } from '../hub/boards.mjs';
 import { limitedUntil } from '../shared/gh.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
-import { launchHeldWords, readUsageGate } from '../shared/usage-gate.mjs';
+import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
+import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
@@ -29,13 +30,17 @@ const repliesOf = (site) => path.join(dataOf(site), 'replies');
 // board's entry in the hub's manifest (its GitHub repo, git remote and branch) and the Slack bridge's topic items.
 // hostBusy: whether the host holds new work (docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md), which a card's
 // try reads. landHeld {<kind>: words or null, bumped: {<kind>: words or null}}: what holds the server's launches of each
-// kind, and of a bumped card's, which a verified card's land step reads (domain.mjs landStep).
+// kind, and of a bumped card's, which a verified card's land step reads (domain.mjs landStep). hostHold: while the host
+// is busy, {cause: load | memory | both, since: when it turned busy, kinds: the kinds of build it alone holds}, else null,
+// which a held card's status line reads (domain.mjs busyHolds).
 export async function outsideData(site) {
   const here = path.resolve(site);
   const self = boardAt(here);
   const gate = readUsageGate({ dir: here });
+  const { busy } = readMachineHold();
+  const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: ['claude', 'codex'].filter((kind) => onlyBusyHolds(gate, kind)) } : null;
   return { cfg: await boardConfig(here), github: self?.github, local: self?.local, hub: self?.hub, remote: self?.remote, branch: self?.branch, topicItems: topicItems(),
-    hostBusy: gate.machine.state === 'busy', landHeld: { claude: launchHeldWords(gate, 'claude'), codex: launchHeldWords(gate, 'codex'),
+    hostBusy: gate.machine.state === 'busy', hostHold, landHeld: { claude: launchHeldWords(gate, 'claude'), codex: launchHeldWords(gate, 'codex'),
       bumped: { claude: launchHeldWords(gate, 'claude', true), codex: launchHeldWords(gate, 'codex', true) } } };
 }
 
@@ -238,6 +243,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
+    hostHold: outside.hostHold, unlaunched: await unlaunched(here),
     screening: await readScreening(here), queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
   };
 }

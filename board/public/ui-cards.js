@@ -478,6 +478,10 @@
     if (it.builder.stopped) return `<div class="${classes}">${esc(builderLine(it.builder))}</div>`;
     return `<div class="${classes}">${DOT}${esc(builderLine(it.builder))}</div>`;
   }
+  // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+  // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
+  // from when the hold began, with no dot since nothing runs.
+  const busyStatus = (hold) => `<div class="line3 sub agent">${globalThis.BoardUI.counted('busy-hold', hold.words, hold.since, '')}</div>`;
   const unreadCount = (othersAt, seenAt) => (seenAt ? (othersAt || []).filter((t) => String(t) > seenAt).length : 0);
   // When a block or a pause ends, as a card reads it: the time today, the weekday within six days, else the date
   // (docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md).
@@ -797,7 +801,8 @@
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
     // or planning visual while the orchestrator writes the brief, generating visual while a visual agent draws, in blue.
-    const status = it.planning && !it.builder ?`<div class="line3 sub agent planner">${DOT}${esc(it.planning)}</div>`
+    const status = it.busyHold ? busyStatus(it.busyHold)
+      : it.planning && !it.builder ?`<div class="line3 sub agent planner">${DOT}${esc(it.planning)}</div>`
       : it.land ? landStatus(it)
       : shownWait(it) && !it.builder ? `${it.rebaseFailed ? `<div class="line3 sub">${escText(it.rebaseFailed)}</div>` : ''}${orchestratorStatus(it)}`
       : it.builder ? builderStatus(it)

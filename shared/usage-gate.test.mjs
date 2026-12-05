@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { usageGate, readUsageGate, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
+import { usageGate, readUsageGate, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -360,4 +360,14 @@ test('the gate words its banner: paused, going, near, near with Keep going, manu
   assert.deepEqual(b({ claude: reading(84) }), { kind: 'near', until, text: 'Approaching usage limit, reducing parallel tasks in progress' });
   assert.deepEqual(b({ claude: reading(84), keepGoing: { ...keep, near: true } }), { kind: 'near-going', until, text: 'Approaching usage limit: tasks in progress back to the full cap until {until}' });
   assert.deepEqual(b({ hubPause: 'forever' }), { kind: 'manual', until: 'forever', text: 'Work paused: you paused the hub until you resume.' });
+});
+
+// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+test('only the busy host holds a build when no pause on its kind would hold it too', () => {
+  const machine = { state: 'busy', reason: 'load high' };
+  const read = (more) => ['claude', 'codex'].map((kind) => onlyBusyHolds(gate({ claude: reading(20), codex: reading(20), machine, ...more }), kind));
+  assert.deepEqual(read({}), [true, true]);
+  assert.deepEqual(read({ boardPause: 'forever' }), [false, false]);
+  assert.deepEqual(read({ claude: reading(95) }), [false, true], 'a usage pause on Claude holds its builds past the busy host too');
+  assert.deepEqual(read({ machine: undefined }), [false, false]);
 });

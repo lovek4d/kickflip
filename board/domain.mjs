@@ -430,6 +430,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     doneWait: awaitsDone ? { step: ownerStep, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
+    // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
+    readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
@@ -1765,6 +1767,7 @@ export function buildBoard(snapshot) {
     it.staging = unstarted && it.phase === 'staging';
     if (it.kind === 'work') it.footer = footerOf(it);
   }
+  busyHolds(items, { hostHold: snapshot.hostHold, unlaunched: snapshot.unlaunched || [], now });
   linkCards(items, byKey, storedLinks, cards);
   // A marked event works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
@@ -2032,6 +2035,36 @@ export function needsAnswer(b) {
 // docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md).
 // A refusal on the card stays until a later line (builder pick's) clears it, so the pull doesn't retry a refused start.
 const pullableCard = (i) => i.buildable && i.phase === 'ready' && !i.blocked && !i.refusal;
+
+// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+const BUSY_CAUSES = { load: 'load', memory: 'memory', both: 'load and memory' };
+const busyWords = (cause) => `Held: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
+// Gives each card whose build only the busy host holds its busyHold {words, since}, which the card draws as its live
+// status line: a ready task the pull would take, and In Progress a build waiting on its launch (unlaunched, runs.mjs),
+// a paused build due to resume (pauseWork) or one marked to rerun. since is when that wait began, or when the host
+// turned busy if later. A bumped card passes the busy host, a blocked one waits on its block, and a red fault keeps
+// the line. hostHold is snapshot.mjs outsideData's.
+function busyHolds(items, { hostHold, unlaunched, now }) {
+  if (!hostHold) return;
+  const resumes = new Set(pauseWork(items, { now, usageHeld: () => false }).resume);
+  const waitingOn = (it) => {
+    if (it.lane === 'todo') return pullableCard(it) ? { kind: 'claude', from: it.readiedAt } : null;
+    const rerun = it.lane === 'progress' && it.agents?.find((a) => a.name === 'main' && a.rerun);
+    if (rerun) return { kind: rerun.kind, from: rerun.rerun.at };
+    const run = mainBuild(it);
+    if (!run) return null;
+    if (resumes.has(it.key)) return { kind: run.kind, from: run.pause.paused };
+    const launching = unlaunched.includes(it.key) && !run.pause && !it.builder?.stopped;
+    return launching ? { kind: run.kind, from: run.started } : null;
+  };
+  for (const it of items) {
+    if (it.kind !== 'work' || it.lane === 'done' || it.bumpedAt || it.blocked) continue;
+    if (it.builder?.loggedOut || it.builder?.failed || ['fault', 'worktree-gone'].includes(it.land?.step)) continue;
+    const wait = waitingOn(it);
+    if (!wait || !hostHold.kinds.includes(providerOf(wait.kind) ?? 'claude')) continue;
+    it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, wait.from].filter(Boolean).sort().at(-1) };
+  }
+}
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
 // A board's Maximum tasks in progress when board.json sets none.

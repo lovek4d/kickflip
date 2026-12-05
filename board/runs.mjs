@@ -11,6 +11,7 @@
 //   close of an agent's own record (the SubagentStop hook, a closed board).
 // - finish(site, key, flags): builder done's close of a helper, planner or builder record that hands back no card.
 // - alive(site): the snapshot's {<key>: true | false | 'held'} of each run's process.
+// - unlaunched(site): the snapshot's keys of the tracked builds waiting on a launch.
 // - tick(site, built, io, due): the board's launch passes, as one call on each Auto check.
 // - revive(site, read, io, {boot}): the minute's relaunch of a dead builder and launch of a lost one; at boot, a
 //   cut-off one.
@@ -126,6 +127,13 @@ export async function alive(site) {
     else delete map[key];
   }
   return map;
+}
+
+// The keys of the tracked builds waiting on the board's next launch: one not yet launched (pid null), and one whose
+// process has gone that revive has yet to launch again. A relaunched one gone again is handed back, never launched.
+export async function unlaunched(site) {
+  return Object.entries(await readJSON(fileOf(site, TRACKED), {}))
+    .filter(([, entry]) => !entry.handedBack && (entry.pid === null || (!entry.relaunched && !pidAlive(entry.pid)))).map(([key]) => key);
 }
 
 // The log file names (in ~/.claude/kickflip/logs) of the runs of the board at site whose process lives: its tracked

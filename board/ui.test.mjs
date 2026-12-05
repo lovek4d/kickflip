@@ -1633,6 +1633,21 @@ test('a stale builder has no badge and no nudge: its status line and bars keep t
   assert.doesNotMatch(css, /nudg|button\.sub/);
 });
 
+// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+test("a card whose build a busy host holds reads it as its live status line, in orange with the live lines' age, and its phase word stays", () => {
+  const busyHold = { words: "Held: this Mac is busy (memory). Starts when it's normal.", since: ago(14 / 60) };
+  const ready = workLines({ ...workCard, lane: 'todo', phase: 'ready', builder: null, next: 'Land it', busyHold });
+  assert.match(ready, /<div class="line3 sub agent"><span class="busy-hold" data-since="[^"]+" data-word="Held: this Mac is busy \(memory\)\. Starts when it's normal\.">Held: this Mac is busy \(memory\)\. Starts when it's normal\. \(14m\)<\/span><\/div>/);
+  assert.match(ready, /card-phase[^>]*>ready</);
+  assert.doesNotMatch(ready, /Next: /);
+  // It takes the builder's line and its dot, which nothing runs behind yet.
+  const progress = workLines({ ...workCard, lane: 'progress', builder: { progress: null, words: 'starting', at: ago(1), held: true }, busyHold });
+  assert.match(progress, /class="busy-hold"/);
+  assert.doesNotMatch(progress, /starting|it-pulse/);
+  // Once the build launches the card carries no hold, and its builder's line is back.
+  assert.doesNotMatch(workLines({ ...workCard, lane: 'progress', builder: { progress: null, words: 'starting', at: ago(0) } }), /Held:|busy-hold/);
+});
+
 // docs/adr/2026-11-23-1600-a-thread-message-that-failed-to-send-flags-its-card-in-red.md
 test('a card with a message that failed to send reads red not sent in its alert row, beside stalled, and tapped marks it', () => {
   const alert = (it) => /<div class="line6 sub card-alert">(.*?)<\/div>/.exec(workLines({ ...workCard, laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];

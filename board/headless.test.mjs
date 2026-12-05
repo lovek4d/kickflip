@@ -1189,6 +1189,24 @@ test('on a busy host the pull starts a bumped ready task and leaves the unbumped
 });
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: a hold refuses nothing.
+// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+test('a busy host hold reads on the ready task and on a held launch from the served board, and clears when the build launches', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: ready', phase: 'ready', size: 'large' }, { id: 'P1', title: 'feat: running', lane: 'progress' }]);
+  const since = '2026-12-04T05:00:00.000Z';
+  fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', cause: 'swapping', reason: 'swapping', since }));
+  fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
+  fs.writeFileSync(path.join(b.data, 'agents', 'P1.json'), JSON.stringify({ kind: 'claude', started: since }));
+  fs.writeFileSync(path.join(b.data, 'headless-builders.json'), JSON.stringify({ 't/P1': { kind: 'claude', pid: null, relaunched: false } }));
+  const { board } = await b.start();
+  const holds = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.map((i) => [i.id, i.busyHold?.words ?? null]).sort();
+  const words = "Held: this Mac is busy (memory). Starts when it's normal.";
+  assert.deepEqual(await holds(), [['P1', words], ['R1', words]]);
+  fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
+  board.minute();
+  await board.settled();
+  assert.deepEqual(await holds(), [['P1', null], ['R1', null]]);
+});
+
 const readyAndUnrefused = (b, id) => assert.deepEqual([b.item(id).lane, b.item(id).phase, b.thread(id).filter((m) => m.line === 'build-refused')], ['todo', 'ready', []], id);
 
 test('on a busy host an Implement tap starts a bumped task and leaves an unbumped one ready, which the pull takes once the host eases', async (t) => {

@@ -196,6 +196,9 @@ const usagePauseReason = (gate) => `Work is paused: Claude's ${windowWord(gate.w
 // pauseReasonFor words the hold.
 export const heldFor = (gate, kind, bumped = false, planner = false) => Boolean(gate.manual) || (gate.machine.state === 'busy' && !bumped && !planner)
   || (kind === 'codex' ? gate.codex.past : gate.state === 'paused');
+// docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
+// Whether the busy host alone holds a build of kind: no pause on it would hold it once the host eases.
+export const onlyBusyHolds = (gate, kind) => gate.machine.state === 'busy' && !heldFor({ ...gate, machine: MACHINE_NORMAL }, kind);
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md,
 // docs/adr/2026-11-16-0300-near-the-usage-line-tasks-in-progress-drop-to-half-the-cap.md
 // The board's Maximum tasks in progress under gate: near the line, half of cap rounded up, until a Keep going near the
