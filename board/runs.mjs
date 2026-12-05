@@ -224,7 +224,7 @@ async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) 
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startVisual). One that can't
 // start or launch leaves a thread line and its record, if any, closed.
 async function launchBeside(site, key, kind, io) {
-  const named = kind === VISUAL ? 'visual agent' : kind;
+  const named = kind === VISUAL ? 'artifact agent' : kind;
   try {
     const started = await (kind === VISUAL ? startVisual : startReviewer)(site, key);
     if (!started) return;
@@ -1799,17 +1799,19 @@ export async function isPlanner(site, key, agent = 'main') {
   return Boolean(record?.started && !record.done && plans(record));
 }
 
-// `visual add <file/id> --file <html or md> --title <t>`: the visual agent's page, or a Markdown report
-// drawn into one (markdown-page.mjs), copied to the site's
+// `artifact add <file/id> --file <html or md> --title <t>` (or visual add): the artifact agent's page, which
+// readsCheck (render-check.mjs checkArtifactReads) refuses unless it reads to its end, or a Markdown report drawn into
+// one (markdown-page.mjs), copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
 // → {lines: [the page's site-relative link]}
-export async function addVisual(site, key, { file, title }) {
+export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
   needSite(site);
   const name = text(title, '--title');
   if (typeof file !== 'string' || !/\.(html|md)$/.test(file)) fail('--file takes the page, an .html file, or a report, a .md file');
   const source = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
   if (!source.trim()) fail(`--file ${file} is empty`);
   const html = file.endsWith('.md') ? markdownPage(source, name) : source;
+  if (file.endsWith('.html')) await readsCheck(path.resolve(file));
   await loadItem(site, key);
   const { id } = parseKey(key);
   const dir = path.join(site, 'public', 'visuals', id);
@@ -2503,7 +2505,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-failed', { kind: record.kind === VISUAL ? 'visual agent' : record.kind, error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-failed', { kind: record.kind === VISUAL ? 'artifact agent' : record.kind, error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

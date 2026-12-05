@@ -177,7 +177,7 @@ export async function refuseQuestionIds(site, texts) {
 const LOCAL_PATH = /(?<![\w./-])(?:\/private\/tmp\/|\/tmp\/|(?:~|\/Users\/[^/\s]+|\/home\/[^/\s]+)\/\.claude\/jobs\/)/;
 export function refuseLocalPaths(texts, key) {
   const found = texts.filter((t) => typeof t === 'string').map((t) => LOCAL_PATH.exec(t)?.[0]).find(Boolean);
-  if (found) fail(`the text names a path the owner can't open (${found}…); put a report in a visual (board.mjs visual add ${key || '<task>'} --file <report.md> --title <t>, or item brief ${key || '<task>'} --kind visual) and keep the line to a summary and its link`);
+  if (found) fail(`the text names a path the owner can't open (${found}…); put a report in an artifact (board.mjs artifact add ${key || '<task>'} --file <report.md> --title <t>, or item brief ${key || '<task>'} --kind artifact) and keep the line to a summary and its link`);
 }
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
 // The board's cards, open and archived, as cites.mjs reads them: {key, id, ticket, prs, landed}, with linear, its legacy
@@ -532,7 +532,7 @@ export async function recordScriptResult(site, key, id, result) {
 export function messageText(body) {
   const words = text(body, '--text');
   if (words.length > MESSAGE_LIMIT) {
-    fail(`--text runs to ${words.length} characters, past a message's ${MESSAGE_LIMIT}: rewrite it shorter, or put the detail in an HTML page (board.mjs visual add, or --link to a page) and link it`);
+    fail(`--text runs to ${words.length} characters, past a message's ${MESSAGE_LIMIT}: rewrite it shorter, or put the detail in an HTML page (board.mjs artifact add, or --link to a page) and link it`);
   }
   return words;
 }

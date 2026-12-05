@@ -1068,7 +1068,7 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   assert.equal(ui.keyedRequest({ altKey: true, code: 'KeyL' }, scope), null);
   assert.equal(ui.keyedRequest({ altKey: true, ctrlKey: true, code: 'KeyG' }, scope), null);
   assert.equal(ui.keyedRequest({ code: 'KeyG' }, scope), null);
-  assert.equal(ui.keyedRequest({ altKey: true, code: 'KeyV' }, scope), null);
+  assert.equal(ui.keyedRequest({ altKey: true, code: 'KeyA' }, scope), null);
 
   const confirm = { ...question, id: 'c1', question: 'Is this it?', url: 'prototype-search.html?q=c1', options: [{ id: 'B', label: 'Icon' }], round: 1, confirm_of: 'q1' };
   const open = ui.questionCard(confirm);
@@ -1767,13 +1767,13 @@ test("a planner's line on a card is marked planner, keeping its dot, where a run
   const line = (it) => /<div class="line3 sub agent planner in-todo">.*?<\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
   const blue = (it) => /<div class="line3 sub agent planner"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>([^<]*)<\/div>/.exec(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', ...it }))?.[1];
-  for (const word of ['preheating', 'planning prototype', 'planning visual', 'generating visual']) {
+  for (const word of ['preheating', 'planning prototype', 'planning artifact', 'generating artifact']) {
     assert.equal(blue({ planning: word, waits: [{ kind: 'brief', since: '2020-01-01T10:00:00.000Z', picked: null, next: 'x' }] }), word, 'before the wait on the orchestrator');
   }
   assert.equal(blue({ grilling: true }), undefined, 'a request alone reads no word');
   assert.doesNotMatch(workLines({ ...workCard, lane: 'todo', laneSince: '2020-01-01T10:00:00.000Z', grilling: true }), /preheating/);
   assert.equal(line({ grilling: true }), undefined);
-  assert.equal(line({ prototyping: true, planning: 'planning visual', builder: planner }), 'Prototyping · the takes', "a running planner's line wins");
+  assert.equal(line({ prototyping: true, planning: 'planning artifact', builder: planner }), 'Prototyping · the takes', "a running planner's line wins");
   assert.equal(line({}), undefined);
 });
 
@@ -3554,13 +3554,13 @@ test('a ↗ in a card title, a card details line, a thread line and a question d
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
 test("a bare visual request is a request line led by the image mark, and the agent's page a plain link line that opens it full page", () => {
   const html = ui.threadMessages([
-    { ts: ago(2), who: 'love', via: 'site', kind: 'visual-request', request: true, text: 'Visual requested', eventId: 'v1', state: 'waiting', files: [] },
+    { ts: ago(2), who: 'love', via: 'site', kind: 'visual-request', request: true, text: 'Artifact requested', eventId: 'v1', state: 'waiting', files: [] },
     { ts: ago(1), who: 'claude', kind: 'visual', text: 'How a land <moves>', link: 'visuals/A1/how-a-land-moves.html' },
   ]);
   const [request, page] = html.split(/(?=<div class="msg )/);
   assert.match(request, /^<div class="msg status-line request">/);
-  assert.ok(request.includes(ui.MARK_ICONS['Visual requested']), 'led by the image mark');
-  assert.notEqual(ui.MARK_ICONS['Visual requested'], ui.MARK_ICONS.Implement);
+  assert.ok(request.includes(ui.MARK_ICONS['Artifact requested']), 'led by the image mark');
+  assert.notEqual(ui.MARK_ICONS['Artifact requested'], ui.MARK_ICONS.Implement);
   assert.match(page, /^<div class="msg status-line link visual">/);
   assert.match(page, /<a href="visuals\/A1\/how-a-land-moves\.html">How a land &lt;moves&gt;/);
   assert.doesNotMatch(html, /target="_blank"|class="who"/);
@@ -3811,7 +3811,7 @@ test("only written messages count toward a thread's newest 3: command lines and 
     { ts: at(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged' },
     { ts: at(4), who: 'claude', kind: 'command', command: 'readied', request: true, mark: 'Marked as ready', text: 'Marked as ready' },
     { ts: at(5), who: 'claude', kind: 'command', command: 'related', request: true, card: 'hub/T-1', link: '#selectedCard=hub%2FT-1', text: 'Related to hub/T-1' },
-    { ts: at(6), who: 'love', via: 'site', kind: 'visual-request', request: true, command: 'visual', mark: 'Visual requested', text: 'Visual requested' },
+    { ts: at(6), who: 'love', via: 'site', kind: 'visual-request', request: true, command: 'visual', mark: 'Artifact requested', text: 'Artifact requested' },
   ];
   const html = ui.threadMessages(msgs, {},{ seenAt: at(59), more: 0 });
   for (const w of ['One', 'Two', 'Three']) assert.match(html, new RegExp(`>${w}`));
@@ -4079,10 +4079,10 @@ test("a starting board's row shows its session's last activity, an orange stalle
 test("a question on a card's visual shows a See the visual link row under its context, and one with no url shows no row", () => {
   const withContext = { ...question, context: 'Four fixes are left.' };
   const html = ui.questionCard({ ...withContext, url: 'visuals/T-1/four-fixes.html' });
-  assert.match(html, /<div class="small"[^>]*><a href="visuals\/T-1\/four-fixes\.html">See the visual /);
-  assert.ok(html.indexOf('Four fixes are left.') < html.indexOf('See the visual'));
-  assert.ok(html.indexOf('See the visual') < html.indexOf('<label class="opt">'));
-  assert.doesNotMatch(ui.questionCard(withContext), /See the visual/);
+  assert.match(html, /<div class="small"[^>]*><a href="visuals\/T-1\/four-fixes\.html">See the artifact /);
+  assert.ok(html.indexOf('Four fixes are left.') < html.indexOf('See the artifact'));
+  assert.ok(html.indexOf('See the artifact') < html.indexOf('<label class="opt">'));
+  assert.doesNotMatch(ui.questionCard(withContext), /See the artifact/);
 });
 
 test("a message footer's Retry and X overlap its line like a status line's, so a failed send doesn't grow the row", () => {

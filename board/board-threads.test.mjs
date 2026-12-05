@@ -304,7 +304,7 @@ test('a message runs to at most 2000 characters, and a longer one is refused wit
   assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', 'x'.repeat(2000))).code, 0);
   const long = await board('thread', 'w/A1', '--site', 'orch', '--text', 'y'.repeat(2001));
   assert.equal(long.code, 1);
-  assert.match(long.err, /runs to 2001 characters, past a message's 2000: rewrite it shorter, or put the detail in an HTML page \(board\.mjs visual add, or --link to a page\) and link it/);
+  assert.match(long.err, /runs to 2001 characters, past a message's 2000: rewrite it shorter, or put the detail in an HTML page \(board\.mjs artifact add, or --link to a page\) and link it/);
   assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', 'z'.repeat(2001), '--via', 'github', '--who', 'Jamie')).code, 0);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.text[0]), ['x', 'z']);
   const close = await board('item', 'set', 'w/A1', '--site', 'orch', '--done', '--text', 'y'.repeat(2001));

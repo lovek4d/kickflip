@@ -1001,7 +1001,7 @@ export async function oweBrief(site, key, kind) {
 // phase; the board server launches the agent from it. → {heading, lines}
 export async function writeBrief(site, key, { kind, file }) {
   needSite(site);
-  if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${VISUAL} or ${REVIEWER}`);
+  if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, artifact or ${REVIEWER}`);
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const { item } = await loadItem(site, key);
@@ -1029,7 +1029,7 @@ export async function writeBrief(site, key, { kind, file }) {
   // board's auto pass, which launches the agent.
   if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
-  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'visual agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it`] };
+  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'artifact agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it`] };
 }
 // The card's oldest written brief of kind taken off the card, once the agent's record holds it (startPlanner, startVisual).
 export async function dropBrief(site, key, kind) {

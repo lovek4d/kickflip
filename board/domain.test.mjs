@@ -523,7 +523,7 @@ test("a question's grill or visual request reads in its card's thread as the que
   const request = (kind, question, ts) => ({ id: `${kind}-${question}`, ts, kind, data: { key: 'w/A1', question, note: 'go deeper on the icon', choice: 'B' }, reply: null });
   const thread = threadOf('w/A1', { events: [request('grill-more', 'plain', '2026-10-23T10:00:00Z'), request('visual-request', 'plain', '2026-10-23T10:01:00Z')], owner: { items: [plain] } });
   const asked = 'Question 1 · Where does search sit?\n→ B. Behind an icon\n→ go deeper on the icon';
-  assert.deepEqual(thread.map((m) => [m.kind, m.text, m.status, Boolean(m.request)]), [['grill-more', asked, 'Grill requested', false], ['visual-request', asked, 'Visual requested', false]]);
+  assert.deepEqual(thread.map((m) => [m.kind, m.text, m.status, Boolean(m.request)]), [['grill-more', asked, 'Grill requested', false], ['visual-request', asked, 'Artifact requested', false]]);
   const built = (events, items = [plain]) => board({ owner: { items }, events, item: { phase: 'ready' } });
   const b = built([request('grill-more', 'plain', '2026-10-23T10:00:00Z'), request('visual-request', 'plain', '2026-10-23T10:01:00Z')]);
   assert.deepEqual([b.owner.find((q) => q.id === 'plain').state, b.items.find((i) => i.key === 'w/A1').grilling, b.items.find((i) => i.key === 'w/A1').prototyping], ['requested', true, false]);
@@ -2018,16 +2018,16 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   const board = (items, agents = {}) => buildBoard({ fromWaves: false, events: [], owner: {}, prs: {}, now: Date.parse(at(30)), files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] });
   const one = (item, agents) => board([{ id: 'A1', title: 'One', lane: 'todo', ...item }], agents ? { A1: agents } : {}).items[0];
   const owed = (kind) => one({ phase: kind === 'visual' ? 'discussing' : `${kind === 'grill' ? 'grill' : 'prototyp'}ing`, briefs: [{ kind, at: at(5), ask: { text: 'Show me' } }] });
-  for (const [kind, word, output] of [['grill', 'preheating', 'questions'], ['prototype', 'planning prototype', 'takes'], ['visual', 'planning visual', 'page']]) {
+  for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning artifact', 'page', 'artifact']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), picked: null, held: null, next: `Write the ${kind} brief: item brief w/A1 --kind ${kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), picked: null, held: null, next: `Write the ${name} brief: item brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
-  assert.deepEqual([drawing.planning, drawing.builder], ['generating visual', null]);
+  assert.deepEqual([drawing.planning, drawing.builder], ['generating artifact', null]);
   for (const kind of ['grill', 'prototype', 'visual', 'reviewer']) for (const lane of ['progress', 'review']) {
     const it = one({ lane, briefs: [{ kind, at: at(5) }] });
     assert.deepEqual([it.waits[0]?.kind, it.waits[0]?.since], ['brief', at(5)], `${kind} in ${lane}`);
@@ -2882,7 +2882,7 @@ test("a visual request is a request line, or the owner's message with visual req
   const lines = [{ ts: '2026-10-23T10:05:00Z', who: 'claude', kind: 'visual', text: 'How a land moves', link: 'visuals/A1/how-a-land-moves.html' }];
   const msgs = threadOf('w/A1', { events, lines });
   assert.deepEqual(msgs.map((m) => [m.kind, m.text, Boolean(m.request), m.status || null, m.link || null]), [
-    ['visual-request', 'Visual requested', true, null, null], ['visual-request', 'Draw the land queue', false, 'Visual requested', null],
+    ['visual-request', 'Artifact requested', true, null, null], ['visual-request', 'Draw the land queue', false, 'Artifact requested', null],
     ['visual', 'How a land moves', false, null, 'visuals/A1/how-a-land-moves.html'],
   ]);
   assert.equal(msgs[1].state, 'answered', 'the page answers the request');
@@ -2897,7 +2897,7 @@ test("a visual agent is a planner beside the card's work: its card shows the bui
   const both = one(board({ A1: { main: build, 'visual-v1': visual } }, [{ id: 'A1', title: 'One', lane: 'progress' }]));
   assert.deepEqual([both.builder.kind, both.builder.planner], ['claude', false]);
   const thread = threadOf('w/A1', { agents: { 'visual-v1': visual } });
-  assert.deepEqual(thread.map((m) => [m.text, m.planner]), [['Claude Sonnet visual started', true]]);
+  assert.deepEqual(thread.map((m) => [m.text, m.planner]), [['Claude Sonnet artifact started', true]]);
 });
 
 test("a card's questions keep their numbers in its thread: a later round's questions number on after the earlier ones", () => {

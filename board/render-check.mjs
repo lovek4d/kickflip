@@ -209,3 +209,37 @@ export async function checkTakesRender(site, topic) {
     if (failures.length) throw new BoardError(`prototype ${topic} does not render, so its question is not published; fix the take files and ask again:\n${failures.join('\n')}`);
   } finally { server.close(); }
 }
+
+// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
+// What keeps an artifact page from reading to its end on a screen this wide: a modal dialog left open, a page that
+// does not scroll to its bottom (overflow hidden on html or body, a sheet's scroll lock), or one wider than the screen.
+const READS = `(() => {
+  const d = document.documentElement;
+  const found = [];
+  if (document.querySelector('dialog:modal')) found.push('a modal dialog is open over it, so the page under it does not scroll');
+  const end = d.scrollHeight - d.clientHeight;
+  const locked = [d, document.body].some((e) => e && ['hidden', 'clip'].includes(getComputedStyle(e).overflowY));
+  if (end > 1 && locked) found.push('it does not scroll to its end: overflow is hidden on html or body');
+  else if (end > 1) {
+    scrollTo({ top: d.scrollHeight, behavior: 'instant' });
+    if (scrollY < end - 1) found.push('it does not scroll to its end: ' + Math.round(scrollY) + ' of ' + end + 'px');
+  }
+  if (d.scrollWidth > d.clientWidth + 1) found.push('it runs ' + (d.scrollWidth - d.clientWidth) + 'px wider than the screen');
+  return found;
+})()`;
+
+// Throws a BoardError naming each width and what keeps the artifact page at file from reading to its end there, or
+// returns when it scrolls to its end at both widths, opens no dialog and throws nothing.
+export async function checkArtifactReads(file) {
+  const url = new URL(`file://${path.resolve(file)}`).href;
+  const failures = await withChrome(async (chrome) => {
+    const found = [];
+    for (const width of WIDTHS) {
+      const problems = await checkTake(chrome, url, width, `(document.body?.innerHTML || '').trim()`);
+      problems.push(...(await chrome.cdp('Runtime.evaluate', { expression: READS, returnByValue: true })).result.value);
+      for (const p of problems) found.push(`at ${width}px: ${p}`);
+    }
+    return found;
+  });
+  if (failures.length) throw new BoardError(`${path.basename(file)} does not read to its end, so it is not placed; fix it and add it again:\n${failures.join('\n')}`);
+}

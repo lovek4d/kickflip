@@ -242,20 +242,28 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
 }
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-// The brief for a visual agent: one HTML page answering the owner's visual request in the card's thread. card as
-// plannerBrief's, with agent its record's name and the owner's text and files when the request carried them.
+// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
+// The page an artifact agent copies and fills: a header saying what was decided, captioned frames, light and dark.
+export const ARTIFACT_SHELL = fileURLToPath(new URL('./artifact-shell.html', import.meta.url));
+// How an artifact reads, the rules Claude's own artifacts follow.
+const DESIGN_RULES = 'Design rules: lead with the answer, the header saying what was decided in one line and two or three sentences under it; one idea per section, each frame captioned with its point; the shell\'s type scale and spacing, body text at 16px and lines no longer than about 70 characters; neutral surfaces with one accent colour, used for what the owner should notice; no gradients, shadows, emoji or decoration that carries no meaning; real content, never lorem ipsum or placeholders; a table for a comparison, a diagram for a flow, a screen for a look; every colour from the shell\'s variables, so it reads in the dark and the light theme alike.';
+
+// The brief for an artifact agent (the visual kind the board stores): one HTML page answering the owner's request in
+// the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
+// request carried them.
 export function visualBrief({ route, key, ref, title, notes, thread, repo, agent, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
   return [
-    `You are the headless visual agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants a visual: one HTML page that answers in a visual way, such as a diagram, a flow or a comparison. It is not a prototype or a grill: no question, no takes. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
+    `You are the headless artifact agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants an artifact: one HTML page that answers in a way the owner can see, such as a diagram, a flow, a comparison or the screens of a design. It is not a prototype or a grill: no question, no takes. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
     '',
     ...orchestratorsBrief(brief, 'page'),
-    `1. Run \`${b} builder start ${key} --kind visual --agent ${agent}\`. If it refuses, stop.`,
+    `1. Run \`${b} builder start ${key} --kind artifact --agent ${agent}\`. If it refuses, stop.`,
     `2. Gather what the page needs: ${notes ? `the task's notes, ${notes}; ` : ''}its thread, ${threadCommand(b, key)}, and the code or docs it is about.`,
     ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
-    '3. Write one HTML file outside the repo, such as in a temporary folder. Keep its own CSS and script inline; it may load a library such as Mermaid or D3 from a CDN. Make it read well at phone width (390px) and on a desktop, in the dark and the light theme (prefers-color-scheme).',
-    `4. Place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`, which copies it to the board and links it in the thread.`,
+    `3. Copy the artifact shell, ${ARTIFACT_SHELL}, to a temporary folder outside the repo and fill it: keep its <style> block whole, write the header, and draw each screen or diagram in its own captioned frame at its natural size. A screen of the app copies only the CSS rules that frame draws into a style block scoped to that frame: no board stylesheet or script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS and script inline; it may load a library such as Mermaid or D3 from a CDN.`,
+    `   ${DESIGN_RULES}`,
+    `4. Place it with \`${b} artifact add ${key} --file <page.html> --title "<what it shows>"\`, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
     '',
     'Write nothing else: no notes, questions, task state, Next or progress lines.',
     '',

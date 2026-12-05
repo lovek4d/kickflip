@@ -9,7 +9,7 @@ import * as store from '../store.mjs';
 import * as slackStore from '../slack-store.mjs';
 import { followReleaseHome } from '../permissions.mjs';
 import * as schedules from '../schedules.mjs';
-import { keyRef, waitsHistory, waitsHistoryLines } from '../domain.mjs';
+import { keyRef, VISUAL, waitsHistory, waitsHistoryLines } from '../domain.mjs';
 import { cardTiming, cardTimingLines, timingDays, timingDaysLines } from '../timing.mjs';
 import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, removeClosedWorktree, repoRun, worktreePath } from '../worktree.mjs';
 import { ownTests } from '../affected.mjs';
@@ -21,7 +21,7 @@ import * as runs from '../runs.mjs';
 import { boardAt } from '../../hub/boards.mjs';
 import { postKfb } from '../../hub/kfb.mjs';
 import { boardRepo } from '../../hub/board-repo.mjs';
-import { checkTakesRender } from '../render-check.mjs';
+import { checkArtifactReads, checkTakesRender } from '../render-check.mjs';
 import { builtCards } from '../snapshot.mjs';
 import { briefLines, memoryFile } from '../brief.mjs';
 import { prototypeBase } from '../prototype-base.mjs';
@@ -88,12 +88,14 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     A Claude thread line, or a reply to an ask or item-message, rewrites the body of the thread's
     queued push (tag ask-<eventId> or item-<file>/<id>) to the message's first line, keeping
     "· and N replies", and prints the new body. It never pushes: the thread's unread mark carries it
-  visual add <file>/<id> --file <page.html|report.md> --title <t>
-      a visual agent's page or a Markdown report: copied to public/visuals/<id>/<slug>.html (a new name each time),
-      linked by a visual line in the item's thread; prints the page's link
+  artifact add <file>/<id> --file <page.html|report.md> --title <t>
+      an artifact agent's page or a Markdown report: an .html page must read to its end at 390px and 1280px in
+      headless Chrome (it scrolls, opens no modal dialog, runs no wider than the screen and throws nothing), else it is
+      refused naming each fault; copied to public/visuals/<id>/<slug>.html (a new name each time), linked by an
+      artifact line in the item's thread; prints the page's link. visual add is the same command
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
-  item brief <file>/<id> --kind grill|prototype|visual|reviewer
+  item brief <file>/<id> --kind grill|prototype|artifact|reviewer
     --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
       settled, what is still open, what the questions, takes, page or review should cover and the files that matter.
       Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from nothing
@@ -292,7 +294,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     line, for your judgment. Off, or for a Parent not staging, it is refused for the --ask form,
     and --ask --split of a staged task is refused for this one while it is on
   item add <file> --ask <request> [--parent <file>/<id> [--split]] [--relate <ids>] [--blocked-by <ids>] [--blocks
-    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|visual|reviewer]
+    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|artifact|reviewer]
       a task you file comes in as an ask through New, as the owner's do: an ask event, your plain-text request, filed
       at once as a New T-<n> task in <file>, born with the links it carries; it waits in intake for your triage,
       investigation and one reply. --request makes it owe that agent's brief, as the owner's New task does. Its thread
@@ -337,8 +339,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   item triage <file>/<id> --title <t> [--phase <p>] [--relate <id>,<file>/<id>] [--ticket <id>]
       the first move on a new task, from what you know of the board, reading no code: one call sets the title
       (Conventional),
-    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, or visual,
-      which reads discussing for the visual's brief) and the links as item set's and item add's, which sorts the New
+    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, or artifact,
+      which reads discussing for the artifact's brief) and the links as item set's and item add's, which sorts the New
       task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap
@@ -753,6 +755,9 @@ function parse(argv) {
 // commands took before each was named for its row on the card.
 const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
 // A command's flags, each a value, or a list for a flag its allowed list names as ...<name>, which may repeat.
+// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md: artifact is the
+// owner's word for the visual kind the board stores, so --kind, --phase and --request artifact read visual.
+const ARTIFACT_FLAGS = ['kind', 'phase', 'request'];
 function flagsOf(name, allowed, flags) {
   const repeated = new Set(allowed.filter((a) => a.startsWith('...')).map((a) => a.slice(3)));
   const known = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
@@ -763,7 +768,7 @@ function flagsOf(name, allowed, flags) {
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
     if (v === true || repeated.has(k)) return [k, v];
     if (v.length > 1) throw new UsageError(`--${k} is given twice`);
-    return [k, v[0]];
+    return [k, ARTIFACT_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
   }));
 }
 
@@ -807,6 +812,7 @@ const OUTSIDE = {
 };
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
 const renderCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkTakesRender);
+const artifactCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkArtifactReads);
 
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: with --questions <json>, post()
 // writes the message and the file's questions are added after it, so the thread reads message then questions. The
@@ -933,6 +939,8 @@ export const ITEM_SET_SAYS = {
 export const ITEM_SET_FLAGS = ['done', 'split-into', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'force', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
+// artifact add, and visual add, its old name.
+const ARTIFACT_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, artifactCheck())];
 const COMMANDS = {
   pr: [['file/id'], [], async (site, [key]) => ({ lines: (await store.prReport(site, key)).map((r) => JSON.stringify(r)) })],
   'pr comment': [['pr'], ['body', 'answers'], (site, [pr], f) => {
@@ -977,7 +985,8 @@ const COMMANDS = {
     }
     return withQuestions(site, f, () => store.appendMessage(site, key, f));
   }],
-  'visual add': [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f)],
+  'artifact add': ARTIFACT_ADD,
+  'visual add': ARTIFACT_ADD,
   'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
   'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
   'topic add': [['id'], ['title', 'summary'], (site, [id], f) => store.addTopic(site, { id, ...f })],

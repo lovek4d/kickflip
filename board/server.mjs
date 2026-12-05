@@ -297,6 +297,10 @@
 //   POST /api/arch-review        {} starts an architecture review of the board's repo (arch-review.mjs startReview) and appends
 //                                arch-review {key, repo, github, branch, file?, scope?} → {key, id, existing: false};
 //                                while a review is open → {key, ref, existing: true}; a review that must wait → 409 {error}
+//   POST /api/artifact-publish   {key, link} starts publishing the card's artifact page at link (visuals/<id>/<name>.html)
+//                                as a private Claude artifact (artifact-publish.mjs publishArtifact) → 202 {ok}; the
+//                                thread gets the artifact's link, or a red line with why it failed. Not the card's page,
+//                                or one publishing now → 400 {error}
 //   POST /api/hide               {id, hidden} → data/hidden.json; the page clears an event for
 //                                every device, without waking Claude
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
@@ -385,6 +389,7 @@ import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.
 import { refuse } from '../hub/front-door.mjs';
 import { readSync, writeSync, stamp, patchSince } from './sync.mjs';
 import { archOf, readReviews, repoName, startReview } from './arch-review.mjs';
+import { publishArtifact } from './artifact-publish.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -494,7 +499,7 @@ const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) 
 // describeNightly turns on the overnight triage's description check (checkTriage); the script entry below turns it on,
 // and a test opts in, so a test's board, whose manifest entry has no description, sends no triage for it at night.
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, describeNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, describeNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home), publish = publishArtifact } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -1467,6 +1472,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/arch-review' && req.method === 'POST') {
         await readBody(req);
         try { return json(res, 200, await runReview()); } catch (e) { if (e instanceof BoardError) return json(res, e.status || 400, { error: e.message }); throw e; }
+      }
+      if (p === '/api/artifact-publish' && req.method === 'POST') {
+        const body = await readBody(req);
+        let started;
+        try { started = await publish(here, String(body.key || ''), String(body.link || '')); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+        started.done.catch((e) => console.error(`artifact publish of ${body.link} failed to write its line: ${e.stack || e}`));
+        return json(res, 202, { ok: true });
       }
       if (p === '/api/hide' && req.method === 'POST') {
         const body = await readBody(req);

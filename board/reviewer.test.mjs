@@ -196,6 +196,7 @@ const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').re
 test('/review is a request word in every box', () => {
   assert.deepEqual({ ...ui.slashOf('/review the races') }, { flag: 'review', text: 'the races' });
   assert.equal(ui.slashOf('/grill it').flag, 'grill');
+  assert.deepEqual([ui.slashOf('/artifact the flow').flag, ui.slashOf('/visual the flow').flag], ['visual', 'visual'], '/artifact asks for an artifact, and /visual still does');
   assert.ok(ui.MARK_ICONS['Review requested']);
 });
 

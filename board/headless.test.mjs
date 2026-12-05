@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice, sessionState } from './headless.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, ARTIFACT_SHELL, stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice, sessionState } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
@@ -1565,16 +1565,21 @@ test('a stale lander entry for an archived Done card is dropped, and the card st
 });
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-test("a visual agent's brief has it start as its own agent, read the card and thread, write one page, place it with visual add and finish, touching nothing else", () => {
+// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
+test("an artifact agent's brief has it start as its own agent, read the card and thread, fill the shell by the design rules, place it with artifact add, which checks it scrolls, and finish, touching nothing else", () => {
   const b = 'kickflip board --site shop';
   const brief = visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1', text: 'Draw the land queue' });
   for (const want of [
-    'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind visual --agent visual-e1`, 'Draw the land queue',
-    `${b} visual add w/A1 --file`, '--title', `${b} builder done w/A1 --agent visual-e1`, 'CDN', 'Never push',
-  ]) assert.ok(brief.includes(want), `the visual brief has ${want}`);
-  assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'a visual posts no question and moves no task');
-  assert.ok(!brief.includes('--implement') && !brief.includes('final visual'), 'a visual marks no Implement (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
-  assert.ok(brief.indexOf('visual add') < brief.indexOf(`${b} builder done`));
+    'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind artifact --agent visual-e1`, 'Draw the land queue',
+    `Copy the artifact shell, ${ARTIFACT_SHELL}`, 'captioned frame', 'natural size', 'no board stylesheet or script', 'no dialog', 'nothing fixed or sticky',
+    'Design rules', 'one accent colour', '390px and 1280px', 'scrolls to its end',
+    `${b} artifact add w/A1 --file`, '--title', `${b} builder done w/A1 --agent visual-e1`, 'CDN', 'Never push',
+  ]) assert.ok(brief.includes(want), `the artifact brief has ${want}`);
+  assert.ok(fs.existsSync(ARTIFACT_SHELL), 'the shell it names is in the repo');
+  assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'an artifact posts no question and moves no task');
+  assert.doesNotMatch(brief.replaceAll('visual-e1', ''), /\bvisual\b/i, 'it says artifact, not visual');
+  assert.ok(!brief.includes('--implement') && !brief.includes('final visual') && !brief.includes('final artifact'), 'an artifact marks no Implement (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
+  assert.ok(brief.indexOf('artifact add') < brief.indexOf(`${b} builder done`));
   assert.doesNotMatch(visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1' }), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
 });
 
@@ -1605,7 +1610,7 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
   const [run] = b.runs;
   const agent = /--agent (visual-\d+)/.exec(run.prompt)[1];
   assert.equal(run.cwd, b.clone);
-  assert.match(run.prompt, new RegExp(`builder start t/V1 --kind visual --agent ${agent}`));
+  assert.match(run.prompt, new RegExp(`builder start t/V1 --kind artifact --agent ${agent}`));
   assert.match(run.prompt, /The land queue as a flow, oldest first\.[^]*Draw the queue/);
   assert.equal(run.model, 'sonnet');
   const visual = b.record(`V1@${agent}`);
