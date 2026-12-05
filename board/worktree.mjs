@@ -21,7 +21,7 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 import { squashMessage, subjectFault } from './commit-message.mjs';
 import { checkRelease, landRelease } from './release.mjs';
-import { affectedTests } from './affected.mjs';
+import { affectedTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -881,10 +881,25 @@ export function syncBase(repo, base) {
 }
 
 // The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run.
-export const affectedRun = (base, say = console.log) => (dir, { report, concurrency } = {}) => {
+// [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
+// the test files the change adds or edits among them (ownTests) run first, and only once they pass do the others, the
+// two runs answering as one: the counts summed, the rest the failing run's. A change with no test files of its own, or
+// only its own, runs them at once. Each stage's report starts with its name, so the card's live line says which runs.
+export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
   const { files, full, touched } = affectedTests(dir, base);
-  say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
-  return nodeTests(dir, { files, report, concurrency }).then((tests) => ({ ...tests, touched }));
+  const own = ownTests(dir, base).filter((f) => files.includes(f));
+  if (!own.length || own.length === files.length) {
+    say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
+    return { ...await nodeTests(dir, { files, report, concurrency }), touched };
+  }
+  const stage = (name) => report && { ...report, start: (words, opts) => report.start(`${name}, ${words}`, opts) };
+  say(`testing the change's ${own.length} own test files first`);
+  const first = await nodeTests(dir, { files: own, report: stage('own tests'), concurrency });
+  if (!first.ok) return { ...first, touched };
+  const rest = files.filter((f) => !own.includes(f));
+  say(full ? `testing every other test file, as ${full}` : `testing the other ${rest.length} test files the change affects`);
+  const second = await nodeTests(dir, { files: rest, report: stage('other tests'), concurrency });
+  return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
 };
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that

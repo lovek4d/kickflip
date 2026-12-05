@@ -248,6 +248,61 @@ test("a run's concurrency reaches the node runner, in a land's affected run and 
   assert.deepEqual((await failingOnBase(repo, 'change', ['one.test.mjs'], { concurrency: 1 })).failedFiles, []);
 });
 
+// docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md
+// A repo on main with a shared module and a test of it that leaves a mark once it runs, and a branch that edits the
+// module and adds its own test, failing or passing.
+function ownFirstRepo(t, ownPasses) {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  const mark = path.join(dir, 'other-ran');
+  fs.mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'T');
+  git('config', 'user.email', 't@t');
+  fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 1;\n');
+  fs.writeFileSync(path.join(repo, 'other.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\nimport { n } from './shared.mjs';\ntest('other', () => { fs.writeFileSync(${JSON.stringify(mark)}, String(n)); });\ntest('other two', () => {});\n`);
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'base');
+  git('switch', '--quiet', '-c', 'change');
+  fs.writeFileSync(path.join(repo, 'shared.mjs'), 'export const n = 2;\n');
+  fs.writeFileSync(path.join(repo, 'own.test.mjs'), `import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { n } from './shared.mjs';\ntest('own', () => assert.equal(n, ${ownPasses ? 2 : 3}));\n`);
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'change');
+  return { repo, mark };
+}
+const recorder = () => {
+  const lines = [];
+  const words = (kind) => async (w) => { lines.push([kind, w]); };
+  return { lines, report: { start: words('start'), update: words('update'), end: words('end') } };
+};
+
+test("a land runs the test files its change adds or edits first, and stops there when they fail, the other files never starting", async (t) => {
+  const { repo, mark } = ownFirstRepo(t, false);
+  const said = [];
+  const { lines, report } = recorder();
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  assert.equal(run.ok, false);
+  assert.deepEqual(run.failedFiles, ['own.test.mjs']);
+  assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
+  assert.equal(fs.existsSync(mark), false);
+  assert.deepEqual(said, ["testing the change's 1 own test files first"]);
+  assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files']]);
+});
+
+test('a passing own stage goes on to the other test files the change affects, and the two runs answer as one', async (t) => {
+  const { repo, mark } = ownFirstRepo(t, true);
+  const said = [];
+  const { lines, report } = recorder();
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { report, concurrency: 1 });
+  assert.equal(run.ok, true, run.failures?.join('\n'));
+  assert.deepEqual([run.pass, run.fail], [3, 0]);
+  assert.deepEqual(run.touched, ['other.test.mjs', 'own.test.mjs']);
+  assert.equal(fs.existsSync(mark), true);
+  assert.deepEqual(said, ["testing the change's 1 own test files first", 'testing the other 1 test files the change affects']);
+  assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files'], ['start', 'other tests, 1 test files']]);
+});
+
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 test('a failing run names the test files holding a failing test', async (t) => {
   const dir = home(t);
