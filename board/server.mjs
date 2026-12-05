@@ -407,13 +407,13 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
 import { hubText } from './hub-lines.mjs';
 import { withdraw } from '../hub/push.mjs';
-import { closeSync, createReadStream, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, readUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON } from './settings.mjs';
@@ -972,23 +972,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
 
-  // Scriptable types run sandboxed, so an uploaded page or SVG can't act as the site.
-  const SCRIPTABLE = /^(text\/html|image\/svg\+xml|application\/(xhtml\+)?xml|text\/xml)$/;
-  async function sendUpload(req, res, file) {
-    const u = await readUpload(here, file);
-    if (!u) { res.writeHead(404).end(); return; }
-    res.writeHead(200, {
-      'content-type': u.type.startsWith('text/') ? `${u.type}; charset=utf-8` : u.type,
-      'content-length': u.size,
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(u.name)}`,
-      'cache-control': 'private, max-age=86400',
-      'x-content-type-options': 'nosniff',
-      ...(SCRIPTABLE.test(u.type) ? { 'content-security-policy': 'sandbox' } : {}),
-    });
-    if (req.method === 'HEAD') { res.end(); return; }
-    createReadStream(u.path).pipe(res);
-  }
-
   // Each page holds one stream and reloads on its signal (docs/adr/2026-10-29-1639-the-board-reloads-on-a-change-signal.md). It is
   // written straight to the socket, never through send(): a gzipped event stream waits in the compressor.
   const streams = new Set();
@@ -1502,7 +1485,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if (p === '/api/upload' && req.method === 'POST') return await upload(req, res);
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
-      if (p.startsWith('/uploads/')) return await sendUpload(req, res, decodeURIComponent(p.slice(9)));
+      if (p.startsWith('/uploads/')) return await sendUpload(req, res, here, decodeURIComponent(p.slice(9)));
       if (p === '/plan.html') { res.writeHead(302, { location: `notes.html${url.search}`, 'cache-control': 'no-store' }).end(); return; }
       if (p === '/index.html') { res.writeHead(302, { location: `./${url.search}`, 'cache-control': 'no-store' }).end(); return; }
 

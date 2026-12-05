@@ -3,10 +3,12 @@
 // reloads: BoardDrafts.create(B) → B.drafts, for each [data-composer] box whose id is ask (New task) or item:<card key>
 // (a thread reply). A draft is the box's text and its uploaded files. It goes to POST <site>/api/drafts after a pause
 // of PAUSE_MS in typing, as the box loses focus, as its files change with none still uploading, and as the page hides
-// or the view unmounts. One box's saves go one at a time, and a save of what the server already has sends nothing.
+// or the view unmounts. One box's saves go one at a time, except as the page hides or the view unmounts, when what the
+// server hasn't answered for is sent at once; a save of what the server already has sends nothing.
 // The site's answers carry every draft, {id: {text, files, at}}, at the server's time of its last save, which the view
-// hands to take: a draft newer than the page has fills its box and files, except a box with focus, a pause still
-// running or a save that failed, which keeps what is typed and saves it over the newer one: the last save wins.
+// hands to take: a draft newer than the page has fills its box and files, except a box with focus (unless it is empty
+// and has yet to be typed in or take a draft), a pause still running or a save that failed, which keeps what is typed
+// and saves it over the newer one: the last save wins.
 //   B.drafts.take(drafts, cards)   a site answer's drafts, and the keys of the cards it shows
 //   B.drafts.text(id)              the text a box drawn anew starts with
 //   B.drafts.put(id, text)         puts text in the box, drawn or not, and saves it (an unsent message back in it)
@@ -33,6 +35,8 @@ globalThis.BoardDrafts = (function () {
     const waiting = new Map();
     // id → the box's saves, one after another.
     const chains = new Map();
+    // id → {draft, keepalive}: the box's newest save the server hasn't answered yet.
+    const unanswered = new Map();
     const quiet = new Map();
     // The box take is putting a draft's files in, whose attach changes save nothing.
     let restoring = null;
@@ -47,14 +51,26 @@ globalThis.BoardDrafts = (function () {
     const held = (id) => ({ text: box(id)?.value ?? synced.get(id)?.text ?? '', files: BoardAttach.files(id, site) });
     const quieted = (id) => (quiet.get(id) || 0) > Date.now();
 
+    // A keepalive save, for a page that may be going away, is sent at once; any other waits its turn, and is dropped if
+    // a newer one has taken its place by then.
     function post(id, draft, keepalive = false) {
       synced.set(id, draft);
-      const run = (chains.get(id) || Promise.resolve()).then(async () => {
-        const r = await fetch(B.site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...draft }) });
-        if (!r.ok) throw new Error(`drafts ${r.status}`);
-        const { at } = await r.json();
-        if (at > (known.get(id)?.at || '')) known.set(id, { ...draft, at });
-      }).catch(() => { if (synced.get(id) === draft) synced.delete(id); });
+      const entry = { draft, keepalive };
+      unanswered.set(id, entry);
+      const request = async () => {
+        if (unanswered.get(id) !== entry) return;
+        try {
+          const r = await fetch(B.site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...draft }) });
+          if (!r.ok) throw new Error(`drafts ${r.status}`);
+          const { at } = await r.json();
+          if (at > (known.get(id)?.at || '')) known.set(id, { ...draft, at });
+        } catch {
+          if (synced.get(id) === draft) synced.delete(id);
+        }
+        if (unanswered.get(id) === entry) unanswered.delete(id);
+      };
+      const before = chains.get(id) || Promise.resolve();
+      const run = keepalive ? Promise.all([before, request()]) : before.then(request);
       chains.set(id, run);
       return run;
     }
@@ -65,7 +81,12 @@ globalThis.BoardDrafts = (function () {
       if (same(draft, synced.get(id) ?? EMPTY)) return chains.get(id);
       return post(id, draft, keepalive);
     }
-    const saveAll = () => { for (const id of [...waiting.keys()]) save(id, { keepalive: true }); };
+    // As the page may go away: saves what is still in a pause, and sends again, keepalive, a save the server hasn't
+    // answered, which a reload would drop from its queue or cut off in flight.
+    function saveAll() {
+      for (const id of [...waiting.keys()]) save(id, { keepalive: true });
+      for (const [id, { draft, keepalive }] of [...unanswered]) if (!keepalive) post(id, draft, true);
+    }
 
     // The drafts this browser kept itself move to the server once, each where the server has none for its box.
     function moveLocal(drafts, cards) {
@@ -91,7 +112,9 @@ globalThis.BoardDrafts = (function () {
         const mine = held(id);
         known.set(id, d);
         const ta = box(id);
-        if (waiting.has(id) || (ta && document.activeElement === ta) || !same(mine, synced.get(id) ?? EMPTY)) continue;
+        // A box focused before its first draft came, and not yet typed in, has nothing to keep, so it takes it.
+        const typing = ta && document.activeElement === ta && (synced.has(id) || !same(mine, EMPTY));
+        if (waiting.has(id) || typing || !same(mine, synced.get(id) ?? EMPTY)) continue;
         synced.set(id, { text: d.text, files: d.files });
         if (ta) ta.value = d.text;
         if (BoardAttach.busy(id, site) || same({ ...mine, text: '' }, { ...d, text: '' })) continue;
@@ -136,6 +159,8 @@ globalThis.BoardDrafts = (function () {
         if (quiet.get(id) !== Infinity) ev.target.value = '';
         return;
       }
+      // Typed in, so no longer a box that has yet to take its first draft.
+      if (!synced.has(id)) synced.set(id, EMPTY);
       waiting.get(id)?.();
       waiting.set(id, B.later(PAUSE_MS, () => { waiting.delete(id); save(id); }));
     });

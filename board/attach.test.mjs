@@ -199,6 +199,17 @@ test("restore puts a sent task's files back in its composer as uploaded chips, r
   assert.deepEqual(chips.map((c) => [c.getAttribute('title'), c.classList.contains('done')]), [['shot.png', true]]);
 });
 
+// A reload drops the blob URL an image was picked with.
+test("a restored image draws its thumbnail from its site's upload, in its composer and on a strip row; another file stays a chip", () => {
+  const p = attachPage();
+  const { BoardAttach, BoardUI } = p.win;
+  BoardAttach.restore('ask', [{ name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' }, { name: 'notes.pdf', url: 'uploads/2-notes.pdf', type: 'application/pdf' }], '/board-a');
+  const chips = p.composer.querySelectorAll('[data-files] .pfile');
+  assert.equal(chips[0].querySelector('img').getAttribute('src'), '/board-a/uploads/1-shot.png');
+  assert.equal(chips[1].querySelector('img'), null);
+  assert.match(BoardUI.uploadTiles(BoardAttach.list('ask', '/board-a')), /src="\/board-a\/uploads\/1-shot\.png"/);
+});
+
 // docs/adr/2026-11-15-0040-a-new-tasks-media-shows-as-thumbnails-and-sends-atomically.md
 // A box's files on board-a, in an array of this realm, so deepEqual compares by value.
 const listOf = (p, id) => [...p.win.BoardAttach.list(id, '/board-a')];

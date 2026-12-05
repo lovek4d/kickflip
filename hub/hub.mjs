@@ -148,6 +148,8 @@
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
 //   /_hub/api/upload  POST the raw file as the body, its name URI-encoded in x-filename → {name, url, path, type, size}: the hub page's New task
 //                     box uploads here, to the hub's data/uploads, as a board's api/upload does
+//   /_hub/uploads/<file>  GET one of the hub's own uploads, as a board's uploads/ serves its: the New task box draws a
+//                     restored image's thumbnail from it
 //   /_hub/api/drafts  POST {id: ask, text, files} saves that box's draft in the hub's data/drafts.json (board/drafts.mjs
 //                     saveDraft) → {at}; /_hub/api/hub carries it as drafts. 400 {error} for any other box or a bad body
 //   /_hub/api/sent?id=<sendId> {recorded}: whether a New task is queued or routed under that send id (router.mjs
@@ -303,7 +305,7 @@ import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
-import { saveUpload } from '../board/cards.mjs';
+import { saveUpload, sendUpload } from '../board/cards.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
 import { defaultBacklog } from './issue-pull.mjs';
@@ -1778,6 +1780,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try { return sendJSON(200, await saveUpload(HOME, req, { name: decodeURIComponent(req.headers['x-filename'] || ''), type: req.headers['content-type'], length: Number(req.headers['content-length']) || 0 })); }
       catch (e) { if (e.status) return sendJSON(e.status, { error: e.message }); throw e; }
     }
+    if (p.startsWith('/_hub/uploads/') && (req.method === 'GET' || req.method === 'HEAD')) return sendUpload(req, res, HOME, decodeURIComponent(p.slice('/_hub/uploads/'.length)));
     if (p === '/_hub/api/drafts' && req.method === 'POST') {
       let draft;
       try {

@@ -9,8 +9,9 @@
 //   BoardAttach.busy(id, site)   true while any upload is running
 //   BoardAttach.clear(id, site)  after sending
 //   BoardAttach.settled(id, site) a promise, once no upload runs, of whether every file is up (none failed)
-//   BoardAttach.restore(id, files, site) puts files back as chips: each an uploaded file, or one of saved()'s
-//                                {name, type, lost} as failed, Lost in a reload, which no retry can change
+//   BoardAttach.restore(id, files, site) puts files back as chips: each an uploaded file, an image drawn from its
+//                                upload on the site, or one of saved()'s {name, type, lost} as failed, Lost in a reload,
+//                                which no retry can change
 //   BoardAttach.onChange(fn)     fn(id) after each change, such as to repaint a New strip row; it returns the
 //                                unsubscribe. Each composer painted also gets a bubbling attach-change event with detail {id}
 // A New task's, a thread reply's and a question's answer's send takes its composer's files, uploads still running, into a
@@ -51,11 +52,13 @@ window.BoardAttach = (function () {
   }
   const paintAll = () => { for (const c of document.querySelectorAll('[data-composer]')) paint(c.dataset.composer, siteOf(c)); };
 
+  const isImageType = (type) => /^image\//.test(type);
+
   // Each file knows the id it is under (box), which move changes, so an upload still running paints where it now is.
   // A final error ("Over 20 MB", lost in a reload) is one a retry can't change.
   function upload(site, id, file) {
     const p = { id: 'f' + ++seq, box: id, name: file.name || 'file', type: file.type || 'application/octet-stream', status: 'uploading', progress: 0, source: file };
-    if (/^image\//.test(p.type)) p.preview = URL.createObjectURL(file);
+    if (isImageType(p.type)) p.preview = URL.createObjectURL(file);
     state.set(keyOf(site, id), [...list(site, id), p]);
     if (file.size > LIMIT) { Object.assign(p, { status: 'error', error: OVER, final: true }); paint(id, site); return; }
     send(site, p);
@@ -208,8 +211,12 @@ window.BoardAttach = (function () {
       return new Promise((resolve) => waiters.set(keyOf(site, id), [...(waiters.get(keyOf(site, id)) || []), resolve]));
     },
     restore(id, files, site = own()) {
-      const back = files.map((f) => ({ id: 'f' + ++seq, box: id, name: f.name || 'file', type: f.type || 'application/octet-stream',
-        ...(f.lost ? { status: 'error', error: 'Lost in a reload', final: true } : { status: 'done', file: f }) }));
+      const back = files.map((f) => {
+        const p = { id: 'f' + ++seq, box: id, name: f.name || 'file', type: f.type || 'application/octet-stream' };
+        if (f.lost) return { ...p, status: 'error', error: 'Lost in a reload', final: true };
+        // The blob URL a picked image is drawn from dies with its page, so a restored one is drawn from its upload.
+        return { ...p, status: 'done', file: f, ...(isImageType(p.type) ? { preview: `${site}/${f.url}` } : {}) };
+      });
       state.set(keyOf(site, id), [...list(site, id), ...back]);
       paint(id, site);
     },

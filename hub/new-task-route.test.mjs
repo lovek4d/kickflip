@@ -31,6 +31,17 @@ test("the hub page's upload stores a file on the hub, and its route call queues 
   assert.equal((await post(hub, '/_hub/route', '{}', { 'content-type': 'text/plain' })).status, 403);
 });
 
+test("the hub serves its own uploads, which the New task box draws a draft's thumbnail from, and nothing else under uploads", async (t) => {
+  const hub = await inProcessHub(t);
+  const upload = async (name, type, body) => (await post(hub, '/_hub/api/upload', body, { 'content-type': type, 'x-filename': name })).json();
+  const shot = await upload('shot.png', 'image/png', 'png');
+  const got = await fetch(`${hub.base}/_hub/${shot.url}`);
+  assert.deepEqual([got.status, got.headers.get('content-type'), got.headers.get('x-content-type-options'), await got.text()], [200, 'image/png', 'nosniff', 'png']);
+  const page = await upload('page.html', 'text/html', '<p>');
+  assert.equal((await fetch(`${hub.base}/_hub/${page.url}`)).headers.get('content-security-policy'), 'sandbox');
+  for (const bad of ['uploads/1-none.png', 'uploads/..%2Fdrafts.json', 'uploads/.meta']) assert.equal((await fetch(`${hub.base}/_hub/${bad}`)).status, 404, bad);
+});
+
 test("a route call from this host can name a handoff's session, which the queue carries as from; nothing else about from is taken", async (t) => {
   const hub = await inProcessHub(t);
   assert.equal((await post(hub, '/_hub/route', JSON.stringify({ text: 'where does this go', handoff: '  stray idea ', from: { via: 'slack', by: 'x' } }))).status, 202);

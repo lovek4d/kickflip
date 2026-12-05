@@ -3,7 +3,7 @@
 // (addItem), merges, and the Done archive. A site is a directory under ~/.claude/kickflip/sites; `site` null means a
 // board over ~/.claude/waves alone. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
-import { existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
@@ -422,6 +422,24 @@ export async function readUpload(site, file) {
   if (!st?.isFile()) return null;
   const meta = await readJSON(uploadMeta(site, file), {});
   return { path: full, name: meta.name || file, type: MIME.test(meta.type || '') ? meta.type : 'application/octet-stream', size: st.size };
+}
+
+// Scriptable types run sandboxed, so an uploaded page or SVG can't act as the site.
+const SCRIPTABLE = /^(text\/html|image\/svg\+xml|application\/(xhtml\+)?xml|text\/xml)$/;
+// Answers a GET or HEAD for a site's stored upload, the file name under its data/uploads: 404 for any other name.
+export async function sendUpload(req, res, site, file) {
+  const u = await readUpload(site, file);
+  if (!u) { res.writeHead(404).end(); return; }
+  res.writeHead(200, {
+    'content-type': u.type.startsWith('text/') ? `${u.type}; charset=utf-8` : u.type,
+    'content-length': u.size,
+    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(u.name)}`,
+    'cache-control': 'private, max-age=86400',
+    'x-content-type-options': 'nosniff',
+    ...(SCRIPTABLE.test(u.type) ? { 'content-security-policy': 'sandbox' } : {}),
+  });
+  if (req.method === 'HEAD') { res.end(); return; }
+  createReadStream(u.path).pipe(res);
 }
 
 // board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.

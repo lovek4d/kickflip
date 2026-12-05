@@ -4480,6 +4480,106 @@ test("a draft saved on another device fills its box with the board that brings i
   b.view.unmount();
 });
 
+// A board whose draft saves wait for the test: held lists each as {body, keepalive, answer()}.
+function holdDraftSaves(b) {
+  const held = [];
+  const fetched = b.page.win.fetch;
+  b.page.win.fetch = (url, opts = {}) => {
+    if (opts.method !== 'POST' || !String(url).endsWith('/api/drafts')) return fetched(url, opts);
+    const n = held.length + 1;
+    return new Promise((resolve) => held.push({ body: JSON.parse(opts.body), keepalive: Boolean(opts.keepalive), answer: () => resolve({ ok: true, status: 200, json: async () => ({ at: draftAt(n) }) }) }));
+  };
+  return held;
+}
+
+test('the New task box focused before the board first answers still fills with its draft, text and files, and saves nothing over it', async () => {
+  const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png', size: 3 };
+  const b = boardOnDom({ board: { ...boardOf([]), drafts: { ask: { text: 'Before the reload', files: [shot], at: draftAt(1) } } }, threads: {} });
+  boxesOn(b.page.win);
+  const box = b.root.querySelector('#askText');
+  box.focus();
+  await b.settle();
+  assert.deepEqual([box.value, JSON.parse(JSON.stringify(b.page.win.BoardAttach.files('ask')))], ['Before the reload', [shot]]);
+  box.blur();
+  b.page.fire(b.root, 'focusout', { target: box });
+  await b.settle();
+  assert.deepEqual(draftPosts(b), []);
+  b.view.unmount();
+});
+
+test('a focused box the owner emptied stays empty when another device saves a draft', async () => {
+  const board = { ...boardOf([]), drafts: {} };
+  const b = boardOnDom({ board, threads: {} });
+  await b.settle();
+  const box = b.root.querySelector('#askText');
+  box.focus();
+  box.value = 'Typed';
+  b.page.fire(b.root, 'input', { target: box });
+  box.value = '';
+  b.page.fire(b.root, 'input', { target: box });
+  b.page.runTimers(1000);
+  await b.settle();
+  await b.change({ board: { ...board, drafts: { ask: { text: 'From the phone', files: [], at: '2026-11-13T14:00:00.000Z' } } } });
+  assert.equal(box.value, '');
+  b.view.unmount();
+});
+
+test('a page hiding while a draft save is in flight sends the newest words at once, keepalive, and no older save follows it', async () => {
+  const b = boardOnDom({ board: { ...boardOf([]), drafts: {} }, threads: {} });
+  await b.settle();
+  const held = holdDraftSaves(b);
+  const box = b.root.querySelector('#askText');
+  const type = (text) => { box.value = text; b.page.fire(b.root, 'input', { target: box }); };
+  const blur = () => b.page.fire(b.root, 'focusout', { target: box });
+  const hide = () => { b.doc.hidden = true; b.page.fire(b.doc, 'visibilitychange'); b.page.fire(b.page.win, 'pagehide'); };
+  const sent = () => held.map((h) => [h.body.text, h.keepalive]);
+
+  type('One');
+  blur();
+  await b.settle();
+  type('One two');
+  blur();
+  await b.settle();
+  assert.deepEqual(sent(), [['One', false]], "a box's saves go one at a time");
+  type('One two three');
+  hide();
+  assert.deepEqual(sent(), [['One', false], ['One two three', true]]);
+  for (const h of held) h.answer();
+  await b.settle();
+  assert.equal(held.length, 2, 'the queued older words are never sent after it');
+  b.view.unmount();
+});
+
+test('a page hiding with nothing newer typed sends again, keepalive, the save a reload would cut off, queued or in flight', async () => {
+  const b = boardOnDom({ board: { ...boardOf([]), drafts: {} }, threads: {} });
+  await b.settle();
+  const held = holdDraftSaves(b);
+  const box = b.root.querySelector('#askText');
+  const save = (text) => { box.value = text; b.page.fire(b.root, 'input', { target: box }); b.page.fire(b.root, 'focusout', { target: box }); };
+  const sent = () => held.map((h) => [h.body.text, h.keepalive]);
+  const hide = () => { b.doc.hidden = true; b.page.fire(b.doc, 'visibilitychange'); b.page.fire(b.page.win, 'pagehide'); };
+
+  save('One');
+  await b.settle();
+  hide();
+  assert.deepEqual(sent(), [['One', false], ['One', true]], 'the save in flight, once');
+  for (const h of held) h.answer();
+  await b.settle();
+  hide();
+  assert.equal(held.length, 2, 'a save the board has is not sent again');
+
+  save('Two');
+  await b.settle();
+  save('Two more');
+  await b.settle();
+  hide();
+  assert.deepEqual(sent().slice(2), [['Two', false], ['Two more', true]], 'the queued words');
+  for (const h of held) h.answer();
+  await b.settle();
+  assert.equal(held.length, 4);
+  b.view.unmount();
+});
+
 test("the New task box draws its draft from the board, and this browser's old drafts move to the board once, each where the board has none for its box, their keys then gone", async () => {
   const stored = [['site:board-a:draft:ask', JSON.stringify('Old task')], ['draft:w/T1', JSON.stringify('Old reply')], ['draft:w/T2', JSON.stringify('Kept on the board')], ['draft:w/T9', JSON.stringify('Another board’s')]];
   const drafts = { 'item:w/T2': { text: 'Newer on the board', files: [], at: draftAt(1) } };

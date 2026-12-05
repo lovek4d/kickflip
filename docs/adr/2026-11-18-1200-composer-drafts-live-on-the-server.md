@@ -19,6 +19,8 @@ wasn't on the Mac, and clearing site data lost it (owner, T-532, T-535).
   own upload, its path rebuilt by the server from its data dir.
 - Last save wins (owner, t535-two-devices): a draft newer than the page has fills its box and files, but never a box
   with focus, a pause still running or a save that failed. That box keeps what is typed and saves it over the newer one.
+  What a focused box not yet typed in takes, and what a hiding page sends, are in
+  [a draft's save and thumbnails survive a reload](2026-12-05-1030-a-drafts-save-and-thumbnails-survive-a-reload.md).
 - A reply's draft goes when its card leaves the board (owner, t535-lifetime), on the server's pass after each board
   change, as read marks do ([read marks live on the board](2026-11-05-0910-read-marks-live-on-the-board.md)).
 - A browser's old local drafts move to the server once, on the first board answer that carries drafts, each only where
