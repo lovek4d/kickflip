@@ -22,7 +22,7 @@ import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
 import { appendBuilderResumed, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
-import { HELPER, plans, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { HELPER, plans, RESEARCH, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
@@ -186,7 +186,7 @@ export function rebaseBrief({ route, key, ref, title, thread, worktree, base, pr
 // The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype or visual agent reads before
 // anything else, what naming what the agent makes; an agent with none is a bug, so it throws.
 function orchestratorsBrief(brief, what) {
-  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a grill, prototype or visual agent only from one (item brief)");
+  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner or visual agent only from one (item brief)");
   return [`Start from the orchestrator's brief, its notes section "${brief.heading}": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:`, '', brief.text, ''];
 }
 
@@ -232,6 +232,35 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
     ...(grill ? [
       `6. Where the owner asked for prototypes, or a rule here wants a UI prototype first, end the task \`${b} item set ${key} --phase prototyping\` instead and skip the Implement ask. Otherwise ${prototype === 'yes' ? 'the board' : "the owner's Implement tap"} is what moves the task on: never set it ready yourself, and never leave a Next that asks the owner to mark it ready.`,
     ] : []),
+    '',
+    ...linkLines(links),
+    ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
+    `To finish, run \`${b} builder done ${key}\`.`,
+    '',
+    'Never push.',
+  ].join('\n');
+}
+
+// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md
+// The brief for a research planner on a Todo card in researching: it reads the code, measures in a scratch folder, and
+// reports, a page on the thread and its findings in the notes, then the board takes the card back to discussing. It
+// changes no code: research never gets a commit, an Implement or a land. card as plannerBrief's.
+export function researchBrief({ route, key, ref, title, notes, repo, brief, rules = [], links = [], text, files = [] }) {
+  const b = cli(route);
+  return [
+    `You are the headless research planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there: never commit, never edit a tracked file, never restart the hub or a board server, and never push.`,
+    '',
+    ...orchestratorsBrief(brief, 'report'),
+    `1. Run \`${b} builder start ${key} --kind research\`. If it refuses, stop.`,
+    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
+    `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
+    '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
+    `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} artifact add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; artifact add names each fault it refuses, so fix it and add it again.`,
+    `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
+    "7. Ask no questions and no Implement: once the report is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.",
+    // A /research ask's question is its brief already.
+    ...(text && text !== brief?.text ? [`   The owner asked, writing: "${text}"`] : []),
+    ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     '',
     ...linkLines(links),
     ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
@@ -447,7 +476,7 @@ async function launchClaimed(site, key, agent, launch, args, { claim, spawned } 
 
 // Launches the agent of a build startTappedBuild started ({key, kind, model}), the rebase run when the card has one
 // open (runs.mjs startRebase's rebase_run, so a relaunch after a restart briefs it the same), with lander the lander of
-// a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype, model, a grill's text? and
+// a verified card, or with planner the planner startPlanner opened ({key, kind: grill|prototype|research, model, a grill's text? and
 // files?, a prototype's asks [{text?, files?, question?, note?, choice?}]}) or the visual agent startVisual opened ({key, kind: visual, model, agent, text?, files?}), through the
 // adapter, launch (agents.mjs launchAgent's arguments and answer; launchAgent itself unless a test passes its own): a
 // build or lander as its record's kind, a planner as Claude. handoff ({why, last}), for a build or lander that carries
@@ -469,7 +498,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   const reviewer = kind === REVIEWER;
   const card = { ...facts, route, base, repo, rules, kind, agent, brief, text, files, asks, task, writes, cwd, target, pr: facts.rebasePR, fix: facts.fixRun };
   const role = visual ? 'Visual agent' : reviewer ? 'Reviewer' : helper ? `Helper ${agent}` : planner ? 'Planner' : lander ? 'Lander' : rebase ? 'Rebase run' : 'Builder';
-  const roleBrief = visual ? visualBrief(card) : reviewer ? reviewerBrief(card) : helper ? helperBrief(card) : planner ? plannerBrief(card) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
+  const roleBrief = visual ? visualBrief(card) : reviewer ? reviewerBrief(card) : helper ? helperBrief(card) : planner ? (kind === RESEARCH ? researchBrief(card) : plannerBrief(card)) : lander ? landerBrief(card) : rebase ? rebaseBrief(card) : builderBrief(card);
   const prompt = handoff
     ? [roleBrief, ...handoffLines({ ...handoff, commits: git(cwd, 'log', '--oneline', `${base}..HEAD`).out, stat: git(cwd, 'diff', '--stat', `${base}...HEAD`).out })].join('\n')
     : roleBrief;

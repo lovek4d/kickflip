@@ -43,7 +43,7 @@ import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
@@ -59,7 +59,7 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { appendCommand, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { briefOn, cardQuestions, clearNext, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
+import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
@@ -295,7 +295,7 @@ export async function resume(site, key, io) {
   const run = await takeHoldStopped(site, key);
   if (!run) return { held: false };
   io.log({ call: 'resume', key, result: run.kind, reason: 'Its hold stopped this run.', inputs: run });
-  if (run.kind === 'grill' || run.kind === 'prototype') return start(site, key, run.kind, { ...io, kept: run.brief });
+  if (PLANNER_PHASE[run.kind]) return start(site, key, run.kind, { ...io, kept: run.brief });
   if (run.label === 'Builder') return start(site, key, 'build', io);
   return { held: false };
 }
@@ -1009,7 +1009,7 @@ export async function cardOfWorktree(site, dir) {
 // The model a planner runs without --model (owner, #111's grill).
 // A visual agent writes one page and should come back fast (owner, gh298-agent). A reviewer hunts for what is wrong,
 // which takes the stronger model.
-const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus' };
+const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', [VISUAL]: 'sonnet', [REVIEWER]: 'opus' };
 
 // A start's refusal by a hold, a pause or a busy host, which a Todo card's pull or Implement tap waits out (leaveReady).
 const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
@@ -2458,9 +2458,15 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
   return file;
 }
 
+// Whether a page (artifact add) went on the card's thread since started.
+const placedSince = async (site, key, started) => (await readLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
+
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open,
 // staged or screening for it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
-// prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered).
+// prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
+// planner asks nothing: once its report is on the thread (a visual line since it started) its card goes back to
+// discussing, and with none it is the fault
+// (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md).
 // → {file, lines}
 export async function stopPlanner(site, key, flags) {
   const record = await readJSON(await builderFile(site, key, undefined, flags.agent), null);
@@ -2469,15 +2475,18 @@ export async function stopPlanner(site, key, flags) {
   // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: a visual agent's page is a visual thread line since its record started.
   if (kind === VISUAL) {
     if (!record.started || record.done) return { file, lines: [] };
-    const placed = (await readLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= record.started);
-    if (placed) return { file, lines: [] };
+    if (await placedSince(site, key, record.started)) return { file, lines: [] };
     const { line, lines } = await appendStatus(site, key, 'visual-unplaced', {});
     return { file, lines: [line.text, ...lines] };
   }
   const { item } = await loadItem(site, key);
   const { phase, gates } = item;
+  if (kind === RESEARCH && phase === PLANNER_PHASE[RESEARCH] && record?.started && !record.done && await placedSince(site, key, record.started)) {
+    await discuss(site, key);
+    return { file, lines: [] };
+  }
   const asked = await hasOpenQuestion(site, key) || Boolean((await readJSON(stagedFile(site), {}))[key]);
-  if (phase !== { grill: 'grilling', prototype: 'prototyping' }[kind] || asked) return { file, lines: [] };
+  if (phase !== PLANNER_PHASE[kind] || asked) return { file, lines: [] };
   if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
   const { line, lines } = await appendStatus(site, key, 'planner-unasked', { kind });
   return { file, lines: [line.text, ...lines] };

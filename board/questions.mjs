@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs';
@@ -849,7 +849,7 @@ export async function restageStaleReady(site, main, now = new Date()) {
   return restaged;
 }
 // Returns the card to its conversation, with a "Marked as discussing" status line when it newly moves there.
-async function discuss(site, key) {
+export async function discuss(site, key) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (item.phase === 'discussing') return;
   leaveNew(item);
@@ -946,16 +946,14 @@ export async function stageReply(site, key) {
   await stage(site, key);
 }
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind grill, prototype, visual or
-// reviewer.
+// A card's briefs, item.briefs [{kind, at, ask?, asks?, brief?: {heading, text, at}}], kind grill, prototype, research,
+// visual or reviewer.
 // An entry with no brief is owed: the orchestrator writes it (item brief, writeBrief). One with a brief waits for the
 // board server to launch its agent (domain.mjs briefsDue), which takes the entry off the card onto the agent's record
 // (startPlanner, startBeside). An owner's request it answers is {text?, files?, question?, note?, choice?}: a prototype
 // entry keeps each in asks, every one its own round; any other entry keeps the newest as ask. A kind owed again
 // keeps its first time.
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
-const BRIEF_KINDS = ['grill', 'prototype', VISUAL, REVIEWER];
-const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping' };
 export function owe(item, kind, ask = {}, at = new Date().toISOString(), tap = false) {
   const briefs = item.briefs || [];
   const owed = briefs.find((b) => b.kind === kind && !b.brief);
@@ -993,13 +991,13 @@ export async function oweBrief(site, key, kind) {
   owe(item, kind);
   await writeJSON(source.file, itemFile);
 }
-// `item brief <key> --kind grill|prototype|visual --file <draft.md>`: the orchestrator's brief for the card's
+// `item brief <key> --kind grill|prototype|research|visual|reviewer --file <draft.md>`: the orchestrator's brief for the card's
 // next agent of that kind, appended to its notes as "Brief for <kind> round N" and set on the kind's owed entry, or on a
-// new one when the orchestrator briefs an agent nobody asked for. A grill or prototype brief moves the Todo card to that
-// phase; the board server launches the agent from it. → {heading, lines}
+// new one when the orchestrator briefs an agent nobody asked for. A planner's brief (grill, prototype, research) moves
+// the Todo card to its phase (PLANNER_PHASE); the board server launches the agent from it. → {heading, lines}
 export async function writeBrief(site, key, { kind, file }) {
   needSite(site);
-  if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, artifact or ${REVIEWER}`);
+  if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${RESEARCH}, artifact or ${REVIEWER}`);
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const { item } = await loadItem(site, key);
@@ -1009,6 +1007,13 @@ export async function writeBrief(site, key, { kind, file }) {
   if (!beside({ kind }) && card.lane !== 'todo') fail(`${name} is past Todo, so it gets no ${kind}`);
   const body = (await refuseCardNotes(site, file, '--file', () => `${DRAFT_HINT}, holding only the brief`)).trim();
   if (!body) fail(`${file} is empty`);
+  const heading = await placeBrief(site, key, kind, body);
+  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'artifact agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it`] };
+}
+// The brief body for the card's next agent of kind, written into its notes and onto the kind's owed entry (writeBrief),
+// a planner's moving the Todo card to its phase. → the brief's notes heading
+export async function placeBrief(site, key, kind, body) {
+  const { item } = await loadItem(site, key);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
   const heading = `Brief for ${kind} round ${(notes.match(new RegExp(`^#{2,3} Brief for ${kind} round \\d+`, 'gm')) || []).length + 1}`;
   await appendNotes(site, key, heading, body);
@@ -1027,7 +1032,7 @@ export async function writeBrief(site, key, { kind, file }) {
   // board's auto pass, which launches the agent.
   if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
-  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'artifact agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it`] };
+  return heading;
 }
 // The card's oldest written brief of kind taken off the card, once the agent's record holds it (startPlanner, startVisual).
 export async function dropBrief(site, key, kind) {

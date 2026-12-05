@@ -44,7 +44,7 @@ test('item triage needs a title and a phase it can give, and --fold-into goes al
   const key = await fileAsk('a1');
   assert.match((await board('item', 'triage', key, '--phase', 'discussing', '--site', 'audit')).err, /needs --title/);
   assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--site', 'audit')).err, /needs --title/);
-  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'ready', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, visual; ready follows the investigation/);
+  assert.match((await board('item', 'triage', key, '--title', 'fix: x', '--phase', 'ready', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, researching, visual; ready follows the investigation/);
   assert.match((await board('item', 'triage', key, '--fold-into', 'audit/A1', '--phase', 'discussing', '--site', 'audit')).err, /--fold-into .* takes only --text/);
   assert.deepEqual([item('T-1').phase, fs.existsSync(audit('data', 'threads', 'audit__T-1.jsonl'))], [undefined, false], 'a refusal writes nothing');
 });
@@ -124,7 +124,7 @@ test('item triage takes --phase staging on a Quick build ask, and an Implement o
   // docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md: a Slack ask discusses first.
   assert.match((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--site', 'audit')).err, /needs --title .* and --phase/);
   assert.equal((await board('item', 'triage', k3, '--title', 'fix(board): pin the sidebar', '--phase', 'discussing', '--site', 'audit')).code, 0);
-  assert.match((await board('item', 'triage', k4, '--title', 'fix(board): pin the nav', '--phase', 'staging', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, visual/);
+  assert.match((await board('item', 'triage', k4, '--title', 'fix(board): pin the nav', '--phase', 'staging', '--site', 'audit')).err, /--phase takes discussing, grilling, prototyping, researching, visual/);
   assert.deepEqual([item('T-3').phase, item('T-4').phase], ['discussing', undefined]);
 });
 
@@ -159,7 +159,7 @@ test("a New task's intake wait asks for item triage first, then investigation, a
   });
   const wait = orchestratorWaits(b).find((w) => w.kind === 'intake');
   assert.equal(wait.key, 'w/T-1');
-  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|visual .*--fold-into <task> for a duplicate\. Then investigate/);
+  assert.match(wait.next, /^Triage the new task first, from what you know of the board, reading no code: item triage w\/T-1 --title "<type>\(<scope>\): <summary>" --phase discussing\|grilling\|prototyping\|researching\|visual .*--fold-into <task> for a duplicate\. Then investigate/);
   assert.match(wait.next, /Likely related \(check them, don't hunt\): w\/T-2 "feat\(board\): the header stays pinned on scroll"\.$/);
 });
 

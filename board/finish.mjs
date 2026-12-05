@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
-import { BoardError } from './checks.mjs';
+import { BoardError, nothingToLand } from './checks.mjs';
 import { readLog } from './files.mjs';
 import { landRetry } from './hub-lines.mjs';
 import { threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites } from './cards.mjs';
@@ -36,13 +36,13 @@ const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : 
 
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
 // the board's status line instead; ownerStep land's and builder done's --owner-step, check its --check, repo --repo,
-// merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal resume
-// the build's own builder with it (runs.mjs landFailed), marking the refusal resumes: true; the mark is written while
-// the card's landing marker still stands, so no land pass sees the build neither landing nor marked
+// merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal, but
+// one with nothing to land, resume the build's own builder with it (runs.mjs landFailed), marking the refusal resumes:
+// true; the mark is written while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
 // (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). → {said: what became of the card, lines}
 export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge = false, title, resume = false }) {
   const resumed = (finish) => (resume ? finish().catch(async (e) => {
-    if (e instanceof BoardError && await landFailed(site, key, e.message.split('\n')[0])) e.resumes = true;
+    if (e instanceof BoardError && !e.nothingToLand && await landFailed(site, key, e.message.split('\n')[0])) e.resumes = true;
     throw e;
   }) : finish());
   messageText(text);
@@ -205,7 +205,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   await checkCallsVerified(site, key);
   if (!fs.existsSync(dir)) fail(`no worktree at ${dir}`);
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
-  if (Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..HEAD`).out) === 0) fail(`${branch} has no commits beyond ${base}; nothing to send for review`);
+  if (Number(git(dir, 'rev-list', '--count', `refs/remotes/origin/${base}..HEAD`).out) === 0) nothingToLand(`${branch} has no commits beyond ${base}; nothing to send for review`);
   const { github } = boardRepo(boardAt(site).route);
   // docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md: with none recorded, the PR GitHub has open from the
   // branch, whatever its base, is the card's: one opened against the board's branch and retargeted with gh pr edit

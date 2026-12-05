@@ -65,7 +65,7 @@ BoardView.part((B) => {
   const closedToday = (it) => doneToday(it) && !landedToday(it);
   const box = (id) => BoardUI.FILTER_BOXES.find((b) => b.id === id).matches;
   // The Todo tally's discussing count: not a filter box.
-  const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping'].includes(it.phase);
+  const discussing = (it) => it.lane === 'todo' && ['new', 'discussing', 'grilling', 'prototyping', 'researching'].includes(it.phase);
   // A card's colour on its lane's mark.
   function cardTone(it) {
     if (faultOf(it)) return 'danger';

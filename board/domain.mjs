@@ -456,7 +456,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     reviewers: reviewers.map((r) => r.name), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
     threadCount: thread.length + events.length, lastTs, othersAt,
-    grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt),
+    grilling: planningOf('grill', events, agents, askedAt), prototyping: planningOf('prototype', events, agents, askedAt), researching: planningOf(RESEARCH, events, agents, askedAt),
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the card's briefs, owed or
     // waiting to launch, the kind whose brief the orchestrator owes (briefing), and the card's blue status word for them:
     // the brief's while it is owed, else generating visual while a visual agent draws.
@@ -814,7 +814,14 @@ export const queuedPlannerCard = (queuedKey) => queuedKey.split('#')[0];
 // A helper is an agent another agent on the card asked for (board.mjs agent launch), with a task, under its own name:
 // an implementer, which takes a slot only when it writes (in its own worktree off the card's branch).
 export const HELPER = 'helper';
-const PLANNERS = new Set(['grill', 'prototype', VISUAL, REVIEWER]);
+// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research planner reads and measures on a
+// Todo card and reports, building nothing.
+export const RESEARCH = 'research';
+const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER]);
+// The Todo phase each planner works its card in, which its brief moves the card to.
+export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RESEARCH]: 'researching' };
+// The planner whose phase phase is, or undefined for any other phase.
+export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) => PLANNER_PHASE[kind] === phase);
 export const plans = (agent) => PLANNERS.has(agent.kind);
 export const builds = (agent) => !plans(agent);
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
@@ -823,12 +830,15 @@ export const movesCard = (agent) => builds(agent) && !(agent.kind === HELPER && 
 // A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with
 // it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running artifact agent's card
 // reads generating artifact.
-export const PLANNER_WORD = { grill: 'grilling', prototype: 'prototyping', [VISUAL]: 'generating artifact' };
+export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating artifact' };
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // The kinds of agent the board launches only from the orchestrator's brief, and a card's status word while the
 // orchestrator owes that brief (a reviewer's has none).
-export const BRIEF_KINDS = ['grill', 'prototype', VISUAL, REVIEWER];
-const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [VISUAL]: 'planning artifact' };
+export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
+const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning artifact' };
+// The brief kinds an ask's --request names, one for each of the page's request rows (ui.js REQUESTS). Research has no
+// row: an ask asks for it with /research in its words (slashAsk).
+export const ASK_REQUESTS = BRIEF_KINDS.filter((k) => k !== RESEARCH);
 // A brief kind as the orchestrator writes it: the visual kind is an artifact.
 export const briefName = (kind) => (kind === VISUAL ? 'artifact' : kind);
 
@@ -1178,7 +1188,7 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
 export const COMMANDS = {
   prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Artifact requested', [REVIEWER]: 'Review requested',
-  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Artifact started', [`${REVIEWER}-started`]: 'Review started',
+  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Artifact started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
   reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Implement',
   discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
   related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
@@ -1199,7 +1209,7 @@ export const COMMANDS = {
 };
 // Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's own lines.
 export const COMMAND_TONES = {
-  prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
+  prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
   discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'grey', unblocks: 'grey',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
@@ -2215,7 +2225,15 @@ export function relatedCandidates(items, it) {
 }
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
-const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
+const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
+// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: an ask's words that lead with a slash
+// command, /research, and the words after it, its question: {command, rest}, or null for any other ask. The one parse of
+// an ask's command, so another command joins here.
+const SLASH_ASK = /^\s*\/(research)(?:\s+([\s\S]*\S))?\s*$/;
+export function slashAsk(words) {
+  const [, command, rest] = SLASH_ASK.exec(String(words ?? '')) || [];
+  return command && rest ? { command, rest } : null;
+}
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: whether ask id came with the owner's Implement, the
 // New task sheet's (quick) or one tapped on its New card, which item triage turns into staging. A Slack @kickflip
 // discusses first, Implement or not (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
@@ -2598,7 +2616,7 @@ export function rowAlerts(actions, pushed, alerts) {
 // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md).
 export function strictlyIdle(built, { pulled = [] } = {}) {
   const open = built.items.filter((i) => !closedLane(i));
-  const busy = open.some((i) => i.waitsOn === 'checking' || i.grilling || i.prototyping || (i.agents || []).some((a) => !a.done));
+  const busy = open.some((i) => i.waitsOn === 'checking' || i.grilling || i.prototyping || i.researching || (i.agents || []).some((a) => !a.done));
   return !busy && !pullOf(built.items, { pulled }).waiting.length;
 }
 
@@ -2620,14 +2638,14 @@ const UNBLOCKED_RESTART = (key) => `Its block ended and its builder isn't runnin
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
 const RESTART_NEXT = 'restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it with the reason';
 // docs/adr/2026-11-07-1216-a-grill-can-propose-splitting-its-card-into-a-wave.md: a staged card whose split was answered Split is filed as its split, not set ready.
-const STAGING_NEXT = `Judge the staged task against the whole board, not only its own notes: read its notes and thread; for a discussed task first fold what was agreed into a Build notes section with item notes; for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note; ${STAGING_CHECKS}; then item set --phase ready --size <small|large> --text "<what you checked>", or --phase grilling or prototyping for another round; where its notes answer a split question Split as proposed, file the split instead`;
+const STAGING_NEXT = `Judge the staged task against the whole board, not only its own notes: read its notes and thread; for a discussed task first fold what was agreed into a Build notes section with item notes; for one whose block ended, read its answered questions against what landed and answer a stale one again with question settle <id> --note; ${STAGING_CHECKS}; then item set --phase ready --size <small|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or researching for a task with no code to change (research, benchmarks, audits), which never goes ready; where its notes answer a split question Split as proposed, file the split instead`;
 // docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md
 const CALLS_HOW = (key) => `read each with builder calls ${key} against the task's notes, the owner's words and the other tasks; answer a Question: call they settle, or send back a build you won't verify, with builder resume ${key} --text "<what to change>"; put a call they don't settle, or one that conflicts with the owner's words, to the owner as a question on the task ("ask": "<ask>" in it for a deferred ask); file each "Found:" call as a task (item add), the task it came from closed or not; a rebase run that hands back is yours to try once before the owner; a step only the owner can do once the code lands goes on the task with item set ${key} --owner-step "<the step>" [--check "<check>"]; then builder verified ${key} --note "<what you checked>"; never redo it yourself or with an Agent`;
 const PROTOTYPE_ROUNDS = '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own';
-const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item brief ${it.key} --kind ${it.storedPhase === 'grilling' ? 'grill' : 'prototype'} --file <draft.md>, or move its phase with item set`;
-// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in grilling or prototyping that nothing
+const UNPLANNED_NEXT = (it) => `${it.ref} is ${it.storedPhase} with no brief, planner or question: item brief ${it.key} --kind ${plannerOfPhase(it.storedPhase)} --file <draft.md>, or move its phase with item set`;
+// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: a card in a planner's phase that nothing
 // carries: no planner asked for or running, and no question open or being written.
-const unplanned = (it, questioned) => ['grilling', 'prototyping'].includes(it.storedPhase) && !it.grilling && !it.prototyping && !questioned;
+const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) && !it.grilling && !it.prototyping && !it.researching && !questioned;
 // A sorted Todo card in new or discussing, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
 // question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
 // date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
@@ -2669,7 +2687,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === REVIEWER && !b.brief) ?? null;
   const briefed = (kind) => it.briefs.some((b) => b.kind === kind);
   const lastBuild = [it.progressSince, ...it.agents.map((a) => a.done)].filter(Boolean).map(String).sort().pop() || null;
-  const unasked = facts.unasked && it.storedPhase === { grill: 'grilling', prototype: 'prototyping' }[facts.unasked.kind]
+  const unasked = facts.unasked && it.storedPhase === PLANNER_PHASE[facts.unasked.kind]
     && !it.agents.some((a) => a.kind === facts.unasked.kind && a.started && (!a.done || String(a.started) > facts.unasked.at)) ? facts.unasked : null;
   const unplaced = facts.unplaced && !facts.pages.some((t) => String(t) > facts.unplaced)
     && !it.agents.some((a) => a.kind === VISUAL && a.started && (!a.done || String(a.started) > facts.unplaced)) ? facts.unplaced : null;
@@ -2702,7 +2720,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, next: `Write the ${briefName(owed.kind)} brief: item brief ${it.key} --kind ${briefName(owed.kind)} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
+    owed && { kind: 'brief', since: owed.at, next: `Write the ${briefName(owed.kind)} brief: item brief ${it.key} --kind ${briefName(owed.kind)} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [RESEARCH]: 'report', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
@@ -2722,7 +2740,9 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },
       // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md: held until the card
       // has a question (the owner's answer it owes, above), a planner of that kind running or started since, or a new phase.
-      unasked && { kind: 'unasked', since: unasked.at, next: `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
+      unasked && { kind: 'unasked', since: unasked.at, next: unasked.kind === RESEARCH
+        ? `Its research planner ended without its report: read its log, then place the report with artifact add ${it.key}, start the planner again, or move the task's phase`
+        : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
       // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: held until a page lands or a newer visual agent starts.
       unplaced && { kind: 'visual', since: unplaced, next: 'Its artifact agent ended without placing its page: read its log, then place the page with artifact add, or ask for the artifact again' },
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },

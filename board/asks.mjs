@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, BRIEF_KINDS, LANES, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, slackSourced, slashAsk } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, eventId as newEventId, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -17,7 +17,7 @@ import { hasPR, parsePRRef, prKeyOf } from '../shared/card-prs.mjs';
 import { refsIn } from './cites.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
-import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal } from './questions.mjs';
+import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
@@ -151,9 +151,11 @@ function askText(ask, events) {
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   return String(edit ? edit.data.text : ask.data?.text || '').trim();
 }
-// An ask's title as its card takes it: the first line of its words, else its files' names.
+// An ask's title as its card takes it: the first line of its words, a slash command's question's for a /research ask,
+// else its files' names.
 function askTitle(ask, events) {
-  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
+  const words = askText(ask, events);
+  return (slashAsk(words)?.rest ?? words).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
 }
 
 // Files ask eventId as a New T-<n> card in the board's first item file: from_ask, titled by its first line, no phase,
@@ -172,6 +174,10 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   await writeJSON(source.file, itemFile);
   const key = `${source.slug}/${item.id}`;
   await postAskLinks(site, key, ask.data, options);
+  // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a /research ask's question is its
+  // research brief, from which the board launches the planner with no triage.
+  const slash = slashAsk(askText(ask, events));
+  if (slash) await placeBrief(site, key, slash.command, slash.rest);
   return key;
 });
 
@@ -190,7 +196,7 @@ export async function askItem(site, file, { text: asking, request, parent, split
   needSite(site);
   if (file.includes('/')) fail(`item add --ask files a task keyed by the board's next number; pass the item file alone, ${file.split('/')[0]}`);
   const words = text(asking, '--ask');
-  if (request !== undefined && !BRIEF_KINDS.includes(request)) fail(`--request takes ${BRIEF_KINDS.join(', ')}`);
+  if (request !== undefined && !ASK_REQUESTS.includes(request)) fail(`--request takes ${ASK_REQUESTS.join(', ')}`);
   if (!ASKERS.includes(by)) fail('--by takes orchestrator, builder or planner');
   if (by !== 'orchestrator' && parent === undefined) fail(`--by ${by} names the task whose ${by} asked: pass --parent <that task>`);
   if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
@@ -257,15 +263,20 @@ async function askFile(site, slug) {
 }
 // A New T-<n> card for ask, with its notes file, headed by its title over the ask's own notes. An ask with a request
 // (its Prototype, Grill, Visual or Review) owes that kind's brief, with its words and files, as the tap on a card does
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). Run under the tickets lock.
+// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A /research ask is sorted at once into
+// researching, owing its research brief (fileAsk writes it). Run under the tickets lock.
 async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id };
   await askLinks(site, item, source.slug, ask.data?.links);
-  if (BRIEF_KINDS.includes(ask.data?.request)) {
-    const words = askText(ask, events);
-    owe(item, ask.data.request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
+  const words = askText(ask, events);
+  const slash = slashAsk(words);
+  const request = slash?.command ?? ask.data?.request;
+  if (BRIEF_KINDS.includes(request)) {
+    const asked = slash?.rest ?? words;
+    owe(item, request, { ...(asked ? { text: asked } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
+  if (slash) Object.assign(item, { phase: PLANNER_PHASE[slash.command], sorted_at: created });
   item.plan = freeNotesName(source.dir, item.id);
   await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n${ask.data?.notes ? `\n${ask.data.notes}` : ''}`);
   return item;
@@ -460,7 +471,7 @@ export async function relateAsk(site, eventId, key, summary) {
 // and posts nothing in its thread: the owner's message stays alone there, reading thinking until the first real reply.
 // visual sorts it discussing, for the visual's brief. foldInto, for a duplicate, merges the New card into that task as
 // item relate-ask does, a line on both.
-export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'visual'];
+export const TRIAGE_PHASES = ['discussing', 'grilling', 'prototyping', 'researching', 'visual'];
 export const inIntake = (item) => (item.from_ask ? stillNew(item) : Boolean(item.unfiled) && !item.phase);
 // Every command that writes to a card refuses while it is still in intake: item triage is the one that sorts it.
 // A name without a "/" is an ask's event id: the card the ask became is the one written to, if it has one.

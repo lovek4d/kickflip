@@ -10,7 +10,7 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced } from './domain.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
@@ -757,16 +757,16 @@ export const leftTodo = (item) => Boolean(item?.lane) && item.lane !== 'todo';
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md, docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md: a Todo
 // card's phase. Staging is the board's alone, set on an owner action; --phase takes the rest. --state was its name
 // before every lane had phases.
-const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping'];
-const AGENT_PHASE_LIST = 'ready, discussing, grilling or prototyping';
+const AGENT_PHASES = ['ready', 'discussing', 'grilling', 'prototyping', 'researching'];
+const AGENT_PHASE_LIST = 'ready, discussing, grilling, prototyping or researching';
 // The phases a planner works the card in.
-const PLANNED = ['grilling', 'prototyping'];
+const PLANNED = Object.values(PLANNER_PHASE);
 function checkPhase(phase, state) {
   if (state !== undefined) fail(`--state is now --phase: pass --phase ${AGENT_PHASES.includes(state) ? state : AGENT_PHASE_LIST}`);
   if (phase === 'staging') fail(`--phase staging is set by the board, on an owner action, or with --parent --split on item add for a split of a staged task; pass ${AGENT_PHASE_LIST}`);
   if (phase !== undefined && !AGENT_PHASES.includes(phase)) fail(`--phase takes ${AGENT_PHASE_LIST}`);
 }
-const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling or prototyping, or --blocked to file it for later';
+const FROM_ASK_PHASE = '--from-ask files a task, which reads New until it has a phase: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later';
 const NOT_STAGED = "a task goes ready only from staging, which the board sets on the owner's Implement or Reply";
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
@@ -1159,9 +1159,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   let left = false;
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
-    // grill or prototype, or sorted into one from New, the card owes the orchestrator's brief for its round, which the
-    // board launches the planner from.
-    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, phase === 'grilling' ? 'grill' : 'prototype');
+    // planner's phase (grilling, prototyping, researching), or sorted into one from New, the card owes the orchestrator's
+    // brief for its round, which the board launches the planner from.
+    if (PLANNED.includes(phase) && item.phase !== phase) owe(item, plannerOfPhase(phase));
     left = leaveNew(item);
     item.phase = phase;
     if (phase === 'discussing') dropOwed(item, { keepAsked: triaged });
@@ -2473,8 +2473,8 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   if (ask && implementAsk(await readLog(path.join(site, 'data', 'events.jsonl')), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   if (ask && phase === undefined && !hold) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
-  if (phase === 'ready') fail(`item add files a task discussing, grilling or prototyping; ${NOT_STAGED}`);
-  if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling or prototyping, or --blocked to file it for later');
+  if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or researching; ${NOT_STAGED}`);
+  if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later');
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
   const proposes = await refuseSecondProposal(site, title);
@@ -2509,7 +2509,7 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   if (phase !== undefined) item.phase = phase;
   else if (opened) item.phase = 'discussing';
   if (phase === 'staging') item.staged_at = created;
-  if (PLANNED.includes(phase)) owe(item, phase === 'grilling' ? 'grill' : 'prototype');
+  if (PLANNED.includes(phase)) owe(item, plannerOfPhase(phase));
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: an id in the source's own form names the ticket to link.
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);

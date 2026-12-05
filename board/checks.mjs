@@ -12,6 +12,9 @@ export class BoardError extends Error {
   }
 }
 export const fail = (msg, brief) => { throw new BoardError(msg, brief); };
+// A land refused for a branch with nothing on it beyond its base: no builder resumes over it, since the fix is never a
+// commit made to have one (docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md).
+export const nothingToLand = (msg) => { throw Object.assign(new BoardError(msg), { nothingToLand: true }); };
 
 export const needSite = (site) => site || fail('this command needs --site <route>');
 export const text = (v, name) => (typeof v === 'string' && v.trim() ? v.trim() : fail(`${name} must be non-empty text`));

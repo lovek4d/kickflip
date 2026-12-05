@@ -166,6 +166,7 @@
     'Grill started': shape('flame'),
     'Artifact started': shape('image'),
     'Review started': shape('search'),
+    'Research started': shape('search'),
     'Re-ask requested': shape('retry'),
     visual: shape('image'), artifact: shape('image'),
     'ask-link': shape('arrow'),

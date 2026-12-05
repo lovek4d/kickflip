@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { COMMANDS, BRIEF_KINDS, REQUEST_COMMANDS, threadOf } from './domain.mjs';
+import { COMMANDS, ASK_REQUESTS, REQUEST_COMMANDS, threadOf } from './domain.mjs';
 
 // docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md
 const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
@@ -17,7 +17,7 @@ test("the page's one table of requests names each request the board takes, with 
     assert.equal(REQUEST_COMMANDS[r.event], r.brief, `${r.flag}: the board reads its event as its brief`);
     assert.equal(COMMANDS[r.brief], r.words, `${r.flag}: the board's words`);
   }
-  assert.deepEqual(requests.map((r) => r.brief).sort(), [...BRIEF_KINDS].sort(), 'one row for each brief kind');
+  assert.deepEqual(requests.map((r) => r.brief).sort(), [...ASK_REQUESTS].sort(), "one row for each brief kind an ask's --request names");
   assert.deepEqual(plain(ui.requestBy('event', 'review-request')), requests[3]);
   assert.equal(ui.requestBy('event', 'item-message'), undefined);
 });

@@ -503,11 +503,11 @@
   }
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
   // A Todo, In Review or Done card's phase as a word: blue for a New card, grey while a planner or machine waits
-  // (discussing, grilling, prototyping), orange while it waits on the owner, green once it can go and purple once merged.
+  // (discussing, grilling, prototyping, researching), orange while it waits on the owner, green once it can go and purple once merged.
   // In Progress shows its phase only as its progress bar, and a card In Review for an owner wait other than the merge has none. The word shows
   // whether the card is blocked or not; those words follow it.
   const PHASE_LOOK = {
-    new: ['new', 'info'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
+    new: ['new', 'info'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
     draft: ['draft', 'quiet'], reviewers: ['pending review', 'notice'], merge: ['pending merge', 'notice'], stale: ['stale', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };

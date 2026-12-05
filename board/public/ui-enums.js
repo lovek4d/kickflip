@@ -19,7 +19,7 @@
   // the land's run part of landing (docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md); a review's "reviewers" and "merge" read "pending review"
   // and "pending merge" on the card (ui-cards.js PHASE_LOOK).
   const PHASES = Object.freeze({
-    todo: Object.freeze(['new', 'discussing', 'grilling', 'prototyping', 'staging', 'ready']),
+    todo: Object.freeze(['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']),
     progress: Object.freeze(['reading', 'building', 'checking', 'landing']),
     review: Object.freeze(['draft', 'reviewers', 'merge', 'stale']),
     done: Object.freeze(['merged', 'closed']),

@@ -301,9 +301,9 @@ test("a card's --size and --model feed builder pick's Claude model, and builder 
   // docs/adr/2026-11-07-0700-staging-then-ready.md: item add never files a card ready; it reaches ready through staging.
   const count = () => read(at('waves', 'w', 'wave.json')).items.length;
   const before = count();
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready, discussing, grilling or prototyping/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'planned')).err, /--phase takes ready, discussing, grilling, prototyping or researching/);
   write(at('waves', 'w', 'q1.md'), '# Quick\n');
-  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing, grilling or prototyping/);
+  assert.match((await board('item', 'add', 'w/Q1', '--title', 'feat: quick', '--phase', 'ready', '--size', 'small')).err, /item add files a task discussing, grilling, prototyping or researching/);
   assert.equal(count(), before, 'a refused add writes no task');
 
   write(at('kickflip', 'settings.json'), { claudeModel: 'sonnet' });

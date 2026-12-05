@@ -807,8 +807,8 @@ const commands = {
       return out(boardsListing(routingBoards(readManifest())) || 'no boards');
     }
     text = text.trim() || fail('handoff needs the objective, as --text "<objective>" or --file <file>', 2);
-    const { BRIEF_KINDS } = await import(path.join(SKILL, 'board', 'domain.mjs'));
-    if (args.request !== undefined && !BRIEF_KINDS.includes(args.request)) fail(`--request takes ${BRIEF_KINDS.join(', ')}`, 2);
+    const { ASK_REQUESTS } = await import(path.join(SKILL, 'board', 'domain.mjs'));
+    if (args.request !== undefined && !ASK_REQUESTS.includes(args.request)) fail(`--request takes ${ASK_REQUESTS.join(', ')}`, 2);
     const intent = args.request === undefined ? {} : { request: args.request };
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {

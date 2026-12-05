@@ -10,7 +10,7 @@ import { execFile, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { BoardError } from './checks.mjs';
+import { BoardError, nothingToLand } from './checks.mjs';
 import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
 import { ticketSlug } from './tickets.mjs';
 import { readLandTests, readTestMinutes, readTestsNormalPriority } from '../shared/hub-settings.mjs';
@@ -829,7 +829,7 @@ function squash(dir, repo, base, branch, { commit, title }) {
   const fault = commit && (subjectFault(subject) || commit.cites(message));
   if (fault) fail(`land: ${named} ${fault}; reword it to the commit standard and land again`);
   if (commits.length === 1 && messageOf(first) === message) return;
-  if (git(repo, 'diff', '--quiet', from, branch).ok) fail(`${branch}'s commits change nothing beyond ${base}; nothing to land`);
+  if (git(repo, 'diff', '--quiet', from, branch).ok) nothingToLand(`${branch}'s commits change nothing beyond ${base}; nothing to land`);
 
   const [author, date] = git(repo, 'log', '-1', '--format=%an <%ae>%x00%aI', first).out.split('\0');
   const head = git(repo, 'rev-parse', branch).out;
@@ -998,7 +998,7 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
   if (git(dir, 'status', '--porcelain').out) fail(`${dir} has uncommitted changes; commit them there first`);
   if (Number(git(repo, 'rev-list', '--count', `${base}..${branch}`).out) === 0) {
     const tip = git(repo, 'rev-parse', branch).out;
-    if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) fail(`${branch} has no commits beyond ${base}; nothing to land`);
+    if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out !== tip) nothingToLand(`${branch} has no commits beyond ${base}; nothing to land`);
     say(`${branch} is on ${base} already, tested; finishing its land`);
     return tip;
   }

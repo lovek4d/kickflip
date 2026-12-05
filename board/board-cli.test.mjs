@@ -71,7 +71,7 @@ test('item set --help says what a block, ready, a planner phase and a New task d
   assert.match(help, /A block on a task In Progress keeps it there and asks its running build to pause at its next stopping point/);
   assert.doesNotMatch(help, /sends it back to Todo|each answered question in that file|on the owner's Send|which reply on a New task also sets/);
   assert.match(help, /a New task is refused until item triage sorts it/);
-  assert.match(help, /grilling or prototyping on a discussing, staging or ready task owes your brief for that round's planner/);
+  assert.match(help, /grilling, prototyping or researching on a discussing, staging or ready task owes your brief for that round's planner/);
 });
 
 test('reply --help says a New task is triaged before it takes a reply', () => {

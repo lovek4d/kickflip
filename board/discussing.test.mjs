@@ -19,7 +19,7 @@ const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 const reply = { ts: '2026-11-09T10:05:00Z', who: 'claude', text: 'Here is what I understand…' };
 
 test("discussing is Todo's phase after new, before grilling", async () => {
-  assert.deepEqual([...PHASES.todo], ['new', 'discussing', 'grilling', 'prototyping', 'staging', 'ready']);
+  assert.deepEqual([...PHASES.todo], ['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
 });
 
 test("a discussing card stays in Todo, never goes to In Review, and reads the owner's turn after the orchestrator's reply", async () => {
@@ -43,7 +43,7 @@ test("an owner's message on a discussing card makes it the orchestrator's turn, 
 test("a New task's intake wait says to triage it first into discussing, a grill, a prototype or a visual, linking a ticket it names, then to discuss it by reply", async () => {
   const next = card(built()).waits[0].next;
   assert.match(next, /^Triage the new task first/);
-  assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|visual/);
+  assert.match(next, /item triage hub\/T-1 .*--phase discussing\|grilling\|prototyping\|researching\|visual/);
   assert.match(next, /--ticket/);
   assert.match(next, /reply hub\/T-1/);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: only staging goes ready.
@@ -127,7 +127,7 @@ test("item brief writes the orchestrator's brief into the notes as \"Brief for <
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
   assert.equal(t1().phase, 'prototyping');
 
-  assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'build', '--file', draft, '--site', 'audit')).err, /--kind grill, prototype, artifact or reviewer/);
+  assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'build', '--file', draft, '--site', 'audit')).err, /--kind grill, prototype, research, artifact or reviewer/);
   assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--site', 'audit')).err, /--file <draft.md>/);
   assert.match((await board('item', 'brief', 'audit/T-9', '--kind', 'grill', '--file', draft, '--site', 'audit')).err, /T-9/);
   assert.match((await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--file', path.join(audit('data'), t1().plan), '--site', 'audit')).err, /notes file of/);

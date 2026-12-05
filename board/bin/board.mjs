@@ -96,11 +96,13 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       artifact line in the item's thread; prints the page's link. visual add is the same command
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
-  item brief <file>/<id> --kind grill|prototype|artifact|reviewer
+  item brief <file>/<id> --kind grill|prototype|research|artifact|reviewer
     --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
-      settled, what is still open, what the questions, takes, page or review should cover and the files that matter.
-      Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from nothing
-      else. A grill or prototype brief moves the Todo task to grilling or prototyping
+      settled, what is still open, what the questions, takes, report, page or review should cover and the files that
+      matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
+      nothing else. A grill, prototype or research brief moves the Todo task to grilling, prototyping or researching.
+      A research planner reads and measures, posts its report on the thread and its findings in the notes, and
+      commits nothing; its task goes back to discussing for the owner's Done, another round, or Implement
   topic add <id> --title <t> [--summary <s>]   a question topic in data/owner.json
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
@@ -209,15 +211,15 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       line; it leaves a task it was folded into; refuses a task from another ask (use item relate-ask), an ask that is
       already a task, naming it (sort that task instead), and one with no phase when --phase is missing, and a Quick
       build ask, whose New task item triage stages
-    [--phase ready|discussing|grilling|prototyping] a Todo task's phase: what it does next; a New task is refused
+    [--phase ready|discussing|grilling|prototyping|researching] a Todo task's phase: what it does next; a New task is refused
       until item triage sorts it (an answered one leaves In Review for Todo). discussing is a conversation in its
       thread. Like --title, --ticket and --new-ticket, refused on an ask edited after you read it, as reply is.
       Refused on a task in another lane, whose phase the board sets, and as --state, its old name. Staging is the
       board's, set by the owner's Implement or their Reply on a ready task, so --phase staging is refused. ready
       refuses a task not staging or ready, a Quick build ask's too, which item triage stages; and a task with an open
       question, and a task without --size or a notes file, since a builder starts from it; it resolves the task's
-      answered questions. grilling or prototyping on a discussing, staging or ready task owes your brief for that
-      round's planner, which the board starts from it. A ready task whose block ended waits on your re-check: ready
+      answered questions. grilling, prototyping or researching on a discussing, staging or ready task owes your
+      brief for that round's planner, which the board starts from it. A ready task whose block ended waits on your re-check: ready
       again with --text "<what you re-checked>", which goes into its notes, releases it to the pull
     [--blocked | --unblocked | --pick-up-at <time>] blocks or unblocks the task on the owner's words; the board
       server records the owner's own Block and Unblock taps. A later --blocked/--unblocked overrides a tap.
@@ -310,7 +312,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       never asks it again
     [--relate <id>,<file>/<id>]   the tasks it touches, worth reading together, neither causing the other; nothing is
       inherited
-    [--phase discussing|grilling|prototyping]   files it at once, as item set's --phase; the session's own form,
+    [--phase discussing|grilling|prototyping|researching]   files it at once, as item set's --phase; the session's own form,
       linking it with --relate in the same call. Never ready: a task goes ready only from staging
     [--text <t>]   with --phase discussing, required: the task's first thread line, after Created from, in the same
       write; it reads the owner's turn
@@ -340,8 +342,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   item triage <file>/<id> --title <t> [--phase <p>] [--relate <id>,<file>/<id>] [--ticket <id>]
       the first move on a new task, from what you know of the board, reading no code: one call sets the title
       (Conventional),
-    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, or artifact,
-      which reads discussing for the artifact's brief) and the links as item set's and item add's, which sorts the New
+    [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
+      artifact, which reads discussing for the artifact's brief) and the links as item set's and item add's, which sorts the New
       task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap
