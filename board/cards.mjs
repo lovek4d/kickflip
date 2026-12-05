@@ -32,7 +32,7 @@ import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
-import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
+import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { pageServed, publishStaged, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
@@ -1752,7 +1752,33 @@ async function refuseUnstagedSplit(site, slug, parent) {
 export async function refuseAskedSplit(site, slug, parent) {
   if (await stagesSplits(site, parent)) fail(`${parent} is staged and Automatically stage split tickets is on: file it staged, item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase staging`);
 }
-export const SPLIT_NEEDS_PARENT = "--split copies the Parent's gates, so it goes with --parent <the task split>";
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
+// slice as item add would (staged while the Parent's split stages, else an ask through New), with --chain each blocked
+// by the one before, then closes the Parent into them, as item set --done --split-into. into: [{title, notesFrom}].
+// Every slice is checked before any is filed. → {keys}
+export async function splitItem(site, parent, { into, chain = false }, options) {
+  if (!into?.length) fail('item split needs at least one --into "<title>|<notes file>"');
+  const slug = parseKey(parent).file;
+  await loadItem(site, parent);
+  const slices = [];
+  for (const { title, notesFrom } of into) {
+    if (!title?.trim()) fail('each --into slice needs a title before its bar');
+    const notes = await fs.readFile(notesFrom, 'utf8').catch(() => fail(`--into: no notes file at ${notesFrom}`));
+    slices.push({ title: title.trim(), notesFrom, notes });
+  }
+  const staged = await stagesSplits(site, parent);
+  const keys = [];
+  for (const { title, notesFrom, notes } of slices) {
+    const deps = chain && keys.length ? parseKey(keys.at(-1)).id : undefined;
+    const { key } = staged
+      ? await addItem(site, slug, { title, notesFrom, parent, split: true, phase: 'staging', deps, intake: true, filed: true }, options)
+      : await askItem(site, slug, { text: `${title}\n\n${notes.trim()}`, parent, split: true, deps }, options);
+    keys.push(key);
+  }
+  await setItem(site, parent, { done: true, finishAsk: true, splitInto: keys.join(',') }, options);
+  return { keys };
+}
+export const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
 async function copyGates(site, item) {
   const { gates } = (await loadItem(site, item.parent)).item;

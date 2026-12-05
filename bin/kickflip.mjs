@@ -52,6 +52,8 @@
 //   The skill's entry points, /kickflip board, page and handoff, are these commands
 //   (docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md); board and page take the name as their first word,
 //   which join reads as --name, and pass every other flag on to join.
+//   kickflip board --site <route> <command> [...]
+//               the board CLI (../board/bin/board.mjs), the one form agents call it by; its --help lists the commands
 //   kickflip board <name> --session <id> [join's flags]
 //               join --template board --watch: makes or rejoins a board with this session as its orchestrator. A new
 //               board starts on data/items.json unless --items says otherwise; a rejoin keeps its board.json's items.
@@ -748,7 +750,7 @@ const commands = {
     const fresh = (await sessionsModule()).freshFor(route, args.session);
     out({
       route, url: siteUrl(route), dir: result.site.dir, port: result.site.port, owner: result.site.owner,
-      ...(fresh ? { brief: `${nodeBin()} ${path.join(SKILL, 'board', 'bin', 'board.mjs')} --site ${route} brief` } : {}),
+      ...(fresh ? { brief: `kickflip board --site ${route} brief` } : {}),
       createdFromStarter: result.created, previousOwner: result.previousOwner,
       log: path.join(LOGS, route + '.log'),
       watcher: watcherCommand(route, args.session, SKILL),
@@ -761,6 +763,13 @@ const commands = {
 
   // docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md: the skill's entry points, over join and the router.
   async board() {
+    // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: --site first makes this the board CLI, the one
+    // form every agent calls it by, so one allow rule covers it.
+    if (rest[0] === '--site') {
+      const { main } = await import('../board/bin/board.mjs');
+      process.exitCode = await main(rest);
+      return;
+    }
     takeName('board');
     if (!args.session) fail("board needs --session <id> (this session's id)", 2);
     if (args.template !== undefined) fail('board takes no --template: it always joins a board', 2);

@@ -23,9 +23,10 @@ import { appendBuilderResumed, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, plans, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { boardCli } from '../shared/board-cli.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
-const cli = (route) => `node ${BOARD_CLI} --site ${route}`;
+const cli = boardCli;
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.

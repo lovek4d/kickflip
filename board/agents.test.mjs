@@ -22,6 +22,8 @@ ${stays ? untilTestEnds() : ''};
   return { bin, seen: () => JSON.parse(fs.readFileSync(seen, 'utf8')) };
 }
 const tmp = (name) => tempDir(name);
+// A launch links kickflip under HOME (shared/board-cli.mjs kickflipBinDir), so this file runs in a scratch one.
+process.env.HOME = tmp('agents-home-');
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
 test('launchAgent runs claude -p in auto mode on the model in cwd, without the session’s CLAUDE_* variables, and reads the session id from its init event', async () => {

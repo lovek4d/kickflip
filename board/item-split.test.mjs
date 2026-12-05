@@ -1,0 +1,68 @@
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, so a
+// split is never a script of item adds and an item set.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { splitItem } from './store.mjs';
+import { intoParts } from './bin/board.mjs';
+import { tempDir } from '../shared/temp-dir.mjs';
+
+function world(t, { board = {}, phase = 'staging' } = {}) {
+  const home = tempDir('item-split-home-');
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
+  const site = tempDir('item-split-');
+  const data = path.join(site, 'data');
+  fs.mkdirSync(data);
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't', ...board }));
+  fs.writeFileSync(path.join(data, 'notes.md'), '# Task\n');
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
+    { id: 'A1', title: 'feat(board): the whole', lane: 'todo', phase, staged_at: new Date().toISOString(), plan: 'notes.md', gates: { prototype: 'no' } },
+    { id: 'W1', title: 'feat(board): waits on the whole', lane: 'todo', phase: 'grilling', plan: 'notes.md', deps: ['A1'] },
+  ] }));
+  fs.writeFileSync(path.join(data, 'owner.json'), JSON.stringify({ topics: [], items: [] }));
+  fs.writeFileSync(path.join(data, 'events.jsonl'), '');
+  const drafts = tempDir('item-split-drafts-');
+  const draft = (name, text) => { const file = path.join(drafts, name); fs.writeFileSync(file, text); return file; };
+  const items = () => JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items;
+  const read = (id) => items().find((it) => it.id === id);
+  return { site, read, items, draft };
+}
+
+test('item split files each slice staged under its Parent, chains them, and closes the Parent into them', async (t) => {
+  const w = world(t);
+  const into = [{ title: 'feat(board): slice one', notesFrom: w.draft('a.md', 'Slice one.\n') }, { title: 'feat(board): slice two', notesFrom: w.draft('b.md', 'Slice two.\n') }];
+  const { keys } = await splitItem(w.site, 't/A1', { into, chain: true });
+  assert.equal(keys.length, 2);
+  const [one, two] = keys.map((k) => w.read(k.split('/')[1]));
+  assert.deepEqual([one.title, one.phase, one.parent, one.gates], ['feat(board): slice one', 'staging', 't/A1', { prototype: 'no' }]);
+  assert.deepEqual([two.phase, two.parent, two.deps], ['staging', 't/A1', [one.id]]);
+  assert.equal(one.deps, undefined, 'the first slice waits on nothing');
+  assert.equal(w.read('A1').lane, 'done');
+  assert.deepEqual(w.read('W1').deps, [one.id, two.id], 'a task waiting on the Parent waits on its slices');
+});
+
+test('without --chain the slices wait on nothing; with stage-splits off they come in as asks', async (t) => {
+  const w = world(t, { board: { stage_splits: false } });
+  const { keys } = await splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('a.md', 'One.') }, { title: 'feat(board): two', notesFrom: w.draft('b.md', 'Two.') }] });
+  const cards = keys.map((k) => w.read(k.split('/')[1]));
+  assert.deepEqual(cards.map((c) => [c.phase, c.parent, c.deps]), [[undefined, 't/A1', undefined], [undefined, 't/A1', undefined]], 'each an ask in New under its Parent');
+  assert.equal(w.read('A1').lane, 'done');
+});
+
+test('item split checks every slice before it files any', async (t) => {
+  const w = world(t);
+  const before = w.items().length;
+  await assert.rejects(splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('a.md', 'One.') }, { title: 'feat(board): two', notesFrom: path.join(path.dirname(w.draft('x.md', '')), 'missing.md') }] }), /missing\.md/);
+  await assert.rejects(splitItem(w.site, 't/A1', { into: [{ title: ' ', notesFrom: w.draft('a.md', 'One.') }] }), /a title/);
+  await assert.rejects(splitItem(w.site, 't/A1', { into: [] }), /--into/);
+  assert.equal(w.items().length, before, 'nothing filed');
+  assert.equal(w.read('A1').lane, 'todo');
+});
+
+test('--into reads "<title>|<notes file>", the notes file after the last bar', () => {
+  assert.deepEqual(intoParts(['feat(board): one | two|/tmp/a.md', 'fix: x|b.md']), [{ title: 'feat(board): one | two', notesFrom: '/tmp/a.md' }, { title: 'fix: x', notesFrom: 'b.md' }]);
+  assert.throws(() => intoParts(['no bar here']), /--into takes "<title>\|<notes file>"/);
+});

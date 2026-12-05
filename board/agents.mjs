@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
+import { withKickflip } from '../shared/board-cli.mjs';
 
 // The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
 function gitCommonDir(cwd) {
@@ -69,7 +70,8 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   const out = fs.openSync(log, 'a');
   const offset = fs.fstatSync(out).size;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
-  if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH || ''}`;
+  env.PATH = withKickflip(env.PATH);
+  if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
   const [wrapper, ...wrapped] = backgroundArgv([command, ...agent.args({ prompt, model, cwd, site, resume })]);

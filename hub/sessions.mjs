@@ -36,6 +36,7 @@ import { WAIT_MS, actionOf, pending, readPrompts, shown } from './prompts.mjs';
 import { lastTurn as transcriptWrite, sessionActivity } from './session-activity.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 import { reposDir } from '../shared/repos.mjs';
+import { withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
 import { trustFolder } from './trust.mjs';
 import { contextFull, contextReading } from './usage.mjs';
@@ -250,7 +251,8 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff }) {
   const bin = claudeBin();
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
   env.CLAUDE_BG_ISOLATION = 'none';
-  if (path.isAbsolute(bin)) env.PATH = `${path.dirname(bin)}:${env.PATH || ''}`;
+  env.PATH = withKickflip(env.PATH);
+  if (path.isAbsolute(bin)) env.PATH = `${path.dirname(bin)}:${env.PATH}`;
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -311,6 +313,7 @@ function attachTmux(route) {
 
 function runForeground(bin, argv) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k) && k !== 'CLAUDE_BG_ISOLATION'));
+  env.PATH = withKickflip(env.PATH);
   // A terminal's Ctrl-C or Ctrl-\ signals both processes; this one has to outlive tmux to hand back its exit code.
   const ignore = () => {};
   process.on('SIGINT', ignore).on('SIGQUIT', ignore);
@@ -358,7 +361,7 @@ function startTmux(route, argv, { cwd, tmux }) {
   const bin = claudeBin();
   const unset = [...new Set(['CLAUDECODE', 'CLAUDE_BG_ISOLATION', ...Object.keys(process.env).filter(inherited)])].flatMap((k) => ['-u', k]);
   const r = tmux(['new-session', '-d', '-s', tmuxName(route), '-c', cwd, '/usr/bin/env', ...unset,
-    ...(path.isAbsolute(bin) ? [`PATH=${path.dirname(bin)}:${process.env.PATH || ''}`] : []), bin, ...argv]);
+    `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, bin, ...argv]);
   if (r.status !== 0) throw new SessionError(`tmux new-session failed (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
   return [bin, ...argv];
 }

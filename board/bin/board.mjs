@@ -29,7 +29,7 @@ import { readScript, scriptFileOf, scriptHomeOf, writeScript } from '../build-sc
 import { readInbox, waitsAgain } from '../../bin/event-lines.mjs';
 import { reviewOverlap } from '../review-overlap.mjs';
 
-const USAGE = `usage: node board.mjs <command> [--site <route>] ...
+const USAGE = `usage: kickflip board --site <route> <command> ...
 
 Writes a kickflip board's data files. --site <route> picks ~/.claude/kickflip/sites/<route>, and its
 board.json says where the board's item files live. Without --site, they come from ~/.claude/waves.
@@ -315,6 +315,11 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       reads New
     Without /<id>, a task is keyed T-<n>, the next on the board, and a ticketed task takes its ticket's
     id (GH-<n> for issue #n); pass an id only to import a task. Prints "<label> added as <key>": use the key in later commands
+  item split <file>/<id> --into "<title>|<notes.md>" [--into …] [--chain]   files a split in one call: each
+      --into slice as item add <file> --title … --notes-from … --parent <file>/<id> --split would, staged while the
+      split stages (Automatically stage split tickets on and the task staging), else as an ask in New, then closes the
+      task as item set --done --split-into those. --chain blocks each slice by the one before. Every notes file is
+      read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Implement and
       Reply words and answers, and the board's and agents' lines. The owner's record: notes never copy it
   item notes <file>/<id> --heading <h> (--file <draft.md> | --from <file>/<id>)
@@ -718,7 +723,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     KICKFLIP_PUSH_CMD='["<cmd>","<arg>"]' replaces \`node ../../bin/kickflip.mjs push\`; the flags follow it`;
 
 class UsageError extends Error {}
-const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel']);
+const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel', 'chain']);
 // → {flags: {<name>: [value, …] | true}, rest}; main keeps a list only for a flag its command repeats.
 function parse(argv) {
   const flags = Object.create(null);
@@ -1015,6 +1020,8 @@ const COMMANDS = {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
     return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'] }, options);
   }],
+  // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
+  'item split': [['file/id'], ['...into', 'chain'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain }, options)],
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
   'item notes': [['file/id'], ['heading', 'file', 'from', 'section'], (site, [key], f) => {
     if (f.section !== undefined && !['triage', 'working'].includes(f.section)) throw new UsageError('--section takes triage or working; Original task is the board\'s');
@@ -1342,6 +1349,7 @@ const SAID = {
   'item set': async (site, [key], f) => `${await card(site, key)}: ${itemChanges(f)}`,
   remind: async (site, [key], f, r) => `${await card(site, key)}: ${r.cancelled ? 'reminder cancelled' : `reminder set for when ${r.when === 'done' ? "it's done" : 'it needs you'}`}`,
   'item add': async (site, _, f, { key }) => `${await card(site, key)} added as ${key}${f.ask !== undefined ? ': an ask in New; triage it as you do the owner\'s' : ''}`,
+  'item split': async (site, [key], f, { keys }) => `${key} split into ${keys.join(', ')}`,
   'item notes': async (site, [key], f, { file, heading }) => (f.section === 'triage' ? `${await card(site, key)}: added to its notes' Orchestrator triage in ${file}` : `${await card(site, key)}: notes section "${heading}" added to ${file}`),
   'item triage': async (site, [key], f) => (f['fold-into'] !== undefined ? `${key} folded into ${await card(site, f['fold-into'])}` : `${await card(site, key)}: triaged ${f.phase ?? 'staging'}`),
   'item relate-ask': async (site, [id, key]) => `ask ${id} folded into ${await card(site, key)}`,
@@ -1439,10 +1447,20 @@ const linesOf = (blocks, command) => blocks.filter((b) => COMMANDS[b.command] ==
 function help(words) {
   const { head, blocks } = usageBlocks();
   const index = (of) => [...new Map(of.map((b) => [b.command, `  ${b.lines[0].slice(2).split(/ {2,}/)[0]}`])).values()];
-  if (!words.length) return [...head, ...index(blocks), '', 'node board.mjs <command> --help prints one command in full: its flags, limits and what it prints.'].join('\n');
+  if (!words.length) return [...head, ...index(blocks), '', 'kickflip board --site <route> <command> --help prints one command in full: its flags, limits and what it prints.'].join('\n');
   const target = [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key) || blocks.some((b) => b.command.startsWith(`${key} `)));
   if (!target) throw new UsageError(`unknown command "${words.join(' ')}"`);
   return [linesOf(blocks, target), ...index(blocks.filter((b) => b.command.startsWith(`${target} `)))].filter(Boolean).join('\n');
+}
+
+// item split's --into values, each "<title>|<notes file>": the notes file follows the last bar, since a title may hold
+// one. → [{title, notesFrom}]
+export function intoParts(values) {
+  return values.map((value) => {
+    const bar = value.lastIndexOf('|');
+    if (bar < 0) throw new UsageError(`--into takes "<title>|<notes file>", not "${value}"`);
+    return { title: value.slice(0, bar).trim(), notesFrom: value.slice(bar + 1).trim() };
+  });
 }
 
 export async function main(argv, options = {}) {
@@ -1479,7 +1497,7 @@ export async function main(argv, options = {}) {
   } catch (e) {
     if (e instanceof UsageError) {
       const command = commandOf(wordsOf(argv));
-      console.error(command ? `${e.message}\n\n${linesOf(usageBlocks().blocks, command)}` : `${e.message} (node board.mjs --help lists the commands)`);
+      console.error(command ? `${e.message}\n\n${linesOf(usageBlocks().blocks, command)}` : `${e.message} (kickflip board --site <route> --help lists the commands)`);
       return 2;
     }
     if (e instanceof store.BoardError) { console.error(e.message); return e.exitCode ?? 1; }

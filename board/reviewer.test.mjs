@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { buildBoard, briefsDue, threadOf, REVIEWER, plans } from './domain.mjs';
-import { reviewerBrief, BOARD_CLI } from './headless.mjs';
+import { reviewerBrief } from './headless.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 import { ON_CARD, PLAIN, recordOnly } from '../bin/event-lines.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
@@ -166,7 +166,7 @@ const brief = { heading: 'Brief for reviewer round 1', text: 'Attack the land pa
 const card = { route: 'shop', key: 'w/A1', ref: 'ENG-1', title: 'Make it go', notes: '/s/waves/w/a1.md', thread: '/s/data/threads/w__A1.jsonl', repo: '/r/shop', base: 'main', agent: 'reviewer-1', brief };
 
 test("a reviewer's brief opens with the orchestrator's, reviews the worktree's diff or the plan, and posts with reviewer post", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const diff = reviewerBrief({ ...card, target: 'diff', worktree: '/wt/A1', text: 'Look at the races' });
   assert.ok(diff.indexOf('Attack the land path.') < diff.indexOf('1. Run'));
   for (const want of [`${b} builder start w/A1 --kind reviewer --agent reviewer-1`, 'git -C /wt/A1 diff main', `${b} reviewer post w/A1 --file`, `${b} builder done w/A1 --agent reviewer-1`, 'Look at the races', '/s/waves/w/a1.md', `${b} item thread w/A1`]) {

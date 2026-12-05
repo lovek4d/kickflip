@@ -955,7 +955,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const promptContext = () => ({ running: liveSessions(), boards: listBoards(loadManifest()) });
 
   // A session's PermissionDenied or PermissionRequest hook input for a command that one of its board's permission
-  // switches allows while on becomes a note under that switch (board/permissions.mjs recordRefusal). A failure to write
+  // switches allows while on becomes a note under that switch, and one for a board CLI call a boardCli note that kickflip
+  // doctor reports (board/permissions.mjs recordRefusal). A failure to write
   // the note is logged; the prompt goes on. → the switch noted, or null
   async function noteRefusal(input) {
     const board = listBoards(loadManifest()).find((b) => b.owner?.session && b.owner.session === input.session_id);

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, stopAgents, agentMayRun, BOARD_CLI, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice, sessionState } from './headless.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice, sessionState } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
@@ -85,7 +85,7 @@ test("a grill's, a prototype's and a visual agent's brief open with the orchestr
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
 test("a headless builder's brief names its card, notes, worktree and rules, and has it report, ask, record calls and finish with builder done", () => {
   const brief = builderBrief(card);
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', 'Work only in /wt/A1', 'Use Node 22+',
     `${b} builder start w/A1 --kind build`, `${b} builder progress w/A1 --phase`, `${b} builder call w/A1`, `${b} builder ask w/A1`,
@@ -98,7 +98,7 @@ test("a headless builder's brief names its card, notes, worktree and rules, and 
 
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 test("a builder's brief has it write the PR's body to a file by the repo's PR guide: the doc AGENTS.md names, else the PR template, else kickflip's default", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const wt = tempDir('pr-guide-');
   const bodyLine = (brief) => brief.split('\n').find((l) => l.startsWith('- --body-file'));
   const fallback = bodyLine(builderBrief({ ...card, worktree: wt }));
@@ -127,7 +127,7 @@ test("a builder's brief has it stop any process it starts in the background befo
 
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md
 test("a builder's brief runs only the tests it writes or changes, as it builds, and leaves the affected set and the rebase to the land", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   for (const brief of [builderBrief(card), landerBrief(card)]) {
     assert.ok(!/rerun the tests|run the tests your change affects/.test(brief), 'it never runs the affected set itself');
     assert.ok(brief.includes('it rebases onto main once, runs the tests the change affects once'), 'the finish step runs them, once');
@@ -147,7 +147,7 @@ test("a builder's brief runs only the tests it writes or changes, as it builds, 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 test("a rebase run's brief takes up the card, rebases its PR's branch onto origin's base keeping both sides and finishes with builder done, which runs the affected tests once, handing a failure back as a call", () => {
   const brief = rebaseBrief({ ...card, pr: 31 });
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   for (const want of [
     `${b} builder start w/A1 --kind build --label Rebase --phase building --progress "Rebase run started · fetching main"`,
     'PR #31', 'Work only in /wt/A1', 'git fetch origin', "git -c core.commentChar=';' rebase origin/main", "keeping both sides' intent",
@@ -160,7 +160,7 @@ test("a rebase run's brief takes up the card, rebases its PR's branch onto origi
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 test("a fix run's brief is the builder's with the PR's failing checks as its next, a Fix CI label, and no new PR", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const brief = builderBrief({ ...card, fix: { pr: 31, failing: ['lint', 'unit'] } });
   for (const want of [
     'This run fixes red CI', 'PR #31 is open and failing the checks lint, unit', 'gh run view <run id> --log-failed', 'Not caused by this change',
@@ -173,7 +173,7 @@ test("a fix run's brief is the builder's with the PR's failing checks as its nex
 
 test("a resumed builder's land brief speaks to the builder, says why the land needs it, and keeps the lander's steps and label", () => {
   const brief = landerBrief({ ...card, resumed: true, why: 'rebasing A1 onto main conflicts in a.txt' });
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   assert.match(brief, /^The board resumes you, the builder of task ENG-1 .* to land your build: rebasing A1 onto main conflicts in a\.txt/);
   assert.ok(!brief.includes('You are the headless lander'));
   for (const want of [`${b} builder start w/A1 --kind build --label Lander --phase landing`, `${b} builder done w/A1 --text`, 'Never push']) assert.ok(brief.includes(want), `it has ${want}`);
@@ -182,7 +182,7 @@ test("a resumed builder's land brief speaks to the builder, says why the land ne
 
 test("a lander's brief takes up the card's verified build, acts on the owner's answers, and finishes it with builder done", () => {
   const brief = landerBrief({ ...card, answers: [{ ask: 'ask1', question: 'Keep the badge?', answer: 'Drop it: too loud' }] });
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   for (const want of [`${b} builder start w/A1 --kind build`, 'ask1 "Keep the badge?": Drop it: too loud', "git -c core.commentChar=';' rebase main", `${b} builder done w/A1 --text`, 'Never push']) {
     assert.ok(brief.includes(want), `the lander's brief has ${want}`);
   }
@@ -193,7 +193,7 @@ test("a lander's brief takes up the card's verified build, acts on the owner's a
 
 // docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
 test("a prototype planner draws each prototype the brief names and each of the owner's requests as its own round, one sub-agent each on its own model, all at once, topics given out first", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const asks = [{ question: 'a1-foot', note: 'Neither: bolder' }, { question: 'a1-head', note: 'On a phone', choice: 'B' }, { text: 'Try a dark mode too', files: [{ name: 'shot.png', path: '/up/shot.png' }] }];
   const proto = plannerBrief({ ...card, kind: 'prototype', repo: '/r/shop', asks });
   for (const want of [
@@ -217,7 +217,7 @@ test("a prototype planner draws each prototype the brief names and each of the o
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 test("a headless planner's brief names its card and its notes so far, spells its steps out with the skill only an optional extra, and has it start, post questions and finish", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const grill = plannerBrief({ ...card, kind: 'grill', repo: '/r/shop' });
   for (const want of ['ENG-1', 'Make it go', '/s/waves/w/a1.md', 'grilling skill', `${b} builder start w/A1 --kind grill`, `${b} question add`, `${b} builder done w/A1`, 'docs/adr', 'Never push']) {
     assert.ok(grill.includes(want), `the grill's brief has ${want}`);
@@ -1566,7 +1566,7 @@ test('a stale lander entry for an archived Done card is dropped, and the card st
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
 test("a visual agent's brief has it start as its own agent, read the card and thread, write one page, place it with visual add and finish, touching nothing else", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const brief = visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1', text: 'Draw the land queue' });
   for (const want of [
     'ENG-1', 'Make it go', '/s/waves/w/a1.md', `${b} builder start w/A1 --kind visual --agent visual-e1`, 'Draw the land queue',
@@ -1624,7 +1624,7 @@ test("the owner's visual request owes the orchestrator's visual brief, which lau
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 test("a helper's brief gives it the task as its own agent, in its worktree when it writes, read-only otherwise, and has it hand back with done --text", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
+  const b = 'kickflip board --site shop';
   const writing = helperBrief({ ...card, agent: 'tests', task: 'Write the scroll tests in board/ui.test.mjs', writes: true, cwd: '/wt/A1-tests' });
   for (const want of [
     'ENG-1', 'Make it go', 'Write the scroll tests in board/ui.test.mjs', '/wt/A1-tests', `${b} builder start w/A1 --kind helper --agent tests`,

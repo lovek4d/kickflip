@@ -7,7 +7,7 @@ import { ticketSource } from './tickets.mjs';
 // node process, once per command group, for what only a process shows: --help, and the exit code of a success, a
 // refusal (1) and a usage error (2).
 const board = (...args) => run('board.mjs', args);
-const usage = /\(node board\.mjs --help lists the commands\)\n$/;
+const usage = /\(kickflip board --site <route> --help lists the commands\)\n$/;
 // A refusal of a known command prints its message, then that command's own usage lines.
 const own = (command) => new RegExp(`\\n\\n  ${command} `);
 
@@ -15,8 +15,8 @@ test('board.mjs --help and no arguments print a one-line-per-command index, and 
   for (const args of [['--help'], [], ['help']]) {
     const r = board(...args);
     assert.equal(r.code, 0, r.err);
-    assert.match(r.out, /^usage: node board\.mjs <command>/);
-    assert.match(r.out, /node board\.mjs <command> --help/);
+    assert.match(r.out, /^usage: kickflip board --site <route> <command>/);
+    assert.match(r.out, /kickflip board --site <route> <command> --help/);
     for (const command of ['inbox read', 'reply', 'item set', 'builder done', 'settings set', 'push']) assert.match(r.out, new RegExp(`^  ${command}( |$)`, 'm'));
     assert.ok(r.out.length < 12000, `the index is ${r.out.length} characters`);
     assert.doesNotMatch(r.out, /^ {3}/m, 'the index has no continuation lines');

@@ -41,6 +41,20 @@ test('kickflip board needs the session and a name, and refuses a route a page ho
   assert.match(r.stderr, /\/notes-dir is a page/);
 });
 
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
+test('kickflip board --site <route> is the board CLI: it runs the command and keeps its exit code', () => {
+  ok(cli('board', 'Cli shop', '--session', 's-cli'));
+  const r = cli('board', '--site', 'cli-shop', 'settings');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(typeof r.json().auto_merge, 'boolean');
+  const usage = cli('board', '--site', 'cli-shop', 'item', 'split', 'cli-shop/T-1');
+  assert.equal(usage.status, 1, 'item split with no slice is refused by the board');
+  assert.match(usage.stderr, /--into/);
+  const help = cli('board', '--site', 'cli-shop', '--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /^usage: kickflip board --site <route> <command>/);
+});
+
 test('kickflip page joins a plain page with --port or --dir, or a watched page with --session, and never a board', () => {
   const plain = ok(cli('page', 'learn', '--dir', home));
   assert.equal(plain.route, 'learn');

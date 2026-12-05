@@ -352,6 +352,6 @@ test('a join by the session the hub started fresh prints the board brief to read
   fs.writeFileSync(path.join(state, 'fresh-state.json'), JSON.stringify({ briefed: { session: 's-briefed', at: new Date().toISOString() } }));
   const r = await cli('join', '--name', 'briefed', '--session', 's-briefed', '--watch');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.json().brief, /board[/\\]bin[/\\]board\.mjs --site briefed brief$/);
+  assert.equal(r.json().brief, 'kickflip board --site briefed brief');
   fs.rmSync(path.join(state, 'fresh-state.json'));
 });

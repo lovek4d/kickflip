@@ -10,6 +10,9 @@ import { setTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
+// A launch links kickflip under HOME (shared/board-cli.mjs kickflipBinDir), so this file runs in a scratch one.
+process.env.HOME = tempDir('background-home-');
+
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 const argv = ['claude', '-p', 'Build it.'];
 const scopes = (starts) => () => starts;

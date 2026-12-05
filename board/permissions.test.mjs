@@ -113,6 +113,20 @@ test('a refusal shows under its switch only while it is on, and a change to that
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
+test('a refused board CLI call is recorded as boardCli, a compound command holding one too, and no switch shows it', async () => {
+  const { root, folder, site } = scratch();
+  try {
+    const at = new Date('2026-12-05T00:00:00Z');
+    assert.equal(await recordRefusal(folder, site, bash('kickflip board --site shop item split shop/T-1 --into "a|a.md"'), at), 'boardCli');
+    assert.deepEqual(read(path.join(site, 'data', 'permission-refusals.json')).boardCli, { command: 'kickflip board --site shop item split shop/T-1 --into "a|a.md"', how: 'denied', at: at.toISOString() });
+    assert.equal(await recordRefusal(folder, site, bash('d=$(mktemp -d); kickflip board --site shop item add shop --ask x'), at), 'boardCli');
+    assert.equal(await recordRefusal(folder, site, bash('node board/bin/board.mjs --site shop item add shop --ask x'), at), 'boardCli', 'the old forms are board CLI calls too');
+    assert.equal(await recordRefusal(folder, site, bash('echo kickflip board'), at), null);
+    assert.ok((await permissionsView(folder, site)).permissions.every((p) => p.refused === null));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
 test("Run release script can't be turned on in a repo with no .kickflip/release, and says so; it can still be turned off", async () => {
   const { root, folder, site } = scratch();

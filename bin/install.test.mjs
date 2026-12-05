@@ -810,6 +810,24 @@ test('doctor reports foreign status-line files, links and choices as yours, pres
   assert.equal(fs.readFileSync(settingsFile(), 'utf8'), before);
 });
 
+// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
+test('doctor reports a board CLI call auto mode refused on a board, and whether settings.json allows the one form', async () => {
+  const { options } = healthyDoctor();
+  const refusals = path.join(home, 'sites', 'app', 'data', 'permission-refusals.json');
+  fs.mkdirSync(path.dirname(refusals), { recursive: true });
+  fs.writeFileSync(refusals, JSON.stringify({ boardCli: { command: 'kickflip board --site app item split app/T-1 --into "a|a.md"', how: 'denied', at: '2026-12-05T00:00:00.000Z' } }));
+  try {
+    const item = pick(await doctorReport(options), '/app board CLI');
+    assert.equal(item.group, 'hub');
+    assert.equal(item.state, 'yours');
+    assert.equal(item.detail, 'auto mode refused kickflip board --site app item split app/T-1 --into "a|a.md" at 2026-12-05T00:00:00.000Z; settings.json doesn’t allow Bash(kickflip board --site *)');
+    assert.match(item.fix, /docs\/adr\/2026-12-05-0040-the-board-cli-is-one-allowed-command\.md/);
+    writeSettings({ ...readSettings(), permissions: { allow: ['Bash(kickflip board --site *)'] } });
+    assert.match(pick(await doctorReport(options), '/app board CLI').detail, /at 2026-12-05T00:00:00\.000Z, with Bash\(kickflip board --site \*\) allowed in settings\.json$/);
+    assert.equal(pick(await doctorReport(options), '/hub board CLI'), undefined, 'a board with no refusal shows no row');
+  } finally { fs.rmSync(refusals); }
+});
+
 test('doctor agrees with install about foreign skill links and replaceable status lines', async () => {
   const { options } = healthyDoctor();
   for (const [i, name] of ['kickflip skill link', 'kickflip-hooks link'].entries()) {

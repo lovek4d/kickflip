@@ -217,6 +217,17 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
     else if (site.serves === 'files') add('/' + site.route, 'note', `${detail}; its folder is missing`);
     else add('/' + site.route, 'note', `${detail}; the hub restarts it, see kickflip logs ${site.route}`);
   }
+  // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: a board CLI call auto mode refused on a board
+  // (board/permissions.mjs recordRefusal), and whether settings.json allows the CLI's one form.
+  const cliRule = 'Bash(kickflip board --site *)';
+  const cliAllowed = !settingsError && Array.isArray(settings.permissions?.allow) && settings.permissions.allow.includes(cliRule);
+  for (const [route, site] of Object.entries(manifest.sites || {})) {
+    let refused;
+    try { refused = JSON.parse(fs.readFileSync(path.join(site.dir, 'data', 'permission-refusals.json'), 'utf8')).boardCli; } catch {}
+    if (!refused) continue;
+    add(`/${route} board CLI`, 'yours', `auto mode ${refused.how === 'asked' ? 'asked about' : 'refused'} ${refused.command} at ${refused.at}${cliAllowed ? `, with ${cliRule} allowed in settings.json` : `; settings.json doesn’t allow ${cliRule}`}`,
+      `${cliAllowed ? 'call it as one kickflip board --site <route> command, with no script around it' : `allow ${cliRule} in ${quote(settingsFile)} if you choose to`}; docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md`);
+  }
   // Each board repo the hub fetches (hub/try.mjs fetchTryBranches, which skips a local board), through git's own credential as the hub's fetch
   // uses it: GitHub clone above reaches a repo through gh's token, so it can pass while these fail.
   if (git) {

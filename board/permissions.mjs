@@ -101,15 +101,20 @@ export function permissionFor(command, site) {
 // A hook's input from the board's session: a PermissionDenied (auto mode refused, how 'denied') or a PermissionRequest
 // (the session asked, how 'asked') for a Bash command one of the folder's switches allows while it is on. → the
 // switch's id it recorded, or null
+// A refused call of the board CLI, in any of its forms and inside a compound command too, is recorded as boardCli, which
+// no switch shows: kickflip doctor reports it (docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md).
 export async function recordRefusal(folder, site, input, now = new Date()) {
   if (input?.tool_name !== 'Bash') return null;
-  const permission = permissionFor(input.tool_input?.command, site);
-  if (!permission || !(await readPermissions(folder, site))[permission.id]) return null;
+  const command = input.tool_input?.command;
+  const permission = permissionFor(command, site);
+  const id = permission && (await readPermissions(folder, site))[permission.id] ? permission.id : boardCliCall(command) ? 'boardCli' : null;
+  if (!id) return null;
   const refusals = await readRefusals(site);
-  refusals[permission.id] = { command: input.tool_input.command, how: input.hook_event_name === 'PermissionDenied' ? 'denied' : 'asked', at: now.toISOString() };
+  refusals[id] = { command, how: input.hook_event_name === 'PermissionDenied' ? 'denied' : 'asked', at: now.toISOString() };
   await writeJSON(refusalsFile(site), refusals);
-  return permission.id;
+  return id;
 }
+const boardCliCall = (command) => typeof command === 'string' && /(?:^|[\s;&|(])(?:kickflip board --site|node \S*board\.mjs)\s/.test(command);
 
 // Why permission can't be turned on for the board in site, whose repo is folder, or null.
 const unavailable = (folder, site, permission) => {
