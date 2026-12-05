@@ -2,9 +2,10 @@
 // A view's composer drafts, kept on its site's server (board/drafts.mjs), so they follow the owner across devices and
 // reloads: BoardDrafts.create(B) → B.drafts, for each [data-composer] box whose id is ask (New task) or item:<card key>
 // (a thread reply). A draft is the box's text and its uploaded files. It goes to POST <site>/api/drafts after a pause
-// of PAUSE_MS in typing, as the box loses focus, as its files change with none still uploading, and as the page hides
-// or the view unmounts. One box's saves go one at a time, except as the page hides or the view unmounts, when what the
-// server hasn't answered for is sent at once; a save of what the server already has sends nothing.
+// in typing, as the box loses focus, as its files change with none still uploading, and as the page hides or the view
+// unmounts (draft-box.js, which also caps each box). One box's saves go one at a time, except as the page hides or the
+// view unmounts, when what the server hasn't answered for is sent at once; a save of what the server already has sends
+// nothing.
 // The site's answers carry every draft, {id: {text, files, at}}, at the server's time of its last save, which the view
 // hands to take: a draft newer than the page has fills its box and files, except a box with focus (unless it is empty
 // and has yet to be typed in or take a draft), a pause still running or a save that failed, which keeps what is typed
@@ -15,9 +16,8 @@
 //   B.drafts.send(id, ta, current, run)  Send: blurs ta, runs run(), then empties the box (current(), as drawn now)
 //                                  and its draft; a failed run keeps both. Input is dropped meanwhile and for a moment
 //                                  after, since iOS commits a pending predictive-text word after Send empties the box.
-// Load this after attach.js and before app.js.
+// Load this after draft-box.js and attach.js, and before app.js.
 globalThis.BoardDrafts = (function () {
-  const PAUSE_MS = 1000;
   const QUIET_MS = 1000;
   const KEPT = /^(ask|item:.+)$/;
   const EMPTY = Object.freeze({ text: '', files: [] });
@@ -60,9 +60,7 @@ globalThis.BoardDrafts = (function () {
       const request = async () => {
         if (unanswered.get(id) !== entry) return;
         try {
-          const r = await fetch(B.site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, ...draft }) });
-          if (!r.ok) throw new Error(`drafts ${r.status}`);
-          const { at } = await r.json();
+          const { at } = await BoardDraftBox.post(B.site, { id, ...draft }, keepalive);
           if (at > (known.get(id)?.at || '')) known.set(id, { ...draft, at });
         } catch {
           if (synced.get(id) === draft) synced.delete(id);
@@ -162,15 +160,13 @@ globalThis.BoardDrafts = (function () {
       // Typed in, so no longer a box that has yet to take its first draft.
       if (!synced.has(id)) synced.set(id, EMPTY);
       waiting.get(id)?.();
-      waiting.set(id, B.later(PAUSE_MS, () => { waiting.delete(id); save(id); }));
+      waiting.set(id, B.later(BoardDraftBox.PAUSE_MS, () => { waiting.delete(id); save(id); }));
     });
     B.on(B.root, 'focusout', (ev) => {
       const id = idOf(ev.target);
       if (id && !quieted(id)) save(id);
     });
-    B.on(document, 'visibilitychange', () => { if (document.hidden) saveAll(); });
-    B.on(window, 'pagehide', saveAll);
-    B.atUnmount(saveAll);
+    BoardDraftBox.onHide(B, saveAll);
     B.atUnmount(BoardAttach.onChange((id) => { if (KEPT.test(id) && id !== restoring && !BoardAttach.busy(id, site) && !quieted(id)) save(id); }));
 
     return { take, text, put, send };

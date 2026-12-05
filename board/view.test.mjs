@@ -23,7 +23,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
 
-const SCRIPTS = ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'hub-kit.js', 'linear-key.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'hold.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js', 'app-selection.js', 'app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -4449,6 +4449,20 @@ test("a reply box draws its draft from the board's drafts, and saves what is typ
   b.page.fire(b.root, 'submit', { target: box().closest('form'), submitter: box().closest('form').querySelector('button[data-intent="reply"]') });
   await b.settle();
   assert.deepEqual([box().value, b.sent.at(-1)[1].text, draftPosts(b).at(-1)], ['', 'Hidden', { id: 'item:w/T1', text: '', files: [] }]);
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md
+test('the New task and reply boxes hold at most 20,000 characters, and an unsent message put back past that stays whole in its box, its draft saved cut to what fits', async () => {
+  const b = boardOnDom({ open: ['w/T1'], board: { ...boardOf([workCard('T1')]), drafts: {} }, threads: { 'w/T1': [] } });
+  await b.settle();
+  const reply = b.root.querySelector('form[data-reply="w/T1"] textarea');
+  assert.deepEqual([b.root.querySelector('#askText').getAttribute('maxlength'), reply.getAttribute('maxlength')], ['20000', '20000']);
+  const long = 'x'.repeat(20_000) + ' and more';
+  b.view.B.drafts.put('ask', long);
+  await b.settle();
+  assert.equal(b.root.querySelector('#askText').value, long);
+  assert.deepEqual(draftPosts(b).map((d) => d.text.length), [20_000]);
   b.view.unmount();
 });
 

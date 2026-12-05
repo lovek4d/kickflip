@@ -187,7 +187,7 @@ window.BoardAttach = (function () {
     addFiles(c, got.files);
     const box = c.querySelector('textarea');
     if (!got.text || !box) return;
-    box.setRangeText(got.text, box.selectionStart, box.selectionEnd, 'end');
+    BoardDraftBox.insert(box, got.text);
     box.dispatchEvent(new Event('input', { bubbles: true }));
     box.focus({ preventScroll: true });
   }

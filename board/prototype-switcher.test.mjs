@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const context = vm.createContext({});
-for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-questions.js', 'prototype-switcher.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-questions.js', 'prototype-switcher.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const sw = context.PrototypeSwitcher;
@@ -143,7 +143,7 @@ function prototypePage(url, { framed = false, inSheet = false, owner, resolved =
   }
   win.top = framed || inSheet ? { AppShell: { open: (to, opts) => { moves.push(['app', to, { ...opts }]); return true; } } } : win;
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-questions.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   const loaded = [];
   win.document.head.append = (script) => { loaded.push(script.src); script.onload?.(); };
   vm.runInContext(fs.readFileSync(new URL('./public/prototype-switcher.js', import.meta.url), 'utf8'), win);
@@ -173,6 +173,7 @@ test('a pick in the viewer drafts that take with the note typed above the pill a
   for (const framed of [false, true]) {
     const page = prototypePage('https://mac.ts.net/orch/prototype-snooze.html?q=q1', { framed, owner });
     await page.settle();
+    assert.match(page.controls[0].innerHTML, /<textarea class="ps-text"[^>]* maxlength="20000"/);
     page.typeNote('  On a phone  ');
     await page.pick();
     assert.equal(page.pillName(), 'Named chips');

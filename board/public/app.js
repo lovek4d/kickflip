@@ -157,9 +157,7 @@ window.BoardView = (function () {
       const { questionDrafts } = BoardUI;
       questionDrafts.use(B.site);
       B.on(B.root, 'focusout', () => questionDrafts.flush());
-      B.on(document, 'visibilitychange', () => { if (document.hidden) questionDrafts.flush(true); });
-      B.on(window, 'pagehide', () => questionDrafts.flush(true));
-      B.atUnmount(() => questionDrafts.flush(true));
+      BoardDraftBox.onHide(B, () => questionDrafts.flush(true));
       for (const p of parts) p(B);
       start(B);
     }

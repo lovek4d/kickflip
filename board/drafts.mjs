@@ -7,9 +7,11 @@
 // newer than the one it has. An emptied draft stays, empty, with its time; a reply's goes with its card (pruneDrafts).
 import path from 'node:path';
 import { editJSON, readJSON } from './files.mjs';
+import './public/draft-box.js';
 
 const DRAFT_ID = /^(ask|item:\S{1,200}|q:\S{1,200})$/;
-const DRAFT_TEXT_MAX = 100_000;
+// The cap of the boxes drafted, which the page and this route share.
+const { CAP } = globalThis.BoardDraftBox;
 const UPLOAD_URL = /^uploads\/\d+-[\w.-]+$/;
 
 export const draftsFile = (site) => path.join(site, 'data', 'drafts.json');
@@ -21,7 +23,7 @@ const refuse = (message) => { throw Object.assign(new Error(message), { status: 
 export function draftOf(site, body) {
   const { id, text, files = [], choice } = body || {};
   if (typeof id !== 'string' || !DRAFT_ID.test(id)) refuse('id is ask, item:<card key> or q:<question id>.');
-  if (typeof text !== 'string' || text.length > DRAFT_TEXT_MAX) refuse(`text is a string of at most ${DRAFT_TEXT_MAX} characters.`);
+  if (typeof text !== 'string' || text.length > CAP) refuse(`text is a string of at most ${CAP} characters.`);
   if (!Array.isArray(files) || !files.every((f) => typeof f?.url === 'string' && UPLOAD_URL.test(f.url))) refuse('files are uploads/<file> from this site.');
   const question = id.startsWith('q:');
   if (choice !== undefined && !(question && (choice === null || typeof choice === 'string'))) refuse('Only a question’s draft has a choice, a string or null.');

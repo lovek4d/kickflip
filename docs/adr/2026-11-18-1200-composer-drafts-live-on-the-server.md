@@ -15,6 +15,8 @@ wasn't on the Mac, and clearing site data lost it (owner, T-532, T-535).
 - A draft is saved after a 1 s pause in typing, as its box loses focus, and as the page hides (owner, t535-when), and
   as its files change once none is uploading (`board/public/drafts.js`). A save of what the server already has sends
   nothing.
+- Each drafted box is capped so its page-hide save always fits:
+  [a drafted text box holds 20,000 characters](2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md).
 - Files go with the draft (owner, t535-files): each uploaded file, its url only `uploads/<ms>-<name>` from the site's
   own upload, its path rebuilt by the server from its data dir.
 - Last save wins (owner, t535-two-devices): a draft newer than the page has fills its box and files, but never a box

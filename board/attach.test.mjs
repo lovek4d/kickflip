@@ -37,7 +37,7 @@ function attachPage() {
   };
   win.window = win;
   vm.createContext(win);
-  for (const file of ['ui-icon-text.js', 'ui.js','attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
+  for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js', 'attach.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), win);
   document.body.innerHTML = `<div data-site="/board-a"><form data-composer="ask">${win.BoardUI.dropZone('<textarea></textarea>')}
     <div class="pending-files" data-files></div><div class="row">${win.BoardUI.attachButton()}</div></form><p class="outside">Not a box</p></div>`;
   const composer = document.body.querySelector('[data-composer]');
@@ -299,6 +299,15 @@ test('tapping Paste puts the clipboard text in at the cursor and tells the box',
   assert.equal(p.box.value, 'aXYb');
   assert.equal(inputs, 1);
   assert.deepEqual(notices, []);
+});
+
+test('tapping Paste on text longer than the box has room for puts in what fits', async () => {
+  const p = attachPage();
+  p.box.value = 'x'.repeat(19_998) + 'ab';
+  p.box.setSelectionRange(19_998, 20_000);
+  p.box.setRangeText = (t, s, e) => { p.box.value = p.box.value.slice(0, s) + t + p.box.value.slice(e); };
+  await tapPaste(p, { readText: async () => 'WXYZ' });
+  assert.equal(p.box.value, 'x'.repeat(19_998) + 'WX');
 });
 
 test('tapping Paste on an image attaches it and leaves the box text alone', async () => {

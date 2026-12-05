@@ -153,7 +153,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 
     const box = document.createElement('div');
     box.className = 'ps-switch';
-    box.innerHTML = '<div class="ps-note" role="status" hidden></div><textarea class="ps-text" rows="2" placeholder="Note with your pick (optional)" aria-label="Note with your pick" hidden></textarea><div class="ps-pill"></div>';
+    box.innerHTML = `<div class="ps-note" role="status" hidden></div><textarea class="ps-text" rows="2" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note with your pick (optional)" aria-label="Note with your pick" hidden></textarea><div class="ps-pill"></div>`;
     if (above) box.prepend(above);
     box.classList.add('ps-pending');
     document.body.append(box);

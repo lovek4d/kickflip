@@ -13,7 +13,7 @@ import { footerOf, threadOf } from './domain.mjs';
 const NOW = new Date(2026, 10, 13, 12).getTime();
 const PageDate = fixedDate(() => NOW);
 const context = vm.createContext({ Date: PageDate, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
+for (const file of ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-header.js', 'ui-threads.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-page-header.js', 'ui-snapshot.js', 'ui-icon-text.js', 'ui-sidebar.js', 'ui-hub.js']) {
   vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 }
 const ui = context.BoardUI;
@@ -1049,6 +1049,8 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   // reply's row: Prototype, Grill and Visual, the attach icon inside the note box.
   const card = ui.questionCard(question);
   assert.match(card, /<div class="dz"><textarea class="note"[^>]*><\/textarea><button[^>]*data-paste[^>]*>Paste<\/button><label class="attach"[\s\S]*<div class="dz-hint"/);
+  // docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md
+  assert.match(card, /<textarea class="note"[^>]* maxlength="20000"/);
   assert.ok(card.includes(`<div class="note-tools"><div class="pending-files" data-files></div>${ui.requestRow('q:q1', { protoLabel: 'Ask for a prototype instead' })}</div>`));
   assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|attach)/g)].map((m) => m[1]), ['proto', 'grill', 'visual', 'review']);
   assert.match(ui.requestRow('q:q1'), /^<span class="request-row">/);

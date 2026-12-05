@@ -1,4 +1,4 @@
-// Owner questions, for the questions sheet (app-questions-sheet.js). Needs ui.js and ui-links.js.
+// Owner questions, for the questions sheet (app-questions-sheet.js). Needs ui.js, draft-box.js and ui-links.js.
 (function () {
   const { esc, escText, time, ago, replyBody, sentFiles, dropZone, requestRow, linkText, badge, opensHere, LINK_ARROW } = globalThis.BoardUI;
   // ui-markdown.js loads after this file, so markdown is looked up when a question draws.
@@ -22,14 +22,13 @@
   // A question's unsent {choice, note}, kept on its board's server as the draft q:<id> (board/drafts.mjs: text is the note,
   // choice the pick, absent until one is made; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
   // questions sheet and the prototype viewer's Choose this (prototype-switcher.js) read and write it here: getDraft and
-  // setDraft work on this page's copy, and setDraft saves it after a pause of PAUSE_MS, or at once on flush().
+  // setDraft work on this page's copy, and setDraft saves it after a pause in typing, or at once on flush().
   //   questionDrafts.use(site)         starts a copy for that board's ClaudeSite.site, which a page does as it mounts
   //   questionDrafts.take(drafts)      a board answer's drafts: each newer than the page's replaces its copy, except one the
   //                                    page has unsaved changes to, which saves over it (the last save wins) → the ids changed
   //   questionDrafts.flush(keepalive)  saves every unsaved one now; keepalive lets the request outlive the page
   //   questionDrafts.onTake(fn)        fn(ids) after a take changed those ids' copies → off
   const questionDrafts = (function () {
-    const PAUSE_MS = 1000;
     const copies = new Map();
     const heard = new Map();
     const unsaved = new Set();
@@ -41,9 +40,8 @@
     function save(id, keepalive) {
       const d = copies.get(id) ?? {};
       unsaved.delete(id);
-      return fetch(site.url('api/drafts'), { method: 'POST', keepalive, headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id: 'q:' + id, text: d.note ?? '', files: [], ...('choice' in d ? { choice: d.choice } : {}) }) })
-        .then(async (r) => { if (!r.ok) throw new Error(`drafts ${r.status}`); const { at } = await r.json(); if (at > (heard.get(id) || '')) heard.set(id, at); })
+      return globalThis.BoardDraftBox.post(site, { id: 'q:' + id, text: d.note ?? '', files: [], ...('choice' in d ? { choice: d.choice } : {}) }, keepalive)
+        .then(({ at }) => { if (at > (heard.get(id) || '')) heard.set(id, at); })
         .catch(() => { unsaved.add(id); });
     }
     function flush(keepalive = false) {
@@ -75,7 +73,7 @@
         copies.set(id, d);
         unsaved.add(id);
         clearTimeout(timer);
-        timer = setTimeout(flush, PAUSE_MS);
+        timer = setTimeout(flush, globalThis.BoardDraftBox.PAUSE_MS);
       },
       take(drafts) {
         if (!drafts) return [];
@@ -160,7 +158,7 @@
   // question alone, which then reads requested until its prototype round arrives; Grill sends `grill-more` the same
   // way, which reads requested, Grilling deeper, until the grill's next questions resolve it, and Visual `visual-request`,
   // the question staying open (app-questions-sheet.js).
-  const noteComposer = (q, note) => `<div class="composer" data-composer="${esc('q:' + q.id)}">${dropZone(`<textarea class="note" rows="2" placeholder="Note (optional)">${esc(note || '')}</textarea>`)}
+  const noteComposer = (q, note) => `<div class="composer" data-composer="${esc('q:' + q.id)}">${dropZone(`<textarea class="note" rows="2" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note (optional)">${esc(note || '')}</textarea>`)}
       <div class="note-tools"><div class="pending-files" data-files></div>${requestRow('q:' + q.id, { protoLabel: 'Ask for a prototype instead' })}</div></div>`;
 
   const QUESTION_STATE = {
