@@ -1,8 +1,9 @@
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 // The one seam every process the board starts for building goes through: builders, landers and planners
 // (agents.mjs launchAgent, which skips it for a builder while Hub settings' Builders priority is Normal), a test suite
-// (worktree.mjs nodeTests and scriptTests, which skip it while Test Suites priority is Normal:
-// docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md), render checks
+// (worktree.mjs nodeTests and scriptTests, through testSuiteArgv, at Hub settings' Test Suites priority whatever the
+// priority of the process starting it:
+// docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md), render checks
 // (render-check.mjs) and try serves (hub/try.mjs). Each wrapper execs the command, so the process keeps the pid and
 // process group spawn gives it.
 import fs from 'node:fs';
@@ -35,4 +36,16 @@ export function backgroundArgv(argv, { platform = process.platform, scopes = use
   if (platform === 'darwin') return ['taskpolicy', '-b', ...argv];
   if (platform === 'linux' && scopes()) return ['systemd-run', '--user', '--scope', '-q', '-p', 'CPUWeight=20', '-p', 'IOWeight=20', ...argv];
   return ['nice', '-n', '19', ...argv];
+}
+
+// setpriority(PRIO_DARWIN_PROCESS, self, 0), by syscall number, which node has no call for, then exec of the command.
+// macOS lets only a process lift the background priority it inherited: taskpolicy -B on its pid leaves it there.
+const LIFT = 'syscall(96, 4, 0, 0) == 0 or die "cannot leave background priority: $!\\n"; exec { $ARGV[0] } @ARGV; die "cannot run $ARGV[0]: $!\\n"';
+
+// argv wrapped to run a test suite at Hub settings' Test Suites priority on platform: background (backgroundArgv), or
+// normal, where on macOS it first leaves the background priority a Background builder starting it passes down, and
+// elsewhere it runs at its starter's priority. → the argv to spawn
+export function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes }) {
+  if (!normal) return backgroundArgv(argv, { platform, scopes });
+  return platform === 'darwin' ? ['/usr/bin/perl', '-e', LIFT, ...argv] : argv;
 }

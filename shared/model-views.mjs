@@ -71,7 +71,7 @@ const BUILDERS_PRIORITY = {
 };
 const TEST_SUITES_PRIORITY = {
   background: 'Test suites run at background priority. The Mac stays responsive while they run slower.',
-  normal: 'Test suites finish sooner, but the Mac slows while they run. A suite a Background builder runs itself, its own land included, stays in the background.',
+  normal: 'Test suites finish sooner, but the Mac slows while they run.',
 };
 const priorityOf = (normal) => (normal ? 'normal' : 'background');
 // normal: hub-settings.mjs readBuildersNormalPriority.

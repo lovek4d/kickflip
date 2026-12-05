@@ -105,8 +105,7 @@ export async function setTestMinutes(value, home = os.homedir()) {
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
 // Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/worktree.mjs nodeTests,
-// scriptTests) start without the background wrapper (board/background.mjs). Each is Background unless settings.json says
-// true.
+// scriptTests) run at normal priority (board/background.mjs). Each is Background unless settings.json says true.
 const normalPriority = (key, route) => ({
   read: (home = os.homedir()) => read(home)[key] === true,
   // value: background or normal. Throws {status: 400} for another. → whether it is normal

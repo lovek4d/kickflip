@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { backgroundArgv, onPath, userScopes } from './background.mjs';
+import { pathToFileURL } from 'node:url';
+import { backgroundArgv, onPath, testSuiteArgv, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
 import { nodeTests, repoRun } from './worktree.mjs';
-import { setBuildersNormalPriority, setTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { setBuildersNormalPriority, setTestsNormalPriority, settingsFile } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -136,4 +137,52 @@ test("with Test Suites at Normal, a board's test script and a node test run star
   assert.equal((await script(dir)).ok, true);
   assert.deepEqual(await nodeTests(dir), { ok: true, pass: 1, fail: 0 });
   assert.equal(wrapped().length, 2, 'Normal: neither is');
+});
+
+// docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md
+test("a test run's argv is wrapped for background at Background; at Normal, on macOS it lifts itself out of background first, and elsewhere starts as itself", () => {
+  const run = (normal, platform) => testSuiteArgv(argv, { normal, platform, scopes: scopes(false) });
+  assert.deepEqual(run(false, 'darwin'), ['taskpolicy', '-b', ...argv]);
+  assert.deepEqual(run(false, 'linux'), ['nice', '-n', '19', ...argv]);
+  assert.deepEqual(run(true, 'linux'), argv);
+  const lifted = run(true, 'darwin');
+  assert.deepEqual([lifted[0], lifted[1], lifted.slice(3)], ['/usr/bin/perl', '-e', argv]);
+  assert.match(lifted[2], /syscall\(96, 4, 0, 0\)/, 'setpriority(PRIO_DARWIN_PROCESS, self, 0)');
+});
+
+// Whether the process running this is in macOS's background priority: getpriority(PRIO_DARWIN_PROCESS, self), 1 or 0.
+const IN_BACKGROUND = 'print syscall(100, 4, 0)';
+
+test("on macOS a builder's own test runs take the Test Suites priority, whichever priority the builder has", { skip: process.platform !== 'darwin' && 'only macOS lifts a run out of its builder\'s priority' }, (t) => {
+  const dir = tempDir('priority-pairs-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const url = (file) => JSON.stringify(pathToFileURL(path.join(import.meta.dirname, file)).href);
+  // A line of JS writing the priority of the process it runs in to file.
+  const probe = (file) => `fs.writeFileSync(${JSON.stringify(path.join(dir, file))}, execFileSync('/usr/bin/perl', ['-e', ${JSON.stringify(IN_BACKGROUND)}], { encoding: 'utf8' }));`;
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repo, '.kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.kickflip', 'test'), `#!/bin/sh\n/usr/bin/perl -e '${IN_BACKGROUND}' > ${JSON.stringify(path.join(dir, 'script'))}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(repo, 'one.test.mjs'), `import test from 'node:test';\nimport fs from 'node:fs';\nimport { execFileSync } from 'node:child_process';\ntest('probes', () => { ${probe('node')} });\n`);
+  // The builder: a process at its own priority that runs the board's test script, then a node test run.
+  const builder = path.join(dir, 'builder.mjs');
+  fs.writeFileSync(builder, `import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { nodeTests, repoRun } from ${url('worktree.mjs')};
+${probe('builder')}
+const results = [await repoRun({ say: () => {} })(${JSON.stringify(repo)}), await nodeTests(${JSON.stringify(repo)})];
+process.exitCode = results.every((r) => r.ok) ? 0 : 1;
+`);
+  const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8');
+  for (const buildersNormal of [false, true]) {
+    for (const testsNormal of [false, true]) {
+      fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
+      fs.writeFileSync(settingsFile(dir), JSON.stringify({ testsNormalPriority: testsNormal }));
+      // A Normal builder is lifted here too, as this file's own run may be in the background.
+      const [command, ...args] = buildersNormal ? testSuiteArgv([process.execPath, builder], { normal: true }) : backgroundArgv([process.execPath, builder]);
+      execFileSync(command, args, { env: { ...process.env, HOME: dir, NODE_TEST_CONTEXT: undefined } });
+      const suites = testsNormal ? '0' : '1';
+      assert.deepEqual([read('builder'), read('script'), read('node')], [buildersNormal ? '0' : '1', suites, suites],
+        `builders ${buildersNormal ? 'normal' : 'background'}, test suites ${testsNormal ? 'normal' : 'background'}`);
+    }
+  }
 });

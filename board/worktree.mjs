@@ -25,7 +25,7 @@ import { affectedTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
 import { readMachineState } from '../shared/machine-gate.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { backgroundArgv } from './background.mjs';
+import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
@@ -333,8 +333,8 @@ export const testConcurrency = (runs = 1) => Math.max(1, Math.floor(Math.max(2, 
 // The `node --test` arguments of a run over files.
 export const testArgs = (testLimit, files, concurrency = testConcurrency()) => ['--test', '--test-reporter=tap', `--test-concurrency=${concurrency}`, `--test-timeout=${testLimit}`, ...files];
 
-// The worktree's tests, as a promise, at background priority unless Hub settings' Test Suites priority is Normal: files,
-// repo-relative, else every *.test.mjs file in it, concurrency of them at once (testArgs). NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
+// The worktree's tests, as a promise, at Hub settings' Test Suites priority (inGroup): files, repo-relative, else every
+// *.test.mjs file in it, concurrency of them at once (testArgs). NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
 // stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
 // run loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
 // testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
@@ -371,7 +371,7 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
   const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options };
-  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE, background: !readTestsNormalPriority() });
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});
     const { stdout, stderr, left } = run;
@@ -413,16 +413,16 @@ export function killGroup(pgid) {
   try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
 }
 
-// argv run at background priority (background.mjs), unless background is false, in dir, in a process group of its own,
-// killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
+// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, in a process group
+// of its own, killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
 // stdout line matching progress when that is given, on clock's setTimeout (the global one unless a test gives its own,
 // docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md); or, when cutoff is given, once the
 // promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
 // (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
 // null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
-function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress, background = true }) {
-  const [wrapper, ...wrapped] = background ? backgroundArgv(argv) : argv;
+function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }) {
+  const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority() });
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
@@ -487,9 +487,8 @@ const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'script
 const SCRIPT_LINES = 20;
 
 // The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
-// buildScriptError), under nodeTests' limit and process-group kill, at background priority unless Hub settings' Test
-// Suites priority is Normal. report, when given, is told its start and result, the result ending with its last
-// line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
+// buildScriptError), under nodeTests' limit and process-group kill, at Hub settings' Test Suites priority. report, when
+// given, is told its start and result, the result ending with its last line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
 // {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
 // test file, so passTests never reruns it on the base.
 async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, report }) {
@@ -499,7 +498,7 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
   const began = Date.now();
   await report?.start(shown);
   const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-  const run = inGroup([file, ...args], { cwd: dir, env, limit, clock, background: !readTestsNormalPriority() });
+  const run = inGroup([file, ...args], { cwd: dir, env, limit, clock });
   const { status, signal } = await run.closed;
   const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
   const last = printed.at(-1) ?? '';

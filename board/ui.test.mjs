@@ -2951,7 +2951,7 @@ test('Priority, its own section, draws Builders then Test Suites, each Backgroun
   const card = (builders, tests) => context.HubUI.priorityCard({ builders: buildersPriorityView(builders), testSuites: testSuitesPriorityView(tests) });
   const both = card(false, true);
   assert.match(both, /^<section class="priority"><h2 class="label">Priority<\/h2><div class="group">/);
-  assert.match(text(both), /^Priority Builders Background Normal Builders run at background priority\. The Mac stays responsive while they run slower\. Test Suites Background Normal Test suites finish sooner, but the Mac slows while they run\. A suite a Background builder runs itself, its own land included, stays in the background\.$/);
+  assert.match(text(both), /^Priority Builders Background Normal Builders run at background priority\. The Mac stays responsive while they run slower\. Test Suites Background Normal Test suites finish sooner, but the Mac slows while they run\.$/);
   assert.match(both, /action="\/_hub\/settings\/builders-normal-priority"[^]*value="background" aria-pressed="true"[^]*value="normal" aria-pressed="false"/);
   assert.match(both, /action="\/_hub\/settings\/tests-normal-priority"[^]*value="background" aria-pressed="false"[^]*value="normal" aria-pressed="true"/);
   assert.match(text(card(true, false)), /Builders finish sooner, but the Mac slows while they run\. Planners stay at background priority\. Test Suites Background Normal Test suites run at background priority\. The Mac stays responsive while they run slower\.$/);

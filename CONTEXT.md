@@ -455,7 +455,7 @@ Hub settings' Capacity number for how long a test run goes before it is cut off 
 _Avoid_: a board's test limit
 
 **Priority**:
-Hub settings' section below Capacity, with a Background · Normal control each for **Builders** (`buildersNormalPriority`) and **Test Suites** (`testsNormalPriority`), both Background by default. At Normal, Builders launches builders, landers, rebase runs and helpers outside background priority, and Test Suites starts test suites there, a board's test script and a node test run alike; planners, visual agents and reviewers stay in the background, as does anything a Background builder starts itself ([Hub settings get a Priority section, and the pull takes the oldest first](docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md)).
+Hub settings' section below Capacity, with a Background · Normal control each for **Builders** (`buildersNormalPriority`) and **Test Suites** (`testsNormalPriority`), both Background by default. At Normal, Builders launches builders, landers, rebase runs and helpers outside background priority, and Test Suites starts test suites there, a board's test script and a node test run alike; planners, visual agents and reviewers stay in the background, as does anything a Background builder starts itself but, on macOS, a test suite, which takes the Test Suites priority ([Hub settings get a Priority section, and the pull takes the oldest first](docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md), [a test run lifts itself out of its builder's background priority](docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md)).
 _Avoid_: a per-board priority
 
 **Landing**:
