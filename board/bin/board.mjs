@@ -50,7 +50,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       "Acted on: replied". A reply to overnight-triage ends that triage
     [--title <t>]   retitles the discussing task the ask became
     [--note "<question id>: <answer>"]…   a reply to the owner's answers goes under their submission, ending its
-      answer wait; each --note quotes that question's note above its answer, after the reply's text
+      answer wait; each --note quotes that question's note above its answer, after the reply's text. The first reply
+      under a submission needs one for every note in it, and then --text and --file may be left out
     [--allow-ref <ref>]…   a reply that posts to a Slack thread draws only on its task: it is refused when it names a
       PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its
       ask or thread. Each --allow-ref '<ref>' keeps one such ref; no flag lets a task key through
@@ -960,7 +961,8 @@ const COMMANDS = {
       if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref']].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
       return store.markNoReply(site, id);
     }
-    if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('reply takes --text or --file');
+    // Notes' answers are words enough, so --note goes with neither.
+    if ((f.text !== undefined && f.file !== undefined) || (f.text ?? f.file ?? f.note) === undefined) throw new UsageError('reply takes --text or --file');
     if ((f.implement || f.close) && !id.includes('/')) throw new UsageError('reply --implement and --close mark a task: name it <file>/<id>');
     if (f.note && id.includes('/')) throw new UsageError('reply --note answers a note in the owner\'s answers: name their event, as the answer wait does');
     if (f['allow-ref'] && id.includes('/')) throw new UsageError('reply --allow-ref goes on a reply that posts to a Slack thread: name the Slack message\'s event');
@@ -971,10 +973,11 @@ const COMMANDS = {
     });
     await store.refuseQuestionIds(site, notes.map((n) => n.answer));
     if (f.implement && f.close) throw new UsageError('reply takes --implement or --close, not both');
-    const md = f.text ?? readInput(f.file);
+    const md = f.text ?? (f.file === undefined ? '' : readInput(f.file));
     if (f.file !== undefined) await store.refuseQuestionIds(site, [md]);
-    store.refuseUnflaggedTap(md, f);
-    await store.refuseUnborn(site, md);
+    const words = [md, ...notes.map((n) => n.answer)].join('\n\n');
+    store.refuseUnflaggedTap(words, f);
+    await store.refuseUnborn(site, words);
     await store.refuseUnreadEdit(site, id);
     return withQuestions(site, f, () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined }) : replyToEvent(site, id, md, f.title, notes, f['allow-ref'])), id.includes('/') ? id : undefined);
   }],

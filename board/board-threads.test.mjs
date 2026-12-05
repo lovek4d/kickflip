@@ -68,6 +68,11 @@ test("a reply to the owner's answers goes under their submission, each --note qu
     assert.notEqual(r.code, 0, args.join(' '));
     assert.match(r.err, pattern);
   };
+  // docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md: every note needs its own --note.
+  await refused(['a2', '--text', 'Prose only.'], /every note in these answers needs its own --note "<question id>: <answer>"; unanswered: q1 "Which\?" \(note "why not both\?"\); q2 "How\?" \(note "line one\\nline two"\)/);
+  await refused(['a1', '--text', 'x', '--note', 'q1: y'], /unanswered: q2 "How\?" \(note "line one\\nline two"\)$/m);
+  // The words in a --note are checked as the reply's text is.
+  await refused(['a1', '--note', 'q1: Tap Implement to build it.', '--note', 'q2: y'], /pass --implement/);
   await refused(['a2', '--text', 'x', '--note', 'q3: y'], /q3 has no note in this submission; its notes are on q1, q2/);
   await refused(['a2', '--text', 'x', '--note', 'no colon'], /--note takes "<question id>: <answer>"/);
   await refused(['e1', '--text', 'x', '--note', 'q1: y'], /--note answers a note in the owner's answers; "e1" is not one/);
@@ -77,6 +82,28 @@ test("a reply to the owner's answers goes under their submission, each --note qu
   assert.equal(r.code, 0, r.err);
   assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), 'Both, then.\n\n> why not both?\n\nBoth cost the same.\n\n> line one\n> line two\n\nFine.');
   assert.equal(fs.existsSync(rep('a2.md')), false);
+  // Once replied, a follow-up owes no note again.
+  assert.equal((await board('reply', 'a1', '--site', 'orch', '--text', 'One more thing.')).code, 0);
+  assert.equal(fs.readFileSync(rep('a1~2.md'), 'utf8'), 'One more thing.');
+});
+
+test('a reply that answers every note needs no --text; a submission with no notes still does', async () => {
+  const ask = (id, question) => ({ id, topic: 'item:w/A1', question, options: [{ id: 'a', label: 'A' }] });
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [ask('q1', 'Which?'), ask('q2', 'How?'), ask('q3', 'When?')] });
+  const answer = (id, q, ts, note = '') => ({ id, ts, kind: 'owner-answer', data: { id: q, choice: 'a', note } });
+  const noted = '2026-12-05T10:05:00.000Z';
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), [answer('a1', 'q1', noted, 'why?'), answer('a2', 'q2', noted, 'n/a'), answer('a3', 'q3', '2026-12-05T10:06:00.000Z')].map((e) => JSON.stringify(e) + '\n').join(''));
+  const rep = (n) => site('orch', 'data', 'replies', n);
+  const reply = (...args) => board('reply', ...args, '--site', 'orch');
+  assert.match((await reply('a1')).err, /reply takes --text or --file/);
+  assert.match((await reply('a1', '--text', '')).err, /unanswered: q1 /);
+  const r = await reply('a1', '--note', 'q1: Because.', '--note', 'q2: Dropped.');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(fs.readFileSync(rep('a1.md'), 'utf8'), '> why?\n\nBecause.\n\n> n/a\n\nDropped.');
+  assert.match((await reply('a3')).err, /reply takes --text or --file/);
+  assert.notEqual((await reply('a3', '--text', '')).code, 0);
+  assert.equal((await reply('a3', '--text', 'Noted.')).code, 0);
+  assert.equal(fs.readFileSync(rep('a3.md'), 'utf8'), 'Noted.');
 });
 
 test('reply refuses a file path passed as --text, which would post the path itself', async () => {

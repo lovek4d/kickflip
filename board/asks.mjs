@@ -56,6 +56,8 @@ async function refuseOtherRefs(site, key, md, allowRefs) {
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
 // together, and each of notes, [{question, answer}], quotes that question's note in the submission above its answer.
+// docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md: the first reply under a submission
+// needs one for every note in it, and then md may be empty.
 export async function writeReply(site, eventId, md, title, notes = [], allowRefs = []) {
   needSite(site);
   domId(eventId, 'the event id');
@@ -64,17 +66,22 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
   if (event.kind === 'owner-answer') {
     // Its submission is the answers sent with it to the same task's questions, as the task's thread folds them.
-    const topics = new Map(((await readJSON(ownerFile(site), { items: [] })).items || []).map((q) => [q.id, q.topic]));
-    const submission = events.filter((e) => e.kind === 'owner-answer' && e.ts === event.ts && topics.get(e.data?.id) === topics.get(event.data?.id));
+    const questions = new Map(((await readJSON(ownerFile(site), { items: [] })).items || []).map((q) => [q.id, q]));
+    const topicOf = (e) => questions.get(e.data?.id)?.topic;
+    const submission = events.filter((e) => e.kind === 'owner-answer' && e.ts === event.ts && topicOf(e) === topicOf(event));
     // One from the cutoff on is answered as a whole, under its first answer; an older answer keeps its own reply.
     if (String(event.ts) >= ANSWERS_WAIT_FOR_REPLY_FROM) [event] = submission;
     eventId = event.id;
     const noted = submission.filter((e) => e.data?.note);
-    md = [text(md, 'the reply'), ...notes.map(({ question, answer }) => {
+    const quoted = notes.map(({ question, answer }) => {
       const answered = noted.find((e) => e.data.id === question);
       if (!answered) fail(`${question} has no note in this submission; its notes are on ${noted.map((e) => e.data.id).join(', ') || 'no question'}`);
       return `${answered.data.note.split('\n').map((l) => `> ${l}`).join('\n')}\n\n${text(answer, 'the note\'s answer')}`;
-    })].join('\n\n');
+    });
+    const replied = (await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length > 0;
+    const unanswered = replied ? [] : noted.filter((e) => !notes.some((n) => n.question === e.data.id));
+    if (unanswered.length) fail(`every note in these answers needs its own --note "<question id>: <answer>"; unanswered: ${unanswered.map((e) => `${e.data.id} "${questions.get(e.data.id)?.question}" (note ${JSON.stringify(e.data.note)})`).join('; ')}`);
+    md = [...(md || !quoted.length ? [text(md, 'the reply')] : []), ...quoted].join('\n\n');
   } else if (notes.length) fail(`--note answers a note in the owner's answers; "${eventId}" is not one`);
   // A reply to a Slack message posts into Slack, so it cites no task key (cards.mjs refuseCites).
   if (slackSourced(event)) await refuseCites(site, [md]);

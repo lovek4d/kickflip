@@ -160,7 +160,7 @@ test("each answer submission from the cutoff on waits on the orchestrator's repl
   const owner = { items: [ask('q1', 'Which?'), ask('q2', 'How?')] };
   const answer = (id, q, minute, note = '', reply = null) => ({ id, ts: late(minute), kind: 'owner-answer', data: { id: q, choice: 'a', note }, reply });
   const submission = [answer('a1', 'q1', 5, 'why not both?'), answer('a2', 'q2', 5)];
-  const NEXT = 'Reply under the owner\'s answers: reply a1 --text "<your reply to the answers>", with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: Which? (q1): "why not both?"; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner\'s Done or Implement';
+  const NEXT = 'Reply under the owner\'s answers: reply a1 --text "<your reply to the answers>", with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: Which? (q1): "why not both?"; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner\'s Done or Implement';
   const answerWaits = (extra) => waits({ items: [card()], owner, events: submission, ...extra }).filter((w) => w[1] === 'answer');
   assert.deepEqual(answerWaits({}), [['w/A1', 'answer', late(5), NEXT]], 'one wait for the submission, quoting its note');
   // A thread line, a command line, an agent start or a build don't end it.

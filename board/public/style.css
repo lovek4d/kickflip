@@ -970,6 +970,8 @@ main > * { transition: opacity .25s ease; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 6px; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 600; margin: 6px 0 2px; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(ul, ol) { padding-left: 18px; }
+/* A reply's quoted notes each stand apart from the answer under it, drawn as a message's .quote is. */
+:is(.view-questions .ctx, .view-questions .opt .det, .md) blockquote { padding: 2px 0 2px 8px; border-left: 2px solid var(--line); color: var(--muted); }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(pre, code) { font-size: 12px; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) code { white-space: pre-wrap; }
 /* A fenced block keeps its lines as written and scrolls sideways; the Copy button sits at its top right. */

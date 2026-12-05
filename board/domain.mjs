@@ -502,7 +502,7 @@ function PR_COMMENT_NEXT(c, it) {
   return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
 }
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
-  ? `, with --note "<question id>: <answer>" for each note that needs its own answer. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner's Done or Implement`;
+  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner's Done or Implement`;
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's

@@ -15,8 +15,9 @@ and reply, notes or none, and a note that asks something is answered in that rep
   every submission gets words.
 - **One message, notes quoted inside it.** `reply <eventId> --text "<reply>" [--note "<question id>: <answer>"]…`
   writes one reply: the orchestrator's natural reply to the answers, then for each `--note` that question's note quoted
-  with the answer under it. The board draws the quote from the submission, and refuses a question with no note in it. A
-  note that is only acknowledgement needs no quoted answer; the reply covers it. The board draws no head line counting
+  with the answer under it. The board draws the quote from the submission, and refuses a question with no note in it.
+  Which notes need one is in [a reply to the owner's answers answers every
+  note](2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md). The board draws no head line counting
   answers or notes.
 - **The thread shows it.** The submission's footer reads sending…, then waiting… or thinking…, until its reply lands,
   whatever the orchestrator writes after it, as a Slack message's does (ADR 2026-11-24-2300). The page draws a reply to

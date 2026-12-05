@@ -4182,3 +4182,17 @@ test('a thread message clamps at 16 lines and a New strip row at 8, each with a 
   assert.match(css, /\.clamp-text \{ display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden/);
   assert.match(css, /\.clamp\[data-over\] \.clamp-toggle \{ display: block/);
 });
+
+// docs/adr/2026-12-05-0723-a-reply-to-the-owners-answers-answers-every-note.md
+test('a reply to answers draws every note as its own quote, each with its answer under it', () => {
+  const md = 'Your notes, each answered:\n\n> just always do it\n\nNo setting.\n\n> n/a\n> no setting\n\nDropped.';
+  const answer = (eventId, said, reply) => ({ ts: ago(2), who: 'love', via: 'questions', kind: 'owner-answer', eventId, state: 'replied', text: said, ...(reply ? { reply, replies: [reply] } : {}) });
+  const html = ui.threadMessages([{ ...answer('a1', 'Q1'), answers: [answer('a1', 'Q1', { md, at: ago(1) }), answer('a2', 'Q2')] }]);
+  assert.match(html.slice(html.indexOf('reply-msg')), /<blockquote><p>just always do it<\/p><\/blockquote>\s*<p>No setting\.<\/p>\s*<blockquote><p>n\/a<br>no setting<\/p><\/blockquote>\s*<p>Dropped\.<\/p>/);
+  // A quote in a markdown box is drawn as one: ruled, indented and muted.
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  const quote = css.split('\n').find((l) => l.startsWith(':is(.view-questions .ctx, .view-questions .opt .det, .md) blockquote {')) ?? '';
+  assert.match(quote, /border-left: 2px solid var\(--line\)/);
+  assert.match(quote, /padding: [^;]*8px/);
+  assert.match(quote, /color: var\(--muted\)/);
+});
