@@ -272,7 +272,7 @@ export const TOOLS = {
       text: TEXT('with done, the closing line saying why it closed; with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
       force: FLAG('with done, close it though a question has no answer'),
       'split-into': TEXT('with done, in place of text: the tasks it split into, "<id>,<file>/<id>"'),
-      next: TEXT('its Next; "" clears it'),
+      next: TEXT('its Next; "" clears it. On a landed task, what is left: it waits In Review on it'),
       'clear-next': FLAG('clear its Next'),
       'clear-status': FLAG('clear an old stored status'),
       pr: LIST('a PR to add, a number in the board\'s repo or owner/repo#<n>; never replaces one'),

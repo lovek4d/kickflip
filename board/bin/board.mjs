@@ -172,7 +172,9 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       (below). A task has no status: it stores its lane, which a build's start, a handover, a block and a close move,
       and the board server moves the rest, each with a thread line; --status is refused
     [--next <t> | --clear-next]   an empty --next "" clears it, as --clear-next does naming another unfinished task
-      requires it in --blocked-by
+      requires it in --blocked-by. A close clears it. One set on a landed or closed task, or passed with --done, is
+      what is left: the task waits in In Review on it until the owner's Done or --clear-next, the tasks it blocked
+      free; refused once the owner's own Done closed the task, until their Reopen
     [--pr <n> | --pr <owner/repo#n>]...   adds a PR to the task, a bare number in the board's repo; repeatable, and
       never replaces one. Each PR gets its own badge and polling; the least-ready decides the task's lane
     [--pushed <branch>]   on a board whose repo is a plain git remote (no GitHub): the task's branch is pushed there,

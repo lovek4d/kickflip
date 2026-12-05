@@ -267,6 +267,10 @@ const TAP_DONE = 'Tap Done';
 const QUIET_KINDS = ['status', 'agent', 'ask-link', 'command', MOVE, BUILDER_ASK.answer];
 const countsUnread = (m) => (m.who === 'claude' || m.via === 'github' || m.via === 'board') && (m.kind === HUB ? hubLineOf(m).fault : isMessage(m) && !QUIET_KINDS.includes(m.kind));
 
+// What is left on a card stored Done: a Next set since it closed, or null. A close clears the Next it had
+// (cards.mjs changeItem).
+export const nextLeft = (item) => (item.lane === 'done' && item.next && item.next_at && String(item.next_at) >= String(item.closed_at || '') ? String(item.next) : null);
+
 // said is the owner's messages and answers in the card's thread (threadOf), their own Slack messages included and a
 // teammate's left out, slackWords its Slack messages still owed a reply (slackOwed), and askedAt the asked_at of its
 // questions.
@@ -308,6 +312,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // holds a card whose code landed (Done, or its PR merged) in In Review until the owner's Done.
   const ownerStep = it.owner_step && !tappedDone ? String(it.owner_step) : null;
   const landed = (it.lane === 'done' || prStatus === PR_STATE.merged) && !neverLanded;
+  // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: so does a Next left on it.
+  const leftNext = landed ? nextLeft(it) : null;
   // A reopened card keeps only a Next the orchestrator set after the move out of Done; that follow-up work holds it In
   // Progress instead of In Review for the owner's Done (docs/adr/2026-11-07-1300-a-next-set-after-a-reopen-keeps-the-card-in-progress.md).
   const followUp = Boolean(reopenAt) && Boolean(it.next) && String(it.next_at || '') > String(it.reopened_at || closed || '');
@@ -337,7 +343,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   if (reopenAt && lane === 'todo') lane = 'progress';
   // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
   const staleReview = lane === 'review' && Boolean(inReviewSince) && now - Date.parse(inReviewSince) > STALE_AFTER;
-  const stepWaits = Boolean(ownerStep) && landed && lane === 'done';
+  const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
   // holds its card in In Review, publishing or failed, then published waiting on the owner's Done.
   const release = it.release && !tappedDone && landed && lane === 'done'
@@ -419,15 +425,16 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     repo,
     lane, waitsOn, builder: waitsOn === 'checking' ? null : builder, reachedPhase, agents, worktree: worktree ?? null, eta, working, reopened: Boolean(reopenedAt), answered: Boolean(answeredAt),
     // docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md: a Done card, or one reopened since, has
-    // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards).
-    finished: lane === 'done' || Boolean(reopenedAt),
+    // finished for the cards waiting on it, which every process reads here (snapshot.mjs builtCards). So has one only
+    // a Next holds, which was set on it once it had closed.
+    finished: lane === 'done' || Boolean(reopenedAt) || Boolean(leftNext && !ownerStep && !release),
     // A planner of the card waits in the server's queue for a launch hold to lift (server.mjs launchPlanner): the
     // card's footer reads paused.
     plannerQueued,
     release,
     // The owner's Done the card waits on, which actionOf makes its close action, buildBoard dropping it after: the owner
     // step's words, and the step's code check (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
-    doneWait: awaitsDone ? { step: ownerStep, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
+    doneWait: awaitsDone ? { step: ownerStep ?? leftNext, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
