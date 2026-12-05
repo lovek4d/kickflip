@@ -180,12 +180,13 @@ export function refuseLocalPaths(texts, key) {
   if (found) fail(`the text names a path the owner can't open (${found}…); put a report in a visual (board.mjs visual add ${key || '<task>'} --file <report.md> --title <t>, or item brief ${key || '<task>'} --kind visual) and keep the line to a summary and its link`);
 }
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
-// The board's cards, open and archived, as cites.mjs reads them: {key, id, ticket, prs, landed}, and repo, the board's
+// The board's cards, open and archived, as cites.mjs reads them: {key, id, ticket, prs, landed}, with linear, its legacy
+// Linear ids, and repo, the repo its #n names; and repo, the board's
 // GitHub repo, whose PRs a cite names as #n.
 export async function boardTasks(site) {
   const { tickets } = settingsOf(await boardConfig(site));
   const repo = boardRepoOf(site, {}) || null;
-  const taskOf = (key, item, itemRepo) => ({ key, id: refOf(null, item, null), ticket: ticketIn(tickets, item.ticket) ? item.ticket : null, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null });
+  const taskOf = (key, item, itemRepo) => ({ key, id: refOf(null, item, null), ticket: ticketIn(tickets, item.ticket) ? item.ticket : null, linear: item.linear || [], repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null });
   const tasks = [];
   for (const s of await itemSources(site)) {
     const itemFile = await readJSON(s.file, null);
@@ -553,9 +554,9 @@ export async function readAskLinks(site) {
 
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
 // A card's thread as the page shows it, read from the board's files: the card's thread lines with the owner's messages
-// and answers, and the asks it came from or folded in, in order (domain.mjs threadOf), one "<time> <who>: <text>" line
-// each. The owner's words live in the events log and are copied nowhere else.
-export async function readThread(site, key) {
+// and answers, and the asks it came from or folded in (domain.mjs threadOf). The owner's words live in the events log
+// and are copied nowhere else.
+async function cardThread(site, key) {
   const { item } = await loadItem(site, key);
   const links = await readAskLinks(site);
   const moved = Object.entries(links).filter(([, k]) => k === key).map(([id]) => id);
@@ -566,13 +567,26 @@ export async function readThread(site, key) {
   const events = (await shownEvents(site)).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind))
     || (e.kind === 'owner-answer' && asked.has(e.data?.id)) || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
   const lines = (await Promise.all([...keys].map((k) => readLog(threadFile(site, k))))).flat();
-  const thread = threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
+  return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
     cards: await refsOf(site, threadNames(key, lines, events)) });
+}
+// The card's thread in order, one "<time> <who>: <text>" line per message and reply.
+export async function readThread(site, key) {
+  const thread = await cardThread(site, key);
   // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
   await markDelivered(site, thread.filter((m) => m.who === 'love' && m.eventId).map((m) => m.eventId));
   const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
   return thread.flatMap((m) => [{ ts: m.ts, who: m.who, text: m.text }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', text: replyText(r) }))])
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => `${m.ts} ${m.who}: ${String(m.text ?? '').trim()}`);
+}
+
+// docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
+// The words of card key's ask and thread: its messages and the replies to them, without the lines the board writes
+// itself, which name other tasks.
+const BOARD_LINES = ['hub', 'status', 'command', 'ask-link', MOVE];
+export async function threadWords(site, key) {
+  return (await cardThread(site, key)).filter((m) => !BOARD_LINES.includes(m.kind))
+    .flatMap((m) => [m.text, ...(m.answers || [m]).flatMap((a) => (a.replies || []).map((r) => r.md))]).filter(Boolean);
 }
 
 // docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md

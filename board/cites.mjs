@@ -49,3 +49,27 @@ export function renderCites(tasks, text, repo) {
   const byId = new Map(named(tasks, [text]).map((t) => [t.id, t]));
   return text.replace(KEY, (whole, id) => (byId.has(id) ? externalRef(byId.get(id), repo) ?? 'an earlier task' : whole));
 }
+
+// docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
+// The written forms of a PR or ticket: its GitHub or Linear URL, owner/repo#n, #n or GH-<n>, and a Linear id.
+const GITHUB_URL = /((?:https?:\/\/)?(?<![\w.-])(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/([1-9]\d*))(?![\w-])(?:[/?#][^\s<>()|\]]*)?/gi;
+const LINEAR_URL = /((?:https?:\/\/)?(?<![\w.-])linear\.app\/[\w-]+\/issue\/([a-z][a-z\d]*-[1-9]\d*))(?![\w-])(?:[/?#][^\s<>()|\]]*)?/gi;
+const ANY_URL = /https?:\/\/[^\s<>()|\]]+/g;
+const QUALIFIED = /(?<![\w/.-])([\w.-]+\/[\w.-]+)#([1-9]\d*)(?![\w-])/g;
+const NUMBERED = /(?:(?<![#&])#|(?<![\w/#.-])GH-)([1-9]\d*)(?![\w-])/g;
+
+// The PRs and tickets text names → [{id, said, number?}]: id the same for every form of one (owner/repo#n in lower case,
+// a Linear id in upper), said as written, number set for a #n or GH-<n>, which names no repo and reads as repo's. teams
+// are the Linear team keys whose bare ids count; a Linear URL names its issue whatever the team.
+export function refsIn(text, { repo, teams = [] }) {
+  const found = [];
+  const take = (pattern, from, read) => from.replace(pattern, (...m) => { found.push({ at: m.at(-2), said: m[0], ...read(m) }); return ' '.repeat(m[0].length); });
+  const inRepo = (name, n) => `${String(name || '').toLowerCase()}#${n}`;
+  let rest = take(GITHUB_URL, String(text), (m) => ({ said: m[1], id: inRepo(m[2], m[3]) }));
+  rest = take(LINEAR_URL, rest, (m) => ({ said: m[1], id: m[2].toUpperCase() }));
+  rest = rest.replace(ANY_URL, (url) => ' '.repeat(url.length));
+  rest = take(QUALIFIED, rest, (m) => ({ id: inRepo(m[1], m[2]) }));
+  rest = take(NUMBERED, rest, (m) => ({ id: inRepo(repo, m[1]), number: Number(m[1]) }));
+  if (teams.length) take(new RegExp(`(?<![\\w/#.-])((?:${teams.join('|')})-[1-9]\\d*)(?![\\w-])`, 'g'), rest, (m) => ({ id: m[1] }));
+  return found.sort((a, b) => a.at - b.at).map(({ at, ...ref }) => ref);
+}

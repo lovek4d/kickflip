@@ -13,18 +13,50 @@ import { notePassed } from '../hub/routed-log.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
 import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
-import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
+import { hasPR, parsePRRef, prKeyOf } from '../shared/card-prs.mjs';
+import { refsIn } from './cites.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal } from './questions.mjs';
-import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites } from './cards.mjs';
+import { threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+
+// docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
+// Refuses md, bound for card key's Slack thread, when it names a PR or ticket that isn't the card's: its ticket, its
+// PRs, or one its ask or thread names. allowRefs, reply --allow-ref's values, each keep one more.
+async function refuseOtherRefs(site, key, md, allowRefs) {
+  const { tasks } = await boardTasks(site);
+  const own = tasks.find((t) => t.key === key);
+  const { tickets } = settingsOf(await boardConfig(site));
+  const teams = [...new Set([tickets?.source === 'linear' ? tickets.team : null,
+    ...tasks.flatMap((t) => [t.ticket, ...t.linear].map((id) => /^([A-Z][A-Z\d]*)-\d+$/.exec(id || '')?.[1]))].filter(Boolean))];
+  const read = (words, repo = own.repo) => refsIn(words, { repo, teams });
+  const refsOfTask = (t) => [...read([t.ticket, ...t.linear].filter(Boolean).join(' '), t.repo).map((r) => r.id), ...t.prs.map((p) => prKeyOf(p).toLowerCase())];
+  const allowed = allowRefs.map((value) => {
+    const said = /^\d+$/.test(value.trim()) ? `#${value.trim()}` : value.trim();
+    const [ref, ...more] = read(said);
+    if (!ref || more.length || ref.said !== said) fail(`--allow-ref takes a PR or ticket the reply names, such as '#12', owner/repo#12 or its URL, not "${value}"`);
+    return ref.id;
+  });
+  const owned = [...refsOfTask(own), ...(await threadWords(site, key)).flatMap((words) => read(words).map((r) => r.id))];
+  const kept = new Set([...owned, ...allowed]);
+  // A #n names no repo, so any of the card's own refs with that number covers it.
+  const numbers = new Set(owned.map((id) => Number(id.split('#')[1])));
+  const others = new Map(read(md).filter((r) => !kept.has(r.id) && !numbers.has(r.number)).map((r) => [r.id, r]));
+  if (!others.size) return;
+  const each = [...others.values()].map((r) => {
+    const holders = tasks.filter((t) => refsOfTask(t).includes(r.id)).map((t) => `${t.key}'s`);
+    return `${r.said} is ${holders.length ? holders.join(' and ') : "not this task's"}`;
+  });
+  const them = others.size > 1 ? 'them' : 'it';
+  fail(`the reply posts to ${key}'s Slack thread, so it draws only on that task: ${each.join('; ')}. Leave ${them} out, or keep ${them} with ${[...others.values()].map((r) => `--allow-ref '${r.said}'`).join(' ')}`);
+}
 
 // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: a reply to the
 // owner's answers from ANSWERS_WAIT_FOR_REPLY_FROM on goes under their submission, the first of the answers sent
 // together, and each of notes, [{question, answer}], quotes that question's note in the submission above its answer.
-export async function writeReply(site, eventId, md, title, notes = []) {
+export async function writeReply(site, eventId, md, title, notes = [], allowRefs = []) {
   needSite(site);
   domId(eventId, 'the event id');
   const events = await readLog(path.join(site, 'data', 'events.jsonl'));
@@ -50,6 +82,14 @@ export async function writeReply(site, eventId, md, title, notes = []) {
   // it became, which alone takes --title.
   const card = event.kind === 'ask' ? await askCardOf(site, eventId) : null;
   const key = card ? card.key : event.kind === 'ask' ? `ask:${eventId}` : event.kind === 'item-message' && typeof event.data?.key === 'string' ? event.data.key : null;
+  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: the reply posts to a Slack thread
+  // when its message came from Slack and its task isn't Done. A folded ask's task is the one it was folded into; its
+  // reply goes to the ask's own thread.
+  const task = event.kind === 'ask' ? await askTaskOf(site, eventId) : null;
+  const taskKey = task ? task.key : key;
+  const posts = Boolean(taskKey) && !taskKey.startsWith('ask:') && slackSourced(event) && (task?.item || (await loadItem(site, taskKey)).item).lane !== 'done';
+  if (posts) await refuseOtherRefs(site, taskKey, md, allowRefs);
+  else if (allowRefs.length) fail(`--allow-ref goes on a reply that posts to a Slack thread; the reply to "${eventId}" doesn't`);
   if (card && answerable(card.item)) {
     text(md, 'the reply');
     await markAnswered(site, card, title);
@@ -58,14 +98,9 @@ export async function writeReply(site, eventId, md, title, notes = []) {
   const earlier = await replyFilesOf(dir, eventId);
   const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
   await replace(file, text(md, 'the reply'));
-  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: slack is the reply for the caller to
-  // queue to its Slack thread (slack-store.mjs queueSlackReply), or null.
-  // A folded ask's task is the one it was folded into; its reply goes to the ask's own thread (thread).
-  const task = event.kind === 'ask' ? await askTaskOf(site, eventId) : null;
-  const taskKey = task ? task.key : key;
+  // slack is the reply for the caller to queue to its Slack thread (slack-store.mjs queueSlackReply), or null.
   const thread = event.kind === 'ask' ? event.data?.routed?.slack : event.data?.slack?.thread;
-  const slack = taskKey && !taskKey.startsWith('ask:') && slackSourced(event) && (task?.item || (await loadItem(site, taskKey)).item).lane !== 'done'
-    ? { key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread: { channel: thread.channel, thread_ts: thread.thread_ts } } : {}) } : null;
+  const slack = posts ? { key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread: { channel: thread.channel, thread_ts: thread.thread_ts } } : {}) } : null;
   const lines = taskKey ? await freshenPush(site, taskKey, md) : [];
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
   if (card) lines.push(...await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied'));
