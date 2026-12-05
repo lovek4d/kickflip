@@ -10,7 +10,7 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced, liveTags } from './domain.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
@@ -1424,9 +1424,25 @@ export async function tagItem(site, key, { tag, untag, who = 'claude', sendId })
   await writeJSON(source.file, itemFile);
   // An item file off any board (no --site) has no thread.
   if (!site) return { tagged, untagged };
-  for (const t of untagged) await appendCommand(site, key, { who, command: 'untagged', text: `${COMMANDS.untagged} ${t}`, sendId });
-  for (const t of tagged) await appendCommand(site, key, { who, command: 'tagged', text: `${COMMANDS.tagged} ${t}`, sendId });
+  await postTagLines(site, key, 'untagged', untagged, { who, sendId });
+  await postTagLines(site, key, 'tagged', tagged, { who, sendId });
   return { tagged, untagged };
+}
+async function postTagLines(site, key, command, names, options) {
+  for (const name of names) await appendCommand(site, key, { ...options, command, text: `${COMMANDS[command]} ${name}` });
+}
+
+// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
+// The names item triage and item add's --tag put on a new task, each once and as the board spells it; refused for a name
+// that is no live tag, one some card on the board carries that isn't archived. → [names]
+export async function liveTagsNamed(site, names) {
+  const files = await Promise.all((await itemSources(site)).map((s) => readJSON(s.file, null)));
+  const live = liveTags(files.flatMap((f) => f?.items || []), await readArchivedTags(site)).map((t) => t.name);
+  return retagged([], { add: [names].flat().map((raw) => {
+    const name = tagName(raw);
+    return live.find((t) => sameTag(t, name))
+      ?? fail(`"${name}" is no live tag on this board: --tag takes only a tag a card already carries, never an archived one; ${live.length ? `the live tags: ${live.join(', ')}` : 'it has none'}`);
+  }) });
 }
 
 // docs/adr/2026-11-25-0405-the-owner-links-and-unlinks-a-cards-related-to-by-hand.md
@@ -2446,7 +2462,7 @@ async function ticketOriginal(site, itemFile, ticket, options) {
 // is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
 // orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
 // task's notes in the lead sections.
-async function createItem(site, key, { title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
+async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
@@ -2478,6 +2494,7 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
   const proposes = await refuseSecondProposal(site, title);
+  const tags = tag === undefined ? [] : await liveTagsNamed(needSite(site, 'item add --tag'), tag);
   const { source, itemFile } = await loadItemFile(site, slug);
   if (id !== undefined && itemFile.items.some((it) => it.id === id)) fail(`item file "${slug}" already has an item "${id}"`);
   const created = new Date().toISOString();
@@ -2493,6 +2510,7 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
     : notes === undefined ? '' : text(notes, '--notes');
   if (notesFrom !== undefined && !body.trim()) fail(`--notes-from ${notesFrom} is empty`);
   setBuildChoice(item, { size, model });
+  if (tags.length) item.tags = tags;
   if (deps !== undefined) setBlockers(item, await blockerList(site, slug, deps));
   // before: each task listed gains the new one as a dep in the same write; checked before anything is written.
   const blocked = before === undefined ? [] : await depList(site, slug, before);
@@ -2540,6 +2558,7 @@ async function createItem(site, key, { title, notes, notesFrom, before, deps, ti
     if (routeRecord(links, ask) !== undefined) { delete links[ask]; await writeJSON(askLinksFile(site), { links }); }
   }
   if (site) await postLinkLines(site, added, { related: new Set(), parent: null }, await linksOf(site, added), { spunOut: true });
+  await postTagLines(site, added, 'tagged', tags);
   // Restaged after its link lines, so Marked as staged is its newest; the line and the wait share one moment, as stage
   // writes them (domain.mjs markWaitStarts).
   if (phase === 'staging') {

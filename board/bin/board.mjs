@@ -291,6 +291,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     [--blocks <id>,<file>/<id>]   the tasks that wait on it, each gaining it as Blocked by
     [--pick-up-at <time> | --blocked]   blocks it until then, or until unblocked, as item set's
     [--size small|large] [--model opus|sonnet]   as item set's
+    [--tag <name>]…   as item triage's: live tags only; not with --ask, whose task triage tags
     On a board, --parent goes only with --ask: a task filed from another comes in as an ask, bar
     a split of a staged task while stage-splits is on, which takes --parent <key> --split
     --phase staging and no --relate: it files into Todo as staging, with a Marked as staged
@@ -349,6 +350,9 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap
       kept, and you judge it as any staged task Refuses a task already sorted, and an ask edited after you read it, as
       reply does
+    [--tag <name>]…   puts one of the board's live tags on it, a Tagged line in its thread: only where the tag
+      obviously fits, as the intake wait lists them with cards that carry each; most tasks get none. Refuses a name
+      that is no live tag, so it makes none
     [--fold-into <file>/<id> [--text <t>]]   for a duplicate, in place of the rest: merges the New task into that one
       as item relate-ask does, the ask's thread naming it and its thread reading "Triaged: folded in <ref> "<title>";
       <text>"
@@ -1022,12 +1026,12 @@ const COMMANDS = {
     return store.setItem(site, key, { done: f.done, finishAsk: true, splitInto: f['split-into'], status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, force: f.force, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
-  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement'], async (site, [key], f, options) => {
+  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
     await store.refuseUnborn(site, f.text);
     // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
     if (f.ask !== undefined) {
-      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'from-ask', 'text', 'implement'].find((k) => f[k] !== undefined);
+      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'from-ask', 'text', 'implement', 'tag'].find((k) => f[k] !== undefined);
       if (decided) throw new UsageError(`--ask files the orchestrator's request as an ask; triage titles, notes and sorts it, so drop --${decided}`);
       return store.askItem(needSite(site, 'item add --ask'), key, { text: f.ask, request: f.request, parent: f.parent, split: f.split, relate: f.relate, deps: f['blocked-by'], before: f.blocks, from: f.from, by: f.by, replyOn: f['reply-on'] }, options);
     }
@@ -1037,7 +1041,7 @@ const COMMANDS = {
     store.refuseUnflaggedTap(f.text, f);
     if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'] }, options);
+    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
   }],
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': [['file/id'], ['...into', 'chain'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain }, options)],
@@ -1053,10 +1057,10 @@ const COMMANDS = {
   // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
   'item thread': [['file/id'], [], async (site, [key]) => ({ lines: await store.readThread(needSite(site, 'item thread'), key) })],
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-  'item triage': [['file/id'], ['title', 'phase', 'summary', 'relate', 'parent', 'split', 'blocked-by', 'ticket', 'text', 'fold-into', 'reply-on'], async (site, [key], f, options) => {
+  'item triage': [['file/id'], ['title', 'phase', 'summary', 'relate', 'parent', 'split', 'blocked-by', 'ticket', '...tag', 'text', 'fold-into', 'reply-on'], async (site, [key], f, options) => {
     await store.refuseUnreadEdit(needSite(site, 'item triage'), key);
     await store.refuseUnborn(site, f.text);
-    return store.triageItem(site, key, { title: f.title, phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'] }, options);
+    return store.triageItem(site, key, { title: f.title, phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'] }, options);
   }],
   'item relate-ask': [['eventId', 'file/id'], ['summary'], async (site, [id, key], f) => {
     await store.refuseUnreadEdit(site, id);

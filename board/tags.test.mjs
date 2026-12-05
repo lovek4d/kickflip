@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { site, lines, read, write, board } from './board-fixture.mjs';
-import { tapPlan, buildBoard, DONE_FIELDS } from './domain.mjs';
+import { tapPlan, buildBoard, orchestratorWaits, threadOf, DONE_FIELDS } from './domain.mjs';
 import { tagName, retagged, archiveTag, readArchivedTags, recordOwnerTap } from './cards.mjs';
 
 const items = () => read(site('audit', 'data', 'items.json')).items;
@@ -115,4 +115,82 @@ test("a tag-archive tap writes an Archived tag or Restored tag line in the threa
   assert.ok(await recordOwnerTap(site('audit'), 'tag-archive', { key: 'audit/G9', tag: 'phone', on: false, sendId: 's-rest' }));
   assert.deepEqual(thread('G9').filter((m) => m.command?.startsWith('tag-')).map((m) => [m.who, m.command, m.text, m.sendId]),
     [['love', 'tag-archived', 'Archived tag Phone', 's-arch'], ['love', 'tag-restored', 'Restored tag phone', 's-rest']]);
+});
+
+// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: the intake wait lists the board's live tags with cards that
+// carry each, item triage and item add put on only those, and the orchestrator's Tagged line says so.
+const intakeNext = (tagged, { archivedTags = [], data = {} } = {}) => orchestratorWaits(buildBoard({
+  now: Date.parse('2026-11-15T07:01:00Z'), events: [{ id: 'a1', ts: '2026-11-15T07:00:00Z', kind: 'ask', data: { text: 'Fix the header', ...data } }], prs: {}, owner: {}, archivedTags,
+  files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-15T07:00:01Z', lane: 'todo', from_ask: 'a1' }, ...tagged] } }],
+})).find((w) => w.kind === 'intake').next;
+const carrier = (id, tags, extra = {}) => ({ id, title: `feat: ${id}`, lane: 'todo', phase: 'discussing', tags, ...extra });
+
+test("a New task's intake wait lists the live tags, most carried first, each with the titles of a few cards that carry it", () => {
+  const next = intakeNext([
+    carrier('T-2', ['perf']),
+    carrier('T-3', ['Phone', 'old'], { lane: 'done', closed_at: '2026-11-10T00:00:00Z' }),
+    ...['T-4', 'T-5', 'T-6'].map((id) => carrier(id, ['phone'])),
+  ], { archivedTags: ['Old'] });
+  assert.match(next, / Tags \(add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none\): "phone" \(on "feat: T-4", "feat: T-5", "feat: T-6"\); "perf" \(on "feat: T-2"\)\.$/);
+  assert.doesNotMatch(next, /"old"/, 'an archived tag is never listed');
+  assert.match(intakeNext([carrier('T-2', ['perf'])], { data: { quick: true } }), /the owner tapped Implement.* Tags \(add --tag/, "an Implement ask's triage lists them too");
+});
+
+test('an intake wait on a board with no live tag says nothing about tags', () => {
+  assert.doesNotMatch(intakeNext([carrier('T-2', ['old'])], { archivedTags: ['old'] }), /Tags \(|--tag/);
+  assert.doesNotMatch(intakeNext([]), /Tags \(|--tag/);
+});
+
+const askEvent = async (id) => {
+  fs.appendFileSync(site('audit', 'data', 'events.jsonl'), `${JSON.stringify({ id, ts: '2026-11-15T07:00:00Z', kind: 'ask', data: { text: 'Fix the header' } })}\n`);
+  return (await import('./store.mjs')).fileAsk(site('audit'), id);
+};
+const triage = (key, ...args) => board('item', 'triage', key, '--title', 'fix(board): the header', '--phase', 'discussing', '--summary', 'The header.', '--site', 'audit', ...args);
+const tagLines = (key) => thread(key.split('/')[1]).filter((m) => m.command === 'tagged').map((m) => [m.who, m.text]);
+
+test("item triage --tag puts the board's own tags on the task, spelled as the board has them, each a Tagged line", async () => {
+  card('C1', { tags: ['Triage Phone'] });
+  card('C2', { tags: ['triage perf'] });
+  const key = await askEvent('tg1');
+  const r = await triage(key, '--tag', 'triage phone', '--tag', 'triage perf');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(item(key.split('/')[1]).tags, ['Triage Phone', 'triage perf']);
+  assert.deepEqual(tagLines(key), [['claude', 'Tagged Triage Phone'], ['claude', 'Tagged triage perf']]);
+});
+
+test('item triage --tag refuses a tag no card carries and an archived one, leaving the task New', async () => {
+  card('C3', { tags: ['triage shelved'] });
+  await archiveTag(site('audit'), 'triage shelved', true);
+  const key = await askEvent('tg2');
+  for (const name of ['triage invented', 'triage shelved']) {
+    const r = await triage(key, '--tag', name);
+    assert.notEqual(r.code, 0);
+    assert.match(r.err, new RegExp(`"${name}" is no live tag on this board`));
+  }
+  const t = item(key.split('/')[1]);
+  assert.deepEqual([t.phase, t.tags, t.title], [undefined, undefined, 'Fix the header']);
+  const folded = await board('item', 'triage', key, '--fold-into', 'audit/C3', '--tag', 'triage shelved', '--site', 'audit');
+  assert.match(folded.err, /--fold-into closes the task into another; it takes only --text/);
+});
+
+test('item add --tag files a task with live tags, refuses any other, and goes with no --ask', async () => {
+  card('C4', { tags: ['add phone'] });
+  const add = (...args) => board('item', 'add', 'audit', '--title', 'fix(board): filed', '--notes', 'Notes.', '--relate', 'audit/C4', '--phase', 'discussing', '--text', 'Filed.', '--site', 'audit', ...args);
+  const refused = await add('--tag', 'add invented');
+  assert.match(refused.err, /"add invented" is no live tag on this board/);
+  const before = items().length;
+  const r = await add('--tag', 'Add Phone');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(items().length, before + 1);
+  const filed = items().at(-1);
+  assert.deepEqual(filed.tags, ['add phone']);
+  assert.deepEqual(tagLines(`audit/${filed.id}`), [['claude', 'Tagged add phone']]);
+  const asked = await board('item', 'add', 'audit', '--ask', 'Do it', '--relate', 'audit/C4', '--tag', 'add phone', '--site', 'audit');
+  assert.match(asked.err, /drop --tag/);
+});
+
+test("a Tagged line the orchestrator wrote reads by Orchestrator; the owner's and an Untagged line don't", () => {
+  const line = (who, command, ts) => ({ ts, who, command, text: `${command} phone` });
+  const msgs = threadOf('w/A1', { lines: [line('claude', 'tagged', '2026-11-15T07:00:00Z'), line('love', 'tagged', '2026-11-15T07:01:00Z'), line('claude', 'untagged', '2026-11-15T07:02:00Z')] });
+  assert.deepEqual(msgs.map((m) => m.by), ['Orchestrator', undefined, undefined]);
 });

@@ -1326,7 +1326,9 @@ export const threadNames = (key, lines, events) => [key, ...lines.map((m) => m.c
 const namedLine = (m, key, cards) => (m.card ? naming(m, COMMANDS[m.command], m.card, cards)
   : m.kind === HUB && m.line === 'ticket-made' && !m.ticket ? naming(m, hubLineOf(m).mark, key, cards) : m);
 // A thread line a button wrote: its words can vary (Blocked until a time), so it names its mark.
-const commandLine = (command) => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: COMMAND_TONES[command] });
+// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md: a tag the orchestrator put on reads by Orchestrator.
+const commandLine = (command, who = 'claude') => ({ kind: 'command', command, request: true, mark: COMMANDS[command], tone: COMMAND_TONES[command],
+  ...(command === 'tagged' && who === 'claude' ? { by: 'Orchestrator' } : {}) });
 const requestOf = (e, asked) => {
   if (e.kind === 'item-message') return INTENT_LABELS[e.data.intent] ? { status: intentLabel(e) } : {};
   const command = { request: true, command: REQUEST_COMMANDS[e.kind] };
@@ -1460,7 +1462,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withLog).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.log ? { log: m.log } : {}),...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [] } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(withLog).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.log ? { log: m.log } : {}),...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [] } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text || '', html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}) })),
     ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
       // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's line; every other event is the owner's.
@@ -1851,7 +1853,7 @@ export function buildBoard(snapshot) {
     writesOn.set(it.key, it.waitFacts.writes);
     delete it.waitFacts;
   }
-  intakeWaits(items, events, working, moved);
+  intakeWaits(items, events, working, moved, snapshot.archivedTags);
   screenWaits(items, snapshot.screening || {});
   // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a wait is held from its first
   // pickup in the session's current turn after it opened: its own pickup, a handover of one of its card's events, or the
@@ -2223,6 +2225,31 @@ export function relatedCandidates(items, it) {
     .slice(0, CANDIDATES_SHOWN)
     .map(({ o }) => o);
 }
+// docs/adr/2026-12-05-0214-triage-tags-a-new-task-only-with-a-live-tag-that-obviously-fits.md
+// The tags carried by cards, archived ones (names, any case) left out, most carried first: [{name, cards}], each tag's
+// cards the open ones first, then the Done ones newest closed first, and its name as the first of them spells it.
+export function liveTags(cards, archived = []) {
+  const gone = new Set(archived.map((t) => t.toLowerCase()));
+  const tags = new Map();
+  const closed = (c) => (closedLane(c) ? 1 : 0);
+  for (const c of [...cards].sort((a, b) => closed(a) - closed(b) || String(b.closedAt ?? '').localeCompare(String(a.closedAt ?? '')))) {
+    for (const name of c.tags || []) {
+      const low = name.toLowerCase();
+      if (gone.has(low)) continue;
+      if (!tags.has(low)) tags.set(low, { name, cards: [] });
+      tags.get(low).cards.push(c);
+    }
+  }
+  return [...tags.values()].sort((a, b) => b.cards.length - a.cards.length);
+}
+const TAG_EXAMPLES = 3;
+// What a New task's triage is told of the board's tags, from the other sorted cards that carry them; nothing on a board with none.
+function tagsLine(items, it, archived) {
+  const tags = liveTags(items.filter((o) => o.kind === 'work' && o.key !== it.key && !o.unsorted), archived);
+  if (!tags.length) return '';
+  const listed = tags.map((t) => `"${t.name}" (on ${t.cards.slice(0, TAG_EXAMPLES).map((c) => `"${c.title}"`).join(', ')})`);
+  return ` Tags (add --tag <name>, repeatable, only when one obviously fits a tag the owner made; most tasks get none): ${listed.join('; ')}.`;
+}
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
 const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
@@ -2253,14 +2280,14 @@ const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, 76 characters at most>". ` : '');
 const INTAKE_NEXT = {
-  ask: (key, cards, e, events) => ROUTED(e) + (implementAsk(events, e.id)
-    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Implement'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${candidatesLine(cards)}`
-    : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${candidatesLine(cards)}`),
-  'card-added': (key, cards) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${candidatesLine(cards)}`,
+  ask: (key, hints, e, events) => ROUTED(e) + (implementAsk(events, e.id)
+    ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Implement'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
+    : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
+  'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
 };
 // The orchestrator's wait on each card with an intake event still unsorted, on its card's waits: from
 // its oldest such event, picked up once the watcher marked that event working (working, data/working.json).
-function intakeWaits(items, events, working, moved) {
+function intakeWaits(items, events, working, moved, archivedTags) {
   const byKey = new Map(items.map((i) => [i.key, i]));
   const waited = new Set();
   for (const e of events) {
@@ -2268,7 +2295,7 @@ function intakeWaits(items, events, working, moved) {
     if (!key || waited.has(key) || !unsorted(byKey, e, key)) continue;
     waited.add(key);
     const it = byKey.get(key);
-    waitFirst(it, { kind: 'intake', since: String(e.ts), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, relatedCandidates(items, it), e, events) });
+    waitFirst(it, { kind: 'intake', since: String(e.ts), ...(e.kind === 'ask' ? { title: it.ask.text } : {}), picked: routeRecord(working, e.id) || null, next: INTAKE_NEXT[e.kind](key, candidatesLine(relatedCandidates(items, it)) + tagsLine(items, it, archivedTags), e, events) });
   }
 }
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
