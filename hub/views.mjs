@@ -128,7 +128,7 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 // overnight is overnight.mjs overnightJobs, the Quiet hours modal's Overnight work rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
-export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] } }) {
+export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] }, idleNotification = true }) {
   const s = st.settings;
   const n = s.notifications;
   const until = snoozedUntil(n, now);
@@ -146,6 +146,8 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     },
     snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
     weekends: { on: n.weekends_off, sub: `Pushes wait from Friday ${timeOfDay(s.quiet.start)} until Monday ${timeOfDay(s.quiet.end)}. Urgent ones still go.` },
+    // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+    idle: { on: idleNotification, sub: idleNotification ? 'Pushes once when a board has been idle for 15 minutes, with what closed since the last one.' : 'No push when a board goes idle.' },
     quiet: quietView(s, now, overnight),
     alerts: alertsView(alerts),
     reminders: remindersView(reminders, now),

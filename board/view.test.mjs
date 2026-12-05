@@ -507,7 +507,7 @@ test("the board's Settings and Notes views, mounted then unmounted, leave no lis
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'idle_notification', 'stage_splits', 'pull_issues'];
+const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'pull_issues'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -584,7 +584,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Idle notification', 'Automatically stage split tickets', 'Pull in issues']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues']);
   assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['On', 'false'], ['Off', 'false']]);
   assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['On', 'true'], ['Off', 'false']]);
   assert.match(s.root.querySelector('[data-override-row="auto_review"]').textContent, /May use a lot of usage\./);
@@ -1297,7 +1297,7 @@ async function closedBoardsSettings({ answer, confirm }) {
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
+  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
     closed: [{ route: 'shop', title: 'The <Shop>', closedAt: '2026-11-01T10:00:00Z', repo: '/Users/me/shop' }] };
   const s = { posts: [], confirms: [], changed: 0, root, page };
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return confirm(text); };
@@ -1401,7 +1401,7 @@ test("Restart on a board's row of the Hub page confirms, waits disabled with its
   const site = (route, title, restart) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [], restart });
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}) }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
     groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>', true), site('hub-orchestrator', 'Hub', false)] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   const confirms = [];
   page.win.BoardDialogs.confirm = async (text, labels) => { confirms.push([text, labels?.ok]); return true; };
   const posts = [];
@@ -1461,7 +1461,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}) }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
     usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
     pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } };
   const posts = [];
   let answer;
   page.win.fetch = (url, opts = {}) => {
@@ -7200,7 +7200,7 @@ test("switching to another board through the sidebar and back returns to the pag
 
 test('a stored link to the old Polling page opens Hub with Quiet hours, and modal links and dismissal preserve history', async () => {
   const requests = [];
-  const settings = { on: { on: true }, weekends: { on: false }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const settings = { on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   const { win, doc, page, entries, tap } = await shellPage('/_hub/settings/polling?w=18%3A00&from=push', {
     fetch: async (url) => {
       requests.push(url);
@@ -7260,7 +7260,7 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const data = { devices: [], blocked: [], on: { on: true }, weekends: { on: false }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const data = { devices: [], blocked: [], on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, rules: [], quiet: { start: '22:00', end: '08:00', summary: '10:00pm – 8:00am · pushes held', hint: 'checks', hold: { on: true, sub: '' }, reads: [], overnight: { starts: '', jobs: [] } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, alerts: { summary: 'Off', note: '', kinds: [] }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   page.win.fetch = async () => ({ ok: true, json: async () => structuredClone(data) });
   page.win.RulesEditor.mount = () => ({ set() {} });
   const baseline = page.left();
@@ -7526,7 +7526,7 @@ test('Board Settings holds every automatic job in one collapsed Overrides group,
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.match(html, /<details class="overrides" id="overrides"><summary><h2>Overrides<span class="count" id="overridesCount"><\/span><\/h2><\/summary>/);
   assert.doesNotMatch(html, /<h2>(Auto|Merging|Builds|Todo)<\/h2>/);
-  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="(autoBuild|autoReview|autoMerge|idleNotification)"/);
+  assert.doesNotMatch(html, /type="checkbox" class="toggle" id="(autoBuild|autoReview|autoMerge)"/);
 });
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md

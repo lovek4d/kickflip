@@ -53,6 +53,15 @@ export async function setAutoUpdate(on, home = os.homedir()) {
   await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home);
 }
 
+// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+// Hub settings' Notifications › Idle notification, which every board's server reads (board/server.mjs checkIdle): off
+// only when settings.json says idleNotification: false; unset is on.
+export const readIdleNotification = (home = os.homedir()) => read(home).idleNotification !== false;
+
+export async function setIdleNotification(on, home = os.homedir()) {
+  await update(({ idleNotification: _, ...rest }) => (on ? rest : { ...rest, idleNotification: false }), home);
+}
+
 // Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
 // recorded; null before any choice.
 const INSTALL_CHOICES = ['fork', 'base'];
@@ -152,12 +161,12 @@ export async function setServes(value, home = os.homedir()) {
 }
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-// Hub settings' Board defaults: Auto serve, Auto review, Auto-merge, Idle notification, Automatically stage split
+// Hub settings' Board defaults: Auto serve, Auto review, Auto-merge, Automatically stage split
 // tickets and Pull in issues, settings.json's boardDefaults keyed as board.json keys them. A board takes each unless its
 // board.json sets that key (board/settings.mjs settingsOf). A key unset here reads its built-in: stage_splits on
 // (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), pull_issues off
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), the rest off.
-export const BOARD_DEFAULT_BUILT_INS = { auto_build: false, auto_review: false, auto_merge: false, idle_notification: false, stage_splits: true, pull_issues: 'off' };
+export const BOARD_DEFAULT_BUILT_INS = { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' };
 export const BOARD_DEFAULT_KEYS = Object.keys(BOARD_DEFAULT_BUILT_INS);
 // The Board defaults that take a word rather than on or off: each one's words.
 export const BOARD_DEFAULT_CHOICES = { pull_issues: ['off', 'assigned', 'all'] };

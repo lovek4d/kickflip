@@ -166,8 +166,9 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let pausedUntil = null;
   let alerts = { implement: false, merge: false };
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
+  let idleNotification = true;
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.end}, when quiet hours end.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
-  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, alerts, reminders });
+  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, alerts, reminders, idleNotification });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -211,6 +212,10 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       if (url === '/_hub/settings/reminders') {
         const [id, key] = [opts.body.get('id'), opts.body.get('key')];
         reminders = { boards: reminders.boards.map((b) => ({ ...b, rows: b.rows.filter((r) => r.key !== key) })).filter((b) => b.rows.length), timed: reminders.timed.filter((r) => r.id !== id) };
+        return { ok: true, json: async () => data() };
+      }
+      if (url === '/_hub/settings/idle-notification') {
+        idleNotification = opts.body.get('value') === 'on';
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/alerts') {
@@ -266,6 +271,14 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.ok(posts.some(({ url, opts }) => url === '/_hub/push/subscribe' && JSON.parse(opts.body).endpoint === 'https://push.example/device'));
   const submitForm = (form, button) => listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form,
     submitter: button && { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
+  // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+  const idleForm = () => root.querySelector('form[action="/_hub/settings/idle-notification"]');
+  const idleRow = () => [idleForm().querySelector('.title').textContent, idleForm().querySelector('.sub').textContent, idleForm().querySelector('input.toggle').hasAttribute('checked')];
+  assert.deepEqual(idleRow(), ['Idle notification', 'Pushes once when a board has been idle for 15 minutes, with what closed since the last one.', true]);
+  idleForm().querySelector('input.toggle').removeAttribute('checked');
+  await submitForm(idleForm());
+  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/idle-notification', '']);
+  assert.deepEqual(idleRow(), ['Idle notification', 'No push when a board goes idle.', false]);
   // docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
   const alertsRow = root.querySelector('[data-alerts-open]');
   assert.deepEqual([alertsRow.querySelector('.title').textContent, alertsRow.querySelector('.sub').textContent], ['Alerts', 'Off']);
@@ -868,8 +881,8 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, idle_notification: false, stage_splits: true, pull_issues: 'off' } };
-  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/idle-notification': 'idle_notification', '/stage-splits': 'stage_splits', '/pull-issues': 'pull_issues' };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' } };
+  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/pull-issues': 'pull_issues' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ now, st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
@@ -919,7 +932,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.equal(claude().querySelectorAll('.model-label').length, 0, 'Usage keeps no model control');
   assert.equal(root.querySelector('section.usage').nextSibling, defaults());
   assert.equal(defaults().querySelector('h2').textContent, 'Board defaults');
-  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Auto serve', 'Auto review', 'Auto-merge', 'Idle notification', 'Automatically stage split tickets', 'Pull in issues']);
+  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues']);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
   assert.deepEqual(control('builders').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Auto', 'Sonnet']);
@@ -943,8 +956,6 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   await submit('on', 'auto_merge');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/auto-merge', 'value=on']);
   assert.deepEqual([selected('auto_merge'), desc('auto_merge')], ['on', 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.']);
-  await submit('on', 'idle_notification');
-  assert.deepEqual([posts.at(-1).url, selected('idle_notification'), selected('auto_build')], ['/_hub/settings/idle-notification', 'on', 'off']);
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: on until the owner turns it off.
   assert.deepEqual([selected('stage_splits'), desc('stage_splits')], ['on', 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.']);
   await submit('off', 'stage_splits');

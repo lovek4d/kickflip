@@ -14,6 +14,8 @@ import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey,
 import { cardOfTopic, owe, owesImplement, resolveQuestion, splitSharedNotes, stagedFile, topicQuestionsAll } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { builtCards } from './snapshot.mjs';
+import { readBoardJSON, writeBoardJSON } from './settings.mjs';
+import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { migrateBoardRepos, migrateHubBoard } from '../hub/board-repo.mjs';
 
@@ -497,6 +499,24 @@ export const dropFinalVisualBriefs = (site) => ticketWrite(site, async () => {
   return lines;
 });
 
+// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+// A board's idle_notification and the hub's Board default of it, which nothing reads, go; the one switch,
+// idleNotification, is on until the owner turns it off. The board one runs as its server starts, the hub one as the hub
+// does. → one line per file changed.
+export async function dropBoardIdleNotification(site) {
+  if (!('idle_notification' in (await readBoardJSON(site)))) return [];
+  await writeBoardJSON(site, () => ({ set: { idle_notification: undefined } }));
+  return ['board.json: dropped idle_notification'];
+}
+export async function dropIdleDefault() {
+  if (!('idle_notification' in (readHubSettings().boardDefaults || {}))) return [];
+  await updateHubSettings((file) => {
+    const { idle_notification: _, ...boardDefaults } = file.boardDefaults;
+    return { ...file, boardDefaults };
+  });
+  return ['settings.json: dropped the idle_notification Board default'];
+}
+
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
@@ -509,6 +529,7 @@ export const MIGRATIONS = [
   { id: 'hub-local', scope: 'hub', run: async (ctx) => routesLine([await migrateHubBoard(ctx)].filter(Boolean), (r) => `manifest: ${r}, the hub board, builds from its own folder's local main`) },
   { id: 'wave-names', scope: 'hub', run: async ({ manifest }) => routesLine(await migrateWaveNames(manifest), (r) => `boards: lineups renamed to waves and wave files to item files on ${r}`) },
   { id: 'drop-waves', scope: 'hub', run: async ({ manifest }) => routesLine(await migrateDropWaves(manifest), (r) => `boards: waves dropped on ${r}`) },
+  { id: 'drop-idle-default', scope: 'hub', run: () => dropIdleDefault() },
   { id: 'followups', scope: 'board', run: ({ site }) => migrateFollowups(site) },
   { id: 'statuses', scope: 'board', run: ({ site, archived }) => migrateStatuses(site, archived) },
   { id: 'phases', scope: 'board', run: ({ site, archived }) => migratePhases(site, archived) },
@@ -525,6 +546,7 @@ export const MIGRATIONS = [
   { id: 'dead-fields', scope: 'board', run: async ({ site, archived }) => { await stripDeadFields(site, archived); return []; } },
   { id: 'grill-briefs', scope: 'board', run: ({ site }) => oweGrillBriefs(site) },
   { id: 'final-visual-briefs', scope: 'board', run: ({ site }) => dropFinalVisualBriefs(site) },
+  { id: 'drop-board-idle-notification', scope: 'board', run: ({ site }) => dropBoardIdleNotification(site) },
 ];
 
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);

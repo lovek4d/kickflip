@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './temp-dir.mjs';
-import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority } from './hub-settings.mjs';
+import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readIdleNotification, setIdleNotification } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
 
@@ -76,18 +76,29 @@ test('Builders and Test Suites priority read Background until set to Normal, sav
 // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
 test("Board defaults read their built-ins until settings.json says otherwise, Automatically stage split tickets on, Pull in issues off and the rest off, and save on or off, or Pull in issues' words, for their keys only", async () => {
   const h = home();
-  assert.deepEqual(readBoardDefaults(h), { auto_build: false, auto_review: false, auto_merge: false, idle_notification: false, stage_splits: true, pull_issues: 'off' });
+  assert.deepEqual(readBoardDefaults(h), { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' });
   await setBoardDefault('auto_review', 'on', h);
   await setBoardDefault('auto_merge', 'off', h);
   await setBoardDefault('stage_splits', 'off', h);
   assert.deepEqual(read(h).boardDefaults, { auto_review: true, auto_merge: false, stage_splits: false });
-  assert.deepEqual(readBoardDefaults(h), { auto_build: false, auto_review: true, auto_merge: false, idle_notification: false, stage_splits: false, pull_issues: 'off' });
+  assert.deepEqual(readBoardDefaults(h), { auto_build: false, auto_review: true, auto_merge: false, stage_splits: false, pull_issues: 'off' });
   await assert.rejects(setBoardDefault('auto_review', 'yes', h), { status: 400, message: 'auto-review takes on or off' });
   await assert.rejects(setBoardDefault('prs', 'on', h), { status: 400, message: 'no board default "prs"' });
   await assert.rejects(setBoardDefault('pull_issues', 'on', h), { status: 400, message: 'pull-issues takes off, assigned or all' });
   assert.deepEqual(read(h).boardDefaults, { auto_review: true, auto_merge: false, stage_splits: false });
   assert.equal(await setBoardDefault('pull_issues', 'assigned', h), 'assigned');
   assert.equal(readBoardDefaults(h).pull_issues, 'assigned');
+});
+
+// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+test('the idle push is one Hub setting, on until turned off, stored as idleNotification: false', async () => {
+  const h = home();
+  fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
+  assert.equal(readIdleNotification(h), true);
+  await setIdleNotification(false, h);
+  assert.deepEqual([read(h).idleNotification, readIdleNotification(h)], [false, false]);
+  await setIdleNotification(true, h);
+  assert.deepEqual(['idleNotification' in read(h), readIdleNotification(h)], [false, true]);
 });
 
 test('a pause-at and a hub rules edit made at once both survive, in this process and across processes', async () => {

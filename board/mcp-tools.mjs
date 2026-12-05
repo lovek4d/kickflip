@@ -531,7 +531,7 @@ export const TOOLS = {
     args: ['id'], properties: { id: TEXT('the schedule\'s id') },
   }),
   settings: tool('settings', "Prints the board's settings as JSON, the auto settings with the hub's Board default filled in.", { read: true }),
-  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-build, auto-review, idle-notification, stage-splits or pull-issues (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word; kickflip board --site <route> settings set --help says what each does.", {
+  settings_set: tool('settings set', "Sets one board setting: auto-merge, auto-build, auto-review, stage-splits or pull-issues (on, off or default), or skip-draft, prs, github-login, build-target, pull-issues-since or tickets. Only on the owner's word; kickflip board --site <route> settings set --help says what each does.", {
     args: ['name', 'value'],
     properties: { name: TEXT('the setting'), value: TEXT('its value') },
   }),

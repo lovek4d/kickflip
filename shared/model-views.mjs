@@ -43,10 +43,6 @@ const AUTO = {
     on: 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
     off: 'Approved, green PRs and verified builds wait for your Merge.',
   }],
-  idle_notification: ['Idle notification', {
-    on: 'Pushes once when a board has been idle for 15 minutes, with what closed since the last one.',
-    off: 'No push when a board goes idle.',
-  }],
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
   stage_splits: ['Automatically stage split tickets', {
     on: 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.',

@@ -1700,14 +1700,14 @@ test("the settings page's auto-merge toggle writes board.json, keeping its other
   const checks = async () => (await (await fetch(`${base}/_claude/events?kind=check-github`)).json()).map((e) => e.data);
   const before = (await checks()).length;
   try {
-    const builtIns = { auto_build: false, auto_review: false, auto_merge: false, idle_notification: false, stage_splits: true, pull_issues: 'off' };
-    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false, auto_build: false, auto_review: false, idle_notification: false, stage_splits: true, pull_issues: 'off', skip_draft: false, prs: true },
+    const builtIns = { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' };
+    assert.deepEqual(await (await fetch(`${base}/api/settings`)).json(), { settings: { auto_merge: false, auto_build: false, auto_review: false, stage_splits: true, pull_issues: 'off', skip_draft: false, prs: true },
       overrides: {}, defaults: builtIns, paused_until: null, pause_choices: [['1h', '1h', 3600_000], ['3h', '3h', 3 * 3600_000], ['6h', '6h', 6 * 3600_000], ['1d', '1d', 86400_000], ['forever', 'Forever', null]].map(([value, label, ms]) => ({ value, label, ms })) });
     assert.deepEqual((await (await fetch(`${base}/api/settings`)).json()).pause_choices, (await (await fetch(`${base}/api/board`)).json()).holdChoices, "Pause board's chips are the Hold sheet's");
     const on = await save({ auto_merge: true });
     assert.equal(on.status, 200);
     const out = await on.json();
-    assert.deepEqual(out.settings, { auto_merge: true, auto_build: false, auto_review: false, idle_notification: false, stage_splits: true, pull_issues: 'off', skip_draft: false, prs: true });
+    assert.deepEqual(out.settings, { auto_merge: true, auto_build: false, auto_review: false, stage_splits: true, pull_issues: 'off', skip_draft: false, prs: true });
     assert.deepEqual([out.overrides, out.defaults], [{ auto_merge: true }, builtIns]);
     assert.match(out.id, /^e/);
     const written = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
@@ -1892,10 +1892,10 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     const workingOn = async () => (await (await fetch(`${base}/api/working`)).json()).working.filter((w) => w.id === asked).map(({ since, ...w }) => w);
     assert.deepEqual(await workingOn(), [{ id: asked, kind: 'item-message', card: 'A1' }]);
     assert.match(lines.at(-1), /^quiet .*AskUserQuestion/);
-    assert.deepEqual(lines.slice(-11, -1), ['rule hub Screenshots in every PR', 'rule board Ask before touching main', 'setting auto-merge off', 'setting auto-build off', 'setting auto-review off', 'setting idle-notification off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on']);
+    assert.deepEqual(lines.slice(-10, -1), ['rule hub Screenshots in every PR', 'rule board Ask before touching main', 'setting auto-merge off', 'setting auto-build off', 'setting auto-review off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on']);
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, auto_merge: true }));
     fs.rmSync(path.join(web, 'settings.json'));
-    assert.deepEqual((await watch('rules2')).slice(-9, -1), ['setting auto-merge on', 'setting auto-build off', 'setting auto-review off', 'setting idle-notification off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on']);
+    assert.deepEqual((await watch('rules2')).slice(-8, -1), ['setting auto-merge on', 'setting auto-build off', 'setting auto-review off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on']);
     const ping = () => fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: 'ping1', ts: new Date().toISOString(), kind: 'ping', data: { title: 'T' } }) + '\n');
     // A ping is record-only: the watcher acks it on its next pass and keeps running, and its line prints ahead of the
     // next event's lines.
@@ -2400,11 +2400,12 @@ test("the board's version depends on its data alone: a minute later with nothing
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
 // When an idle stretch pushes is domain.test.mjs's (idleStep, idleSummary); this checks the server's wiring.
-test('with Idle notification on, the board pushes "<board> idle for 15 minutes" 15 minutes into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
+test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for 15 minutes" 15 minutes into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
-  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'Idle board', items: 'data/items.json', slug: 'i', idle_notification: true }));
+  fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'board.json'), JSON.stringify({ title: 'Idle board', items: 'data/items.json', slug: 'i' }));
   fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'I1', title: 'Open' }] }));
   fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
   const calls = path.join(dir, 'push-calls.jsonl');
@@ -2430,7 +2431,8 @@ test('with Idle notification on, the board pushes "<board> idle for 15 minutes" 
       mock.timers.tick(16 * 60000);
       await write([{ id: 'I1', title: 'Open!' }, done('I2', 5)]);
       if (pushes().length !== 1) throw new Error('no idle push');
-      await heard(${JSON.stringify(path.join(at, 'board.json'))}, JSON.stringify({ title: 'Idle board', items: 'data/items.json', slug: 'i' }));
+      fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ idleNotification: false }));
+      await write([{ id: 'I1', title: 'Open?' }, done('I2', 5)]);
       if (state()) throw new Error('turning it off kept the stretch');
       console.log(JSON.stringify({ pushes: pushes() }));
       process.exit(0);

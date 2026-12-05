@@ -110,6 +110,22 @@ test("the migration list has one entry per id, each a hub or board one, and a fr
   assert.deepEqual([out.errors, read(ledger('fresh')).migrated], [[], boardIds]);
 });
 
+// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
+test("the idle notification migrations drop a board's stored value and the hub's old Board default, keeping the rest", async () => {
+  const site = path.join(sites, 'idle');
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  write(path.join(site, 'board.json'), { title: 'Idle', items: 'data/items.json', slug: 'idle', idle_notification: false, auto_review: true });
+  write(manifestFile, { sites: { idle: board('idle') } });
+  write(settings, { pauseAt: 80, boardDefaults: { auto_merge: true, idle_notification: false } });
+  const only = (id) => MIGRATIONS.filter((m) => m.id === id);
+  const out = quiet();
+  assert.deepEqual(await runMigrations('board', { site, list: only('drop-board-idle-notification'), ...out }), ['drop-board-idle-notification']);
+  assert.deepEqual(await runMigrations('hub', { list: only('drop-idle-default'), ...out }), ['drop-idle-default']);
+  assert.deepEqual(out.errors, []);
+  assert.deepEqual(read(path.join(site, 'board.json')), { title: 'Idle', items: 'data/items.json', slug: 'idle', auto_review: true });
+  assert.deepEqual(read(settings), { pauseAt: 80, boardDefaults: { auto_merge: true } });
+});
+
 test('the board server and the hub run their migrations only through runMigrations', () => {
   const server = fs.readFileSync(path.join(root, 'board', 'server.mjs'), 'utf8');
   const hub = fs.readFileSync(path.join(root, 'hub', 'hub.mjs'), 'utf8');

@@ -76,6 +76,12 @@ function launchingBoard(dir, siteDir, { stays = false } = {}) {
 
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const iso = (ms) => new Date(ms).toISOString();
+// Turns Hub settings' Idle notification off under HOME, for a test of other pushes whose board sits idle 15 minutes.
+function idleOff() {
+  const file = path.join(home, '.claude', 'kickflip', 'settings.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  put(file, JSON.stringify({ idleNotification: false }));
+}
 
 // docs/adr/2026-11-05-0200-a-stale-review-and-a-silent-builder-join-the-orchestrator-list.md
 test('a silent builder wakes the session once per silent spell through the orchestrator list, across a restart, and stops on done', async (t) => {
@@ -626,6 +632,7 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
 test('once a day is over the board names the waits that sat over 15 minutes unpicked that day to the orchestrator in a long-waits event, once, pushing nothing, and nothing on its first day or for a day without one', async (t) => {
   const day = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
   const { dir, siteDir, dataDir, clock } = scratch(t, 'long-waits', day(14, 10));
+  idleOff();
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const calls = path.join(dir, 'push-calls.jsonl');
   fs.mkdirSync(dataDir, { recursive: true });
@@ -664,6 +671,7 @@ test('once a day is over the board names the waits that sat over 15 minutes unpi
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
 test('an event no task holds stays on the orchestrator list past its wake, wakes again 15 minutes on, never pushes, and leaves once its command records it', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'event-waits', Date.parse('2026-11-15T10:00:00Z'));
+  idleOff();
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const waitsFile = path.join(dataDir, 'orchestrator-waits.json');
   const reviewsFile = path.join(dataDir, 'reviews.json');

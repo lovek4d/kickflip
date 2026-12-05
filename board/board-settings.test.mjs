@@ -354,9 +354,9 @@ test("reviewers set, add and remove keep the board's own reviewers in its board.
 test("settings prints the board's settings as JSON, off when absent, and settings set turns each on|off setting on and off in board.json, keeping its other keys", async () => {
   const cfg = () => read(site('orch', 'board.json'));
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', rules: [{ id: 'r1', text: 'Ask first', by: 'owner', at: 'x' }] });
-  assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_build":false,"auto_review":false,"idle_notification":false,"stage_splits":true,"pull_issues":"off","skip_draft":false,"prs":true}\n', err: '' });
+  assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_build":false,"auto_review":false,"stage_splits":true,"pull_issues":"off","skip_draft":false,"prs":true}\n', err: '' });
   // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
-  for (const name of ['auto-merge', 'auto-build', 'auto-review', 'skip-draft', 'idle-notification']) {
+  for (const name of ['auto-merge', 'auto-build', 'auto-review', 'skip-draft']) {
     const before = cfg();
     for (const value of ['on', 'off']) {
       assert.deepEqual(await board('settings', 'set', name, value, '--site', 'orch'), { code: 0, out: `${name} ${value}\n`, err: '' });
@@ -623,7 +623,7 @@ test('main set publishes an install with the same URL and sha checks as card ins
 
 test('github-login settings lines and API validation support set and clear', async () => {
   const { settingsOf, settingsLines, saveBoardSettings } = await import('./store.mjs');
-  assert.deepEqual(settingsLines(settingsOf({ github_login: 'owner' })), ['setting auto-merge off', 'setting auto-build off', 'setting auto-review off', 'setting idle-notification off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on', 'setting github-login owner']);
+  assert.deepEqual(settingsLines(settingsOf({ github_login: 'owner' })), ['setting auto-merge off', 'setting auto-build off', 'setting auto-review off', 'setting stage-splits on', 'setting pull-issues off', 'setting skip-draft off', 'setting prs on', 'setting github-login owner']);
   assert.ok(!('github_login' in settingsOf({ github_login: 'bad login' })));
   await saveBoardSettings(site('orch'), { github_login: 'owner' });
   await saveBoardSettings(site('orch'), { github_login: null });
@@ -944,7 +944,7 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   write(site('audit', 'board.json'), { title: 'Audit', items: 'waves', auto_merge: false });
   write(site('orch', 'data', 'events.jsonl'), '');
   write(site('audit', 'data', 'events.jsonl'), '');
-  assert.deepEqual(readBoardDefaults(home), { auto_build: false, auto_review: false, auto_merge: false, idle_notification: false, stage_splits: true, pull_issues: 'off' });
+  assert.deepEqual(readBoardDefaults(home), { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' });
 
   // A hub default reaches each board that doesn't override it, and tells its session as a settings change would.
   assert.deepEqual(await saveBoardDefault('auto_merge', 'on'), ['/orch: auto-merge on']);
@@ -954,9 +954,13 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   assert.deepEqual(lines(site('orch', 'data', 'events.jsonl')).map((e) => [e.kind, e.data]), [['settings', { auto_merge: true }], ['check-github', { reason: 'auto-merge' }]]);
   assert.equal(fs.readFileSync(site('audit', 'data', 'events.jsonl'), 'utf8'), '');
   assert.deepEqual(listBoards().map((b) => [b.route, b.autoMerge, b.auto_build]), [['orch', true, false], ['audit', false, false]]);
-  // Idle notification wakes no session: the board server alone acts on it.
-  assert.deepEqual(await saveBoardDefault('idle_notification', true), ['/orch: idle-notification on', '/audit: idle-notification on']);
+  // Automatically stage split tickets wakes no session: item add checks it as it files.
+  assert.deepEqual(await saveBoardDefault('stage_splits', false), ['/orch: stage-splits off', '/audit: stage-splits off']);
+  assert.deepEqual(await saveBoardDefault('stage_splits', true), ['/orch: stage-splits on', '/audit: stage-splits on']);
   assert.equal(lines(site('orch', 'data', 'events.jsonl')).length, 2);
+  // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md: the idle push is no board setting.
+  await assert.rejects(saveBoardDefault('idle_notification', true), /no board default "idle_notification"/);
+  assert.match((await board('settings', 'set', 'idle-notification', 'on', '--site', 'orch')).err, /no board setting "idle-notification"/);
   assert.deepEqual(overridesOf(cfg()), {});
   await assert.rejects(saveBoardDefault('skip_draft', true), /no board default "skip_draft"/);
 
@@ -1036,9 +1040,9 @@ test("the Board defaults migration keeps each board's Auto values that differ fr
   process.env.HOME = home;
   t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
   boardsManifest();
-  write(site('orch', 'board.json'), { title: 'Orch', auto_merge: true, auto_review: false, idle_notification: false, stage_splits: false, skip_draft: false });
+  write(site('orch', 'board.json'), { title: 'Orch', auto_merge: true, auto_review: false, stage_splits: false, skip_draft: false });
   write(site('audit', 'board.json'), { title: 'Audit' });
-  assert.deepEqual(await migrateBoardDefaults(), ['/orch: auto-review and idle-notification follow the hub default']);
+  assert.deepEqual(await migrateBoardDefaults(), ['/orch: auto-review follows the hub default']);
   assert.deepEqual(read(site('orch', 'board.json')), { title: 'Orch', auto_merge: true, stage_splits: false, skip_draft: false }, 'an Off differing from an On built-in stays an override');
   assert.deepEqual(read(site('audit', 'board.json')), { title: 'Audit' });
   assert.deepEqual(readHub(home).boardDefaults, {});

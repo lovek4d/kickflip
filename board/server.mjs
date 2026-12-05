@@ -5,7 +5,7 @@
 // the other files below through bin/board.mjs (store.mjs). Every write goes through files.mjs, as every process's does:
 //   reply, thread, topic add, question add|resolve, prototype add|rm, item add|set|relate-ask,
 //   builder start|progress|done (bin/agent.mjs is an alias for builder), main set.
-// <site dir>/board.json: {title, items, slug, reviewers, rules, auto_merge, auto_build, auto_review, idle_notification, stage_splits, pull_issues, pull_issues_since, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
+// <site dir>/board.json: {title, items, slug, reviewers, rules, auto_merge, auto_build, auto_review, stage_splits, pull_issues, pull_issues_since, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
 // run each card's build script after each push, and hides the cards' Serve / Build; main always builds after a merge.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
@@ -287,7 +287,7 @@
 //                                stalledStep), checked on every board change and each minute
 //                                Each minute it passes the owner a finished grill's questions left 15 minutes unscreened
 //                                by the orchestrator (questions.mjs publishUnscreened)
-//                                With idle_notification on, a board strictly idle for 15 minutes (domain.mjs
+//                                With Hub settings' Idle notification on, a board strictly idle for 15 minutes (domain.mjs
 //                                strictlyIdle) pushes "<board> idle for 15 minutes" once per idle stretch, checked on every
 //                                board change and each minute, tracked in data/idle.json (checkIdle)
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
@@ -318,7 +318,7 @@
 //                                schedules (schedules.mjs), last_ref the ref of the task the last fire filed, or null
 //   POST /api/schedules          {id, text?, cadence?} rewords or re-cadences one, or {id, remove: true} removes it, waking
 //                                no session → the same answer; an unknown id or a bad cadence → 400 {error}
-//   GET  /api/settings           {settings: the board's settings, {auto_merge, auto_build, auto_review, idle_notification, stage_splits, pull_issues: off|assigned|all, skip_draft, prs, build_target?} (settings.mjs readBoardSettings),
+//   GET  /api/settings           {settings: the board's settings, {auto_merge, auto_build, auto_review, stage_splits, pull_issues: off|assigned|all, skip_draft, prs, build_target?} (settings.mjs readBoardSettings),
 //                                overrides: the Board defaults board.json sets, {key: value} (settings.mjs overridesOf), defaults: Hub settings' Board defaults,
 //                                paused_until: Pause board's end (an ISO time or forever) or null, pause_choices: holdChoices}
 //   GET  /api/issue-backlog?mode=assigned|all  {backlog: {count, more} | null}: the open issues turning Pull in issues on in
@@ -334,7 +334,7 @@
 //   POST /api/pause              {pause: <usage-gate.mjs pauseEnd choice | off>} → Pause board, board.json's paused_until
 //                                (settings.mjs setBoardPause; docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md),
 //                                then an Auto check. → {paused_until}; a bad choice → 400 {error}
-//   POST /api/settings           {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, idle_notification?: boolean | null, stage_splits?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
+//   POST /api/settings           {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, stage_splits?: boolean | null, pull_issues?: off|assigned|all | null (null takes the Board default), pull_issues_since?: now | null (the mark below which Pull in issues skips an issue, or none), skip_draft?: boolean, prs?: boolean, build_target?: target | null} → board.json, keeping its other keys, and when a value other
 //                                than a silent Board default (settings.mjs SILENT_DEFAULTS) moved a `settings {<changed setting>: value}` event, which wakes Claude, then, when auto_merge turned on,
 //                                `check-github {reason: "auto-merge"}` for one GitHub tick. → {settings, overrides, defaults, id}; a bad body → 400 {error}
 //   GET  /api/permissions        {file, permissions: [{id, name, allows, rule, on, refused, unavailable}]}: the board's session
@@ -434,7 +434,7 @@ import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
-import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readTasksInProgress, readBoardDefaults, readIdleNotification } from '../shared/hub-settings.mjs';
 import { claimBuilds, othersHeld, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
@@ -1461,7 +1461,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const body = await readBody(req);
         let saved;
         try { saved = await saveBoardSettings(here, body); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-        // A silent Board default, such as idle_notification, which the board server alone acts on (checkIdle), wakes no session.
+        // A silent Board default, such as pull_issues, which the hub's poll acts on, wakes no session.
         const told = saved.changed.filter((k) => !SILENT_DEFAULTS.includes(k));
         // A setting cleared back to its default, such as build_target, reads null.
         const id = told.length ? await appendEvent('settings', Object.fromEntries(told.map((k) => [k, saved.settings[k] ?? null]))) : null;
@@ -1989,7 +1989,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-  // With idle_notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
+  // With Hub settings' Idle notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
   // idle, and once a stretch reaches IDLE_MINUTES it pushes "<board> idle for 15 minutes", tagged idle-<route>, with what closed since the last idle
   // push (idleSummary). A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
   // Off, the file goes, so turning it on starts a fresh stretch. A check asked for while one runs runs again after it.
@@ -2007,8 +2007,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
   async function stepIdle() {
     const file = path.join(data, 'idle.json');
+    if (!readIdleNotification(home)) return remove(file, { told: false });
     const cfg = await config();
-    if (!settingsOf(cfg).idle_notification) return remove(file, { told: false });
     const previous = await readJSON(file, {});
     const built = await sharedBoard();
     const idle = strictlyIdle(built, { pulled: await sentOf(PULL) });

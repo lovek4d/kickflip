@@ -98,6 +98,8 @@
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
 //   /_hub/settings/alerts POST kind=implement|merge with value=on (absent for off) turns one Notifications › Alerts
 //                     switch on or off (push.mjs setAlert) → /_hub/api/settings's JSON, or 400 {error}
+//   /_hub/settings/idle-notification POST value=on (absent for off), Notifications › Idle notification
+//                     (hub-settings.mjs setIdleNotification) → /_hub/api/settings's JSON
 //   /_hub/settings/keep-awake POST keep_awake=on (anything else, or nothing, is off) → /_hub/api/settings's JSON, or
 //                     409 {error} off macOS (awake.mjs)
 //   /_hub/settings/auto-update POST auto_update=on (anything else, or nothing, is off) → /_hub/api/settings's JSON; stored as autoUpdate: false
@@ -107,7 +109,7 @@
 //   /_hub/settings/codex POST value=auto|always|off → /_hub/api/hub's JSON, or 400 {error}, or 409 {error} with the
 //                     fix while Codex isn't installed or logged in, checked afresh
 //   /_hub/settings/claude-model POST value=opus|auto|sonnet, Builders → /_hub/api/hub's JSON, or 400 {error}
-//   /_hub/settings/auto-build|auto-review|auto-merge|idle-notification|stage-splits POST value=on|off, a Board default
+//   /_hub/settings/auto-build|auto-review|auto-merge|stage-splits POST value=on|off, a Board default
 //                     (board/settings.mjs saveBoardDefault) → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/pull-issues POST value=off|assigned|all [from=now|all], Pull in issues' Board default, from the backlog
 //                     ask's answer when it turned on (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)
@@ -262,7 +264,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
 import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, setAlert, readAlerts, deliver } from './push.mjs';
-import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults } from '../shared/hub-settings.mjs';
+import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults, readIdleNotification, setIdleNotification } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, editQuiet, checkEvery, nextCheckAt } from './schedule.mjs';
@@ -1315,7 +1317,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), alerts: readAlerts(), reminders: listReminders(listBoards(loadManifest())) }), closed: closedBoards() };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), alerts: readAlerts(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification() }), closed: closedBoards() };
   };
 
   const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff() });
@@ -1631,6 +1633,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (e.status !== 400) throw e;
         return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
       }
+      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
+    }
+    if (p === '/_hub/settings/idle-notification' && req.method === 'POST') {
+      await setIdleNotification(new URLSearchParams(await readBody(req)).get('value') === 'on');
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
     }
     if (p === '/_hub/settings/reminders' && req.method === 'POST') {
