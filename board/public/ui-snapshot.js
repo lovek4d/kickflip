@@ -170,7 +170,7 @@
   };
 
   // The board's items as the answer outbox has them drawn: a card whose open questions all have an answer set in it,
-  // sending or sent and not failed, draws as answered, with no Open items and its Questions button not orange, until the
+  // sending or sent and not failed, draws as answered, with no Action needed and its Questions button not orange, until the
   // board's snapshot shows them answered. A set that failed puts the card back as the board has it, and a card with a
   // question no set answers is untouched. owner: the board's questions; sets: the answer outbox (ui-questions.js ANSWER_OUTBOX).
   const answered = (items, sets, owner) => {
@@ -192,7 +192,7 @@
   // What counts as a card's update: a new thread line, a lane, status or Next line change, or a PR or CI change
   // (docs/adr/2026-11-02-2354-an-updated-card-takes-a-brief-tint.md). Two board items read the same exactly when it is unchanged.
   const updateSign = (it) => JSON.stringify([it.threadCount ?? 0, it.lane ?? null, it.builder?.progress ?? null, it.working ?? null, it.waitsOn ?? null,
-    it.next ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
+    it.next ?? null, it.ownerNext ?? null, it.ask?.state ?? null, ...(it.prs || []).map((pr) => [pr.state, pr.isDraft, pr.reviewDecision, pr.checks?.state ?? null])]);
 
   Object.assign(globalThis.BoardUI, { copyOf, readCopy, copyStore, syncCopy, pageCopy, boardCopy, fillOrder, tapped, answered, changedLines, updateSign });
 })();

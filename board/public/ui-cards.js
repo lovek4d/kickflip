@@ -280,15 +280,13 @@
     return [...mine, ...others].join('');
   }
   // docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md
-  // "N open items" on a card asking questions, else Action needed: last of the time line's orange words, linking to what the owner acts on
-  // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md).
+  // Action needed, whatever the card waits on the owner for: last of the time line's orange words, linking to what the
+  // owner acts on, which the Next line names (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
+  // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md).
   function actionWords(it) {
     if (!it.action) return '';
     const external = it.action.kind === ACTION_KIND.ready ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
-    const open = it.action.kind === ACTION_KIND.pick || it.action.kind === ACTION_KIND.questions;
-    const count = it.action.kind === ACTION_KIND.questions ? it.questions.open : 1;
-    const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
-    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
+    return `<a class="card-action" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`Action needed: ${it.action.label}`)}"${external}>Action needed</a>`;
   }
   // The server's blocked entry (domain.mjs footerOf): each unfinished dep linking to its card after the lead
   // ("blocked by #53, #54"), then its tail's words
@@ -504,11 +502,11 @@
   // docs/adr/2026-11-11-1200-every-lane-has-phases.md
   // A Todo, In Review or Done card's phase as a word: blue for a New card, grey while a planner or machine waits
   // (discussing, grilling, prototyping, researching), orange while it waits on the owner, green once it can go and purple once merged.
-  // In Progress shows its phase only as its progress bar, and a card In Review for an owner wait other than the merge has none. The word shows
-  // whether the card is blocked or not; those words follow it.
+  // In Progress shows its phase only as its progress bar, and In Review only draft or stale: its reviewer chips and
+  // Next line say what else it waits on. The word shows whether the card is blocked or not; those words follow it.
   const PHASE_LOOK = {
     new: ['new', 'info'], discussing: ['discussing', 'quiet'], grilling: ['grilling', 'quiet'], prototyping: ['prototyping', 'quiet'], researching: ['researching', 'quiet'], staging: ['staged', 'notice'], ready: ['ready', 'success'],
-    draft: ['draft', 'quiet'], reviewers: ['pending review', 'notice'], merge: ['pending merge', 'notice'], stale: ['stale', 'quiet'],
+    draft: ['draft', 'quiet'], stale: ['stale', 'quiet'],
     merged: ['merged', 'merged'], closed: ['closed', 'quiet'],
   };
   function phaseWord(it) {
@@ -794,6 +792,9 @@
   }
 
   const RISK_TONES = { low: 'ready', medium: 'notice', high: 'danger' };
+  // What the Next line reads: what the owner's action names (domain.mjs ownerNextOf) while the card carries one, which a
+  // tap the page draws as done clears (ui-snapshot.js), else the card's Next.
+  const nextWords = (it) => (it.action && it.ownerNext) || it.next;
   // words: the board search's, marked in the title.
   function workLines(it, { unread = 0, words = [] } = {}) {
     const ids = it.ticket ? ticketChip(it) : it.linear?.length ? linearChips(it) : taskChip(it);
@@ -809,7 +810,7 @@
       : it.refusal ? `<div class="line3 sub refused">${escText(it.refusal)}</div>`
       : it.landStopped ? `<div class="line3 sub">${escText(withCount(it.landStopped.words, it.landStopped.at))}</div>`
       : it.working ? `<div class="line3 sub agent">${thinkingLine(it.workingSince)}</div>`
-      : it.next ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : ''}">Next: ${escText(it.next)}</div>` : '';
+      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
     // line, whatever else the card shows: what it reviews and for how long.
     const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${globalThis.BoardUI.counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';

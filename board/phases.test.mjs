@@ -182,7 +182,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
     ['todo', 'new', 'new', 'info'], ['todo', 'discussing', 'discussing', 'quiet'],
     ['todo', 'grilling', 'grilling', 'quiet'], ['todo', 'prototyping', 'prototyping', 'quiet'],
     ['todo', 'staging', 'staged', 'notice'], ['todo', 'ready', 'ready', 'success'],
-    ['review', 'draft', 'draft', 'quiet'], ['review', 'reviewers', 'pending review', 'notice'], ['review', 'merge', 'pending merge', 'notice'], ['review', 'stale', 'stale', 'quiet'],
+    ['review', 'draft', 'draft', 'quiet'], ['review', 'stale', 'stale', 'quiet'],
     ['done', 'merged', 'merged', 'merged'], ['done', 'closed', 'closed', 'quiet'],
   ];
   for (const [lane, phase, word, tone] of words) {
@@ -190,6 +190,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
     assert.deepEqual(phaseWord(html), [[word, tone]], `${lane} ${phase}`);
     assert.doesNotMatch(html, /phase-bars/, `${lane} ${phase}`);
   }
+  for (const phase of ['reviewers', 'merge']) assert.deepEqual(phaseWord(card({ lane: 'review', phase })), [], `review ${phase}`);
   const progress = card({ lane: 'progress', phase: 'building', builder: { phase: 'building', progress: 'Writing it', at: '2020-01-01T10:00:00.000Z', alive: true } });
   for (const turn of ['owner', 'claude']) assert.deepEqual(phaseWord(card({ lane: 'todo', phase: 'discussing', turn })), [['discussing', 'quiet']], `discussing on ${turn}'s turn`);
   assert.deepEqual(phaseWord(progress), []);
@@ -210,18 +211,16 @@ test('a stale review reads one stale; a blocked ready card shows ready, then its
   assert.doesNotMatch(grilling, /phase-bars/);
 });
 
-test('Open items carries the info tone, Action needed the notice tone', async () => {
+test("every owner action reads Action needed on the card's footer row", async () => {
   const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
-  assert.deepEqual(actionOf('questions'), ['card-action card-open-items', '1 open item']);
-  assert.deepEqual(actionOf('pick'), ['card-action card-open-items', '1 open item']);
-  assert.deepEqual(actionOf('implement'), ['card-action', 'Action needed']);
+  for (const kind of ['questions', 'pick', 'implement']) assert.deepEqual(actionOf(kind), ['card-action', 'Action needed'], kind);
 });
 
-test('new messages and Open items read bold blue in every lane; Action needed is the only orange', async () => {
+test('new messages read bold blue in every lane; Action needed is the only orange', async () => {
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.card-alert \{ font-weight: 600; \}/);
   assert.match(css, /\.card-alert \.card-action \{ color: var\(--color-notice\); \}/);
-  assert.match(css, /\.card-alert \.card-action\.card-open-items \{ color: var\(--color-info\); \}/);
+  assert.doesNotMatch(css, /card-open-items/);
   assert.match(css, /\.card-alert \.card-unread \{ color: var\(--color-info\); \}/);
   assert.doesNotMatch(css, /\.lane\[data-lane="done"\] \.card-alert/);
 });
@@ -234,9 +233,9 @@ test('each phase tone takes its colour from shared/colors.css', async () => {
 });
 
 // docs/adr/2026-11-17-0400-a-card-outside-in-progress-never-keeps-a-build-step-phase.md
-test('a card outside In Progress draws no word for a build step phase, and every phase the server sends for one has a word', () => {
+test('a card outside In Progress draws no word for a build step phase, and every phase the server sends for one has a word, but a review waiting on reviewers or a merge', () => {
   for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES.progress) assert.deepEqual(phaseWord(card({ lane, phase })), [], `${lane} ${phase}`);
-  for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES[lane]) assert.equal(phaseWord(card({ lane, phase })).length, 1, `${lane} ${phase}`);
+  for (const lane of ['todo', 'review', 'done']) for (const phase of PHASES[lane]) assert.equal(phaseWord(card({ lane, phase })).length, ['reviewers', 'merge'].includes(phase) ? 0 : 1, `${lane} ${phase}`);
 });
 
 // docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md

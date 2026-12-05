@@ -626,8 +626,7 @@ function actionOf(it, questionById, autoMerge) {
     if (PROTOTYPE_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
     return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
   }
-  // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
-  const merge = it.waitsOn === 'merge' && (!autoMerge || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0)) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
+  const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
   if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Implement' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   if (it.ownerWait === 'close' || it.doneWait) return closeOf(it);
@@ -635,8 +634,29 @@ function actionOf(it, questionById, autoMerge) {
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge;
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
-  if (it.waitsOn === 'merge' && it.manualSteps.length && !it.mergeReady) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
+  if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
   return merge;
+}
+
+// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
+const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
+const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady;
+
+// docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
+// What a card's Next line names in place of its Next while its action is one of these: the first thing of the owner's
+// in this order, open questions or a pick, a script, the manual steps or the Merge, then their Done (an owner step in
+// its own words), and how many more wait behind it. Null for any other action, whose card keeps its Next.
+const NAMED_ACTIONS = new Set([ACTION_KIND.pick, ACTION_KIND.questions, ACTION_KIND.script, ACTION_KIND.steps, ACTION_KIND.merge, ACTION_KIND.close]);
+function ownerNextOf(it, autoMerge) {
+  if (!NAMED_ACTIONS.has(it.action?.kind)) return null;
+  const merges = !closedLane(it) && !it.blocked;
+  const [first, ...more] = [
+    asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
+    it.scriptWaiting && 'Run the script',
+    merges && (stepsOwed(it) ? 'Run the steps' : mergeOwed(it, autoMerge) && 'Merge'),
+    !closedLane(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
+  ].filter(Boolean);
+  return more.length ? `${first} +${more.length}` : first;
 }
 
 // docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: the owner's Done as an action, for the orchestrator's
@@ -1755,6 +1775,7 @@ export function buildBoard(snapshot) {
       delete it.landFrom;
     }
     placeOwnerWait(it, questionById, autoMerge);
+    it.ownerNext = ownerNextOf(it, autoMerge);
     delete it.doneWait;
     if (it.lane === 'todo' && it.kind === 'work' && !it.ownerBlock && started(it.storedLane, it.agents)) it.lane = 'progress';
     it.unpicked = it.kind === 'work' && it.lane === 'todo' && Boolean(noTakePicked(questions, it.key));
@@ -2362,7 +2383,7 @@ export const DONE_KEPT = 100;
 // ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
 export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'linear', 'pr', 'prs', 'commit',
-  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ask', 'action', 'builder', 'working', 'waitsOn',
+  'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ownerNext', 'ask', 'action', 'builder', 'working', 'waitsOn',
   'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'condition', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
 

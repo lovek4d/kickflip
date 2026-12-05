@@ -1,0 +1,93 @@
+// docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
+// A card's face through the board's build and the page's card markup: the footer's second row reads Action needed for
+// anything of the owner's, and only the Next line under the title names it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { buildBoard, slimDone } from './domain.mjs';
+
+const context = vm.createContext({ location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout });
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-snapshot.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+const ui = context.BoardUI;
+
+const at = (m) => `2026-11-17T10:${String(m).padStart(2, '0')}:00.000Z`;
+const PR = { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeStateStatus: 'BLOCKED', checks: { state: 'pass' }, reviews: {} };
+const APPROVED = { ...PR, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' };
+const QUESTIONS = [1, 2].map((n) => ({ id: `q${n}`, topic: 'item:w/A1', question: 'Which?', options: [{ id: 'A', label: 'One' }] }));
+const SCRIPT = { ts: at(5), who: 'claude', text: 'Stops it.', script: { id: 's1', body: 'echo hi', sha: 'x', host: 'h', user: 'u' } };
+
+const built = ({ item = {}, pr = PR, questions = [], thread = [], autoMerge = false, now = Date.parse(at(59)) } = {}) => buildBoard({
+  now, fromWaves: false, autoMerge, events: [], working: {}, owner: { items: questions }, threads: { 'w/A1': thread },
+  prs: pr ? { 'o/r#7': pr } : {},
+  files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
+    items: [{ id: 'A1', title: 'One', created: at(0), review_sent: { Ann: `${Date.parse(at(0)) / 1000}.000100` }, ...(pr ? { pr: 7 } : {}), ...item }] } }],
+}).items.find((i) => i.key === 'w/A1');
+
+const plain = (html) => html.replace(/<[^>]+>/g, '');
+const row = (html, cls) => { const m = html.match(new RegExp(`<div class="${cls}[^"]*">(.*?)</div>`)); return m ? plain(m[1]) : null; };
+const face = (it) => {
+  const html = ui.workLines(it);
+  const time = html.match(/<div class="line6 sub card-time">(.*?)<\/div>/)?.[1] ?? '';
+  return { words: plain(time.replace(/<time[^>]*>.*?<\/time>/, '')).replace(/^ · /, ''), alert: row(html, 'line6 sub card-alert'), next: row(html, 'line3 sub next'), html };
+};
+const look = (opts) => { const { words, alert, next } = face(built(opts)); return [words, alert, next]; };
+
+test('a card waiting only on reviewers keeps its time alone, with no row under it', () => {
+  assert.equal(built().phase, 'reviewers');
+  assert.deepEqual(look(), ['', null, 'Next: Waiting for PR reviewers']);
+});
+
+test('open questions read Action needed in the footer and their count in Next', () => {
+  assert.deepEqual(look({ questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items']);
+  assert.deepEqual(look({ questions: QUESTIONS.slice(1) }), ['', 'Action needed', 'Next: 1 open item']);
+  assert.deepEqual(look({ pr: null, questions: [{ ...QUESTIONS[0], url: 'prototype-x.html?q=q1' }] }), ['new', 'Action needed', 'Next: 1 open item']);
+});
+
+test('a waiting script reads Run the script in Next, a Done card’s too, which keeps it when slimmed', () => {
+  assert.deepEqual(look({ thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script']);
+  const done = built({ pr: null, item: { lane: 'done' }, thread: [SCRIPT] });
+  assert.equal(face(done).next, 'Next: Run the script');
+  assert.equal(face(slimDone(done)).next, 'Next: Run the script');
+});
+
+test("the owner's Merge reads Merge in Next, and manual steps Run the steps", () => {
+  const merge = built({ pr: APPROVED });
+  assert.equal(merge.phase, 'merge');
+  assert.deepEqual(look({ pr: APPROVED }), ['', 'Action needed', 'Next: Merge']);
+  assert.deepEqual(look({ pr: APPROVED, item: { manual_steps: ['Run the backfill'] } }), ['', 'Action needed', 'Next: Run the steps']);
+});
+
+test("the owner's Done reads Done in Next, and an owner step its own words", () => {
+  const mark = { waits_on_owner: { on: 'close', at: at(1) } };
+  assert.deepEqual(look({ pr: null, item: { lane: 'review', ...mark } }), ['', 'Action needed', 'Next: Done']);
+  assert.deepEqual(look({ pr: null, item: { lane: 'done', owner_step: 'Publish the package' } }), ['', 'Action needed', 'Next: Publish the package']);
+});
+
+test('several things of the owner’s read the first in order, then how many more', () => {
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items +1']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', 'Action needed', 'Next: 2 open items +2']);
+  assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script +1']);
+});
+
+test('a draft and a stale card keep their word on the first line', () => {
+  assert.equal(face(built({ pr: { ...PR, isDraft: true, checks: { state: 'pending' } } })).words, 'draft');
+  assert.equal(face(built({ now: Date.parse('2026-12-17T10:00:00.000Z') })).words, 'stale');
+});
+
+test('a card owing the owner nothing named keeps its own Next: a blocked Merge, a draft’s review', () => {
+  assert.deepEqual(look({ pr: APPROVED, item: { blocked_until: 'main is green' } }).slice(1), [null, 'Next: Merges once unblocked']);
+  assert.deepEqual(look({ pr: { ...PR, isDraft: true } }).slice(1), ['Action needed', 'Next: Review draft PR #7']);
+});
+
+test('answers sent from the page clear the footer row and the count at once', () => {
+  const it = built({ questions: QUESTIONS });
+  const sets = [{ answers: [{ id: 'q1' }, { id: 'q2' }] }];
+  const [drawn] = ui.answered([it], sets, QUESTIONS.map((q) => ({ ...q, state: 'open' })));
+  assert.deepEqual([face(drawn).alert, face(drawn).next === 'Next: 2 open items'], [null, false]);
+});
+
+test('a change in what the Next line names counts as the card’s update', () => {
+  const one = built({ questions: QUESTIONS });
+  assert.notEqual(ui.updateSign(one), ui.updateSign({ ...one, ownerNext: '1 open item' }));
+});
