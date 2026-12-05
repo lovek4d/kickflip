@@ -12,6 +12,7 @@
 // owed and goes again next call. The same call hears the day threads (hearReviews).
 import { appendEvent, listBoards } from './boards.mjs';
 import { isSignedOff, prEmojis, readSlack } from './slack.mjs';
+import { namesKickflip } from './codeword.mjs';
 import { reviewDue, postLink, recordReaction, digestSends, recordDigestPost, dayThread, heardThreads, markHeard, boardPosts } from '../board/slack-store.mjs';
 
 // The sends one board's review owes, as slack-out.mjs takes them. A reviewer whose digest goes in this call gets no
@@ -80,7 +81,7 @@ export async function hearReads({ boards = listBoards(), now = new Date() } = {}
 // Each new message in a day thread the hub still hears wakes its board with a slack-question event {reviewer, channel,
 // thread_ts, ts, from, answer, name, text}: where the message is and its words, which the orchestrator reads with
 // `slack thread`, as no session reads Slack. The board's own posts and the hub's signed-off ones wake nobody; the
-// owner's message expects an answer only when it names @kickflip. Each message is marked heard once its event is in, so
+// owner's message expects an answer only when it names kickflip (codeword.mjs). Each message is marked heard once its event is in, so
 // a failure part way wakes no message twice. hears: hearReads' hears; threads: the call's threads.
 // → {sent: ['<route>: slack-question from <who>'], failed: [why]}
 export async function hearReviews({ hears, threads }) {
@@ -96,7 +97,7 @@ export async function hearReviews({ hears, threads }) {
       for (const m of read.messages.filter((x) => Number(x.ts) > Number(heard)).sort((a, b) => Number(a.ts) - Number(b.ts))) {
         if (!m.bot && !ours.has(m.ts) && !(m.user === owner && isSignedOff(m.text))) {
           const from = m.user === owner ? 'owner' : 'reviewer';
-          await appendEvent(board, 'slack-question', { reviewer: thread.reviewer, channel: thread.channel, thread_ts: thread.ts, ts: m.ts, from, answer: from === 'reviewer' || /@kickflip\b/i.test(m.text || ''), name: m.name || m.user, text: m.text });
+          await appendEvent(board, 'slack-question', { reviewer: thread.reviewer, channel: thread.channel, thread_ts: thread.ts, ts: m.ts, from, answer: from === 'reviewer' || namesKickflip(m.text), name: m.name || m.user, text: m.text });
           sent.push(`${board.route}: slack-question from ${from === 'owner' ? 'the owner' : thread.reviewer}`);
         }
         await markHeard(board.dir, thread, m.ts);

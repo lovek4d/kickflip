@@ -1338,8 +1338,11 @@ const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a reply the hub copied
 // from a task's Slack thread as a message (hub/slack-intake.mjs followSlackAsks), its slack {by?, link}: under its
 // sender's name (the owner's own without one), via Slack, linking to the reply.
-// The routed ask a Slack @kickflip filed reads the same: its routed.by and routed.link.
+// The routed ask a Slack @kickflip filed reads the same: its routed.by and routed.link; and so, via Linear, does a
+// woken Linear comment (hub/linear-comments.mjs), its linear {by?, link}
+// (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
 const slackOf = (e) => (e.data?.slack ? { via: 'slack', link: e.data.slack.link, ...(e.data.slack.by ? { by: e.data.slack.by } : {}) }
+  : linearSourced(e) ? { via: 'linear', link: e.data.linear.link, ...(e.data.linear.by ? { by: e.data.linear.by } : {}) }
   : slackSourced(e) ? { via: 'slack', link: e.data.routed.link, ...(e.data.routed.by ? { by: e.data.routed.by } : {}) } : {});
 // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
 // A line that names a card carries its key (card) and the words before it (words); board/public/ui-links.js cardRef
@@ -3089,3 +3092,7 @@ export function idleSummary(items, since) {
 // task as a message. The orchestrator's reply to it posts into the task's Slack thread.
 export const slackSourced = (event) => (event.kind === 'ask' && event.data?.routed?.via === 'slack' && Boolean(event.data.routed.slack))
   || (event.kind === 'item-message' && Boolean(event.data?.slack));
+// docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
+// Whether event is a Linear comment naming kickflip that the hub woke the orchestrator with (hub/linear-comments.mjs).
+// The orchestrator's reply to it posts on its issue.
+export const linearSourced = (event) => event.kind === 'item-message' && Boolean(event.data?.linear);

@@ -2,10 +2,10 @@
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
   const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, thinkingLine, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT } = globalThis.BoardUI;
-  const VIA = { slack: ' · Slack', github: ' · GitHub' };
-  // A reply the hub copied from a task's Slack thread (domain.mjs slackOf), written by someone other than the owner: its
-  // own grey tint, headed "<name> · via Slack".
-  const copiedSlack = (m) => m.who === 'love' && m.via === 'slack' && Boolean(m.by);
+  const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
+  // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
+  // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
+  const copied = (m) => m.who === 'love' && (m.via === 'slack' || m.via === 'linear') && Boolean(m.by);
   // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a builder's words, its asks and its summary,
   // read Builder, grey as every voice that is neither the owner's nor the orchestrator's.
   const fromBuilder = (m) => m.kind === 'builder-ask' || m.kind === 'builder-summary';
@@ -62,8 +62,9 @@
   const footed = (m) => Boolean(m.eventId || m.sendId);
   // Each reply becomes Claude's own message at the time it was written, quoting the owner's message unless that sits
   // directly above it. A reply with no time follows its message. A reply to a Slack message, which posts to its Slack
-  // thread, carries slack: who it answered, '' for the owner's own
-  // (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md).
+  // thread, or to a Linear comment, which posts on its issue, carries posted: slack or linear, and to: who it answered,
+  // '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
   // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
   // The order lines draw in, each keeping its own ts: an owner message still on its way to an answer (a PICK_UP state)
   // is last, under everything; an answered one is just above what answered it, its first reply or the line threadOf
@@ -82,7 +83,7 @@
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
       const own = { m, last: isPending(m), at: answeredAt(m) || String(m.ts), i, part: 0 };
-      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' ? { slack: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
+      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' || m.via === 'linear' ? { posted: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
     return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
@@ -141,7 +142,7 @@
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
   const named = (m, links) => `${escText(m.words)} ${cardRef(m.card, links, { ref: m.ref })}${m.after ? escText(m.after) : ''}`;
   const line = (m, links, folded = false) => (m.kind === 'reply'
-    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.slack === undefined ? [] : ['Slack', m.slack && `to ${esc(m.slack)}`].filter(Boolean))}</div>`
+    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.posted === undefined ? [] : [VIA[m.posted].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
     : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts)
@@ -165,12 +166,12 @@
       rest: `<ol>${m.calls.map((c) => `<li>${linkText(c, links)}</li>`).join('')}</ol>${m.verified?.note ? `<div class="small">Verified: ${linkText(m.verified.note, links)}</div>` : ''}`,
     })
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
-    : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copiedSlack(m) ? 'slack' : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
-        <div class="who">${copiedSlack(m) ? `${esc(m.by)} · via Slack` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
+    : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
+        <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.log ? `<div class="small"><a href="log.html?file=${encodeURIComponent(m.log)}">View transcript</a></div>` : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
-        ${msgFooter(m, [!copiedSlack(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
+        ${msgFooter(m, [!copied(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
   // One agent run (domain.mjs threadOf gives its started line, status lines and finished line the same `run`) is one

@@ -144,8 +144,8 @@ button.chip { border: 0; }
 .msg { margin: 8px 0; padding: 7px 10px; border-radius: 10px; max-width: 100%; }
 .msg.claude { background: var(--claude); }
 .msg.love { background: var(--accent-soft); }
-/* Grey is every voice neither the owner's nor the orchestrator's: a teammate's Slack reply, a builder, any other; its header names it. */
-.msg.slack, .msg.builder, .msg.reviewer, .msg.other { background: var(--chip); }
+/* Grey is every voice neither the owner's nor the orchestrator's: a teammate's Slack reply or Linear comment, a builder, any other; its header names it. */
+.msg.slack, .msg.linear, .msg.builder, .msg.reviewer, .msg.other { background: var(--chip); }
 /* docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's findings, ranked, each its severity,
    file:line and sentence; the top three shown, the rest under Show all. */
 .msg.reviewer .body { white-space: normal; }

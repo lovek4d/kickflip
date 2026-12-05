@@ -443,7 +443,7 @@ export async function sendUpload(req, res, site, file) {
 }
 
 // board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.
-const VIA = ['github', 'slack', 'board'];
+const VIA = ['github', 'slack', 'linear', 'board'];
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md
 // A thread takes two kinds of line: the board's status lines (appendStatus) and messages (appendMessage), which the
 // orchestrator writes in its own words, as do the reviewers it names and GitHub's and Slack's comments brought in.

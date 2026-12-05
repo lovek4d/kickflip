@@ -139,6 +139,15 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, author: c.user?.name ?? null }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
+    // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
+    // The comments on the issues of project (an id, else a name) created after since, in one query: up to 100, oldest
+    // first. → [{id, body, createdAt, url, issue: its identifier, author: the writer's {id, name}, or null}]
+    async issueComments(project, { since }) {
+      const filter = { issue: { project: PROJECT_ID.test(project) ? { id: { eq: project } } : { name: { eqIgnoreCase: project } } }, createdAt: { gt: since } };
+      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier } } } }', { filter });
+      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
     async assignIssue(identifier, assignee) {
       const d = await call('mutation($id: String!, $assigneeId: String!) { issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success } }', { id: identifier, assigneeId: assignee });
       if (!d.issueUpdate.success) throw new LinearError('Linear did not assign the issue.');

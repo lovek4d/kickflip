@@ -22,7 +22,7 @@ function issueRepo(board) {
 const pullRepo = (board) => (board.pullIssues === 'off' ? null : issueRepo(board));
 
 // The tasks of board still open whose ticket is an issue of source (github, or a linear {source, team}): [{key, ticket}].
-const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
+export const openIssueTasks = (board, source = { source: 'github' }) => board.files.flatMap(({ slug, itemFile }) => itemFile.items
   .filter((item) => item.lane !== 'done' && ticketIn(source, item.ticket))
   .map((item) => ({ key: `${slug}/${item.id}`, ticket: item.ticket })));
 // The repo the poll lists open issues of for board: pullRepo, else issueRepo while a task of the board is open on one of
@@ -71,7 +71,7 @@ export async function closeGone(board, listed, failed) {
 }
 
 // The project a Linear board can pull issues from: its ticket source's, while its tasks live in one item file. → {team, project}, or null
-function linearProject(board) {
+export function linearProject(board) {
   const source = board.kind === 'file' ? storedTickets(board.tickets) : null;
   return source?.source === 'linear' ? { team: source.team, project: source.project } : null;
 }

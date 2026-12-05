@@ -73,8 +73,10 @@ export async function until(predicate, message, budget = 30000) {
 }
 
 // A stand-in for Linear's GraphQL API over world {key, viewer, org, teams: [{id, key, name, states, projects}], issues:
-// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?}}, comments?: [{id, project, body, createdAt,
-// user}], now?: the createdAt a new project comment gets}, answering by the operation each query names. fetch replaces the global
+// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?, comments?: the bodies posted on it}},
+// comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
+// null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets}, answering by the
+// operation each query names. fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
   const calls = [];
@@ -106,7 +108,17 @@ export function fakeLinear(world) {
     }
     if (query.includes('commentCreate')) {
       (world.issues[variables.input.issueId].comments ||= []).push(variables.input.body);
+      (world.issueComments ||= []).push({ id: `comment-${++next}`, issue: variables.input.issueId, body: variables.input.body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
       return ok({ commentCreate: { success: true } });
+    }
+    if (query.includes('comments(first') && variables.filter.issue) {
+      const { issue: { project }, createdAt } = variables.filter;
+      const inProject = (c) => (project.id ? world.issues[c.issue]?.project === project.id.eq
+        : world.teams.some((t) => t.projects.some((p) => p.id === world.issues[c.issue]?.project && p.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase())));
+      const nodes = (world.issueComments || []).filter((c) => inProject(c) && c.createdAt > createdAt.gt)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue } }));
+      return ok({ comments: { nodes: nodes.slice(0, 100) } });
     }
     if (query.includes('comments(first')) {
       const { project, body, createdAt } = variables.filter;

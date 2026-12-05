@@ -18,12 +18,12 @@ import path from 'node:path';
 import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
 import { isSignedOff, readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
 import { queueRequest } from './router.mjs';
+import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
 import { appendMessage, appendStatus } from '../board/cards.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, markSlackWait, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
-const NAMED = /\bkickflip\b/i;
 const KEEP_DAYS = 30;
 
 // What the call reads for intake: {asks_since}, intake's mark, or null before intake's first call, which reads none
@@ -45,7 +45,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
-  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && NAMED.test(m.text || '') && !isSignedOff(m.text) && !state.threads[key(m)])
+  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && namesKickflip(m.text) && !isSignedOff(m.text) && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const ours = new Set();
   if (fresh.length) {
@@ -110,7 +110,7 @@ export async function followSlackAsks({ follows, threads }) {
           const origin = domain ? `https://${domain}.slack.com` : new URL(thread.link).origin;
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
           const theirs = m.user === owner ? null : m.name || m.user;
-          if (theirs === thread.by || (!theirs && NAMED.test(m.text || ''))) {
+          if (theirs === thread.by || (!theirs && namesKickflip(m.text))) {
             await appendEvent(board, 'item-message', { key: thread.key, text, sendId: `slack:${thread.channel}:${m.ts}`, slack: { ...(theirs ? { by: theirs } : {}), link, thread: { channel: thread.channel, thread_ts: thread.thread_ts } } });
           } else await appendMessage(board.dir, thread.key, { text, who: theirs || 'love', via: 'slack', link });
           copied.push(`${board.route} ${thread.key}: ${m.name || m.user}`);

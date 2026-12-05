@@ -868,6 +868,10 @@ test("every sender's message is its name alone, the body, then a footer with its
   assert.match(copied, /<div class="msg slack"[^>]*>\s*<div class="who">Pete · via Slack<\/div>/);
   assert.match(copied, /acme\.slack\.com\/x/);
   assert.doesNotMatch(copied, /msg love|<span>Slack<\/span>/);
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md: a Linear comment reads the same,
+  // via Linear; one that woke no one is under its writer's name, its footer Linear.
+  assert.match(draw({ who: 'love', via: 'linear', by: 'Ann', link: 'https://linear.app/acme/issue/ENG-1#comment-c1', eventId: 'e4' }), /<div class="msg linear"[^>]*>\s*<div class="who">Ann · via Linear<\/div>/);
+  assert.match(draw({ who: 'Ann', via: 'linear' }), footer('Ann', '<span>·</span><span>Linear</span>'));
   // Without a sender it is the owner's own @kickflip: blue, You.
   assert.match(draw({ who: 'love', via: 'slack', link: 'https://acme.slack.com/x', eventId: 'e3' }), /<div class="msg love"[^>]*>\s*<div class="who">You<\/div>/);
   assert.match(draw({ who: 'love', via: 'site', kind: 'item-message', eventId: 'e1', reply: null, state: 'waiting' }), footer('You', '<span>·</span><span>waiting…</span>'));
@@ -890,6 +894,9 @@ test("a Slack message reads waiting or thinking until its reply, which shows in 
   assert.match(own.slice(own.indexOf('reply-msg')), /<span>Slack<\/span><\/div>/);
   const board = ui.threadMessages([{ ...slack, via: 'site', by: undefined, state: 'replied', reply: { at: ago(1), md: 'Done.' } }]);
   assert.doesNotMatch(board.slice(board.indexOf('reply-msg')), /Slack/);
+  // A woken Linear comment's reply, which posts on its issue, reads Linear and who it answered.
+  const linear = ui.threadMessages([{ ...slack, via: 'linear', by: 'Ann', state: 'answered', reply: { at: ago(1), md: 'Fixed.' } }]);
+  assert.match(linear.slice(linear.indexOf('reply-msg')), /<span>Linear<\/span><span>·<\/span><span>to Ann<\/span><\/div>/);
 });
 
 test('a time reads the time only today and the date and time on another day', () => {
@@ -2484,7 +2491,7 @@ test("a builder's summary and its asks read Builder in a grey message, the orche
   assert.match(ask, /^<div class="msg builder">\s*<div class="who">Builder<\/div>/);
   assert.match(ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'Hi' }]), /^<div class="msg claude">\s*<div class="who">Orchestrator<\/div>/);
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.msg\.slack, \.msg\.builder, \.msg\.reviewer, \.msg\.other \{ background: var\(--chip\); \}/);
+  assert.match(css, /\.msg\.slack, \.msg\.linear, \.msg\.builder, \.msg\.reviewer, \.msg\.other \{ background: var\(--chip\); \}/);
 });
 
 test("an open card's thread shows its newest 3 messages with the lines between them, from its oldest unread one when more are unread, and Show more saying how many messages it hides", () => {
