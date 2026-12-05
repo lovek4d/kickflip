@@ -150,6 +150,10 @@ test("defaultBacklog sums the boards that take the Hub default and can pull, for
   assert.equal(await defaultBacklog('all', boards.slice(1)), null);
 });
 
+// The Linear calls a poll made other than its read of the project's !kfb posts (kfb.mjs hearKfb), which every Linear
+// board's project gets, pulling or not.
+const issueCalls = (linear) => linear.calls.filter((c) => !c.query.includes('comments(first')).length;
+
 // docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md
 async function linearPull(t) {
   const world = linearWorld();
@@ -202,9 +206,9 @@ test("a Linear board's assigned only keeps the issues assigned to the Linear key
   await fresh.poll();
   assert.deepEqual(fresh.items(), [], 'only new: issues created before the mark are skipped');
   const off = make('lin-off', {});
-  const before = linear.calls.length;
+  const before = issueCalls(linear);
   await off.poll();
-  assert.deepEqual([off.items(), linear.calls.length], [[], before], 'a board that pulls nothing asks Linear for nothing');
+  assert.deepEqual([off.items(), issueCalls(linear)], [[], before], 'a board that pulls nothing asks Linear for no issues');
   fs.rmSync(path.join(home, '.claude', 'kickflip', 'secrets.json'));
   const keyless = make('lin-keyless', { pull_issues: 'all' });
   assert.deepEqual((await keyless.poll()).failed, []);
@@ -247,7 +251,7 @@ test('a Linear issue closed or canceled upstream closes its unstarted task Done,
   assert.equal(world.issues['ENG-61'].state, 's-cancel', 'closing the task leaves its issue as it is');
   await board.poll();
   assert.equal(board.thread('lin-gone/T-2').length, 1, 'said once');
-  const before = linear.calls.length;
+  const before = issueCalls(linear);
   await make('lin-gone-none', {}, [{ id: 'T-1', title: 'feat: done', ticket: 'ENG-64', lane: 'done' }]).poll();
-  assert.equal(linear.calls.length, before, 'a board with no open task on a Linear issue asks Linear nothing');
+  assert.equal(issueCalls(linear), before, 'a board with no open task on a Linear issue asks Linear for no issues');
 });

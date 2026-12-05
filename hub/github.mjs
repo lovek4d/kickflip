@@ -18,7 +18,9 @@
 // repo's open issues there, and each that no task names is filed on it (issue-pull.mjs,
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md). The query also reads each PR a card is
 // blocked by, and one that merged or closed unblocks it (endDepPRs,
-// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md).
+// docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md). Each Linear-ticket board's project is read
+// for new !kfb posts (kfb.mjs hearKfb,
+// docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -38,6 +40,7 @@ import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from './issue-pull.mjs';
+import { hearKfb } from './kfb.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
 const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
@@ -127,6 +130,7 @@ export async function checkGitHub({ every, manifest }) {
     await pullIssues(board, query?.issues ?? {}, query?.login ?? null, failed);
     if (query) await closeGone(board, query.issues, failed);
   }
+  await hearKfb(boards, failed);
   const raw = new Map(distinct.map((p, i) => [prKey(p), query ? query.results[i] : null]));
   const fallback = query?.login ?? null;
   const fetchKey = (p, me) => JSON.stringify([prKey(p), me]);

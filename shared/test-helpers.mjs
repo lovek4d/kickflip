@@ -73,7 +73,8 @@ export async function until(predicate, message, budget = 30000) {
 }
 
 // A stand-in for Linear's GraphQL API over world {key, viewer, org, teams: [{id, key, name, states, projects}], issues:
-// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?}}}, answering by the operation each query names. fetch replaces the global
+// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?}}, comments?: [{id, project, body, createdAt,
+// user}], now?: the createdAt a new project comment gets}, answering by the operation each query names. fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
   const calls = [];
@@ -97,9 +98,24 @@ export function fakeLinear(world) {
       world.issues[identifier] = { team: team.key, assignee: variables.input.assigneeId ?? null, state: team.states[0].id, input: variables.input };
       return ok({ issueCreate: { success: true, issue: { identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}` } } });
     }
+    if (query.includes('commentCreate') && variables.input.projectId) {
+      const id = `comment-${++next}`;
+      const at = world.now || new Date().toISOString();
+      (world.comments ||= []).push({ id, project: variables.input.projectId, body: variables.input.body, createdAt: at, user: world.viewer.name });
+      return ok({ commentCreate: { success: true, comment: { url: `https://linear.app/${world.org.urlKey}/project/${variables.input.projectId}#comment-${id}` } } });
+    }
     if (query.includes('commentCreate')) {
       (world.issues[variables.input.issueId].comments ||= []).push(variables.input.body);
       return ok({ commentCreate: { success: true } });
+    }
+    if (query.includes('comments(first')) {
+      const { project, body, createdAt } = variables.filter;
+      const projectNamed = (c) => (project.id ? c.project === project.id.eq
+        : world.teams.some((t) => t.projects.some((p) => p.id === c.project && p.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase())));
+      const nodes = (world.comments || []).filter((c) => projectNamed(c) && c.body.startsWith(body.startsWith) && c.createdAt > createdAt.gt)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/project/${c.project}#comment-${c.id}`, user: c.user ? { name: c.user } : null }));
+      return ok({ comments: { nodes: nodes.slice(0, 100), pageInfo: { hasNextPage: nodes.length > 100 } } });
     }
     if (query.includes('issueUpdate')) {
       const issue = world.issues[variables.id];

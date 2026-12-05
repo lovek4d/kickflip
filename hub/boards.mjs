@@ -38,6 +38,9 @@ export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
 const manifestFile = () => path.join(webDir(), 'manifest.json');
 export const githubStateFile = () => path.join(webDir(), 'github-state.json');
 export const wakeStateFile = () => path.join(webDir(), 'wake-state.json');
+// docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md: {since: {<workspace>/<project>: the
+// newest !kfb post heard there}} (kfb.mjs hearKfb).
+export const kfbStateFile = () => path.join(webDir(), 'kfb-heard.json');
 export const suiteStateFile = () => path.join(webDir(), 'suite-state.json');
 export const incomingFilesFile = () => path.join(webDir(), 'incoming-files.json');
 const deafStateFile = () => path.join(webDir(), 'deaf-state.json');

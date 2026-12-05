@@ -10,6 +10,8 @@ export class LinearError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
 }
 
+// A Linear id is a UUID; a board's stored project is one, or a name as settings set tickets stores it.
+const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.app/graphql';
 
 export function readLinearKey(home) {
@@ -120,6 +122,22 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     async commentIssue(identifier, body) {
       const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
+    },
+    // docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md
+    // A comment on the project of the source {team, project}, the project by id or name. → its url
+    async commentProject({ team: teamKey, project }, body) {
+      const projectId = PROJECT_ID.test(project) ? project : projectOf(await team(teamKey), project).id;
+      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { url } } }', { input: { projectId, body } });
+      if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
+      return d.commentCreate.comment.url;
+    },
+    // The comments on project (an id, else a name) whose body starts with start, created after since, in one query:
+    // up to 100, oldest first. → [{id, body, createdAt, url, author: the writer's name, or null}]
+    async projectComments(project, { start, since }) {
+      const filter = { project: PROJECT_ID.test(project) ? { id: { eq: project } } : { name: { eqIgnoreCase: project } }, body: { startsWith: start }, createdAt: { gt: since } };
+      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { name } } } }', { filter });
+      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, author: c.user?.name ?? null }))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     async assignIssue(identifier, assignee) {
       const d = await call('mutation($id: String!, $assigneeId: String!) { issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success } }', { id: identifier, assigneeId: assignee });
