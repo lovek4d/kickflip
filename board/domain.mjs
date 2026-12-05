@@ -307,7 +307,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (asks.mjs answerCard) before it was sorted or closed waits as a reopened card Claude has answered does: on the
   // owner's Done in In Review, or on the orchestrator while the owner's reply is unanswered.
   const answeredAt = it.answered_at && !it.phase && !it.closed_at && !reopenedAt ? String(it.answered_at) : undefined;
-  const reopenAt = reopenedAt || answeredAt;
+  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: a card whose verified build
+  // landed nothing waits the same way, though unlike a reopened card it hasn't finished for the cards waiting on it.
+  const reopenAt = reopenedAt || answeredAt || it.nothing_landed_at;
   // docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md: the owner step
   // holds a card whose code landed (Done, or its PR merged) in In Review until the owner's Done.
   const ownerStep = it.owner_step && !tappedDone ? String(it.owner_step) : null;

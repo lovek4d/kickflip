@@ -705,7 +705,7 @@ export function placeIn(item, to, now = new Date().toISOString(), phase = movedP
   setPhase(item, to, phase);
   item.lane = to;
   item.lane_at = now;
-  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; dropOwed(item); }
+  if (to === 'done') { if (from !== 'done') item.last_reopened_at = item.reopened_at; item.closed_at = now; delete item.reopened_at; delete item.nothing_landed_at; dropOwed(item); }
   else if (from === 'done') { item.reopened_at = now; delete item.owner_closed; }
   return from;
 }
@@ -975,7 +975,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. Close it with --done --text "<what was done, or why it closes without landing>"`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -997,7 +997,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = holdOf({ block, unblock, pickUpAt });
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --done, --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --pick-up-at, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --done, --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --pick-up-at, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
@@ -1123,7 +1123,11 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // A build starting acts on whatever a Next set during the card's questions waited on.
   if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
   // The In Review lane sorts by this first arrival, which no later PR, push, merge-ready, tap or land rewrites.
-  if (handover && !item.review_since) item.review_since = new Date().toISOString();
+  if ((handover || nothingLanded) && !item.review_since) item.review_since = new Date().toISOString();
+  // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
+  // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
+  if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }
+  if (start) delete item.nothing_landed_at;
   if (pr !== undefined) addPRs(item, pr, boardRepoOf(site, itemFile));
   // docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md
   if (pushed !== undefined) {
@@ -1217,6 +1221,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const laneAtBefore = item.lane_at;
   const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
   if (done) moveTo('done', null);
+  // Its own status line (finish.mjs waitUnlanded) says why, whatever lane the card was in.
+  else if (nothingLanded) moveTo('review', null);
   else if (handover && item.lane !== 'done') {
     moveTo('review', pr !== undefined ? `PR ${prNames([].concat(pr).map(parsePRRef), repo)} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
   } else if (start && !wasFinished) {
@@ -1278,7 +1284,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (title !== undefined && site && item.lane === 'todo') await clearRefusal(site, key);
   // A builder that forgot builder done would keep the card In Progress after it was handed back; a hand-back's records
   // close marked handed_back, and a handover or a close ends the hand-back.
-  if (handover || done || handBack) {
+  if (handover || done || handBack || nothingLanded) {
     await closeBuilders(source.dir, item.id, done, handBack ? { handedBack: new Date().toISOString() } : { endHandBack: true });
     await publishStaged(site, key);
   }

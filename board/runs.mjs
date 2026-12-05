@@ -1976,6 +1976,12 @@ export async function landingLine(site, key) {
   await appendLine(file, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing', run: (await newestBuild(site, key)).started });
 }
 
+// Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.
+export async function isVerified(site, key) {
+  const { source, item } = await loadItem(site, key);
+  return (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)))).some((r) => r?.verified);
+}
+
 // A judgment call is one line a builder records as it decides, kept on its record as {at, text}; the session's
 // `builder verified` stamps the record verified {at, note}, which covers every call made before it. land refuses while
 // any record on the card has a call after its stamp

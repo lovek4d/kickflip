@@ -9,7 +9,9 @@
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
 // lands the worktree (worktree.mjs landInTurn), pushing the branch to origin when the board's "Push main after a land"
 // switch is on (permissions.mjs pushMain), then closes the card, removes its worktree and closes its ticket. Each refuses
-// with the reason before it changes the card, so the builder stays on, fixes it and finishes again.
+// with the reason before it changes the card, so the builder stays on, fixes it and finishes again. A verified build
+// with nothing to land is no refusal: its card waits In Review for the owner's Done
+// (docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,7 +22,7 @@ import { landRetry } from './hub-lines.mjs';
 import { threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites } from './cards.mjs';
 import { checkClose } from './questions.mjs';
 import { readBoardSettings } from './settings.mjs';
-import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, recordCall, waitOnMainFix, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
+import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, recordCall, isVerified, waitOnMainFix, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, git, joiningLand, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -36,15 +38,17 @@ const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : 
 
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
 // the board's status line instead; ownerStep land's and builder done's --owner-step, check its --check, repo --repo,
-// merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal, but
-// one with nothing to land, resume the build's own builder with it (runs.mjs landFailed), marking the refusal resumes:
-// true; the mark is written while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
-// (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). → {said: what became of the card, lines}
+// merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal
+// resume the build's own builder with it (runs.mjs landFailed), marking the refusal resumes: true; the mark is written
+// while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
+// (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A verified build with nothing to land waits for the
+// owner's Done instead (waitUnlanded). → {said: what became of the card, lines}
 export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge = false, title, resume = false }) {
-  const resumed = (finish) => (resume ? finish().catch(async (e) => {
-    if (e instanceof BoardError && !e.nothingToLand && await landFailed(site, key, e.message.split('\n')[0])) e.resumes = true;
+  const refusable = (finish) => finish().catch(async (e) => {
+    if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
+    if (resume && e instanceof BoardError && await landFailed(site, key, e.message.split('\n')[0])) e.resumes = true;
     throw e;
-  }) : finish());
+  });
   messageText(text);
   const id = key.split('/')[1];
   const recorded = await recordedWorktree(site, key);
@@ -53,17 +57,27 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   const ref = await cardName(site, key);
   const settings = await readBoardSettings(site);
   const github = remote ? boardRepo(boardAt(site).route).github : null;
-  if (remote && (!github || settings.prs)) return resumed(() => sendForReview(site, key, { ...tree, title, text: said(text) }));
+  if (remote && (!github || settings.prs)) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text) }));
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a finish asked for a card already landing joins
   // that land, then finishes what it left, if anything.
   // The joined land landed the card when it recorded a new landed commit (setItem --landed, with the card's release on a
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await joiningLand(ref, () => resumed(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn })), { merge });
+  const ran = await joiningLand(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn })), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge, title, resume });
+}
+
+// A verified build whose branch has nothing to land: its builders close, its worktree stays, and the card waits In
+// Review for the owner's Done, with text, the finish's words, in its thread.
+async function waitUnlanded(site, key, text) {
+  await dropPRBody(site, key);
+  await appendMessage(site, key, { text });
+  const { lines } = await setItem(site, key, { nothingLanded: true, clearNext: true });
+  await appendStatus(site, key, 'nothing-landed');
+  return { said: "nothing to land; waits In Review for the owner's Done", lines };
 }
 
 // The wait lines a land writes, one for each card it waits on; the wait line before one, or the last, is ended by

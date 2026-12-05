@@ -365,22 +365,65 @@ test("builder verified leaves a card handed back while one of its questions is o
   assert.deepEqual([record().rerun.text, record().news.map((n) => [n.from, n.text]), typeof record().verified.at], [`Its land failed: ${conflict}`, [['land', conflict]], 'string']);
 });
 
-// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a build with nothing to land is
-// refused, and its builder never resumes to make a commit for it.
-test('builder verified on a handed-back build with no commits refuses with nothing to land and resumes no builder', async () => {
-  const repo = scratchRepo();
+// A verified build with nothing to land, its card In Progress as the board settled it, whose build record keeps the
+// session the board launched.
+async function handedBackEmpty(repo) {
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
   assert.equal((await onOrch('builder', 'call', 'w/A1', 'Measured it; nothing to change')).code, 0);
   assert.equal((await onOrch('builder', 'done', 'w/A1', '--summary', 'Wrote the report.')).code, 0);
-  const file = at('waves', 'w', 'agents', 'A1.json');
-  write(file, { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { id: 's9', pid: null, log: 's9.log' } });
   const waves = read(at('waves', 'w', 'wave.json'));
   write(at('waves', 'w', 'wave.json'), { ...waves, items: waves.items.map((i) => (i.id === 'A1' ? { ...i, lane: 'progress' } : i)) });
+}
+
+// docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md
+test("builder verified on a handed-back build with no commits waits In Review for the owner's Done, its builder closed and its worktree kept", async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  const main = git(repo, 'rev-parse', 'main');
+  await handedBackEmpty(repo);
   const r = await onOrch('builder', 'verified', 'w/A1');
-  assert.equal(r.code, 1, r.out);
-  assert.match(r.err, /nothing to land\n$/);
-  assert.doesNotMatch(r.err, /resumes its builder/);
-  assert.deepEqual([record().rerun, itemOf().lane], [undefined, 'progress']);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /judgment calls verified; nothing to land; waits In Review for the owner's Done/);
+  assert.deepEqual([typeof record().done, record().handed_back, record().rerun, itemOf().lane, itemOf().next], ['string', undefined, undefined, 'review', undefined]);
+  assert.deepEqual([git(repo, 'rev-parse', 'main'), fs.existsSync(worktree())], [main, true]);
+  assert.equal(threadOf().filter((l) => l.line === 'nothing-landed').length, 1);
+
+  const { builtCards } = await import('./snapshot.mjs');
+  const card = async () => (await builtCards(site('orch'))).get('w/A1');
+  const waiting = await card();
+  assert.deepEqual([waiting.lane, waiting.waitsOn, waiting.action?.kind, waiting.next, waiting.waits, waiting.finished], ['review', 'owner', 'close', 'Tap Done', [], false]);
+  const again = await onOrch('builder', 'verified', 'w/A1');
+  assert.equal(again.code, 1, 'no calls wait is left to verify');
+
+  const { recordOwnerTap } = await import('./store.mjs');
+  await recordOwnerTap(site('orch'), 'card-done', { key: 'w/A1' });
+  assert.deepEqual([itemOf().lane, itemOf().nothing_landed_at, fs.existsSync(worktree())], ['done', undefined, false]);
+});
+
+test("a build's start ends a nothing-to-land card's wait for the owner's Done", async () => {
+  const repo = scratchRepo();
+  await handedBackEmpty(repo);
+  assert.equal((await onOrch('builder', 'verified', 'w/A1')).code, 0);
+  assert.equal(typeof itemOf().nothing_landed_at, 'string');
+  launched('orch', 'w/A1');
+  const started = await onOrch('builder', 'start', 'w/A1', '--kind', 'build');
+  assert.equal(started.code, 0, started.err);
+  assert.deepEqual([itemOf().lane, itemOf().nothing_landed_at], ['progress', undefined]);
+});
+
+test("a lander's builder done on a verified build with nothing to land waits the same way, and an unverified one is refused", async () => {
+  const repo = scratchRepo();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo)).code, 0);
+  const done = () => onOrch('builder', 'done', 'w/A1', '--summary', 'Looked.', '--text', 'Checked it.');
+  const unverified = await done();
+  assert.equal(unverified.code, 1, unverified.out);
+  assert.match(unverified.err, /nothing to land\n$/);
+  assert.equal(record().done, undefined);
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), verified: { at: new Date().toISOString() } });
+  const r = await done();
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual([typeof record().done, itemOf().lane, typeof itemOf().nothing_landed_at], ['string', 'review', 'string']);
 });
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
