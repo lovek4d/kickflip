@@ -283,11 +283,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
       const card = await askCardOf(site, await checkAsk(site, q.topic.slice(9), `${name}.topic`));
       fail(`${name}.topic: an ask's questions go on its task's topic${card ? `, item:${card.key}` : ''}`);
     } else if (q.topic.startsWith('item:')) {
-      const card = q.topic.slice(5);
-      const { item } = await loadItem(site, card);
-      const newest = (await readLog(threadFile(site, card))).findLast((m) => m.kind === 'visual');
-      // docs/adr/2026-11-19-0300-a-take-pick-owes-a-final-visual-and-its-confirm-is-implement.md
-      if (newest?.implement && item.waits_on_owner?.on === 'implement') fail(`${name}: the card's final visual is up and its confirm is the owner's Implement tap; ask no confirm question: a message in the thread changes it`);
+      await loadItem(site, q.topic.slice(5));
     }
     else if (!topics.has(q.topic)) fail(`topic "${q.topic}" is not declared; add it with: topic add ${q.topic} --title <t>`);
     text(q.question, `${name}.question`);
@@ -537,11 +533,12 @@ export async function settleAnswers(site, answers) {
   for (const a of answers) {
     const q = asked.get(String(a.id));
     const key = cardOfTopic(q?.topic);
-    if (key && picksTake(q, a.choice)) takes.set(key, { question: String(a.id), choice: String(a.choice), ...(a.note ? { note: String(a.note) } : {}) });
+    if (key && picksTake(q, a.choice)) takes.set(key, { question: String(a.id), choice: String(a.choice), topic: pageTopic(q.url) });
   }
   const prototype = [];
   for (const key of answered) {
     if (!(await loadItem(site, key).catch(() => null))) continue;
+    if (takes.has(key)) await followUp(site, key, 'naming the picked take in the notes', () => notePickedTake(site, key, takes.get(key)));
     await followUp(site, key, 'moving the card on', async () => {
       const moved = await moveOnAnswered(site, key, takes.get(key));
       if (moved === 'prototyping') prototype.push(key);
@@ -555,8 +552,8 @@ export async function settleAnswers(site, answers) {
 // a thread line, the yes then spent as ran (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md); a
 // prototyping or discussing card back to the conversation, discussing (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md);
 // a grilling card back to discussing, its answers waiting on the orchestrator's review with no Implement ask, and never to staging (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md); a
-// take pick leaves the card discussing and owing the final visual's brief
-// (docs/adr/2026-11-17-1800-a-take-pick-owes-a-final-visual-brief.md). The move to prototyping owes the orchestrator's prototype brief.
+// take pick leaves the card discussing too, owing nothing: the picked take is the design the build follows
+// (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md). The move to prototyping owes the orchestrator's prototype brief.
 // → 'prototyping', 'discussing' or null when the card stays.
 export async function moveOnAnswered(site, key, take) {
   const { item } = await loadItem(site, key);
@@ -572,17 +569,9 @@ export async function moveOnAnswered(site, key, take) {
     return 'prototyping';
   }
   if (!(await stageable(site, key))) return null;
-  // A card the owner's Implement already staged keeps its place: the pick is in its notes, and no visual is owed.
+  // A card the owner's Implement already staged keeps its place: the pick is in its notes.
   if (take && ['staging', 'ready'].includes(item.phase)) return null;
-  if (take) {
-    await discuss(site, key);
-    const { source, itemFile, item: picked } = await loadItem(site, key);
-    owe(picked, VISUAL, take);
-    picked.briefs.find((b) => b.kind === VISUAL && !b.brief).final = true;
-    await writeJSON(source.file, itemFile);
-    return 'discussing';
-  }
-  if (['prototyping', 'discussing'].includes(item.phase)) {
+  if (take || ['prototyping', 'discussing'].includes(item.phase)) {
     await discuss(site, key);
     return 'discussing';
   }
@@ -590,6 +579,17 @@ export async function moveOnAnswered(site, key, take) {
   // The answers wait on the orchestrator's review, which offers Implement or asks more.
   await discuss(site, key);
   return 'discussing';
+}
+
+// docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md
+// The picked take's file, the build's design, named in the card's notes for its builder: a take file, or a served
+// round's page in the base prototype worktree. take as settleAnswers' takes.
+async function notePickedTake(site, key, { question, choice, topic }) {
+  const record = (await readPrototypes(site)).find((p) => p.topic === topic);
+  if (!record) return;
+  const label = record.takes.find((t) => t.key === choice)?.label;
+  const where = record.served ? `${record.served}?variant=${choice} in the base prototype worktree` : takeFile(site, topic, choice);
+  await appendNotes(site, key, `Picked take (${noteStamp()})`, `The owner picked take ${choice}${label ? `, "${label}"` : ''}, of prototype ${topic}: ${where}. Question ${question}. It is the design the build follows.`);
 }
 
 // docs/adr/2026-11-08-0900-send-records-once-and-follow-ups-fail-on-their-own.md
@@ -995,16 +995,13 @@ export async function oweBrief(site, key, kind) {
   owe(item, kind);
   await writeJSON(source.file, itemFile);
 }
-// `item brief <key> --kind grill|prototype|visual [--final] --file <draft.md>`: the orchestrator's brief for the card's
+// `item brief <key> --kind grill|prototype|visual --file <draft.md>`: the orchestrator's brief for the card's
 // next agent of that kind, appended to its notes as "Brief for <kind> round N" and set on the kind's owed entry, or on a
 // new one when the orchestrator briefs an agent nobody asked for. A grill or prototype brief moves the Todo card to that
-// phase; the board server launches the agent from it. A visual brief with --final draws a UI change's final visual,
-// whose agent places its page marking the card's Implement (addVisual)
-// (docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md). → {heading, lines}
-export async function writeBrief(site, key, { kind, file, final }) {
+// phase; the board server launches the agent from it. → {heading, lines}
+export async function writeBrief(site, key, { kind, file }) {
   needSite(site);
   if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${VISUAL} or ${REVIEWER}`);
-  if (final && kind !== VISUAL) fail(`item brief --final is for a ${VISUAL}; a ${kind} is never final`);
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
   const { item } = await loadItem(site, key);
@@ -1012,7 +1009,6 @@ export async function writeBrief(site, key, { kind, file, final }) {
   if (card.finished) fail(`${name} is done; there is nothing to brief`);
   if (card.lane === 'todo' && STAGED_PHASES.includes(card.storedPhase)) fail(`${name} is ${card.storedPhase}, so it gets no ${kind} brief until it is back to discussing`);
   if (!beside({ kind }) && card.lane !== 'todo') fail(`${name} is past Todo, so it gets no ${kind}`);
-  if (final && !(card.lane === 'todo' && OWES_IMPLEMENT.includes(card.storedPhase || 'new'))) fail(`${name} owes no Implement, so a final visual has none to mark; brief a plain visual (item brief ${key} --kind ${VISUAL} --file <draft.md>)`);
   const body = (await refuseCardNotes(site, file, '--file', () => `${DRAFT_HINT}, holding only the brief`)).trim();
   if (!body) fail(`${file} is empty`);
   const notes = item.plan ? (await readNotes(site, key)).markdown : '';
@@ -1021,9 +1017,8 @@ export async function writeBrief(site, key, { kind, file, final }) {
   const { source, itemFile, item: briefed } = await loadItem(site, key);
   const at = new Date().toISOString();
   const tapped = (briefed.briefs || []).some((b) => b.kind === kind && !b.brief && b.tap);
-  const owedFinal = (briefed.briefs || []).some((b) => b.kind === kind && !b.brief && b.final);
   if (!(briefed.briefs || []).some((b) => b.kind === kind && !b.brief)) owe(briefed, kind, {}, at);
-  briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at, ...(final || owedFinal ? { final: true } : {}) } } : b));
+  briefed.briefs = briefed.briefs.map((b) => (b.kind === kind && !b.brief ? { ...b, brief: { heading, text: body, at } } : b));
   if (!beside({ kind }) && briefed.phase !== PLANNER_PHASE[kind]) {
     leaveNew(briefed);
     briefed.phase = PLANNER_PHASE[kind];
@@ -1034,7 +1029,7 @@ export async function writeBrief(site, key, { kind, file, final }) {
   // board's auto pass, which launches the agent.
   if (!tapped) await appendCommand(site, key, { command: `${kind}-started` });
   await appendEvent({ dir: site }, 'brief-written', { key, kind });
-  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'visual agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it${kind === VISUAL && (final || owedFinal) ? "; it is a final visual: its page marks the task's Implement and no confirm question is asked" : ''}`] };
+  return { heading, lines: [`${name}: "${heading}" added to its notes; the board launches its ${{ [VISUAL]: 'visual agent', [REVIEWER]: 'reviewer' }[kind] ?? `${kind} planner`} from it`] };
 }
 // The card's oldest written brief of kind taken off the card, once the agent's record holds it (startPlanner, startVisual).
 export async function dropBrief(site, key, kind) {

@@ -86,16 +86,14 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     "· and N replies", and prints the new body. It never pushes: the thread's unread mark carries it
   visual add <file>/<id> --file <page.html|report.md> --title <t>
       a visual agent's page or a Markdown report: copied to public/visuals/<id>/<slug>.html (a new name each time),
-      linked by a visual line in the item's thread; prints the page's link. --implement, a final visual's: the task
-      waits on the owner's Implement, as thread --implement marks it
+      linked by a visual line in the item's thread; prints the page's link
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
   item brief <file>/<id> --kind grill|prototype|visual|reviewer
-    [--final] --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
+    --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
       settled, what is still open, what the questions, takes, page or review should cover and the files that matter.
       Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from nothing
-      else. A grill or prototype brief moves the Todo task to grilling or prototyping. --final, a visual's only: a UI
-      change's final visual, whose agent places its page with visual add --implement
+      else. A grill or prototype brief moves the Todo task to grilling or prototyping
   topic add <id> --title <t> [--summary <s>]   a question topic in data/owner.json
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
@@ -720,7 +718,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     KICKFLIP_PUSH_CMD='["<cmd>","<arg>"]' replaces \`node ../../bin/kickflip.mjs push\`; the flags follow it`;
 
 class UsageError extends Error {}
-const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'final', 'no-reply', 'cancel']);
+const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel']);
 // → {flags: {<name>: [value, …] | true}, rest}; main keeps a list only for a flag its command repeats.
 function parse(argv) {
   const flags = Object.create(null);
@@ -965,9 +963,9 @@ const COMMANDS = {
     }
     return withQuestions(site, f, () => store.appendMessage(site, key, f));
   }],
-  'visual add': [['file/id'], ['file', 'title', 'implement'], (site, [key], f) => store.addVisual(site, key, f)],
+  'visual add': [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f)],
   'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
-  'item brief': [['file/id'], ['kind', 'final', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
+  'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
   'topic add': [['id'], ['title', 'summary'], (site, [id], f) => store.addTopic(site, { id, ...f })],
   'question add': [[], ['file'], async (site, _, f) => {
     const input = readJSONInput(f.file);

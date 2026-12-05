@@ -1,5 +1,7 @@
 # A take pick owes a final visual, and its confirm is Implement
 
+Superseded by [a prototype pick is the design, and the final visual goes](2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+
 A final check on a visual was asked as a "does it look right?" question on T-736 and T-739 because the orchestrator
 wrote the visual brief without `--final`. The owner's rule: any final check uses the card's Implement as its mechanism.
 

@@ -2360,11 +2360,14 @@ export function tapPlan(card, kind, body) {
   const bare = !String(body.text || '').trim() && !(Array.isArray(body.files) && body.files.length);
   // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: a tap drawn from a
   // version of the card it has moved from changes nothing; nor does a bare Implement on a staged or ready card, which
-  // has had its Implement (a ready one the pull starts).
-  if (card && (CARD_TAPS.includes(kind) || (kind === 'item-message' && body.intent === 'build'))) {
-    const stale = body.version !== undefined && String(body.version) !== card.version;
+  // has had its Implement (a ready one the pull starts). An Implement drawn before the card moved stands while the card
+  // has still had none, as when a prototype pick moved it on a moment before the tap
+  // (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+  const implement = kind === 'item-message' && body.intent === 'build';
+  if (card && (CARD_TAPS.includes(kind) || implement)) {
+    const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
+    const stale = body.version !== undefined && String(body.version) !== card.version && (!implement || had);
     if (stale || (kind === 'item-message' && bare && card.lane === 'todo' && ['staging', 'ready'].includes(card.storedPhase))) {
-      const had = HAD_IMPLEMENT[card.lane === 'todo' ? card.storedPhase : card.lane];
       return { refuse: { status: 409, words: `${card.ref || key} is ${had ? `already ${had}` : `${card.storedPhase || 'new'} now`}, so nothing changed.` } };
     }
   }
@@ -2649,7 +2652,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, next: `Write the ${owed.kind} brief: item brief ${it.key} --kind ${owed.kind}${owed.kind === VISUAL && owed.final ? ' --final' : ''} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
+    owed && { kind: 'brief', since: owed.at, next: `Write the ${owed.kind} brief: item brief ${it.key} --kind ${owed.kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.

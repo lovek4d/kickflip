@@ -239,6 +239,8 @@ test("a headless planner's brief names its card and its notes so far, spells its
     assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   }
   assert.ok(proto.indexOf('--take <K>:<label> …`, write the take files') < proto.indexOf('prototype base'));
+  // docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md: a take is drawn to build from.
+  for (const want of ['natural size', 'light and the dark theme', 'desktop and phone (390px) width', 'scrolling to its end']) assert.ok(proto.includes(want), `the prototype's brief has ${want}`);
   assert.ok(!proto.includes('Only a repo whose app can'));
   // docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md: where a rule asks for in situ, a
   // round is a page in the base prototype worktree, recorded --served, that takes ?variant= and ?state= and the viewer's message.
@@ -1571,19 +1573,9 @@ test("a visual agent's brief has it start as its own agent, read the card and th
     `${b} visual add w/A1 --file`, '--title', `${b} builder done w/A1 --agent visual-e1`, 'CDN', 'Never push',
   ]) assert.ok(brief.includes(want), `the visual brief has ${want}`);
   assert.ok(!brief.includes('question add') && !brief.includes('item set'), 'a visual posts no question and moves no task');
+  assert.ok(!brief.includes('--implement') && !brief.includes('final visual'), 'a visual marks no Implement (docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md)');
   assert.ok(brief.indexOf('visual add') < brief.indexOf(`${b} builder done`));
   assert.doesNotMatch(visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1' }), /The owner wrote/, 'with no text from the owner, the orchestrator\'s brief says what to draw');
-});
-
-// docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md
-test("a final visual's brief has its agent place the page with --implement, so the task's Implement is the next action, and ask no question", () => {
-  const b = `node ${BOARD_CLI} --site shop`;
-  const brief = visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1', brief: { ...card.brief, final: true } });
-  assert.ok(brief.includes(`${b} visual add w/A1 --file <page.html> --title "<what it shows>" --implement`));
-  assert.match(brief, /final visual of a UI change/);
-  assert.match(brief, /already staged, ready or past Todo.*without --implement/, 'a task that has had Implement takes the page unmarked');
-  assert.ok(!brief.includes('question add'), 'a final visual asks no question: the task\'s Implement confirms it');
-  assert.doesNotMatch(visualBrief({ ...card, repo: '/r/shop', agent: 'visual-e1' }), /--implement/, 'a visual not final marks nothing');
 });
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md

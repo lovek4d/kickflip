@@ -2024,8 +2024,6 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
     assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), picked: null, held: null, next: `Write the ${kind} brief: item brief w/A1 --kind ${kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
-  const finalOwed = one({ phase: 'discussing', briefs: [{ kind: 'visual', at: at(5), final: true }] });
-  assert.match(finalOwed.waits[0].next, /^Write the visual brief: item brief w\/A1 --kind visual --final --file <draft\.md>/);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
   assert.deepEqual([written.briefing, written.planning, written.waits[0]?.kind], [null, null, undefined]);
   const drawing = one({ phase: 'discussing' }, { 'visual-1': { kind: 'visual', model: 'sonnet', started: at(7) } });
@@ -3539,10 +3537,16 @@ test('tapPlan refuses a tap drawn from a version of the card it has moved from, 
     [tapCard({ storedPhase: null, version: 'todo/new' }), 'card-merge', { version: 'review/new' }, '#1 is new now, so nothing changed.'],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: ' ' }, '#1 is already staged, so nothing changed.'],
     [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build' }, '#1 is already ready, so nothing changed.'],
+    [tapCard({ storedPhase: 'ready', version: 'todo/ready' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, '#1 is already ready, so nothing changed.'],
+    [tapCard({ lane: 'progress', storedPhase: null, version: 'progress/new' }), 'item-message', { intent: 'build', version: 'todo/prototyping' }, '#1 is already in progress, so nothing changed.'],
     // A drawn version that matches, an Implement with words, a plain message, no version, or no card: nothing refused.
     [tapCard(), 'card-done', { version: 'todo/discussing' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { intent: 'build', text: 'and add a test' }, null],
     [tapCard({ storedPhase: 'staging', version: 'todo/staging' }), 'item-message', { text: '' }, null],
+    // An Implement drawn before a prototype pick moved the card on, to discussing or back to prototyping: it has had
+    // no Implement yet, so the tap stands.
+    [tapCard(), 'item-message', { intent: 'build', version: 'todo/prototyping' }, null],
+    [tapCard({ storedPhase: 'prototyping', version: 'todo/prototyping' }), 'item-message', { intent: 'build', version: 'todo/discussing' }, null],
     [tapCard({ version: 'todo/discussing' }), 'card-hold', { hold: true }, null],
     [undefined, 'card-done', { key: 'w/A1', version: 'todo/new' }, null],
     // Only a card tap or an Implement carries a version.

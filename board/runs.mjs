@@ -58,7 +58,7 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { appendCommand, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { briefOn, cardQuestions, clearNext, dropBrief, hasOpenQuestion, markWaiting, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
+import { briefOn, cardQuestions, clearNext, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
@@ -1799,14 +1799,11 @@ export async function isPlanner(site, key, agent = 'main') {
   return Boolean(record?.started && !record.done && plans(record));
 }
 
-// `visual add <file/id> --file <html or md> --title <t> [--implement]`: the visual agent's page, or a Markdown report
+// `visual add <file/id> --file <html or md> --title <t>`: the visual agent's page, or a Markdown report
 // drawn into one (markdown-page.mjs), copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
-// With --implement, a final visual's, the card waits on the owner's Implement as thread --implement marks it, and a
-// card already staged, ready or past Todo is refused before the page is placed
-// (docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md).
 // → {lines: [the page's site-relative link]}
-export async function addVisual(site, key, { file, title, implement }) {
+export async function addVisual(site, key, { file, title }) {
   needSite(site);
   const name = text(title, '--title');
   if (typeof file !== 'string' || !/\.(html|md)$/.test(file)) fail('--file takes the page, an .html file, or a report, a .md file');
@@ -1814,7 +1811,6 @@ export async function addVisual(site, key, { file, title, implement }) {
   if (!source.trim()) fail(`--file ${file} is empty`);
   const html = file.endsWith('.md') ? markdownPage(source, name) : source;
   await loadItem(site, key);
-  if (implement) await markWaiting(site, key, 'implement');
   const { id } = parseKey(key);
   const dir = path.join(site, 'public', 'visuals', id);
   await fs.mkdir(dir, { recursive: true });
@@ -1823,7 +1819,7 @@ export async function addVisual(site, key, { file, title, implement }) {
   for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
   await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
   const link = `visuals/${id}/${page}`;
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link'), ...(implement ? { implement: true } : {}) });
+  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
   return { lines: [link] };
 }
 

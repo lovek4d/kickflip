@@ -150,98 +150,27 @@ test('item set --done is refused on an ask only a planner ran on, and goes throu
   assert.doesNotMatch(built.err, /no build ran on/);
 });
 
-// docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md
-test("a final visual's page placed with visual add --implement marks the card's Implement as its next action; a card that has had Implement refuses it before the page is placed", async () => {
+// docs/adr/2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md
+test('there is no final visual: item brief takes no --final and visual add no --implement, and a visual marks nothing', async () => {
   fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await s.clearOwnerWait(audit(), 'audit/T-1');
+  const draft = path.join(home, 'final-brief.md');
+  fs.writeFileSync(draft, 'Draw the footer as it will be built.');
+  const final = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--final', '--file', draft, '--site', 'audit');
+  assert.notEqual(final.code, 0);
+  assert.match(final.err, /^item brief takes /);
+  assert.doesNotMatch(final.err, /--final/, 'its usage names no --final');
   const page = path.join(home, 'final.html');
   fs.writeFileSync(page, '<!doctype html><title>Final</title>');
   const add = (...flags) => board('visual', 'add', 'audit/T-1', '--file', page, '--title', 'The footer as built', ...flags, '--site', 'audit');
-  assert.equal((await add()).code, 0);
-  assert.equal(t1().waits_on_owner, undefined, 'a visual not final marks nothing');
   const marked = await add('--implement');
-  assert.deepEqual([marked.code, marked.err, marked.out], [0, '', 'visuals/T-1/the-footer-as-built-2.html\n']);
-  assert.equal(t1().waits_on_owner.on, 'implement');
-  assert.equal(card(built({ waits_on_owner: t1().waits_on_owner })).action.kind, 'implement', 'the card reads Tap Implement');
-  await s.stageImplement(audit(), 'audit/T-1', {});
-  const refused = await add('--implement');
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.err, /staged/);
-  assert.ok(!fs.existsSync(audit('public', 'visuals', 'T-1', 'the-footer-as-built-3.html')), 'the refused page is not placed');
-});
-
-// docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md
-test('item brief --final writes a final visual brief, which its agent launches from; any other kind is refused --final', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  const draft = path.join(home, 'final-brief.md');
-  fs.writeFileSync(draft, 'Draw the footer as it will be built.');
-  const grill = await board('item', 'brief', 'audit/T-1', '--kind', 'grill', '--final', '--file', draft, '--site', 'audit');
-  assert.notEqual(grill.code, 0);
-  assert.match(grill.err, /--final/);
-  const r = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--final', '--file', draft, '--site', 'audit');
-  assert.deepEqual([r.code, r.err], [0, '']);
-  assert.deepEqual(t1().briefs.map((b) => [b.kind, b.brief.final]), [['visual', true]]);
-});
-
-// docs/adr/2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md
-test('item brief --final is refused on a card that no longer owes Implement, and says to brief a plain visual', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  const items = read(audit('data', 'items.json'));
-  fs.writeFileSync(audit('data', 'items.json'), JSON.stringify({ items: items.items.map((i) => (i.id === 'T-1' ? { ...i, lane: 'review', phase: undefined } : i)) }));
-  const draft = path.join(home, 'late-final.md');
-  fs.writeFileSync(draft, 'Draw the footer as built.');
-  const refused = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--final', '--file', draft, '--site', 'audit');
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.err, /owes no Implement/);
-  assert.match(refused.err, /plain visual/);
-  const plain = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit');
-  assert.deepEqual([plain.code, plain.err], [0, '']);
-});
-
-// docs/adr/2026-11-19-0300-a-take-pick-owes-a-final-visual-and-its-confirm-is-implement.md
-test('a brief for the visual a take pick owes is final without --final, and says so; the brief wait names --final', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  const q = await import('./questions.mjs');
-  await q.oweBrief(audit(), 'audit/T-1', 'visual');
-  const owed = read(audit('data', 'items.json')).items.find((i) => i.id === 'T-1');
-  owed.briefs[0].final = true;
-  fs.writeFileSync(audit('data', 'items.json'), JSON.stringify({ items: read(audit('data', 'items.json')).items.map((i) => (i.id === 'T-1' ? owed : i)) }));
-  const draft = path.join(home, 'take-brief.md');
-  fs.writeFileSync(draft, 'Draw the picked take as built.');
-  const r = await board('item', 'brief', 'audit/T-1', '--kind', 'visual', '--file', draft, '--site', 'audit');
-  assert.deepEqual([r.code, r.err], [0, '']);
-  assert.match(r.out, /final visual/);
-  assert.equal(t1().briefs[0].brief.final, true);
-});
-
-test('question add is refused on a card whose newest visual is a final one with Implement marked, and allowed once the mark is gone', async () => {
-  fs.appendFileSync(audit('data', 'events.jsonl'), JSON.stringify(ask) + '\n');
-  const s = await store();
-  await s.fileAsk(audit(), 'a1');
-  await triage('audit/T-1');
-  await s.clearOwnerWait(audit(), 'audit/T-1');
-  const page = path.join(home, 'final-q.html');
-  fs.writeFileSync(page, '<!doctype html><title>Final</title>');
-  assert.equal((await board('visual', 'add', 'audit/T-1', '--file', page, '--title', 'The footer as built', '--implement', '--site', 'audit')).code, 0);
-  const file = path.join(home, 'confirm.json');
-  fs.writeFileSync(file, JSON.stringify({ id: 'q-confirm', topic: 'item:audit/T-1', question: 'Does it look right?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] }));
-  const refused = await board('question', 'add', '--file', file, '--site', 'audit');
-  assert.notEqual(refused.code, 0);
-  assert.match(refused.err, /Implement/);
-  await s.clearOwnerWait(audit(), 'audit/T-1');
-  assert.equal((await board('question', 'add', '--file', file, '--site', 'audit')).code, 0);
+  assert.notEqual(marked.code, 0);
+  assert.match(marked.err, /^visual add does not take --implement/);
+  assert.equal((await add()).code, 0);
+  assert.equal(t1().waits_on_owner, undefined, 'a visual marks nothing');
 });
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md

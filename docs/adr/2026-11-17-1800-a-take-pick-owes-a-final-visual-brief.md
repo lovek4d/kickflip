@@ -1,5 +1,7 @@
 # A take pick owes a final-visual brief, not the build
 
+Superseded by [a prototype pick is the design, and the final visual goes](2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+
 T-609's second part: every card that had a prototype round gets a final visual before it builds, and the pick of a take is what leads to it ([a final visual ends on the card's Implement](2026-11-17-1600-a-final-visual-ends-on-the-cards-implement.md)).
 
 - **The pick leaves the card discussing.** A Send that picks a take on a card's prototype question and leaves nothing else open moves the card to discussing and owes a visual brief (`store.mjs` `moveOnAnswered`, `domain.mjs` `picksTake`), where it used to go back to the conversation owing nothing, or to staging from new. The final visual's Implement mark shows only from new or discussing, so a pick that left the card prototyping or staging would draw a visual with no Implement.

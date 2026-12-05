@@ -1,5 +1,7 @@
 # A final visual ends on the card's Implement
 
+Superseded by [a prototype pick is the design, and the final visual goes](2026-12-05-0100-a-prototype-pick-is-the-design-and-the-final-visual-goes.md).
+
 The owner asked that a UI change be confirmed on a visual of the final, iterated with them until they confirm it: prototypes are the first pass, and a visual refines after a pick (T-467, T-609). T-612 is the confirm loop; T-613 has a take pick lead to it.
 
 - **A final visual is a visual brief marked final.** `item brief <key> --kind visual --final --file <draft.md>` sets `final` on the written brief (`store.mjs` `writeBrief`); `--final` on any other kind is refused. The brief rides the agent's record like any visual's, so a relaunch keeps it.
