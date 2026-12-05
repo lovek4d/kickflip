@@ -26,3 +26,5 @@ Stays background, outside any one moment: the board's mechanics (lanes, pull, ph
 `bin/event-lines.test.mjs` still checks the Watch step names every wait kind; `board/wait-next.test.mjs` checks each moved rule is in its wait's Next. The calls wait appends its how-to to the card's Next ("Verify the builder's judgment calls", "Answer the builder's questions"), which the card itself shows unchanged.
 
 Amended by [a wait's next step can be read again](2026-12-04-1409-a-waits-next-step-can-be-read-again.md): an open wait's Next is reprinted on demand.
+
+Amended by [the skill keeps its handoffs, and the reference moves to a doc](2026-12-05-0115-the-skill-keeps-its-handoffs-and-the-reference-moves-to-a-doc.md): SKILL.md no longer names each waking kind or each wait kind, and the test no longer requires it.

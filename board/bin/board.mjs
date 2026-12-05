@@ -39,7 +39,7 @@ A new task is keyed T-<n> with no ticket until it goes ready, or until item add 
 --ticket links one, in the board's source (GitHub, Linear through Hub's Linear key, or none); a source that can't
 make one fails the command. A ticket moves one way, and only one assigned to the owner or made by kickflip: a build's
 start → In Progress, --pr, --pushed or a verified build → In Review, --done → Done. One that can't move prints
-"ticket <id>: …" and the change stands. SKILL.md's Tickets has the rest.
+"ticket <id>: …" and the change stands. docs/reference.md's Tickets has the rest.
 
   inbox read [<file>/<id>]   prints the owner's unread words, on that task or on every task, each with its sent time,
       age, plain line and event line, and stamps each picked up, so it reads thinking…: the watcher and the

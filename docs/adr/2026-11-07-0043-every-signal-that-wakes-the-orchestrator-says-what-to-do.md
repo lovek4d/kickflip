@@ -19,3 +19,5 @@ The owner (#392, 11/06): "I think it's started to settle towards mostly being a 
 - `card-bump` still wakes for a card that hasn't started, whose bump the pull handles alone; the line says to write nothing then.
 - The store still reads older `wave-triage` and `card-added` events; nothing new writes them.
 - The overnight triage still leaves published questions the session could answer as they are.
+
+Amended by [the skill keeps its handoffs, and the reference moves to a doc](2026-12-05-0115-the-skill-keeps-its-handoffs-and-the-reference-moves-to-a-doc.md): SKILL.md no longer names each waking kind or each wait kind, and the test no longer requires it.

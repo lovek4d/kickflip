@@ -69,7 +69,7 @@ Open that address on your phone, and add it to your home screen to get push noti
 
 Run `kickflip --help` for everything.
 
-For sessions, prerequisites in detail and development from a clone, see [SKILL.md](SKILL.md).
+For prerequisites in detail, development from a clone and how the hub and boards work, see [docs/reference.md](docs/reference.md); [SKILL.md](SKILL.md) is what a session loads.
 
 ## License
 

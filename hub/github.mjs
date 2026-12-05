@@ -4,7 +4,7 @@
 // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). One GraphQL query reads every PR and the
 // account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each summary is compared with the last one accepted, kept by repo#pr in
 // ~/.claude/kickflip/github-state.json. Each board's `github-change` event lists its eligible changed cards,
-// waking its owning session to run its GitHub tick (SKILL.md). Before that, each card gets its PR's new owner and
+// waking its owning session to run its GitHub tick (its event line says what one is). Before that, each card gets its PR's new owner and
 // reviewer comments and reviews as thread lines, each one needing a reply queued on the card until answered or skipped
 // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md), and a card closes as merged once every PR on it has merged or closed,
 // at least one merged (docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md,

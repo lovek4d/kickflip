@@ -505,7 +505,7 @@ async function reviewerPlace(site, reviewer, now) {
 }
 
 // `slack say`: the words, signed off, queued for the hub's next Slack call to the reviewer (reviewerPlace). The owner's
-// explicit ask is its only use (SKILL.md); a message in a thread is answered with slack answer. Refuses words past
+// explicit ask is its only use (its help says so); a message in a thread is answered with slack answer. Refuses words past
 // WORDS_LIMIT.
 export async function slackSay(site, name, words, { now = new Date() } = {}) {
   needSite(site);

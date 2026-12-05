@@ -1,5 +1,5 @@
 // What each event kind tells the session that bin/wait-events.mjs wakes: a record-only kind wakes nothing, and every
-// other kind the board writes has an action line here and an entry in SKILL.md
+// other kind the board writes has an action line here
 // (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md; bin/event-lines.test.mjs keeps it so).
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';

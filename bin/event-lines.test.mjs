@@ -1,6 +1,7 @@
 // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md: every event kind the board,
-// the hub or a board page writes is record-only, or wakes the session with an action line and an entry in SKILL.md, and
-// SKILL.md describes no event that nothing writes any more.
+// the hub or a board page writes is record-only, or wakes the session with an action line, and the skill's words
+// describe no event that nothing writes any more
+// (docs/adr/2026-12-05-0115-the-skill-keeps-its-handoffs-and-the-reference-moves-to-a-doc.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -38,7 +39,8 @@ function writtenKinds() {
   for (const k of NO_EVENT) kinds.delete(k);
   return kinds;
 }
-const skill = fs.readFileSync(path.join(root, 'SKILL.md'), 'utf8');
+// What a session can read: SKILL.md, and docs/reference.md, which holds the hub's and boards' workings it left out.
+const skill = ['SKILL.md', 'docs/reference.md'].map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 const event = (kind, data = { key: 'w/A1' }) => ({ id: 'e1', ts: '2026-11-07T10:00:00Z', kind, data });
 
 test('the scan finds the writers it should, so a kind it misses is a scan to fix, not a pass', () => {
@@ -54,13 +56,7 @@ test('every kind the code writes is record-only, or has a line telling the sessi
   assert.deepEqual(missing, []);
 });
 
-test('every kind that wakes the session has an entry in SKILL.md', () => {
-  const wakes = [...new Set([...writtenKinds(), ...Object.keys(PLAIN), ...Object.keys(ON_CARD)])].filter((k) => !recordOnly(JSON.stringify(event(k))));
-  const absent = wakes.filter((k) => !new RegExp('`' + k + '[ `]').test(skill));
-  assert.deepEqual(absent, []);
-});
-
-test('SKILL.md describes no event that nothing writes, and the record-only and line lists name only live kinds', () => {
+test('the skill and its reference describe no event that nothing writes, and the record-only and line lists name only live kinds', () => {
   const known = new Set([...RECORD_ONLY, ...Object.keys(PLAIN), ...Object.keys(ON_CARD)]);
   const described = [...skill.matchAll(/`([a-z]+(?:-[a-z]+)+)(?: \{[^`]*\})?` event|`([a-z]+(?:-[a-z]+)+) \{[^`]*\}`/g)].map((m) => m[1] || m[2]);
   assert.deepEqual([...new Set(described.filter((k) => !known.has(k)))], []);
@@ -72,16 +68,6 @@ test('usage-resumed and the taps the board applies itself are record-only; a bum
   for (const k of ['usage-resumed', 'waits-history', 'long-waits', 'card-hold', 'card-done', 'card-reopen', 'card-unbump', 'grill-more', 'prototype-request', 'visual-request']) assert.equal(quiet(k), true, k);
   for (const k of ['card-bump', 'item-message', 'owner-answer', 'builder-ask', 'orchestrator-waits']) assert.equal(quiet(k), false, k);
   assert.equal(ON_CARD['card-bump']('#3', event('card-bump')), '#3 bumped: handle its waits lines first; with none, leave it');
-});
-
-// docs/adr/2026-11-16-0700-a-moments-rule-lives-in-its-waits-next-text.md: the Watch step names each kind; what to do is
-// the wait's Next.
-test("every wait kind the board puts on the orchestrator's waits list is named in SKILL.md's Watch step", () => {
-  const domain = fs.readFileSync(path.join(root, 'board', 'domain.mjs'), 'utf8');
-  const kinds = [...new Set([...domain.matchAll(/kind: '([a-z]+)', since/g)].map((m) => m[1]))];
-  for (const k of ['ask', 'staging', 'screen', 'intake', 'triage', 'calls', 'stale']) assert.ok(kinds.includes(k), k);
-  const watch = skill.split('\n').find((l) => l.startsWith('5. **Watch.**'));
-  assert.deepEqual(kinds.filter((k) => !new RegExp('`' + k + '`(,| or| on)').test(watch)), []);
 });
 
 // docs/adr/2026-11-07-0115-the-orchestrator-sorts-new-tasks-itself.md

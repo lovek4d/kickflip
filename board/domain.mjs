@@ -1167,7 +1167,7 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
 // A button with no text box, or with nothing typed in it, posts a status line in the thread and never a message: a
 // muted request entry carrying its command key, whose words are COMMANDS[command] (ui.js MARK_ICONS holds each one's
-// icon). The orchestrator reads the key when the card has no clearly defined next step (SKILL.md lists each).
+// icon). The orchestrator reads the key when the card has no clearly defined next step.
 // A Grill, Prototype or Visual tap with nothing typed, or a resolved question's re-ask, is such an entry from its event;
 // the session builds the planner's prompt from the event (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
 // A bare Implement, a Block, Unblock or Done, and a New task sent with Implement are such lines from the thread file or ask.
