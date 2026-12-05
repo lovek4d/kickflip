@@ -88,7 +88,7 @@ test('every hub path answers only the owner: the Mac, loopback callers and devic
       assert.match(page.headers.get('content-type'), /^text\/html/);
       const text = await page.text();
       assert.match(text, /<p class="rf-line">This kickflip belongs to someone else\.<\/p>/);
-      assert.match(text, /<p class="rf-sub">Only its owner’s Tailscale account opens it\.<\/p>/);
+      assert.match(text, /<p class="rf-sub">Only its owner’s fake tailnet account opens it\.<\/p>/);
       assert.match(text, /<img class="rf-mark" src="data:image\/png;base64,/);
       assert.doesNotMatch(text, /\bApp\b|\/app|lovek4d/);
     }
@@ -111,10 +111,10 @@ test("while tailscale can't name the owner, signed-in devices get a page saying 
   const page = await fetch(`${base}/_hub/`, { headers: { ...phone, ...html } });
   assert.equal(page.status, 503);
   const text = await page.text();
-  assert.match(text, /<p class="rf-line">Tailscale didn’t answer, so this kickflip can’t tell who you are\.<\/p>/);
+  assert.match(text, /<p class="rf-line">The fake tailnet didn’t answer, so this kickflip can’t tell who you are\.<\/p>/);
   assert.match(text, /<p class="rf-sub">Open it on the host itself, or try again in a moment\.<\/p>/);
   const api = await fetch(`${base}/_hub/api/hub`, { headers: phone });
-  assert.deepEqual([api.status, await api.json()], [503, { error: 'Tailscale didn’t answer, so the hub can’t tell who you are.' }]);
+  assert.deepEqual([api.status, await api.json()], [503, { error: 'The fake tailnet didn’t answer, so the hub can’t tell who you are.' }]);
   assert.equal(statusAsks(), 1, 'a failed read is not retried at once');
   // A tagged node is refused whether or not tailscale answers.
   assert.equal((await fetch(`${base}/_hub/api/hub`, { headers: tagged })).status, 403);

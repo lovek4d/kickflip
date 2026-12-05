@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const name = 'fake tailnet';
+export const refusalWords = { account: 'fake tailnet account', subject: 'The fake tailnet' };
 const file = (base) => path.join(os.homedir(), base);
 const state = () => { try { return JSON.parse(fs.readFileSync(file('tailnet.json'), 'utf8')); } catch { return {}; } };
 const save = (next) => fs.writeFileSync(file('tailnet.json'), JSON.stringify(next));

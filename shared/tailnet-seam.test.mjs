@@ -32,6 +32,19 @@ test('tailnet.mjs loads the adapter the environment names', () => {
   assert.equal(load({ KICKFLIP_TAILNET_ADAPTER: path.join(here, 'fake-tailnet.mjs') }), 'fake tailnet');
 });
 
+test('the refusal pages name the tailnet in the words of the adapter that is loaded', () => {
+  const refusals = (file) => execFileSync(process.execPath, ['--input-type=module', '-e',
+    `const { refusalPage } = await import(${JSON.stringify(path.join(here, '..', 'hub', 'front-door.mjs'))}); console.log(refusalPage('other') + refusalPage('unread'));`],
+    { env: { ...process.env, KICKFLIP_TAILNET_ADAPTER: path.join(here, file) }, encoding: 'utf8' });
+  const tailscale = refusals('tailscale.mjs');
+  assert.match(tailscale, /<p class="rf-sub">Only its owner’s Tailscale account opens it\.<\/p>/);
+  assert.match(tailscale, /<p class="rf-line">Tailscale didn’t answer, so this kickflip can’t tell who you are\.<\/p>/);
+  const none = refusals('no-tailnet.mjs');
+  assert.match(none, /<p class="rf-sub">Only its owner’s tailnet account opens it\.<\/p>/);
+  assert.match(none, /<p class="rf-line">The tailnet didn’t answer, so this kickflip can’t tell who you are\.<\/p>/);
+  assert.doesNotMatch(none, /Tailscale/);
+});
+
 test('with no tailnet adapter, every serve refuses with NO_TAILNET, nobody is named, and doctor and readiness say why', async () => {
   const none = await import('./no-tailnet.mjs');
   assert.throws(() => none.address(), (e) => e.code === 'NO_TAILNET');
@@ -42,6 +55,7 @@ test('with no tailnet adapter, every serve refuses with NO_TAILNET, nobody is na
   assert.equal(await none.node(), null);
   assert.equal(await none.nodeName('100.70.1.2'), '');
   assert.equal(none.visitor({ headers: { 'tailscale-user-login': 'x@github' } }), '');
+  assert.deepEqual(none.refusalWords, { account: 'tailnet account', subject: 'The tailnet' });
   assert.deepEqual(none.identityHeaders, []);
   const state = await none.check({});
   assert.deepEqual(state.prereqs.map((row) => [row.item, row.state]), [['Tailnet', 'yours']]);

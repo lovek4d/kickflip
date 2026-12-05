@@ -151,6 +151,7 @@ export const tailscaleInstallHint = (platform = process.platform) => platform ==
 // recorded, and checks first that the recorded daemon answers, so nothing reads or lands on another. Every option
 // below is for tests: tailscale, the daemon; run, how a command runs.
 export const name = 'Tailscale';
+export const refusalWords = { account: 'Tailscale account', subject: 'Tailscale' };
 const noTailnet = (message) => Object.assign(new Error(message), { code: 'NO_TAILNET' });
 const missing = (platform) => noTailnet(`Tailscale isn't installed on this host; ${tailscaleInstallHint(platform)}`);
 const execAsync = promisify(execFile);

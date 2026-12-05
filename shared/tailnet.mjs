@@ -14,15 +14,16 @@ import { read, update } from './hub-settings.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const hubPort = () => Number(process.env.KICKFLIP_HUB_PORT || 4500);
 
-// What every adapter exports. name: how it's named; address(): https://<this host's tailnet name>, throwing the reason
-// it has none; serveHub({port, pick}): serves / on the tailnet to the hub; unserveHub({ports}): undoes it and unserves
-// each port ports(port) names, → the words saying what it did; servePort(port, target), unservePort(port),
-// servedPorts() → {port: target}: the try ports; node() → {login, addresses, name} of this host's own node, or null;
-// nodeName(ip) → a tailnet device's name, or ''; visitor(req) → the login the tailnet's proxy named on a request, or
-// ''; identityHeaders: the headers that carry it; check(options) → {prereqs: doctor's rows, root: the / row or null,
-// ...state}; readinessRow(state) → the Tailnet row's {ready, missing, fix} or {ready, detail}. A refusal for want of
-// a tailnet carries code NO_TAILNET.
-export const INTERFACE = ['name', 'address', 'serveHub', 'unserveHub', 'servePort', 'unservePort', 'servedPorts', 'node', 'nodeName', 'visitor', 'identityHeaders', 'check', 'readinessRow'];
+// What every adapter exports. name: how it's named; refusalWords: {account, subject}, how the refusal pages
+// (../hub/front-door.mjs) name the owner's account on it, and name it opening a sentence; address(): https://<this
+// host's tailnet name>, throwing the reason it has none; serveHub({port, pick}): serves / on the tailnet to the hub;
+// unserveHub({ports}): undoes it and unserves each port ports(port) names, → the words saying what it did;
+// servePort(port, target), unservePort(port), servedPorts() → {port: target}: the try ports; node() → {login,
+// addresses, name} of this host's own node, or null; nodeName(ip) → a tailnet device's name, or ''; visitor(req) → the
+// login the tailnet's proxy named on a request, or ''; identityHeaders: the headers that carry it; check(options) →
+// {prereqs: doctor's rows, root: the / row or null, ...state}; readinessRow(state) → the Tailnet row's {ready,
+// missing, fix} or {ready, detail}. A refusal for want of a tailnet carries code NO_TAILNET.
+export const INTERFACE = ['name', 'refusalWords', 'address', 'serveHub', 'unserveHub', 'servePort', 'unservePort', 'servedPorts', 'node', 'nodeName', 'visitor', 'identityHeaders', 'check', 'readinessRow'];
 
 // → the adapter module's path: the one env KICKFLIP_TAILNET_ADAPTER names, else ./tailscale.mjs while it's there, else
 // ./no-tailnet.mjs.

@@ -2,6 +2,7 @@
 // tailnet (docs/adr/2026-12-05-0221-the-tailnet-sits-behind-one-removable-adapter.md). The hub serves this host only:
 // every serve refuses with NO_TAILNET, and nobody on a tailnet is named.
 export const name = 'no tailnet';
+export const refusalWords = { account: 'tailnet account', subject: 'The tailnet' };
 const refused = () => Object.assign(new Error('This kickflip has no tailnet adapter'), { code: 'NO_TAILNET' });
 
 export const address = () => { throw refused(); };

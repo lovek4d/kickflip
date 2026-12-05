@@ -12,4 +12,4 @@ Owner, 12/01: "I also do want to aim towards making the tail net layer pretty mi
 Considered:
 
 - Choosing the adapter by an import line a fork edits. Deleting a file is the smaller fork change, and the loader's fallback keeps a fork that deletes it running.
-- Moving the refusal pages' words ("Only its owner's Tailscale account opens it") behind the adapter. They are the owner's copy, so they stay as written for now.
+- Moving the refusal pages' words ("Only its owner's Tailscale account opens it") behind the adapter. They are the owner's copy, so they stayed as written here; [the refusal pages name the tailnet in its adapter's words](2026-12-05-1450-the-refusal-pages-name-the-tailnet-in-its-adapters-words.md) moved them since.

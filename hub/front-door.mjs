@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { adapter } from '../shared/tailnet.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -21,11 +22,12 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SIGN_IN = 'Sign in first: run kickflip link on the hub’s Mac and type the PIN it prints.';
 const SIGN_IN_HINT = 'Run <code>kickflip link</code> on its host, or go to Hub &gt; Devices &gt; Show PIN on a signed in device.';
 const BLOCKED = 'This device has been blocked, use kickflip unblock on the host machine';
+const { account, subject } = adapter.refusalWords;
 const REFUSALS = {
-  other: { status: 403, line: 'This kickflip belongs to someone else.', hint: 'Only its owner’s Tailscale account opens it.', json: {} },
+  other: { status: 403, line: 'This kickflip belongs to someone else.', hint: `Only its owner’s ${account} opens it.`, json: {} },
   host: { status: 403, line: 'This kickflip answers only its own address.', hint: 'Open it on the host, or on its tailnet name.', json: { error: 'This hub answers only its own address.' } },
-  unread: { status: 503, line: 'Tailscale didn’t answer, so this kickflip can’t tell who you are.', hint: 'Open it on the host itself, or try again in a moment.',
-    json: { error: 'Tailscale didn’t answer, so the hub can’t tell who you are.' } },
+  unread: { status: 503, line: `${subject} didn’t answer, so this kickflip can’t tell who you are.`, hint: 'Open it on the host itself, or try again in a moment.',
+    json: { error: `${subject} didn’t answer, so the hub can’t tell who you are.` } },
   'signed-out': { status: 401, line: 'Sign in to open this kickflip.', hint: SIGN_IN_HINT, json: { error: SIGN_IN }, form: true },
   'pin-wrong': { status: 403, line: 'Sign in to open this kickflip.', hint: SIGN_IN_HINT, json: { error: 'Wrong PIN.' }, form: true },
   blocked: { status: 403, line: BLOCKED.replace('kickflip unblock', '<code>kickflip unblock</code>'), hint: '', json: { error: BLOCKED } },
