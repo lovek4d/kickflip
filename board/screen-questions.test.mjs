@@ -67,6 +67,24 @@ test('screened questions left 15 minutes publish themselves, with a thread line;
   assert.match(thread().at(-1).text, /^Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes$/);
 });
 
+test("a grill that ends while an older screen wait stands restarts the wait for its questions", async (t) => {
+  await grilled();
+  const old = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = old; });
+  const screeningFile = site('orch', 'data', 'screening.json');
+  const first = Date.parse((await readScreening(site('orch')))['w/A1'].since) - SCREEN_AFTER + 1000;
+  fs.writeFileSync(screeningFile, JSON.stringify({ 'w/A1': new Date(first).toISOString() }));
+  await started('grill');
+  write(path.join(home, 'q2.json'), [question('q3', { topic: 'item:w/A1' })]);
+  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q2.json'))).code, 0);
+  await finished();
+  const screening = (await readScreening(site('orch')))['w/A1'];
+  assert.ok(Date.parse(screening.since) > first + SCREEN_AFTER - 1000, 'the wait restarted');
+  assert.deepEqual(await publishUnscreened(site('orch'), new Date(first + SCREEN_AFTER)), []);
+  assert.deepEqual(owner(), []);
+});
+
 test('publish while a planner runs says the questions are held, and they publish when it ends', async () => {
   await grilled();
   await started('prototype');

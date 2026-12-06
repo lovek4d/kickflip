@@ -342,7 +342,7 @@ export async function publishStaged(site, key, { screen = false } = {}) {
   if (!staged[key]) return;
   const screening = await readJSON(screeningFile(site), {});
   if (screen) {
-    if (!screening[key]) await writeJSON(screeningFile(site), { ...screening, [key]: new Date().toISOString() });
+    await writeJSON(screeningFile(site), { ...screening, [key]: new Date().toISOString() });
     return;
   }
   const { [key]: questions, ...rest } = staged;

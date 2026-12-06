@@ -301,6 +301,20 @@ test("a review or visual request from a question settles it at once, noted with 
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
+// docs/adr/2026-12-06-1130-a-grill-more-request-is-not-an-unpicked-prototype.md
+test("a task that has only had a Grill more request from a question reads no Prototype again", async () => {
+  const ownerFile = path.join(site, 'data', 'owner.json');
+  await putWave(JSON.stringify({ items: [{ id: 'GU1', title: 'Search', phase: 'grilling' }] }));
+  fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'deeper', topic: 'item:t/GU1', question: 'deeper?', options: [{ id: 'A', label: 'This' }] }] }));
+  try {
+    const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'grill-more', key: 't/GU1', question: 'deeper', note: 'More', choice: 'A' }) });
+    await ok200(r);
+    const card = (await r.json()).board.items.find((i) => i.id === 'GU1');
+    assert.notEqual(card.next, 'Prototype again');
+    assert.equal(card.unpicked, false);
+  } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
+});
+
 // docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
 test("a Grill more or prototype request hands its question over:a Send on it is refused, in one answer or a batch, and a grilling card stays grilling", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');

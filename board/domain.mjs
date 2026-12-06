@@ -712,7 +712,7 @@ export function noTakePicked(questions, key) {
   }
   const again = (q, ts, picksNone) => picksNone && !(String(ts) < (skippedAt.get(chainOf(q)) ?? ''));
   const inputs = [...mine.filter((q) => PROTOTYPE_URL.test(q.url || '')).flatMap((q) => q.answers.map((a) => ({ q, a, again: again(q, a.ts, picksNoTake(q, a.choice)) }))),
-    ...mine.filter((q) => q.request).map((q) => ({ q, a: q.request, again: again(q, q.request.ts, true) }))].sort((x, y) => String(x.a.ts).localeCompare(String(y.a.ts)));
+    ...mine.filter((q) => q.request?.kind === 'prototype-request').map((q) => ({ q, a: q.request, again: again(q, q.request.ts, true) }))].sort((x, y) => String(x.a.ts).localeCompare(String(y.a.ts)));
   const newest = new Map(inputs.map((input) => [chainOf(input.q), input]));
   const last = inputs.filter((input) => input.again && newest.get(chainOf(input.q)) === input).at(-1);
   return last ? { id: last.q.id, note: last.a.note.replace(/\s+/g, ' ').trim() } : null;
