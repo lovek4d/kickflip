@@ -1338,8 +1338,9 @@ test('a failed board request reads as one of six states, each with its landing l
   assert.deepEqual(read(answer(502, { 'x-kickflip-down': 'crashed' })), ['restarting', 'Board restarting', `It stopped, and the hub is starting it again. ${back}`]);
   assert.deepEqual(read(answer(502, { 'x-kickflip-down': 'stopped' })), ['stopped', 'Board stopped', 'Nothing answers on its port. Its Claude session has to start it.']);
   assert.deepEqual(read(answer(404, { 'x-kickflip-down': 'removed' })), ['removed', 'This board is gone', 'The hub no longer lists it.']);
-  assert.deepEqual(read(answer(403, { 'x-kickflip-down': 'access' })), ['access', 'You no longer have access', 'Only its owner’s Tailscale account opens it.']);
-  assert.equal(ui.downOf(answer(200, { 'x-app-shell': '1' })).state, 'access', 'a dropped share redirects the request to the shell at /');
+  assert.deepEqual(read(answer(403, { 'x-kickflip-down': 'access', 'x-kickflip-account': 'Tailscale account' })), ['access', 'You no longer have access', 'Only its owner’s Tailscale account opens it.']);
+  assert.equal(ui.downOf(answer(403, { 'x-kickflip-down': 'access', 'x-kickflip-account': 'fake tailnet account' })).hint, 'Only its owner’s fake tailnet account opens it.', 'the hub names the account in its adapter’s words');
+  assert.deepEqual(read(answer(200, { 'x-app-shell': '1' })), ['access', 'You no longer have access', 'Only its owner’s tailnet account opens it.'], 'a dropped share redirects the request to the shell at /, which names no account');
   assert.deepEqual(read(answer(500, { 'x-kickflip-hub': '1' })), ['erroring', 'Board restarting', 'It answers with errors. Retrying for 30 seconds.']);
   assert.equal(ui.downOf(answer(200, { 'x-kickflip-hub': '1' })).state, 'erroring', 'a body that is not JSON');
   const offline = ['unreachable', 'Board offline', 'The hub, your connection or the host is down. Retrying.'];

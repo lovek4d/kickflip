@@ -15,8 +15,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const hubPort = () => Number(process.env.KICKFLIP_HUB_PORT || 4500);
 
 // What every adapter exports. name: how it's named; refusalWords: {account, subject}, how the refusal pages
-// (../hub/front-door.mjs) name the owner's account on it, and name it opening a sentence; address(): https://<this
-// host's tailnet name>, throwing the reason it has none; serveHub({port, pick}): serves / on the tailnet to the hub;
+// (../hub/front-door.mjs) name the owner's account on it, and name it opening a sentence, account in plain ASCII since
+// a refusal also sends it as a header to the board page;
+// address(): https://<this host's tailnet name>, throwing the reason it has none; serveHub({port, pick}): serves / on
+// the tailnet to the hub;
 // unserveHub({ports}): undoes it and unserves each port ports(port) names, → the words saying what it did;
 // servePort(port, target), unservePort(port), servedPorts() → {port: target}: the try ports; node() → {login,
 // addresses, name} of this host's own node, or null; nodeName(ip) → a tailnet device's name, or ''; visitor(req) → the

@@ -515,11 +515,15 @@
     restarting: { line: 'Board restarting' },
     stopped: { line: 'Board stopped', hint: 'Nothing answers on its port. Its Claude session has to start it.' },
     removed: { line: 'This board is gone', hint: 'The hub no longer lists it.', retries: false },
-    access: { line: 'You no longer have access', hint: 'Only its owner’s Tailscale account opens it.', retries: false },
+    access: { line: 'You no longer have access', retries: false },
     erroring: { line: 'Board restarting', hint: 'It answers with errors. Retrying for 30 seconds.' },
     unreachable: { line: 'Board offline', hint: 'The hub, your connection or the host is down. Retrying.' },
   };
   const RESTART_WHY = { code: 'Its code changed.', starting: 'It’s starting.', crashed: 'It stopped, and the hub is starting it again.' };
+  // The access hint names the owner's account in the tailnet adapter's words, which a refusal carries
+  // (docs/adr/2026-12-05-1612-the-pages-access-hint-names-the-account-the-refusal-carries.md); an answer with none
+  // reads tailnet account.
+  const accessHint = (answer) => `Only its owner’s ${answer.headers.get('x-kickflip-account') || 'tailnet account'} opens it.`;
   function downOf(answer, online = navigator.onLine !== false) {
     const why = online && answer ? answer.headers.get('x-kickflip-down') : null;
     const state = !online || !answer ? 'unreachable'
@@ -527,7 +531,7 @@
         : DOWN[why] ? why
           : answer.headers.get('x-app-shell') ? 'access'
             : why || answer.headers.get('x-kickflip-hub') ? 'erroring' : 'unreachable';
-    return { state, retries: true, ...DOWN[state], ...(state === 'restarting' ? { hint: `${RESTART_WHY[why]} ${BACK}` } : {}) };
+    return { state, retries: true, ...DOWN[state], ...(state === 'restarting' ? { hint: `${RESTART_WHY[why]} ${BACK}` } : {}), ...(state === 'access' ? { hint: accessHint(answer) } : {}) };
   }
   // A view's place when it has no copy to show: the kickflip mark and down's two lines, as the no-access page has them.
   const downLanding = (down) => `<div class="down-landing" data-down="${down.state}"><img class="down-landing-mark" src="/_hub/kickflip.png" width="70" height="60" alt="">

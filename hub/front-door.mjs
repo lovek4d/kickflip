@@ -112,10 +112,11 @@ export function refuse(req, res, verdict, { headers = {}, ...options } = {}) {
   const { status, json } = REFUSALS[verdict];
   const h = req.headers;
   const page = /\btext\/html\b/.test(h.accept || '') || h['x-app-shell'] === '1' || h['sec-fetch-mode'] === 'navigate' || h['sec-fetch-dest'] === 'document';
-  // A board page that loses its access, or its sign-in, reads why (board/public/ui.js downOf).
+  // A board page that loses its access, or its sign-in, reads why (board/public/ui.js downOf), and a lost access also
+  // the words its tailnet adapter names the owner's account in.
   const down = { other: 'access', 'signed-out': 'signed-out', blocked: 'signed-out' }[verdict];
   const next = `${req.headers['x-forwarded-prefix'] || ''}${req.url || '/'}`;
-  res.writeHead(status, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store', ...(down ? { 'x-kickflip-down': down } : {}), ...headers });
+  res.writeHead(status, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store', ...(down ? { 'x-kickflip-down': down } : {}), ...(down === 'access' ? { 'x-kickflip-account': account } : {}), ...headers });
   res.end(page ? refusalPage(verdict, { next, ...options }) : JSON.stringify(json));
   // A body the client is still sending is never read.
   req.resume();
