@@ -247,8 +247,10 @@ export async function compactFullContexts({ manifest = readManifest(), now = new
 }
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes
-// open, so this settles shortly after claude exits rather than on close, and drops the pipes so the caller can exit.
-export function runClaude(argv, { cwd, timeout = 60_000, cutoff }) {
+// open, so this settles on close or, at the latest, settle ms after claude exits, and drops the pipes so the caller
+// can exit. settle's default is KICKFLIP_CLAUDE_SETTLE_MS, else 300; a test's fake claude that leaves such a process
+// sets 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
+export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number(process.env.KICKFLIP_CLAUDE_SETTLE_MS ?? 300) }) {
   const bin = claudeBin();
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
   env.CLAUDE_BG_ISOLATION = 'none';
@@ -259,7 +261,8 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff }) {
     let stderr = '';
     let child;
     try { child = spawn(bin, argv, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ status: 1, stdout, stderr: e.message }); return; }
-    const done = (status) => { clearTimeout(timer); child.stdout.destroy(); child.stderr.destroy(); resolve({ status, stdout, stderr, timedOut }); };
+    let settled;
+    const done = (status) => { clearTimeout(timer); clearTimeout(settled); child.stdout.destroy(); child.stderr.destroy(); resolve({ status, stdout, stderr, timedOut }); };
     let timedOut = false;
     const expire = () => {
       try { child.kill('SIGKILL'); } catch {}
@@ -275,7 +278,7 @@ export function runClaude(argv, { cwd, timeout = 60_000, cutoff }) {
     child.stderr.on('data', (d) => { stderr += d; });
     child.on('error', (e) => { stderr += e.message; done(1); });
     child.on('close', (code) => done(code ?? 1));
-    child.on('exit', (code) => setTimeout(() => done(code ?? 1), 300));
+    child.on('exit', (code) => { settled = setTimeout(() => done(code ?? 1), settle); });
     child.unref();
   });
 }

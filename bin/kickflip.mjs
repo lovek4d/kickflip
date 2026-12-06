@@ -1015,8 +1015,10 @@ const commands = {
   // docs/adr/2026-11-19-0630-the-pin-page-signs-in-at-the-eighth-digit-and-devices-holds-sign-in-a-device.md
   // The address, then the PIN line. In a terminal the PIN and its countdown redraw in place, a new PIN replacing one
   // that expired or was voided; piped, each PIN prints on a line of its own. Once a device signs in with the PIN, its
-  // line reads who and the command exits; Ctrl-C voids it.
+  // line reads who and the command exits; Ctrl-C voids it. It reads the PIN's state once a second, or every
+  // KICKFLIP_LINK_TICK_MS, which a test sets to 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
   async link() {
+    const LINK_TICK_MS = Number(process.env.KICKFLIP_LINK_TICK_MS ?? 1000);
     out(siteUrl(''));
     const tty = process.stdout.isTTY;
     const spaced = (pin) => `${pin.slice(0, 4)} ${pin.slice(4)}`;
@@ -1034,7 +1036,7 @@ const commands = {
       live = await makePin();
       for (let state = pinState(live.pin), first = true; state.live; state = pinState(live.pin), first = false) {
         if (tty || first) line(`PIN: ${spaced(live.pin)} (expires in ${Math.ceil((live.until - Date.now()) / 1000)} s)`);
-        await new Promise((resolve) => setTimeout(resolve, Math.min(1000, Math.max(0, live.until - Date.now()))));
+        await new Promise((resolve) => setTimeout(resolve, Math.min(LINK_TICK_MS, Math.max(0, live.until - Date.now()))));
       }
       const state = pinState(live.pin);
       if (state.used) end(`PIN: ${spaced(live.pin)} (used by ${state.used})`);

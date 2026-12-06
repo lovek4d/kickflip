@@ -101,7 +101,7 @@ const liveRecord = (sessionId, cwd) => {
 
 const cli = (args, { cwd = repo, input = '', entry = SKILL, env = {}, preload } = {}) => new Promise((resolve) => {
   const child = spawn(process.execPath, [...(preload ? ['--import', preload] : []), path.join(entry, 'bin', 'kickflip.mjs'), ...args], {
-    cwd, env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: fakeClaude, KICKFLIP_HUB_PORT: '1', CLAUDECODE: '1', TMUX: '', ...env },
+    cwd, env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: fakeClaude, KICKFLIP_HUB_PORT: '1', KICKFLIP_CLAUDE_SETTLE_MS: '0', KICKFLIP_INSTALL_POLL_MS: '0', CLAUDECODE: '1', TMUX: '', ...env },
   });
   let stdout = '';
   let stderr = '';
@@ -947,6 +947,27 @@ test('a session stop that times out says so', async () => {
     await assert.rejects(runSessionStop({ kind: 'bg', sessionId: 's-hung' }, { cwd: home, run: (argv, o) => runClaude(argv, { ...o, cutoff: async () => {} }) }),
       { message: 'claude stop timed out after 8 s' });
   } finally { process.env.KICKFLIP_CLAUDE = was; }
+});
+
+// docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md
+test('runClaude settles KICKFLIP_CLAUDE_SETTLE_MS after a claude whose leftover process holds its pipes exits, and leaves no timer behind', async (t) => {
+  const { runClaude } = await import('./sessions.mjs');
+  const leftover = path.join(home, 'leftover.pid');
+  const holding = path.join(home, 'bin', 'holding-claude');
+  write(holding, `#!/bin/sh\nsleep 30 &\necho $! > '${leftover}'\necho started\n`);
+  fs.chmodSync(holding, 0o755);
+  const was = { claude: process.env.KICKFLIP_CLAUDE, settle: process.env.KICKFLIP_CLAUDE_SETTLE_MS };
+  t.after(() => {
+    for (const [name, value] of [['KICKFLIP_CLAUDE', was.claude], ['KICKFLIP_CLAUDE_SETTLE_MS', was.settle]]) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    try { process.kill(Number(fs.readFileSync(leftover, 'utf8')), 'SIGKILL'); } catch {}
+  });
+  process.env.KICKFLIP_CLAUDE = holding;
+  process.env.KICKFLIP_CLAUDE_SETTLE_MS = '0';
+  const timers = () => process.getActiveResourcesInfo().filter((kind) => kind === 'Timeout').length;
+  const before = timers();
+  const r = await runClaude(['--bg'], { cwd: home });
+  assert.deepEqual([r.status, r.stdout], [0, 'started\n']);
+  assert.equal(timers(), before, 'neither the time limit nor the settle is left pending');
 });
 
 test('a session restart stops the running session, then resumes it in its folder with the rejoin prompt', async () => {

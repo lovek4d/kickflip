@@ -340,7 +340,7 @@ test('the init command configures links and settings before the hub service and 
   fs.symlinkSync(path.join(home, 'old-dotfiles-statusline'), statusline());
   writeSettings({ keep: 'untouched', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'python3 ~/.claude/hooks/no-paths.py' }] }] } });
   const run = () => spawnSync(process.execPath, [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'init'], {
-    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8',
+    env: { ...process.env, HOME: home, KICKFLIP_CLAUDE: '/usr/bin/false', KICKFLIP_TMUX: '/usr/bin/false', PATH: prereqBin(), KICKFLIP_HUB_PORT: '1', KICKFLIP_INSTALL_POLL_MS: '0' }, encoding: 'utf8',
   });
   const first = run();
   assert.equal(first.status, 1);
@@ -982,6 +982,24 @@ test('the shared install steps run links, settings, launchd and Tailscale once w
   const plist = fs.readFileSync(path.join(home, 'Library', 'LaunchAgents', 'local.claude.kickflip-hub.plist'), 'utf8');
   assert.ok(plist.includes(path.join(skills, 'kickflip', 'hub', 'hub.mjs')));
   assert.match(plist, /<key>KICKFLIP_HUB_PORT<\/key><string>19460<\/string>/);
+});
+
+// docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md
+test("KICKFLIP_INSTALL_POLL_MS sets each pause of install's polls, the bootstrap retry and the hub's first answer", async (t) => {
+  const delays = [];
+  t.mock.method(globalThis, 'setTimeout', (fn, ms) => { delays.push(ms); fn(); });
+  let bootstraps = 0;
+  let reads = 0;
+  await runInstall({ home, cloneRoot: root, port: 19460, uid: 501, platform: 'darwin', tailnet: false, env: { ...process.env, KICKFLIP_INSTALL_POLL_MS: '0' }, log: () => {},
+    fetch: async () => (++reads > 1 ? { ok: true, json: async () => ({ sites: [] }) } : { ok: false, json: async () => ({}) }),
+    run: (command, argv) => {
+      if (command === 'launchctl' && argv[0] === 'print') return { status: 3, stdout: '' };
+      if (command === 'launchctl' && argv[0] === 'bootstrap' && ++bootstraps === 1) return { status: 5, stdout: '', error: 'Bootstrap failed: 5: Input/output error' };
+      return { status: 0, stdout: '' };
+    },
+  });
+  assert.deepEqual([bootstraps, reads], [2, 2]);
+  assert.deepEqual(delays, [0, 0, 0], 'one bootstrap retry and two hub reads, none waiting');
 });
 
 test('on Linux the shared install steps start a systemd user unit in place of a login item', async () => {

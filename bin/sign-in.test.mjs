@@ -10,7 +10,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 import { SIGN_IN_COOKIE, blockedClients, devicesOf, makePin, redeemPin, signInFile, signedIn } from '../shared/owner-sign-in.mjs';
 
 const KICKFLIP = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
-const envOf = (home, PATH = '/usr/bin:/bin') => ({ ...process.env, HOME: home, PATH, KICKFLIP_HUB_PORT: '4599', KICKFLIP_TAILSCALE: path.join(home, 'no-tailscale') });
+const envOf = (home, PATH = '/usr/bin:/bin') => ({ ...process.env, HOME: home, PATH, KICKFLIP_HUB_PORT: '4599', KICKFLIP_LINK_TICK_MS: '0', KICKFLIP_TAILSCALE: path.join(home, 'no-tailscale') });
 const kickflip = (home, args, PATH) => spawnSync(process.execPath, [KICKFLIP, ...args], { cwd: home, encoding: 'utf8', env: envOf(home, PATH) });
 const signIn = async (home, client) => (await redeemPin((await makePin({ home })).pin, client, { home })).device;
 const phone = { key: 'node:pixel-8', name: 'pixel-8', ip: '100.64.0.31' };

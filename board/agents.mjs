@@ -48,8 +48,9 @@ const AGENTS = {
 // agent that stays silent (docs/adr/2026-11-13-2234-a-limit-a-person-sees-stays-and-its-test-passes-the-runner.md).
 const SESSION_WAIT_MS = 15_000;
 
-// Reads log from offset as it grows until a line names the session, the child exits, or wait ms run out (never, for
-// Infinity). → the id or null.
+// Reads log from offset as it grows, every 100 ms or KICKFLIP_AGENT_SCAN_MS, until a line names the session, the child
+// exits, or wait ms run out (never, for Infinity). A test whose fake agent names its session at once sets the scan to 0
+// (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md). → the id or null.
 function sessionOf(child, log, offset, session, wait) {
   return new Promise((resolve) => {
     let done = false;
@@ -58,7 +59,7 @@ function sessionOf(child, log, offset, session, wait) {
       const text = fs.readFileSync(log, 'utf8').slice(offset);
       for (const line of text.split('\n')) { const id = session(line); if (id) return finish(id); }
     };
-    const poll = setInterval(scan, 100); // poll: agent-session-wait
+    const poll = setInterval(scan, Number(process.env.KICKFLIP_AGENT_SCAN_MS ?? 100)); // poll: agent-session-wait
     const cap = Number.isFinite(wait) ? setTimeout(() => finish(null), wait) : undefined;
     const exited = () => { scan(); finish(null); };
     child.once('exit', exited);

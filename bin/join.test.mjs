@@ -39,7 +39,7 @@ const fakeTmux = path.join(bin, 'tmux');
 const tmuxLog = path.join(home, 'tmux-calls.jsonl');
 const tmuxCalls = () => (fs.existsSync(tmuxLog) ? fs.readFileSync(tmuxLog, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 // The CLI's env: the fixture's HOME, PATH and stand-ins, with this file's hub, claude config and tmux.
-const env = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfig, KICKFLIP_HUB_PORT: String(hub.port), KICKFLIP_TMUX: fakeTmux, TMUX: '' });
+const env = () => ({ ...process.env, CLAUDE_CONFIG_DIR: claudeConfig, KICKFLIP_HUB_PORT: String(hub.port), KICKFLIP_TMUX: fakeTmux, KICKFLIP_CLAUDE_SETTLE_MS: '0', TMUX: '' });
 // A stand-in claude for kickflip join: it logs each call, and a --bg start prints its id and leaves a session record.
 const fakeClaude = path.join(bin, 'claude');
 const claudeLog = path.join(home, 'claude-calls.jsonl');

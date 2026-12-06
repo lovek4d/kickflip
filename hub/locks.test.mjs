@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { lockWaits, withFileLock } from './locks.mjs';
+import { lockWaits, withFileLock, withFileLockSync } from './locks.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const tmp = () => path.join(tempDir('locks-'), 'data.json');
@@ -44,4 +44,31 @@ test('a lock with no pid recorded still goes stale by age', async () => {
   const old = new Date(Date.now() - 60_000);
   fs.utimesSync(`${file}.lock`, old, old);
   assert.equal(await withFileLock(file, () => 'ran', { wait: noWait }), 'ran');
+});
+
+// docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md
+test('KICKFLIP_LOCK_RETRY_MS sets the pause between tries at a held lock', async (t) => {
+  t.after(() => { delete process.env.KICKFLIP_LOCK_RETRY_MS; });
+  process.env.KICKFLIP_LOCK_RETRY_MS = '0';
+  const file = tmp();
+  let clock = 0;
+  const waits = [];
+  await assert.rejects(
+    withFileLock(file, () => withFileLock(file, () => {}, { now: () => clock, wait: async (ms) => { waits.push(ms); clock += 6_000; } })),
+    { code: 'ELOCKED' },
+  );
+  assert.deepEqual(waits, [0, 0]);
+});
+
+test('withFileLockSync says it waits at a held lock, and takes it once the holder lets go', (t) => {
+  t.after(() => { delete process.env.KICKFLIP_LOCK_RETRY_MS; });
+  process.env.KICKFLIP_LOCK_RETRY_MS = '0';
+  const file = tmp();
+  fs.mkdirSync(`${file}.lock`, { recursive: true });
+  fs.writeFileSync(path.join(`${file}.lock`, 'pid'), String(process.pid));
+  const said = [];
+  lockWaits.once('wait', (waited) => { said.push(waited); fs.rmSync(`${file}.lock`, { recursive: true }); });
+  assert.equal(withFileLockSync(file, () => 'ran'), 'ran');
+  assert.deepEqual(said, [file]);
+  assert.equal(fs.existsSync(`${file}.lock`), false);
 });

@@ -9,6 +9,9 @@ import { startBoard } from '../shared/start-board.mjs';
 import { hasBuilder } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 
+// The fake builders name their session at once, so a launch scans their log for it without a pause.
+process.env.KICKFLIP_AGENT_SCAN_MS = '0';
+
 // docs/adr/2026-11-13-2345-a-card-never-gets-a-second-builder-while-its-first-is-alive.md
 test('a card whose open record has no process yet, or a process that may run, has a builder; ps giving no answer reads as may run, not dead', () => {
   const noPs = () => null;

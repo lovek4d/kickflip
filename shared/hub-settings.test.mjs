@@ -8,6 +8,7 @@ import { tempDir } from './temp-dir.mjs';
 import { read, update, updateSync, settingsFile, readCodexShare, setCodexShare, readAutoUpdate, setAutoUpdate, readLandTests, setLandTests, MAX_LAND_TESTS, readBoardDefaults, setBoardDefault, readInstall, setInstall, readTestMinutes, setTestMinutes, TEST_MINUTES, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readIdleNotification, setIdleNotification } from './hub-settings.mjs';
 import { setPauseAt } from './usage-gate.mjs';
 import { writeHubRules, readHubRules } from '../hub/rules.mjs';
+import { lockWaits } from '../hub/locks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const home = () => tempDir('hub-settings-');
@@ -112,7 +113,7 @@ test('a pause-at and a hub rules edit made at once both survive, in this process
   } finally { process.env.HOME = home0; }
 
   const child = (code) => new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, HOME: h, KICKFLIP_LOCK_TIMEOUT_MS: '60000' }, stdio: 'inherit' });
+    const p = spawn(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, HOME: h, KICKFLIP_LOCK_TIMEOUT_MS: '60000', KICKFLIP_LOCK_RETRY_MS: '0' }, stdio: 'inherit' });
     p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`child exited ${c}`))));
   });
   const settings = JSON.stringify(path.join(here, 'hub-settings.mjs'));
@@ -145,17 +146,23 @@ test('the install choice reads null until init records fork or base, and refuses
   assert.equal(readInstall(h), 'base');
 });
 
-test('setInstall waits out a held settings lock and has written the choice when it returns', async () => {
+test('setInstall waits out a held settings lock and has written the choice when it returns', async (t) => {
   const h = home();
   fs.mkdirSync(path.dirname(settingsFile(h)), { recursive: true });
-  // A live holder that drops the lock once a second process writes its release file; setInstall blocks this thread, so
-  // nothing here can release it. The releaser's start takes longer than setInstall's first try at the lock.
+  // A live holder that drops the lock once its release file is written. setInstall blocks this thread, so the release is
+  // written from lockWaits' 'wait', which withFileLockSync emits on its first failed try, before it waits.
   const release = settingsFile(h) + '.release';
   const code = "const fs=require('fs');const l=process.argv[1]+'.lock';fs.mkdirSync(l);fs.writeFileSync(l+'/pid',String(process.pid));console.log('held');while(!fs.existsSync(process.argv[1]+'.release'))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);fs.rmSync(l,{recursive:true})";
   const holder = spawn(process.execPath, ['-e', code, settingsFile(h)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const exited = new Promise((resolve) => holder.once('exit', resolve));
   await new Promise((resolve) => holder.stdout.once('data', resolve));
-  const releaser = spawn(process.execPath, ['-e', 'require("fs").writeFileSync(process.argv[1], "")', release], { stdio: 'ignore' });
+  const waited = [];
+  const releaseOnWait = (file) => { waited.push(file); fs.writeFileSync(release, ''); };
+  lockWaits.once('wait', releaseOnWait);
+  t.after(() => { lockWaits.off('wait', releaseOnWait); delete process.env.KICKFLIP_LOCK_RETRY_MS; });
+  process.env.KICKFLIP_LOCK_RETRY_MS = '0';
   setInstall('fork', h);
+  assert.deepEqual(waited, [settingsFile(h)], 'setInstall found the lock held and waited');
   assert.equal(readInstall(h), 'fork');
-  await Promise.all([holder, releaser].map((p) => new Promise((resolve) => p.once('exit', resolve))));
+  await exited;
 });

@@ -2,9 +2,14 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Emits 'wait' with the file each time a withFileLock in this process finds the file's lock held and waits for it, so
-// a test knows a writer is waiting at the lock without timing it.
+// Emits 'wait' with the file each time a withFileLock or withFileLockSync in this process finds the file's lock held and
+// waits for it, so a test knows a writer is waiting at the lock without timing it. A listener runs before the wait, so
+// withFileLockSync's, which blocks the thread, can still release the holder.
 export const lockWaits = new EventEmitter();
+
+// The pause between a waiter's tries at a held lock: KICKFLIP_LOCK_RETRY_MS, else 100 ms. A test whose processes contend
+// for a lock sets 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
+const retryMs = () => Number(process.env.KICKFLIP_LOCK_RETRY_MS ?? 100);
 
 // A killed holder (SIGTERM from the hub or a test) never runs its finally, so the lock records the holder's pid
 // and a waiter takes a lock whose holder is gone at once instead of waiting out staleAfter.
@@ -16,7 +21,7 @@ function holderGone(lock) {
 
 // A directory lock shared by hub and CLI writers; staleAfter must outlast the holder's work, which heartbeat renews.
 // slots is how many holders the lock takes at once, each in a directory of its own (<file>.lock, <file>.2.lock, …), so
-// the first is the one a caller with no slots takes. A waiter tries again every 100 ms, by wait(ms), and gives up
+// the first is the one a caller with no slots takes. A waiter tries again every retryMs(), by wait(ms), and gives up
 // after timeout on now, the monotonic clock, so a wall clock that jumps back, or a test's frozen one, can't hold it
 // waiting on a lock that never reads stale. timeout's default is KICKFLIP_LOCK_TIMEOUT_MS, else 10 s; a test of many processes contending for one lock sets it to Infinity,
 // since there load, not a stuck holder, decides how long a waiter waits.
@@ -41,7 +46,7 @@ export async function withFileLock(file, fn, {
     if (freed) continue;
     if (now() > deadline) throw Object.assign(new Error(`${path.basename(file)} is locked by another kickflip; try again`), { code: 'ELOCKED' });
     lockWaits.emit('wait', file);
-    await wait(100);
+    await wait(retryMs());
   }
   try { fs.writeFileSync(path.join(lock, 'pid'), String(process.pid)); } catch {}
   // poll: lock-heartbeat
@@ -63,7 +68,8 @@ export function withFileLockSync(file, fn, {
       if (e.code !== 'EEXIST') throw e;
       try { if (holderGone(lock) || Date.now() - fs.statSync(lock).mtimeMs > staleAfter) { fs.rmSync(lock, { recursive: true }); continue; } } catch {}
       if (performance.now() > deadline) throw Object.assign(new Error(`${path.basename(file)} is locked by another kickflip; try again`), { code: 'ELOCKED' });
-      Atomics.wait(nap, 0, 0, 100);
+      lockWaits.emit('wait', file);
+      Atomics.wait(nap, 0, 0, retryMs());
     }
   }
   try { fs.writeFileSync(path.join(lock, 'pid'), String(process.pid)); } catch {}

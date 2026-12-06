@@ -35,7 +35,7 @@ test('merge3 keeps last writer for a list whose keys repeat, as try groups of on
 });
 
 // The processes contend for the item file's lock with no deadline: load decides how long each waits, not whether it
-// fails.
+// fails. A waiter tries again at once rather than every 100 ms.
 test('many processes running item set on different cards lose none', async () => {
   const home = tempDir('board-');
   const bin = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
@@ -45,7 +45,7 @@ test('many processes running item set on different cards lose none', async () =>
   fs.writeFileSync(file, JSON.stringify({ title: 'W', items: ids.map((id) => ({ id, title: id })) }));
   try {
     const codes = await Promise.all(ids.map((id) => new Promise((resolve) => {
-      const child = spawn(process.execPath, [bin, 'item', 'set', `w/${id}`, '--next', `next ${id}`], { env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1', KICKFLIP_LOCK_TIMEOUT_MS: 'Infinity' } });
+      const child = spawn(process.execPath, [bin, 'item', 'set', `w/${id}`, '--next', `next ${id}`], { env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1', KICKFLIP_LOCK_TIMEOUT_MS: 'Infinity', KICKFLIP_LOCK_RETRY_MS: '0' } });
       child.on('close', resolve);
     })));
     assert.deepEqual(codes, ids.map(() => 0));
