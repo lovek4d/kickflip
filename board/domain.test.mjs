@@ -3,7 +3,7 @@ import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { reviewLinks } from './review.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn } from './domain.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, stalledStep, STALLED_AFTER, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, stalledStep, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("landStep gives a verified card's land one step for every way its lander can end", () => {
@@ -2621,12 +2621,19 @@ test('a board is strictly idle only with nothing building, grilling, prototyping
   assert.equal(strictlyIdle({ ...built(), working: 1 }), true, 'a working mark is display only');
 });
 
+test('the idle notification waits the minutes set into an idle stretch', () => {
+  const at = (m) => new Date(Date.parse('2026-11-04T10:00:00Z') + m * 60000);
+  const began = idleStep({}, { idle: true, now: at(0), minutes: 30 }).state;
+  assert.equal(idleStep(began, { idle: true, now: at(29), minutes: 30 }).push, false);
+  assert.equal(idleStep(began, { idle: true, now: at(30), minutes: 30 }).push, true);
+});
+
 test('the idle notification pushes once 15 minutes into an idle stretch, and again only after the board was busy', () => {
   let now = Date.parse('2026-11-04T10:00:00Z');
   const tick = (minutes) => { now += minutes * 60000; };
   let state = {};
   const step = (idle) => {
-    const r = idleStep(state, { idle, now: new Date(now) });
+    const r = idleStep(state, { idle, now: new Date(now), minutes: 15 });
     state = r.state;
     return r.push;
   };
@@ -2814,11 +2821,10 @@ test("a block holds a card's calls and checking waits as it holds staging, and a
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
 test("stalledStep pushes each card once its wait has been open 15 minutes, one per card, closes it when no wait of the card is that old, and skips it while the deaf push covers the board", () => {
-  assert.equal(STALLED_AFTER, 15 * 60000);
   const t0 = Date.parse('2026-12-05T10:00:00Z');
   const at = (m) => new Date(t0 + m * 60000);
   const wait = (key, kind, m) => ({ key, ref: key === 'w/A1' ? '#624' : 'T-2', title: `Card ${key}`, kind, since: at(m).toISOString() });
-  const step = (state, waits, m, covered = false) => stalledStep(state, waits, at(m), { covered });
+  const step = (state, waits, m, covered = false, minutes = 15) => stalledStep(state, waits, at(m), { covered, minutes });
   const brief = (r) => ({ state: r.state, push: r.push.map((w) => [w.key, w.ref, w.since]), close: r.close });
   assert.deepEqual(brief(step(null, [wait('w/A1', 'calls', 0)], 20)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'the first check records without pushing');
   assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 14)), { state: {}, push: [], close: [] }, 'under 15 minutes');
@@ -2829,6 +2835,9 @@ test("stalledStep pushes each card once its wait has been open 15 minutes, one p
   assert.deepEqual(brief(step(one.state, [wait('w/A1', 'reply', 25)], 30)), { state: {}, push: [], close: ['w/A1'] }, 'closed once no wait of the card is 15 minutes old');
   assert.deepEqual(brief(step({}, [wait('w/A1', 'limbo', 0)], 60)), { state: {}, push: [], close: [] }, 'a limbo wait is backlog');
   assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 20, true)), { state: { 'w/A1': at(0).toISOString() }, push: [], close: [] }, 'skipped, never pushed later, while the deaf push covers the board');
+  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 29, false, 30)), { state: {}, push: [], close: [] }, 'under the minutes set');
+  assert.deepEqual(brief(step({}, [wait('w/A1', 'calls', 0)], 30, false, 30)), { state: { 'w/A1': at(0).toISOString() }, push: [['w/A1', '#624', at(0).toISOString()]], close: [] }, 'at the minutes set');
+  assert.deepEqual(brief(step(one.state, [wait('w/A1', 'calls', 0)], 20, false, 30)), { state: {}, push: [], close: ['w/A1'] }, 'raising the minutes closes a push no longer that old');
 });
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md

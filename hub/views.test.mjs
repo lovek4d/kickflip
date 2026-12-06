@@ -167,8 +167,9 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let alerts = { implement: false, merge: false };
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
   let idleNotification = true;
+  let pushMinutes = 15;
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.end}, when quiet hours end.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
-  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, alerts, reminders, idleNotification });
+  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, alerts, reminders, idleNotification, pushMinutes });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -216,6 +217,10 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       }
       if (url === '/_hub/settings/idle-notification') {
         idleNotification = opts.body.get('value') === 'on';
+        return { ok: true, json: async () => data() };
+      }
+      if (url === '/_hub/settings/push-minutes') {
+        pushMinutes = Number(opts.body.get('value'));
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/alerts') {
@@ -279,6 +284,18 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   await submitForm(idleForm());
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/idle-notification', '']);
   assert.deepEqual(idleRow(), ['Idle notification', 'No push when a board goes idle.', false]);
+  // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
+  const minutesForm = () => root.querySelector('form[action="/_hub/settings/push-minutes"]');
+  const minutesBlock = () => [minutesForm().closest('.block').querySelector('.title').textContent, minutesForm().querySelector('output').textContent, minutesForm().querySelectorAll('button').map((b) => b.getAttribute('value'))];
+  assert.deepEqual(minutesBlock(), ['Push after 15 minutes', '15', ['10', '20']]);
+  await submitForm(minutesForm(), minutesForm().querySelectorAll('button')[1]);
+  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/push-minutes', 'value=20']);
+  assert.deepEqual(minutesBlock(), ['Push after 20 minutes', '20', ['15', '25']]);
+  idleForm().querySelector('input.toggle').setAttribute('checked', '');
+  await submitForm(idleForm());
+  assert.equal(idleRow()[1], 'Pushes once when a board has been idle for 20 minutes, with what closed since the last one.');
+  idleForm().querySelector('input.toggle').removeAttribute('checked');
+  await submitForm(idleForm());
   // docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
   const alertsRow = root.querySelector('[data-alerts-open]');
   assert.deepEqual([alertsRow.querySelector('.title').textContent, alertsRow.querySelector('.sub').textContent], ['Alerts', 'Off']);

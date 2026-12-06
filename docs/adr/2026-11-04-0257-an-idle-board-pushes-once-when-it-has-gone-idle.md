@@ -1,5 +1,7 @@
 # An idle board pushes once when it has gone idle
 
+Amended by [the minutes before the idle and stalled pushes are one Hub setting](2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md): the 15 minutes are Hub settings' Push after N minutes.
+
 Amended by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): the push reads "<board> idle for 15 minutes", tagged idle-<route>, and covers what waits on the owner.
 
 The owner asked on #164 for a push "when things are fully idle again". The grill first settled on a reminder a session arms with a trigger the board server fires (`board.mjs remind --when idle`), shown on the board and then in Board settings. On the third prototype round the owner dropped the reminder: "instead we have a setting that is a idle notification and it's just a checkbox and it sends you a push notification saying that the board has gone idle and maybe a summary of the recently closed tasks or waves and it just sends you a notification if the board has been idle for let's say 15 minutes". No armed reminder had landed, so none was removed.

@@ -1,5 +1,7 @@
 # A stalled card and an idle board push, and needs-you pushes go
 
+Amended by [the minutes before the idle and stalled pushes are one Hub setting](2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md): the 15 minutes are Hub settings' Push after N minutes.
+
 The owner asked to be told when an orchestrator wait runs past 15 minutes, and to cut the waits that needn't be long. An audit of the waits history from 11/22 found most long waits came from held builds: five cards blocked for host load made 135 of 172 re-wakes, because a block held a card's staging, limbo and unblocked waits but not its calls or checking ones. Pickup is near instant (0 minutes median), so a push timed on unpicked would almost never fire; timed on the wait's since it fires about 15 times a day.
 
 On the needs-you row, the owner: "It goes stale too fast, can't have live numbers in a notification unless we can keep them up to date." On what pushes instead: "Nothing: the page and the badge only", with "15 minute can have 2 messages: “board idle for 15 minutes” (single notification id, one per board), or “#234 stalled for 15 minutes” (notification id per task, multiple allowed at once). Idle should cover action needed, without being noisy while a board is still productive."

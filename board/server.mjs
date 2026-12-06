@@ -282,14 +282,15 @@
 //                                (domain.mjs waitsStep), and each wait that clears, or opens picked up, appends
 //                                waits-history {opened, cleared}, and the first check of a new day appends long-waits
 //                                {day, waits} naming the last day's waits 15 minutes or more unpicked; a card whose
-//                                wait has been open 15 minutes pushes "<ref> stalled for 15 minutes" once, tagged
-//                                stalled-<key> and closed once none of its waits is that old (checkWaits, domain.mjs
-//                                stalledStep), checked on every board change and each minute
+//                                wait has been open N minutes (Hub settings' Push after N minutes) pushes "<ref>
+//                                stalled for N minutes" once, tagged stalled-<key> and closed once none of its waits is
+//                                that old (checkWaits, domain.mjs stalledStep), checked on every board change and each
+//                                minute
 //                                Each minute it passes the owner a finished grill's questions left 15 minutes unscreened
 //                                by the orchestrator (questions.mjs publishUnscreened)
-//                                With Hub settings' Idle notification on, a board strictly idle for 15 minutes (domain.mjs
-//                                strictlyIdle) pushes "<board> idle for 15 minutes" once per idle stretch, checked on every
-//                                board change and each minute, tracked in data/idle.json (checkIdle)
+//                                With Hub settings' Idle notification on, a board strictly idle for those N minutes
+//                                (domain.mjs strictlyIdle) pushes "<board> idle for N minutes" once per idle stretch,
+//                                checked on every board change and each minute, tracked in data/idle.json (checkIdle)
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
 //                                upload {name, url, path, type, size}: url is relative to the site
@@ -434,7 +435,7 @@ import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
-import { readTasksInProgress, readBoardDefaults, readIdleNotification } from '../shared/hub-settings.mjs';
+import { readTasksInProgress, readBoardDefaults, readIdleNotification, readPushMinutes } from '../shared/hub-settings.mjs';
 import { claimBuilds, othersHeld, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
@@ -1973,16 +1974,17 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
   // data/stalled-pushes.json {<key>: since}: the cards stalled on the orchestrator at the last check (domain.mjs
-  // stalledStep). A card turning stalled pushes "<ref> stalled for 15 minutes" with its title, opening the card, tagged
-  // stalled-<key>, held in quiet hours (--now), and not while the hub's not-listening push covers the board (hub/boards.mjs
+  // stalledStep). A card turning stalled pushes "<ref> stalled for N minutes", N Hub settings' Push after N minutes, with
+  // its title, opening the card, tagged stalled-<key>, held in quiet hours (--now), and not while the hub's not-listening push covers the board (hub/boards.mjs
   // deafPushed); a card no longer stalled drops its queued push, or closes the one sent (hub/push.mjs withdraw).
   async function pushStalled(waits) {
     const file = path.join(data, 'stalled-pushes.json');
     const previous = await readJSON(file, null);
-    const step = stalledStep(previous, waits, now(), { covered: deafPushed(route) });
+    const minutes = readPushMinutes(home);
+    const step = stalledStep(previous, waits, now(), { minutes, covered: deafPushed(route) });
     for (const w of step.push) {
-      await sendOwnPush({ kind: 'reminder', title: `${w.ref} stalled for 15 minutes`, body: w.title, url: `/${route}/#selectedCard=${encodeURIComponent(w.key)}`, tag: `stalled-${w.key}`, now: true },
-        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator 15 minutes.`, inputs: { kind: w.kind, since: w.since } });
+      await sendOwnPush({ kind: 'reminder', title: `${w.ref} stalled for ${minutes} minutes`, body: w.title, url: `/${route}/#selectedCard=${encodeURIComponent(w.key)}`, tag: `stalled-${w.key}`, now: true },
+        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator ${minutes} minutes.`, inputs: { kind: w.kind, since: w.since, minutes } });
     }
     if (step.close.length) await withdraw(step.close.map((key) => `stalled-${key}`), route);
     if (JSON.stringify(step.state) !== JSON.stringify(previous)) await writeJSON(file, step.state, { told: false });
@@ -1990,7 +1992,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
   // With Hub settings' Idle notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
-  // idle, and once a stretch reaches IDLE_MINUTES it pushes "<board> idle for 15 minutes", tagged idle-<route>, with what closed since the last idle
+  // idle, and once a stretch reaches Hub settings' Push after N minutes it pushes "<board> idle for N minutes", tagged idle-<route>, with what closed since the last idle
   // push (idleSummary). A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
   // Off, the file goes, so turning it on starts a fresh stretch. A check asked for while one runs runs again after it.
   let checkingIdle = null;
@@ -2012,10 +2014,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const previous = await readJSON(file, {});
     const built = await sharedBoard();
     const idle = strictlyIdle(built, { pulled: await sentOf(PULL) });
-    const { state, push } = idleStep(previous, { idle, now: now() });
+    const minutes = readPushMinutes(home);
+    const { state, push } = idleStep(previous, { idle, now: now(), minutes });
     if (push) {
-      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for 15 minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true },
-        { reason: 'The board has been strictly idle long enough, with idle notifications on.', inputs: { previous } });
+      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for ${minutes} minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true },
+        { reason: 'The board has been strictly idle long enough, with idle notifications on.', inputs: { previous, minutes } });
     }
     if (JSON.stringify(state) !== JSON.stringify(previous)) await writeJSON(file, state, { told: false });
   }

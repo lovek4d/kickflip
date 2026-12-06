@@ -3045,18 +3045,17 @@ export function waitsHistoryLines({ kinds, over }) {
 export function longWaitsLine({ day, waits }) {
   return `waits that sat ${spanWords(WAIT_AUDIT_AFTER)} or more unpicked on ${day}: ${waits.map((w) => `${w.kind} ${w.ref} ${spanWords(w.unpicked)}`).join(' · ')} (the owner audits them with waits history; act on any still in your waits lines)`;
 }
-// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-// How long a card's orchestrator wait stays open before it pushes the owner.
-export const STALLED_AFTER = 15 * 60000;
+// docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md,
+// docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
 // One check of the cards stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: since} (null before
 // the first check), and waits, the cards' orchestrator waits (orchestratorWaits): a card is stalled while one of its
-// waits other than limbo has been open STALLED_AFTER. A card that turns stalled pushes once, from its oldest such
-// wait, unless covered (the hub's not-listening push covers the board), when it is recorded unpushed; it closes once
-// none of its waits is that old. The first check records what is stalled without pushing.
+// waits other than limbo has been open minutes, Hub settings' Push after N minutes. A card that turns stalled pushes
+// once, from its oldest such wait, unless covered (the hub's not-listening push covers the board), when it is recorded
+// unpushed; it closes once none of its waits is that old. The first check records what is stalled without pushing.
 // → {state, push: [wait], close: [key]}
-export function stalledStep(state, waits, now, { covered = false } = {}) {
+export function stalledStep(state, waits, now, { minutes, covered = false }) {
   const stalled = new Map();
-  for (const w of waits.filter((w) => w.kind !== 'limbo' && now - Date.parse(w.since) >= STALLED_AFTER).sort(bySince)) {
+  for (const w of waits.filter((w) => w.kind !== 'limbo' && now - Date.parse(w.since) >= minutes * 60000).sort(bySince)) {
     if (!stalled.has(w.key)) stalled.set(w.key, w);
   }
   const was = state || {};
@@ -3064,17 +3063,15 @@ export function stalledStep(state, waits, now, { covered = false } = {}) {
   const push = state && !covered ? [...stalled.values()].filter((w) => !(w.key in state)) : [];
   return { state: next, push, close: Object.keys(was).filter((key) => !stalled.has(key)) };
 }
-// How long a board stays strictly idle before the idle notification pushes.
-const IDLE_MINUTES = 15;
 // One idle check for state, data/idle.json {last, since?, pushed?}: last is when the last idle push went out, or the
 // first check's time before any, since when this idle stretch began, pushed whether it pushed. Busy ends the stretch;
-// a stretch pushes once, IDLE_MINUTES in. → {state, push}
-export function idleStep(state, { idle, now }) {
+// a stretch pushes once, minutes (Hub settings' Push after N minutes) in. → {state, push}
+export function idleStep(state, { idle, now, minutes }) {
   const at = now.toISOString();
   const last = state.last || at;
   if (!idle) return { state: { last }, push: false };
   if (!state.since) return { state: { last, since: at }, push: false };
-  if (state.pushed || now - Date.parse(state.since) < IDLE_MINUTES * 60000) return { state: { ...state, last }, push: false };
+  if (state.pushed || now - Date.parse(state.since) < minutes * 60000) return { state: { ...state, last }, push: false };
   return { state: { last: at, since: state.since, pushed: true }, push: true };
 }
 

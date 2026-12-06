@@ -2400,7 +2400,7 @@ test("the board's version depends on its data alone: a minute later with nothing
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
 // When an idle stretch pushes is domain.test.mjs's (idleStep, idleSummary); this checks the server's wiring.
-test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for 15 minutes" 15 minutes into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
+test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for N minutes" the Push after N minutes set into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2419,6 +2419,7 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
       const idle = ${JSON.stringify(path.join(at, 'data', 'idle.json'))};
       const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
       const state = () => (fs.existsSync(idle) ? fs.readFileSync(idle, 'utf8') : '');
+      fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ pushMinutes: 30 }));
       const { startServer } = await import(${JSON.stringify(server)});
       const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
       // Writes a file and has the server hear it, then waits for every check that started.
@@ -2429,6 +2430,9 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
       const done = (id, mins) => { const at = new Date(Date.parse('2026-11-04T10:00:00Z') + mins * 60000).toISOString(); return { id, title: id, lane: 'done', lane_at: at, closed_at: at }; };
       await write([{ id: 'I1', title: 'Open' }, done('I2', 5)]);
       mock.timers.tick(16 * 60000);
+      await write([{ id: 'I1', title: 'Open.' }, done('I2', 5)]);
+      if (pushes().length) throw new Error('pushed before the minutes set');
+      mock.timers.tick(15 * 60000);
       await write([{ id: 'I1', title: 'Open!' }, done('I2', 5)]);
       if (pushes().length !== 1) throw new Error('no idle push');
       fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ idleNotification: false }));
@@ -2441,13 +2445,13 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
     const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
     const [push] = out.pushes;
     assert.deepEqual([out.pushes.length, flag(push, 'kind'), flag(push, 'title'), flag(push, 'body'), flag(push, 'url'), flag(push, 'tag')],
-      [1, 'reminder', 'Idle board idle for 15 minutes', '1 task landed: I2', '/site/', 'idle-site']);
+      [1, 'reminder', 'Idle board idle for 30 minutes', '1 task landed: I2', '/site/', 'idle-site']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
 // When a card counts as stalled is domain.test.mjs's (stalledStep); this checks the server's wiring.
-test('a card waiting on the orchestrator 15 minutes pushes "<ref> stalled for 15 minutes" once, opening it, and none while the board\'s not-listening push covers it', () => {
+test('a card waiting on the orchestrator the Push after N minutes set pushes "<ref> stalled for N minutes" once, opening it, and none while the board\'s not-listening push covers it', () => {
   const dir = fs.realpathSync(tempDir('board-stalled-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2455,6 +2459,8 @@ test('a card waiting on the orchestrator 15 minutes pushes "<ref> stalled for 15
   const t0 = '2026-12-05T10:00:00.000Z';
   const staged = (id) => ({ id, title: `Staged ${id}`, phase: 'staging', staged_at: t0 });
   fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [staged('S1')] }));
+  fs.mkdirSync(path.join(dir, '.claude', 'kickflip'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'kickflip', 'settings.json'), JSON.stringify({ pushMinutes: 30 }));
   fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
   const calls = path.join(dir, 'push-calls.jsonl');
   const deaf = path.join(dir, '.claude', 'kickflip', 'deaf-state.json');
@@ -2475,6 +2481,9 @@ test('a card waiting on the orchestrator 15 minutes pushes "<ref> stalled for 15
       if (fs.readFileSync(state, 'utf8').trim() !== '{}') throw new Error('the first check recorded no state');
       mock.timers.tick(15 * 60000);
       await write([staged('S1')]);
+      if (pushes().some((c) => c.join(' ').includes('stalled'))) throw new Error('pushed before the minutes set');
+      mock.timers.tick(15 * 60000);
+      await write([staged('S1'), { id: 'X0', title: 'Another' }]);
       await write([staged('S1'), { id: 'X1', title: 'Other' }]);
       const first = pushes().length;
       fs.mkdirSync(${JSON.stringify(path.dirname(deaf))}, { recursive: true });
@@ -2489,7 +2498,7 @@ test('a card waiting on the orchestrator 15 minutes pushes "<ref> stalled for 15
     const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
     const stalled = out.pushes.filter((c) => String(flag(c, 'tag')).startsWith('stalled-'));
     assert.deepEqual(stalled.map((c) => [flag(c, 'kind'), flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), flag(c, 'tag'), c.includes('--now')]),
-      [['reminder', 'INT-1 stalled for 15 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
+      [['reminder', 'INT-1 stalled for 30 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
     assert.equal(out.covered, out.first, 'the deaf board pushed nothing more');
     assert.deepEqual(out.state, { 'i/S2': '2026-12-05T10:00:00.000Z' }, 'S1 left once its wait ended; S2 is recorded unpushed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

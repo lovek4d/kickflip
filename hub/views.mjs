@@ -6,7 +6,7 @@ import { clock, holdLine, quietMiddle, snoozeEnd } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
 import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES } from '../shared/hub-settings.mjs';
+import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -128,7 +128,7 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 // overnight is overnight.mjs overnightJobs, the Quiet hours modal's Overnight work rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
-export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] }, idleNotification = true }) {
+export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], alerts = { implement: false, merge: false }, reminders = { boards: [], timed: [] }, idleNotification = true, pushMinutes = PUSH_MINUTES }) {
   const s = st.settings;
   const n = s.notifications;
   const until = snoozedUntil(n, now);
@@ -147,7 +147,9 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
     weekends: { on: n.weekends_off, sub: `Pushes wait from Friday ${timeOfDay(s.quiet.start)} until Monday ${timeOfDay(s.quiet.end)}. Urgent ones still go.` },
     // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-    idle: { on: idleNotification, sub: idleNotification ? 'Pushes once when a board has been idle for 15 minutes, with what closed since the last one.' : 'No push when a board goes idle.' },
+    idle: { on: idleNotification, sub: idleNotification ? `Pushes once when a board has been idle for ${pushMinutes} minutes, with what closed since the last one.` : 'No push when a board goes idle.' },
+    // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
+    pushAfter: { minutes: pushMinutes, sub: 'How long a board stays idle, or a task waits on its orchestrator, before it pushes.' },
     quiet: quietView(s, now, overnight),
     alerts: alertsView(alerts),
     reminders: remindersView(reminders, now),
