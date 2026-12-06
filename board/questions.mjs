@@ -332,9 +332,12 @@ async function runningPlanner(site, key) {
 
 // Publishes the card's staged questions in the order added, with one write, once no planner of it runs. A planner that
 // finishes, fails or is stopped all end here, so none is lost. With screen, a finished grill's, they stay staged and the
-// card waits on the orchestrator to screen them (screeningFile) instead.
+// card waits on the orchestrator to screen them (screeningFile) instead. → the kind of the running planner that holds
+// them, if one does.
 export async function publishStaged(site, key, { screen = false } = {}) {
-  if (!site || await runningPlanner(site, key)) return;
+  if (!site) return;
+  const planner = await runningPlanner(site, key);
+  if (planner) return planner;
   const staged = await readJSON(stagedFile(site), {});
   if (!staged[key]) return;
   const screening = await readJSON(screeningFile(site), {});
@@ -397,22 +400,25 @@ async function settleStale(site, id, said, where) {
   return ownerFile(site);
 }
 
-// The orchestrator passes the rest of a card's screened questions on to the owner. → the ids published.
+// The orchestrator passes the rest of a card's screened questions on to the owner. → {ids, held}: held is the kind of a
+// running planner that keeps them staged, else undefined and they are published.
 export async function publishScreened(site, key) {
   needSite(site);
   const ids = (await readScreening(site))[key]?.ids || fail(`${key} has no questions waiting on you to screen`);
-  await publishStaged(site, key);
-  return ids;
+  return { ids, held: await publishStaged(site, key) };
 }
 
-// Every card's screened questions left SCREEN_AFTER unscreened at now publish, with a thread line saying so. → [key]
+// Every card's screened questions left SCREEN_AFTER unscreened at now publish, with a thread line saying so, unless a
+// running planner holds them. → [key] published
 export async function publishUnscreened(site, now = new Date()) {
   const due = Object.entries(await readScreening(site)).filter(([, s]) => now - Date.parse(s.since) >= SCREEN_AFTER).map(([key]) => key);
+  const published = [];
   for (const key of due) {
-    await publishStaged(site, key);
+    if (await publishStaged(site, key)) continue;
     await appendStatus(site, key, 'screen-timeout');
+    published.push(key);
   }
-  return due;
+  return published;
 }
 
 async function publishQuestions(site, owner, items, questions, lines) {

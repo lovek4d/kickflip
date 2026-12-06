@@ -10,12 +10,19 @@ import { publishUnscreened, readScreening, SCREEN_AFTER } from './store.mjs';
 const gate = (id) => question(id, { topic: 'item:w/A1', question: 'Prototype round first?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No', recommended: true }], prototype_gate: true });
 const owner = () => read(site('orch', 'data', 'owner.json')).items;
 const thread = () => fs.readFileSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-async function grilled(kind = 'grill') {
-  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', kind)).code, 0);
-  write(path.join(home, 'q.json'), [question('q1', { topic: 'item:w/A1' }), question('q2', { topic: 'item:w/A1' }), gate('q-gate')]);
-  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
+async function started(kind) {
+  const start = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', kind);
+  assert.equal(start.code, 0, start.err);
+}
+async function finished() {
   const done = await board('--site', 'orch', 'builder', 'done', 'w/A1', '--next', 'x');
   assert.equal(done.code, 0, done.err);
+}
+async function grilled(kind = 'grill') {
+  await started(kind);
+  write(path.join(home, 'q.json'), [question('q1', { topic: 'item:w/A1' }), question('q2', { topic: 'item:w/A1' }), gate('q-gate')]);
+  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
+  await finished();
 }
 
 test("a finished grill's questions wait on the orchestrator; settle publishes one resolved into the notes, publish passes the rest on", async () => {
@@ -58,6 +65,44 @@ test('screened questions left 15 minutes publish themselves, with a thread line;
   assert.deepEqual(await publishUnscreened(site('orch'), new Date(since + SCREEN_AFTER)), ['w/A1']);
   assert.deepEqual(owner().map((q) => q.id), ['q1', 'q2', 'q-gate']);
   assert.match(thread().at(-1).text, /^Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes$/);
+});
+
+test('publish while a planner runs says the questions are held, and they publish when it ends', async () => {
+  await grilled();
+  await started('prototype');
+  const held = await board('question', 'publish', 'w/A1', '--site', 'orch');
+  assert.equal(held.code, 0, held.err);
+  assert.match(held.out, /questions q1, q2, q-gate on .* held until its prototype planner ends; they publish then/);
+  assert.doesNotMatch(held.out, /passed to the owner/);
+  assert.deepEqual(owner(), []);
+  await finished();
+  assert.deepEqual(owner().map((q) => q.id), ['q1', 'q2', 'q-gate']);
+  assert.deepEqual(await readScreening(site('orch')), {});
+});
+
+test("publish while another grill runs says the questions come back to screen with its own", async () => {
+  await grilled();
+  await started('grill');
+  const held = await board('question', 'publish', 'w/A1', '--site', 'orch');
+  assert.equal(held.code, 0, held.err);
+  assert.match(held.out, /questions q1, q2, q-gate on .* held until its grill planner ends; they then wait on you to screen again/);
+  await finished();
+  assert.deepEqual(owner(), []);
+  assert.deepEqual((await readScreening(site('orch')))['w/A1'].ids, ['q1', 'q2', 'q-gate']);
+});
+
+test('screened questions a running planner holds past 15 minutes get no thread line saying they passed', async (t) => {
+  await grilled();
+  await started('prototype');
+  const old = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { process.env.HOME = old; });
+  const since = Date.parse((await readScreening(site('orch')))['w/A1'].since);
+  const lines = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? thread() : []);
+  const before = lines();
+  assert.deepEqual(await publishUnscreened(site('orch'), new Date(since + SCREEN_AFTER)), []);
+  assert.deepEqual(lines(), before);
+  assert.deepEqual(owner(), []);
 });
 
 test('closing the card publishes its screened questions at once', async () => {

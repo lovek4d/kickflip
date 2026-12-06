@@ -136,6 +136,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     which is the owner's. On a staged task, as one whose block ended is staged again, it answers
     one of the task's questions again the same way, when what landed made its answer stale
   question publish <file>/<id>   passes the rest of the task's screened questions on to the owner.
+    While a planner of the task runs they stay held, and the output says so: they publish when it ends,
+    or, after a grill, wait to be screened again with its own.
     The board server publishes any left unscreened 15 minutes on, with a thread line
   question move <id>,<id>,… --to <file>/<id> [--block <file>/<id>,…]
       merges open questions that ask one thing onto

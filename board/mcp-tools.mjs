@@ -247,7 +247,7 @@ export const TOOLS = {
     },
     required: ['id', 'answered-by', 'note'],
   }),
-  question_publish: tool('question publish', "Passes the rest of the task's screened questions on to the owner.", {
+  question_publish: tool('question publish', "Passes the rest of the task's screened questions on to the owner; while a planner of the task runs they stay held, and the output says so.", {
     args: ['key'], properties: { key: KEY },
   }),
   question_move: tool('question move', 'Merges open questions that ask one thing onto one task: the first moves there, the others resolve as its duplicates. Each block task is blocked by the one before it (the first by to).', {

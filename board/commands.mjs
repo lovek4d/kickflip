@@ -290,7 +290,7 @@ export const COMMANDS = {
     return store.resolveQuestion(site, id, f.note, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined });
   }],
   'question settle': [['id'], ['answered-by', 'note'], (site, [id], f) => store.settleQuestion(site, id, f.note, f['answered-by'])],
-  'question publish': [['key'], [], async (site, [key]) => ({ ids: await store.publishScreened(site, key) })],
+  'question publish': [['key'], [], (site, [key]) => store.publishScreened(site, key)],
   'question move': [['ids'], ['to', 'block'], (site, [ids], f) => store.moveQuestions(site, ids.split(',').filter(Boolean), f.to, (f.block || '').split(',').filter(Boolean))],
   'prototype add': [['topic'], ['title', '...take', 'card', 'served', '...state'], (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, takes: f.take, served: f.served, states: f.state })],
   'prototype base': [[], [], (site) => prototypeBase(site)],
@@ -656,7 +656,13 @@ const SAID = {
   },
   'question resolve': (site, [id]) => `question ${id} resolved`,
   'question settle': (site, [id]) => `question ${id} settled`,
-  'question publish': async (site, [key], f, { ids }) => `${plural(ids, 'question')} on ${await card(site, key)} passed to the owner`,
+  'question publish': async (site, [key], f, { ids, held }) => {
+    const questions = `${plural(ids, 'question')} on ${await card(site, key)}`;
+    if (!held) return `${questions} passed to the owner`;
+    // A grill's own end leaves the card's staged questions to screen; any other planner's publishes them.
+    const then = held === 'grill' ? 'they then wait on you to screen again, with its own' : 'they publish then';
+    return `${questions} held until its ${held} planner ends; ${then}`;
+  },
   'question move': (site, [ids], f) => `questions ${ids} merged onto ${f.to}`,
   'prototype add': async (site, [topic], f) => `prototype ${topic} recorded${f.card ? ` for ${await card(site, f.card)}` : ''}`,
   'prototype rm': (site, [topic]) => `prototype ${topic} removed`,
