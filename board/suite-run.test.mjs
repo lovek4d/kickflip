@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, passTests, repoRun, testArgs, testConcurrency } from './worktree.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency } from './worktree.mjs';
 import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { manualClock } from './manual-clock.mjs';
@@ -367,6 +367,30 @@ test('failingOnBase runs the files on the base commit in a worktree of its own, 
   assert.deepEqual(onBase.failedFiles, ['bad.test.mjs']);
   assert.match(onBase.signatures['bad.test.mjs'][0], /^bad\n/);
   assert.equal(git('worktree', 'list').trim().split('\n').length, 1, 'the rerun worktree is removed');
+});
+
+test('a base checkout removes the kickflip-base worktrees a killed run left, and keeps one a live process holds', async (t) => {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(repo);
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'T');
+  git('config', 'user.email', 't@t');
+  git('commit', '--quiet', '--allow-empty', '-m', 'base');
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+  const leftover = (name) => { const wt = path.join(dir, name); git('worktree', 'add', '--quiet', '--detach', wt, 'main'); return wt; };
+  const old = leftover('kickflip-base-kneLkS');
+  const killed = leftover(`kickflip-base-${deadPid}-QU77E9`);
+  const live = leftover(`kickflip-base-${process.pid}-aB12cD`);
+  const other = leftover('someone-elses-worktree');
+  let during;
+  await onCheckout(repo, 'main', 'to test', async (wt) => { during = wt; });
+  assert.ok(!fs.existsSync(old) && !fs.existsSync(killed), 'leftover folders are removed');
+  assert.ok(fs.existsSync(live) && fs.existsSync(other), 'a live process\'s and a foreign worktree stay');
+  const listed = git('worktree', 'list', '--porcelain');
+  assert.ok(!listed.includes(old) && !listed.includes(killed) && !listed.includes(during), 'git forgets them');
+  assert.ok(listed.includes(fs.realpathSync(live)) && listed.includes(fs.realpathSync(other)));
 });
 
 // docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md

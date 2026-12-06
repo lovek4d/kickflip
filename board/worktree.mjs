@@ -911,10 +911,25 @@ export function failingOnBase(repo, base, files, { concurrency } = {}) {
   });
 }
 
-// fn(dir) on a detached checkout of ref in repo, in a temp folder removed once fn settles; refuses when ref can't be
-// checked out, naming why it was wanted ("to rerun …"). → fn's answer
+// Removes repo's kickflip-base worktrees no running process holds: a checkout's folder is named with its process's id
+// (kickflip-base-<pid>-…), so one whose process is gone, or an older one with no id, was left by a killed run.
+function pruneLeftBaseCheckouts(repo) {
+  const folders = git(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
+  for (const folder of folders) {
+    const named = path.basename(folder).match(/^kickflip-base-(?:(\d+)-)?/);
+    if (!named || (named[1] && pidAlive(Number(named[1])))) continue;
+    git(repo, 'worktree', 'remove', '--force', folder);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+  git(repo, 'worktree', 'prune');
+}
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+// fn(dir) on a detached checkout of ref in repo, in a temp folder removed once fn settles (and, as it starts, those a
+// killed run left); refuses when ref can't be checked out, naming why it was wanted ("to rerun …"). → fn's answer
 export async function onCheckout(repo, ref, why, fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kickflip-base-'));
+  pruneLeftBaseCheckouts(repo);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kickflip-base-${process.pid}-`));
   const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
   if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
   try {
