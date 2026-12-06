@@ -7,7 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import * as runs from './runs.mjs';
 import { launchBuilder } from './headless.mjs';
-import { buildBoard } from './domain.mjs';
+import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
 import { builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 
@@ -140,7 +140,7 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   const { launched, launch, gone } = launcher(t);
   const io = { launch };
   const landers = () => readJSON(path.join(data, 'landers.json'))['t/H1'];
-  const tick = async () => runs.tick(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
+  const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
 
   assert.deepEqual(await tick(), { held: false, refused: false });
   assert.equal(launched.length, 1, 'the verified card gets its lander');
@@ -271,7 +271,10 @@ test('a launch cut off before its session id arrives leaves the process and log 
 });
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
-// Card R1's build, started, its process still running. tick(due, io) is one tick over the built board.
+// The board's launch passes over its items as the server's Auto check runs them: on the launches due (domain.mjs launchesDue).
+const tickOver = async (site, items, io) => runs.tick(site, items, io, launchesDue(items, await runs.launchState(site)));
+
+// Card R1's build, started, its process still running. tick(io) is one tick over the built board.
 async function runningBuild(t) {
   const b = board([{ id: 'R1', title: 'fix(board): resume', lane: 'progress', size: 'large' }]);
   const agents = launcher(t);
@@ -282,7 +285,7 @@ async function runningBuild(t) {
   return { ...b, ...agents, logged, io, file, pid: agents.launched[0].pid, record: () => readJSON(file), item: () => readJSON(path.join(b.data, 'items.json')).items[0],
     resumedLines: () => lines(b.site, 't/R1').filter((m) => ['builder-rerun', 'resumed'].includes(m.line)).map((m) => m.text),
     failedLines: () => lines(b.site, 't/R1').filter((m) => m.line === 'resume-failed').length,
-    tick: async (due, by = io) => runs.tick(b.site, await built(b.site)(), by, due) };
+    tick: async (by = io) => tickOver(b.site, await built(b.site)(), by) };
 }
 
 // The same build handed back with a call, the orchestrator's builder resume on it.
@@ -333,15 +336,15 @@ test('a builder resume whose spawn throws puts its mark, news and hand-back back
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   let tried = 0;
   const failing = { ...b.io, launch: async () => { tried += 1; throw new Error('spawn claude ENOENT'); } };
-  assert.equal((await b.tick({}, failing)).refused, true);
+  assert.equal((await b.tick(failing)).refused, true);
   assert.deepEqual(b.record(), before);
   assert.equal(b.item().next, "Verify the builder's judgment calls");
   assert.deepEqual([b.resumedLines(), b.failedLines()], [[], 1]);
 
-  assert.equal((await b.tick({}, failing)).refused, true);
+  assert.equal((await b.tick(failing)).refused, true);
   assert.equal(tried, 1, "the tick the failed launch's own writes bring in leaves it");
   t.mock.timers.tick(60_000);
-  await b.tick({}, failing);
+  await b.tick(failing);
   assert.deepEqual([tried, b.failedLines()], [2, 1]);
   t.mock.timers.tick(60_000);
   await b.tick();
@@ -411,12 +414,12 @@ test('a cleared pause whose claim is held keeps its pause and writes no line, an
   await b.gone(b.pid);
   const claim = heldClaim(b.data, 't/R1');
   claim.hold();
-  assert.equal((await b.tick({ resumes: ['t/R1'] })).refused, true);
+  assert.equal((await b.tick()).refused, true);
   assert.deepEqual([b.record().pause, b.launched.length, b.resumedLines()], [PAUSE, 1, []]);
   assert.equal(b.logged.find((e) => e.call === 'resume').result, 'claimed elsewhere');
 
   claim.free();
-  await b.tick({ resumes: ['t/R1'] });
+  await b.tick();
   assert.deepEqual([b.record().pause, b.launched.length, b.launched[1].resume, b.resumedLines()], [undefined, 2, 'sess-1', ['Resumed: nothing blocks it']]);
 });
 
@@ -424,7 +427,7 @@ test('a cleared pause whose spawn throws keeps its pause', async (t) => {
   const b = await runningBuild(t);
   pauseIt(b);
   await b.gone(b.pid);
-  await b.tick({ resumes: ['t/R1'] }, { ...b.io, launch: async () => { throw new Error('spawn claude ENOENT'); } });
+  await b.tick({ ...b.io, launch: async () => { throw new Error('spawn claude ENOENT'); } });
   assert.deepEqual([b.record().pause, b.resumedLines(), b.failedLines()], [PAUSE, [], 1]);
 });
 
@@ -460,7 +463,7 @@ test("a planner refused its card's claim opens no record and leaves its brief du
   const record = path.join(data, 'agents', 'G1.json');
   const queued = () => readJSON(path.join(data, 'queued-planners.json'));
   const claim = heldClaim(data, 't/G1');
-  const tick = async () => runs.tick(site, await built(site)(), { launch });
+  const tick = async () => tickOver(site, await built(site)(), { launch });
   claim.hold();
   assert.equal((await tick()).refused, true);
   assert.deepEqual([launched.length, fs.existsSync(record), briefs().length], [0, false, 1]);

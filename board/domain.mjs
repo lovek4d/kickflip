@@ -1660,6 +1660,12 @@ export function buildBoard(snapshot) {
         mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landUnpushed: snapshot.landUnpushed || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
+      // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it, not held
+      // by the owner and owing a Next (owesNext), is stuck since the later of its move in and its last record's close,
+      // which launchesDue's restart reads.
+      const recs = Object.values(routeRecord(records, it.id) || {});
+      card.stuckSince = it.lane === 'progress' && !it.held && it.lane_at && owesNext(it, recs)
+        ? [String(it.lane_at), ...recs.map((r) => r?.done).filter(Boolean).map(String)].sort().at(-1) : null;
       // An offered script waits on the owner's Run or Decline (actionOf).
       card.archivedTags = card.tags.filter((t) => archivedTags.has(t.toLowerCase()));
       card.scriptWaiting = msgs.some((m) => m.script?.state === 'waiting');
@@ -1818,8 +1824,8 @@ export function buildBoard(snapshot) {
     it.staging = unstarted && it.phase === 'staging';
     if (it.kind === 'work') it.footer = footerOf(it);
   }
-  busyHolds(items, { hostHold: snapshot.hostHold, unlaunched: snapshot.unlaunched || [], now });
   linkCards(items, byKey, storedLinks, cards);
+  busyHolds(items, { hostHold: snapshot.hostHold, due: launchesDue(items, { ...snapshot.launch, now }) });
   // A marked event works until Claude answers it: a reply, a later Claude line in its card's thread or a reply to that
   // card's ask, a later orchestrator command on its card (actedOn), its ask becoming or folding into a card, or its card
   // leaving the board or closing after the mark. An event on no card works until its reply. Working is display only: it
@@ -2092,31 +2098,85 @@ const pullableCard = (i) => i.buildable && i.phase === 'ready' && !i.blocked && 
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 const BUSY_CAUSES = { load: 'load', memory: 'memory', both: 'load and memory' };
 const busyWords = (cause) => `Held: this Mac is busy (${BUSY_CAUSES[cause]}). Starts when it's normal.`;
-// Gives each card whose build only the busy host holds its busyHold {words, since}, which the card draws as its live
-// status line: a ready task the pull would take, and In Progress a build waiting on its launch (unlaunched, runs.mjs),
-// a paused build due to resume (pauseWork) or one marked to rerun. since is when that wait began, or when the host
-// turned busy if later. A bumped card passes the busy host, a blocked one waits on its block, and a red fault keeps
-// the line. hostHold is snapshot.mjs outsideData's.
-function busyHolds(items, { hostHold, unlaunched, now }) {
+// Gives each card with a launch due (launchesDue) that only the busy host holds its busyHold {words, since}, which the
+// card draws as its live status line: a launch of a kind hostHold.kinds names (no pause would hold it once the host
+// eases), neither a bumped card's nor a planner's, which a busy host lets through. since is when that launch's wait
+// began, or when the host turned busy if later. A red fault keeps the line. hostHold is snapshot.mjs outsideData's.
+function busyHolds(items, { hostHold, due }) {
   if (!hostHold) return;
-  const resumes = new Set(pauseWork(items, { now, usageHeld: () => false }).resume);
-  const waitingOn = (it) => {
-    if (it.lane === 'todo') return pullableCard(it) ? { kind: 'claude', from: it.readiedAt } : null;
-    const rerun = it.lane === 'progress' && it.agents?.find((a) => a.name === 'main' && a.rerun);
-    if (rerun) return { kind: rerun.kind, from: rerun.rerun.at };
-    const run = mainBuild(it);
-    if (!run) return null;
-    if (resumes.has(it.key)) return { kind: run.kind, from: run.pause.paused };
-    const launching = unlaunched.includes(it.key) && !run.pause && !it.builder?.stopped;
-    return launching ? { kind: run.kind, from: run.started } : null;
-  };
-  for (const it of items) {
-    if (it.kind !== 'work' || it.lane === 'done' || it.bumpedAt || it.blocked) continue;
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  for (const d of due) {
+    const it = byKey.get(d.key);
+    if (it.busyHold || d.bumped || d.planner || !hostHold.kinds.includes(d.kind)) continue;
     if (it.builder?.loggedOut || it.builder?.failed || ['fault', 'worktree-gone'].includes(it.land?.step)) continue;
-    const wait = waitingOn(it);
-    if (!wait || !hostHold.kinds.includes(providerOf(wait.kind) ?? 'claude')) continue;
-    it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, wait.from].filter(Boolean).sort().at(-1) };
+    it.busyHold = { words: busyWords(hostHold.cause), since: [hostHold.since, d.from].filter(Boolean).sort().at(-1) };
   }
+}
+
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+// What the board server does with a tracked headless build (runs.mjs headless-builders.json's entry, with alive whether
+// its process lives and limited whether its run ended on the usage limit) on card key, with sets reviveSets's:
+// drop (its record closed), stopped (the orchestrator stopped it: handed back), keep (paused or blocked, running, or
+// handed back already), limited (paused until the limit resets), handBack (gone again after its relaunch) or launch (never launched, or
+// gone the first time). A hold keeps a handBack or launch as it is (runs.mjs reviveBuilders).
+export function reviveStep(key, entry, { open, stopped, paused }) {
+  if (!open.has(key)) return 'drop';
+  if (stopped.has(key)) return 'stopped';
+  if (paused.has(key) || (entry.pid !== null && entry.alive) || entry.handedBack) return 'keep';
+  if (entry.pid !== null && entry.limited) return 'limited';
+  return entry.pid !== null && entry.relaunched ? 'handBack' : 'launch';
+}
+// For built items, the cards reviveStep reads: open, with a build record open; stopped, whose run the orchestrator
+// stopped (builderOf); paused, whose build is paused or which a block holds, which its block's end relaunches.
+export const reviveSets = (items) => ({
+  open: new Set(items.filter((c) => c.lane !== 'done' && c.builder && !c.builder.planner).map((c) => c.key)),
+  stopped: new Set(items.filter((c) => c.builder?.stopped).map((c) => c.key)),
+  paused: new Set(items.filter((c) => c.builder?.pause?.paused || c.blocked).map((c) => c.key)),
+});
+
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+// The board's launches due on built items, the one list the server's launch passes launch from (runs.mjs tick and
+// revive, and the pull) and the cards' hold line reads (busyHolds), each run's in bump order (byBump):
+// - planner: a planner a hold, the usage limit or a refused claim queued (queued, queued-planners.json), once its
+//   until has passed: {queuedKey, agent: its kind, kept}.
+// - brief: an agent due from a written brief (briefsDue), {agent: its kind}, a planner unless it builds.
+// - rebase: a rebase run on a card whose PR conflicts (rebasesDue, rebases the conflict each run was started for,
+//   baseOf(key) the card's base).
+// - fix: a fix run on a card whose PR has red CI (fixesDue, fixes the fix each run was started for).
+// - resume: a paused build nothing pauses any more (pauseWork, under cap and pausing {<kind>: whether a pause holds
+//   running builds of it}).
+// - rerun: a handed-back build marked to rerun.
+// - helper: a requested helper (pullOf).
+// - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
+// - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
+// - pull: a ready task the pull would take (pullOf queue, pulled the cards it started, hold those a triage holds).
+// Each is {run, key, kind: claude | codex, bumped, planner, from: when its wait began or null, ...the run's own
+// fields}. Landers take their own step (landStep). → [launch]
+export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', pulled = [], hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
+  const bump = bumpIn(items);
+  const byKey = new Map(items.map((i) => [i.key, i]));
+  const of = (run, list, more) => byBump(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: Boolean(bump(e.key)), planner: false, from: null, ...e, ...more(e) }));
+  const sets = reviveSets(items);
+  const { queue, helpers } = pullOf(items, { cap, pulled, hold });
+  const queuedDue = Object.entries(queued).filter(([, q]) => !(q.until && Date.parse(q.until) > now)).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind, kept: q.kept ?? null }));
+  const reruns = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun));
+  return [
+    ...of('planner', queuedDue, () => ({ planner: true })),
+    ...of('brief', briefsDue(items).map(({ key, kind }) => ({ key, agent: kind })), (d) => ({ planner: plans({ kind: d.agent }), from: byKey.get(d.key).briefs.find((b) => b.kind === d.agent).brief.at })),
+    ...of('rebase', rebasesDue(items, rebases, baseOf), () => ({})),
+    ...of('fix', fixesDue(items, fixes), () => ({})),
+    // pauseWork orders the resumes.
+    ...pauseWork(items, { now, cap, usageHeld: (kind) => Boolean(pausing[kind]) }).resume.map((key) => {
+      const run = mainBuild(byKey.get(key));
+      return { run: 'resume', key, kind: providerOf(run.kind) ?? 'claude', bumped: Boolean(bump(key)), planner: false, from: run.pause.paused };
+    }),
+    ...of('rerun', reruns.map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).agents.find((a) => a.name === 'main' && a.rerun).rerun.at })),
+    ...of('helper', helpers, () => ({})),
+    ...of('relaunch', Object.entries(tracked).filter(([key, entry]) => reviveStep(key, entry, sets) === 'launch').map(([key]) => ({ key })),
+      (e) => ({ kind: providerOf(tracked[e.key].kind) ?? 'claude', from: mainBuild(byKey.get(e.key))?.started ?? null })),
+    ...of('restart', items.filter((i) => i.stuckSince && i.stuckSince < stuckBefore && !i.finished && !i.blocked).map((i) => ({ key: i.key })), (e) => ({ from: byKey.get(e.key).stuckSince })),
+    ...of('pull', queue.map((key) => ({ key })), (e) => ({ from: byKey.get(e.key).readiedAt })),
+  ];
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md

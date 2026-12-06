@@ -604,7 +604,7 @@ test('a write that would leave a built card In Progress with nothing building an
   assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch', '--next', 'Land it')).code, 0);
   assert.deepEqual([typeof read(main).done, items()[0].next], ['string', 'Land it']);
 
-  // Clearing the Next is allowed: the board's restart takes a card owing one (runs.mjs stuckBuilds).
+  // Clearing the Next is allowed: the board's restart takes a card owing one (domain.mjs launchesDue's restart).
   for (const args of [['--clear-next'], ['--next', '']]) {
     assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', ...args)).code, 0, args.join(' '));
     assert.equal('next' in items()[0], false, args.join(' '));

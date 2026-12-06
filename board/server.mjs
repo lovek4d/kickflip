@@ -402,7 +402,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
 import { localDay, quietAt, quietMiddleOf, quietOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -436,7 +436,7 @@ import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults, readIdleNotification, readPushMinutes } from '../shared/hub-settings.mjs';
-import { claimBuilds, othersHeld, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
+import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
@@ -1058,7 +1058,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
       }
       else if (effect.do === 'build') {
-        const full = !pullOf((await sharedBoard()).items, { cap: boardCap(readUsageGate({ dir: here })), pulled: await sentOf(PULL) }).free;
+        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate({ dir: here })), pulled: await sentOf(PULL) }).free;
         // A build's launch wakes no session, so the tap answers with no event id.
         heldIf(await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full }));
         id = null;
@@ -1595,9 +1595,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
-  // The slots this board could fill if every free one fell to it: Hub settings' Maximum tasks in progress, halved near
-  // the usage line, less what every other board holds (build-turns.mjs othersHeld).
-  const boardCap = (gate) => tasksInProgressCap(gate, readTasksInProgress(home)) - othersHeld({ home, site: here });
+  // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
+  const cap = (gate) => boardCap({ home, site: here, gate });
   let checkingAuto = null;
   let autoAgain = false;
   let heldByPause = false;
@@ -1629,12 +1628,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const pulled = await sentOf(PULL);
     const gate = readUsageGate({ dir: here });
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
-    const cap = boardCap(gate);
     if (boardPaused && gate.state !== 'paused') await appendEvent('usage-resumed', { window: 'manual' });
     boardPaused = gate.manual === 'board';
-    const resumes = await checkPauses(items, gate, cap);
-    const { idle, pullable, retitle, waiting, queue, held: holding, helpers } = pullOf(items, { cap, pulled, hold });
-    ({ held: heldByPause, refused: launchDue } = await runs.tick(here, items, runIo, { resumes, helpers }));
+    await checkPauses(items, gate);
+    const { idle, pullable, retitle, waiting, held: holding } = pullOf(items, { cap: cap(gate), pulled, hold });
+    // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: the launches due,
+    // the list the cards' hold line reads too.
+    const launches = launchesDue(items, await runs.launchState(here, { home, hold }));
+    ({ held: heldByPause, refused: launchDue } = await runs.tick(here, items, runIo, launches));
     const ready = idle && !heldByPause;
     // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: the pull refuses a ready card it can't title its PR by,
     // once, as builder start would, and the refusal stays on the Todo card until it is retitled.
@@ -1662,7 +1663,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // unbumped ones (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md). A card that already has a builder,
     // as a pass an instant earlier left it, is not started again.
     const bump = bumpIn(items);
-    const wants = queue.filter((k) => !heldFor(gate, 'claude', Boolean(bump(k)))).map((key) => ({ key, first: bump(key) }));
+    const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key }) => ({ key, first: bump(key) }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
     const unstarted = [];
     for (const key of take) {
@@ -1688,11 +1689,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // One pass of the card pauses (domain.mjs pauseWork) over the built items, with gate the usage gate: each running build
   // a usage pause or Pause board or hub now holds is asked to pause, a pause whose cause cleared before its builder
   // stopped comes off, and a build still running PAUSE_HARD_STOP after it was asked is marked paused and its
-  // board-launched process stopped. pausesLive keeps the minute check running the pass while any pause stands.
-  // → the keys of the paused builds due to resume, oldest pause first.
+  // board-launched process stopped. pausesLive keeps the minute check running the pass while any pause stands. The
+  // paused builds due to resume are the launches due's (domain.mjs launchesDue).
   let pausesLive = false;
-  async function checkPauses(items, gate, cap) {
-    const opts = { cap, usageHeld: (kind) => pausesRunning(gate, kind) };
+  async function checkPauses(items, gate) {
+    const opts = { usageHeld: (kind) => pausesRunning(gate, kind) };
     const work = pauseWork(items, opts);
     // docs/adr/2026-11-10-1400-the-auto-pass-re-reads-a-pause-before-dropping-it.md
     if (work.drop.length) { dataVersion++; work.drop = confirmedDrops(work.drop, (await sharedBoard()).items, opts); }
@@ -1711,7 +1712,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
     if (work.ask.length || work.drop.length || work.stop.length) dataVersion++;
     pausesLive = work.ask.length > 0 || items.some((i) => i.builder?.pause);
-    return work.resume;
   }
 
   // Once a minute: a tapped script run whose runner died (a reboot, a kill) is recorded failed, with the log's tail as its

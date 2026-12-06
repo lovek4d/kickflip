@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { withFileLock } from '../hub/locks.mjs';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
+import { tasksInProgressCap } from '../shared/usage-gate.mjs';
+import { readTasksInProgress } from '../shared/hub-settings.mjs';
 
 const buildsDir = (home) => path.join(home, '.claude', 'kickflip', 'builds');
 const turnFile = (home) => path.join(buildsDir(home), 'turn.json');
@@ -64,6 +66,9 @@ export async function claimBuilds({ home, site, held, wants, cap }) {
 
 // The slots every other live board holds or has been granted, for a pass that decides by the hub's free count.
 export const othersHeld = ({ home, site }) => liveBoards(home, site).reduce((n, b) => n + counted(b), 0);
+// The slots the board at site could fill under gate if every free one fell to it: Hub settings' Maximum tasks in
+// progress, halved near the usage line (tasksInProgressCap), less what every other board holds.
+export const boardCap = ({ home, site, gate }) => tasksInProgressCap(gate, readTasksInProgress(home)) - othersHeld({ home, site });
 
 // Whether the board at site has cards granted it to take.
 const hasGrants = ({ home, site }) => Boolean(readJSON(entryFile(home, site))?.granted?.length);

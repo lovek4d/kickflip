@@ -10,7 +10,7 @@ import { boardConfig, itemSources, readJSON, readLog } from './files.mjs';
 import { askedCard, buildBoard, cardWords } from './domain.mjs';
 import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
-import { alive as runAlive, landable, queuedPlanners, readLanders, unlaunched } from './runs.mjs';
+import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readWorking, replyFilesOf, threadFile } from './cards.mjs';
 import { itemNotes, readScreening } from './questions.mjs';
@@ -243,7 +243,8 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
-    hostHold: outside.hostHold, unlaunched: await unlaunched(here),
+    // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
+    hostHold: outside.hostHold, launch: await launchState(here, { home }),
     screening: await readScreening(here), queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
   };
 }

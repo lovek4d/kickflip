@@ -11,8 +11,9 @@
 //   close of an agent's own record (the SubagentStop hook, a closed board).
 // - finish(site, key, flags): builder done's close of a helper, planner or builder record that hands back no card.
 // - alive(site): the snapshot's {<key>: true | false | 'held'} of each run's process.
-// - unlaunched(site): the snapshot's keys of the tracked builds waiting on a launch.
-// - tick(site, built, io, due): the board's launch passes, as one call on each Auto check.
+// - launchState(site, {home, hold, grace}): the run-state files' part of the launches due (domain.mjs launchesDue), as
+//   the launch passes and the snapshot both read it.
+// - tick(site, built, io, due): the board's launch passes over due, the launches due, as one call on each Auto check.
 // - revive(site, read, io, {boot}): the minute's relaunch of a dead builder and launch of a lost one; at boot, a
 //   cut-off one.
 //
@@ -43,11 +44,12 @@ import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, briefsDue, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerCard, queuedPlannerKey, rebasesDue, fixesDue, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
-import { builderPick, heldFor, launchHeldWords, pauseReason, pauseReasonFor, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, heldFor, launchHeldWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { runLimit, runHeld } from '../hub/usage.mjs';
 import { routeRecord } from '../hub/routes.mjs';
@@ -75,9 +77,9 @@ const QUEUED = 'queued-planners.json';
 const quiet = { log: () => {}, stale: () => {}, event: async () => {} };
 const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 
-// The board's launches of kind, a bumped card's when bumped and a planner's when planner, are held now
-// (shared/usage-gate.mjs heldFor), marked on the pass.
-function heldNow(site, pass, kind = 'claude', bumped = false, planner = false) {
+// The board's launch ({kind, bumped, planner}, a launchesDue entry's) is held now (shared/usage-gate.mjs heldFor),
+// marked on the pass.
+function heldNow(site, pass, { kind, bumped, planner }) {
   const held = heldFor(readUsageGate({ dir: site }), kind, bumped, planner);
   if (held) pass.held = true;
   return held;
@@ -129,11 +131,40 @@ export async function alive(site) {
   return map;
 }
 
-// The keys of the tracked builds waiting on the board's next launch: one not yet launched (pid null), and one whose
-// process has gone that revive has yet to launch again. A relaunched one gone again is handed back, never launched.
-export async function unlaunched(site) {
-  return Object.entries(await readJSON(fileOf(site, TRACKED), {}))
-    .filter(([, entry]) => !entry.handedBack && (entry.pid === null || (!entry.relaunched && !pidAlive(entry.pid)))).map(([key]) => key);
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+// Each tracked headless build (headless-builders.json) with alive, whether its process lives, and limited, whether its
+// gone run ended on the usage limit (hub/usage.mjs runLimit), as domain.mjs reviveStep reads them.
+async function readTracked(site) {
+  return Object.fromEntries(Object.entries(await readJSON(fileOf(site, TRACKED), {})).map(([key, entry]) => {
+    const alive = entry.pid !== null && pidAlive(entry.pid);
+    return [key, { ...entry, alive, limited: entry.pid !== null && !alive && Boolean(entry.log && runLimit(entry.log)) }];
+  }));
+}
+// The cards the pull started that still wait for their agent (data/pulled.json {keys, at}; one from before the cap holds key).
+export const readPulled = async (site) => {
+  const marker = await readJSON(fileOf(site, 'pulled.json'), {});
+  return marker.keys || (marker.key ? [marker.key] : []);
+};
+// What the launches due on the board at site read beside its built items (domain.mjs launchesDue): the queued
+// planners, the conflict and red head each rebase and fix run was started for, the cards' bases, the tracked builds, the
+// time before which a card stuck In Progress is restarted (grace ago), the pulled cards, the board's cap and which kinds a pause holds, all under HOME
+// home. hold is the cards an unanswered overnight triage names (the server's).
+export async function launchState(site, { home = os.homedir(), hold = [], grace = STUCK_GRACE_MS } = {}) {
+  const gate = readUsageGate({ dir: site });
+  const now = Date.now();
+  return {
+    queued: await queuedPlanners(site),
+    rebases: Object.fromEntries(Object.entries(await readJSON(fileOf(site, REBASES), {})).map(([key, run]) => [key, run.conflict])),
+    fixes: await readJSON(fileOf(site, FIXES), {}),
+    baseOf: (key) => builderRepo(site, { id: key.split('/')[1] }).base,
+    tracked: await readTracked(site),
+    stuckBefore: new Date(now - grace).toISOString(),
+    pulled: await readPulled(site),
+    hold,
+    cap: boardCap({ home, site, gate }),
+    pausing: { claude: pausesRunning(gate, 'claude'), codex: pausesRunning(gate, 'codex') },
+    now,
+  };
 }
 
 // The log file names (in ~/.claude/kickflip/logs) of the runs of the board at site whose process lives: its tracked
@@ -389,9 +420,6 @@ export async function restartLander(site, key) {
 // Every pass below walks its runs in the one bump order (domain.mjs byBump) and stops at the first a hold keeps, so a
 // busy host, which holds no bumped card's launch, lets the bumped ones through and holds the rest.
 
-// The cards whose run the orchestrator stopped (domain.mjs builderOf), which nothing relaunches.
-const stoppedKeys = (items) => new Set(items.filter((c) => c.builder?.stopped).map((c) => c.key));
-
 // docs/adr/2026-11-12-1000-a-planner-whose-process-is-gone-closes-at-once.md
 // Each open planner record whose process is gone closes now (closeGonePlanners): one the usage limit stopped
 // queues to relaunch after the reset. Run before the board is read, so the line lands now and the card's next brief
@@ -412,14 +440,12 @@ export async function closeGone(site, io) {
   return gone.length > 0;
 }
 
-// The planners launchPlanner queued during a hold on built items, the bumped cards' first, then oldest asked first,
-// each once, until a launch is held again.
-async function launchQueuedPlanners(site, items, io, pass) {
-  const bump = bumpIn(items);
-  const queued = Object.entries(await queuedPlanners(site)).map(([queuedKey, entry]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), ...entry }));
-  for (const { queuedKey, key, kind, kept, until } of byBump(queued, (q) => bump(q.key))) {
-    if (heldNow(site, pass, 'claude', Boolean(bump(key)), true)) return;
-    if (until && Date.parse(until) > Date.now()) continue;
+// The planners launchPlanner queued during a hold (due, launchesDue's planner entries), the bumped cards' first, then
+// oldest asked first, each once, until a launch is held again.
+async function launchQueuedPlanners(site, due, io, pass) {
+  for (const d of due) {
+    const { queuedKey, key, agent: kind, kept } = d;
+    if (heldNow(site, pass, d)) return;
     io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
     if (beside({ kind })) {
       await dropQueued(site, queuedKey);
@@ -430,20 +456,20 @@ async function launchQueuedPlanners(site, items, io, pass) {
 }
 
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
-// Each agent due from a written brief (domain.mjs briefsDue), the bumped cards' first, launches: a grill or prototype
+// Each agent due from a written brief (due, launchesDue's brief entries), the bumped cards' first, launches: a grill or prototype
 // planner, or a visual agent or reviewer beside whatever else runs on the card, so an agent's finish, which changes its record, brings in the
 // card's next brief. Passes on a site run one at a time, and the starts read the card again, so a brief opens one record
 // however stale items is.
 const briefsPasses = new Map();
-function launchBriefs(site, items, io, pass) {
-  const next = (briefsPasses.get(site) ?? Promise.resolve()).then(() => launchBriefed(site, items, io, pass));
+function launchBriefs(site, due, io, pass) {
+  const next = (briefsPasses.get(site) ?? Promise.resolve()).then(() => launchBriefed(site, due, io, pass));
   briefsPasses.set(site, next.catch(() => {}));
   return next;
 }
-async function launchBriefed(site, items, io, pass) {
-  const bump = bumpIn(items);
-  for (const { key, kind } of byBump(briefsDue(items), (d) => bump(d.key))) {
-    if (heldNow(site, pass, 'claude', Boolean(bump(key)), plans({ kind }))) return;
+async function launchBriefed(site, due, io, pass) {
+  for (const d of due) {
+    const { key, agent: kind } = d;
+    if (heldNow(site, pass, d)) return;
     io.stale();
     if (beside({ kind })) await launchBeside(site, key, kind, io);
     else await launchPlanner(site, key, kind, null, io, pass);
@@ -518,7 +544,7 @@ async function launchLanders(site, items, stopped, io, pass) {
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 // The conflict (the PR's head @ the base) each rebase run was started for (rebases.json), so each conflict gets one
-// run, and its process. Each card whose open PR conflicts (domain.mjs rebasesDue) gets a headless rebase run in its
+// run, and its process. Each card whose open PR conflicts (due, launchesDue's rebase entries from domain.mjs rebasesDue) gets a headless rebase run in its
 // worktree, or one made from the PR's branch (startRebase). A start or launch that fails leaves a thread line
 // and keeps its conflict, so it isn't retried until the PR's head or base moves; one refused its launch claim starts
 // nothing and stays due. A run takes no implementer slot
@@ -527,12 +553,11 @@ async function launchLanders(site, items, stopped, io, pass) {
 // record still open takes landStep's step for its conflict, as a lander does for its verification: relaunched once as
 // a fresh run when no hold stands, then, exiting again, the exited-twice line and handedBack, so its card reads stopped
 // (alive). A run the orchestrator stopped (stopped) is neither.
-async function launchRebases(site, items, stopped, io, pass) {
+async function launchRebases(site, items, due, stopped, io, pass) {
   const file = fileOf(site, REBASES);
   const sent = await readJSON(file, {});
   const was = JSON.stringify(sent);
   const bump = bumpIn(items);
-  const baseOf = (key) => builderRepo(site, { id: key.split('/')[1] }).base;
   const gate = readUsageGate({ dir: site });
   for (const [key, run] of Object.entries(sent)) {
     if (!Number.isInteger(run.pid) || run.handedBack || stopped.has(key) || pidAlive(run.pid)) continue;
@@ -562,7 +587,6 @@ async function launchRebases(site, items, stopped, io, pass) {
       }
     }
   }
-  const due = byBump(rebasesDue(items, Object.fromEntries(Object.entries(sent).map(([k, v]) => [k, v.conflict])), baseOf), (d) => bump(d.key));
   if (!due.length) {
     // A card's alive reads it.
     if (JSON.stringify(sent) !== was) await writeJSON(file, sent);
@@ -570,7 +594,7 @@ async function launchRebases(site, items, stopped, io, pass) {
   }
   try {
     for (const d of due) {
-      if (heldNow(site, pass, 'claude', Boolean(bump(d.key)))) break;
+      if (heldNow(site, pass, d)) break;
       const id = d.key.split('/')[1];
       const entry = { call: 'rebase-run', key: d.key, reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: sent[d.key] ?? null } };
       let won = false;
@@ -609,20 +633,18 @@ async function launchRebases(site, items, stopped, io, pass) {
 }
 
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// Each card whose open PR has red CI and no builder (domain.mjs fixesDue) gets its builder launched on the PR's branch,
+// Each card whose open PR has red CI and no builder (due, launchesDue's fix entries from domain.mjs fixesDue) gets its builder launched on the PR's branch,
 // in the worktree its last build kept or one made from the PR's branch (startFix), once per red head and failing set,
 // recorded in fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the
 // PR's head or its failing checks change. The run is the card's builder after that, tracked and relaunched as any
 // build is, and takes the slot the card already holds.
-async function launchFixes(site, items, io, pass) {
+async function launchFixes(site, due, io, pass) {
+  if (!due.length) return;
   const file = fileOf(site, FIXES);
   const sent = await readJSON(file, {});
-  const bump = bumpIn(items);
-  const due = byBump(fixesDue(items, sent), (d) => bump(d.key));
-  if (!due.length) return;
   try {
     for (const d of due) {
-      if (heldNow(site, pass, 'claude', Boolean(bump(d.key)))) break;
+      if (heldNow(site, pass, d)) break;
       const id = d.key.split('/')[1];
       const entry = { call: 'fix-run', key: d.key, reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: sent[d.key] ?? null } };
       sent[d.key] = d.fix;
@@ -727,38 +749,33 @@ async function rerunBuild(site, key, io, pass) {
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
-// The board's launch passes on built, the built board's items, as one call on each Auto check, while no hold stands:
-// the planners a hold queued, the agents due from briefs, the landers, the rebase runs, then due's resumes (the paused
-// builds domain.mjs pauseWork lets resume), the reruns the orchestrator asked for, and due's helpers (domain.mjs
-// pullOf's). Each pass takes its bumped cards' launches first and stops at the first launch a hold keeps, marking the
-// pass held so the minute check runs the passes again once it lifts; a hold that keeps bumped cards' launches too (a
-// pause, not a busy host) ends the tick. → {held, refused}
-export async function tick(site, built, io, { resumes = [], helpers = [] } = {}) {
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+// The board's launch passes on built, the built board's items, over due, its launches due (domain.mjs launchesDue on
+// launchState), as one call on each Auto check, while no hold stands: the planners a hold queued, the agents due from
+// briefs, the landers, the rebase runs, the fix runs, the paused builds due to resume, the reruns the orchestrator
+// asked for, and the requested helpers. Each pass takes its bumped cards' launches first and stops at the first launch
+// a hold keeps, marking the pass held so the minute check runs the passes again once it lifts; a hold that keeps
+// bumped cards' launches too (a pause, not a busy host) ends the tick. → {held, refused}
+export async function tick(site, built, io, due) {
   io = ioOf(io);
   const pass = { held: false, refused: false };
-  const stopped = stoppedKeys(built);
-  const bump = bumpIn(built);
-  const held = (key) => heldNow(site, pass, 'claude', Boolean(bump(key)));
-  const reruns = built.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun)).map((i) => i.key);
+  // The cards whose run the orchestrator stopped, which nothing relaunches.
+  const { stopped } = reviveSets(built);
+  const of = (run) => due.filter((d) => d.run === run);
+  // Each launch of run in turn, until one is held.
+  const each = (run, launch) => async () => { for (const d of of(run)) { if (heldNow(site, pass, d)) return; await launch(d); } };
   const passes = [
-    () => launchQueuedPlanners(site, built, io, pass),
-    () => launchBriefs(site, built, io, pass),
+    () => launchQueuedPlanners(site, of('planner'), io, pass),
+    () => launchBriefs(site, of('brief'), io, pass),
     () => launchLanders(site, built, stopped, io, pass),
-    () => launchRebases(site, built, stopped, io, pass),
-    () => launchFixes(site, built, io, pass),
-    // pauseWork orders the resumes.
-    async () => { for (const key of resumes) { if (held(key)) return; await resumeBuild(site, key, io, pass); } },
-    async () => { for (const key of byBump(reruns, bump)) { if (held(key)) return; await rerunBuild(site, key, io, pass); } },
-    async () => {
-      for (const { key, name } of byBump(helpers, (h) => bump(h.key))) {
-        if (held(key)) return;
-        io.stale();
-        await launchHelper(site, key, name, io);
-      }
-    },
+    () => launchRebases(site, built, of('rebase'), stopped, io, pass),
+    () => launchFixes(site, of('fix'), io, pass),
+    each('resume', (d) => resumeBuild(site, d.key, io, pass)),
+    each('rerun', (d) => rerunBuild(site, d.key, io, pass)),
+    each('helper', (d) => { io.stale(); return launchHelper(site, d.key, d.name, io); }),
   ];
   for (const run of passes) {
-    if (heldNow(site, pass, 'claude', true)) break;
+    if (heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;
     await run();
   }
   return pass;
@@ -787,16 +804,20 @@ export async function unstarted(site, key) {
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
 // → the tracked map as it now stands.
 export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, bumpOf = () => null }) {
+  // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: domain.mjs reviveStep
+  // decides each entry's step, as the launches due read it.
   const next = {};
   for (const [key, entry] of byBump(Object.entries(tracked), ([k]) => bumpOf(k))) {
-    if (!open.has(key)) continue;
-    if (stopped.has(key)) { next[key] = { ...entry, handedBack: true }; continue; }
-    if (paused.has(key) || (entry.pid !== null && lives(entry.pid)) || entry.handedBack) { next[key] = entry; continue; }
+    const alive = entry.pid !== null && lives(entry.pid);
+    const until = entry.pid !== null && !alive ? limitedUntil(entry) : null;
+    const step = reviveStep(key, { ...entry, alive, limited: Boolean(until) }, { open, stopped, paused });
+    if (step === 'drop') continue;
+    if (step === 'stopped') { next[key] = { ...entry, handedBack: true }; continue; }
+    if (step === 'keep') { next[key] = entry; continue; }
     const card = { key, ...(entry.kind ? { kind: entry.kind } : {}), ...(entry.model ? { model: entry.model } : {}) };
-    const until = entry.pid !== null ? limitedUntil(entry) : null;
-    if (until) { await atLimit(card, until); next[key] = { ...entry, pid: null }; continue; }
+    if (step === 'limited') { await atLimit(card, until); next[key] = { ...entry, pid: null }; continue; }
     if (held(entry.kind ?? 'claude', Boolean(bumpOf(key)))) { next[key] = entry; continue; }
-    if (entry.pid !== null && entry.relaunched) { await handBack(card); next[key] = { ...entry, handedBack: true }; continue; }
+    if (step === 'handBack') { await handBack(card); next[key] = { ...entry, handedBack: true }; continue; }
     const { key: _, ...kept } = card;
     const launched = await launch(card);
     next[key] = launched ? { ...kept, ...launched, relaunched: entry.pid !== null || Boolean(entry.relaunched) } : entry;
@@ -819,7 +840,7 @@ async function reviveHeadless(site, built, io) {
     const tracked = await readJSON(file, {});
     if (!Object.keys(tracked).length) return;
     const items = await built();
-    const open = new Set(items.filter((c) => c.lane !== 'done' && c.builder && !c.builder.planner).map((c) => c.key));
+    const { open, stopped, paused } = reviveSets(items);
     const handBack = async (card) => {
       io.log({ call: 'relaunch', key: card.key, result: 'handed back', reason: 'Its builder exited twice with its record open.', inputs: tracked[card.key] });
       await appendStatus(site, card.key, 'exited-twice');
@@ -846,8 +867,7 @@ async function reviveHeadless(site, built, io) {
       io.stale();
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
-    const paused = new Set(items.filter((c) => c.builder?.pause?.paused || c.blocked).map((c) => c.key));
-    const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped: stoppedKeys(items), paused,
+    const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
       limitedUntil: (entry) => (entry.log ? runLimit(entry.log) : null), atLimit, bumpOf: bumpIn(items) });
     if (JSON.stringify(next) !== JSON.stringify(tracked)) await writeJSON(file, next, { from: tracked });
   } finally {
@@ -867,21 +887,19 @@ async function launchCutOffBuilds(site, io) {
 }
 
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md
-// A card In Progress with nothing building it (stuckBuilds) and nothing blocking it gets its builder launched in
+// A card In Progress with nothing building it and nothing blocking it (launchesDue's restart entries) gets its builder launched in
 // place, at boot and each minute: fresh, in the worktree its last build kept (startBuilder's ownWorktree), staying In
 // Progress on its slot, with a thread line. A card moved in or whose run ended within the last STUCK_GRACE_MS may be a
 // start or a finish still under way, so only boot, which has none, takes it at once. Bumped cards restart first, and a
 // busy host holds only the rest. A restart that fails is logged, and the card's unowned wait stays.
 const STUCK_GRACE_MS = 120000;
-async function restartStuckBuilds(site, built, io, grace) {
+async function restartStuckBuilds(site, built, io, { home, grace }) {
   const gate = readUsageGate({ dir: site });
   if (heldFor(gate, 'claude', true)) return;
   const items = await built();
-  const bump = bumpIn(items);
-  const blocked = new Set(items.filter((c) => c.blocked).map((c) => c.key));
-  const stuck = (await stuckBuilds(site, new Date(Date.now() - grace).toISOString())).filter((k) => !blocked.has(k));
-  for (const key of byBump(stuck, bump)) {
-    if (heldFor(gate, 'claude', Boolean(bump(key)))) return;
+  for (const d of launchesDue(items, await launchState(site, { home, grace })).filter((l) => l.run === 'restart')) {
+    const { key } = d;
+    if (heldFor(gate, d.kind, d.bumped, d.planner)) return;
     const entry = { call: 'restart', key, reason: 'It was In Progress with nothing building it.', inputs: {} };
     try {
       const started = await startBuilder(site, key, { kind: 'build', dispatch: 'hub', ownWorktree: (opts) => boardWorktree(site, key.split('/')[1], opts) });
@@ -903,7 +921,7 @@ export async function revive(site, read, io, { boot = false } = {}) {
   const built = async () => (items ??= await read());
   if (boot) await launchCutOffBuilds(site, io).catch((e) => console.error('Cut-off launch check failed:', e.message));
   else await reviveHeadless(site, built, io).catch((e) => console.error('Headless builder check failed:', e.message));
-  await restartStuckBuilds(site, built, io, boot ? 0 : STUCK_GRACE_MS).catch((e) => console.error('Stuck build check failed:', e.message));
+  await restartStuckBuilds(site, built, io, { home: io.home, grace: boot ? 0 : STUCK_GRACE_MS }).catch((e) => console.error('Stuck build check failed:', e.message));
 }
 
 // ---- A run's record ----
@@ -1877,26 +1895,6 @@ export async function cutOffBuilds(site) {
       const record = await readJSON(path.join(source.dir, 'agents', `${item.id}.json`), null);
       if (!record?.started || record.done || !['tap', 'hub'].includes(record.dispatched) || plans(record)) continue;
       out.push({ key: `${source.slug}/${item.id}`, kind: providerOf(record.kind), model: record.model });
-    }
-  }
-  return out;
-}
-
-// docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md
-// The cards In Progress with nothing building them: open, not held by the owner, and owing a Next (domain.mjs owesNext:
-// no open agent record, no Next, no hand-back, no PR), in the lane and with their last record closed since before
-// `since` (ISO time). A pull a restart cut off before it wrote the record leaves one, and so does a card a script
-// moved in. → [key]
-export async function stuckBuilds(site, since) {
-  const out = [];
-  const open = await openKeys(site);
-  for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    for (const item of itemFile?.items || []) {
-      if (!open.has(`${source.slug}/${item.id}`) || item.lane !== 'progress' || item.held || !(item.lane_at < since)) continue;
-      const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)))).filter(Boolean);
-      if (!owesNext(item, records) || records.some((r) => r.done && String(r.done) >= since)) continue;
-      out.push(`${source.slug}/${item.id}`);
     }
   }
   return out;

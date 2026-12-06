@@ -3,7 +3,7 @@ import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { reviewLinks } from './review.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn } from './domain.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, stalledStep, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, waitsAgainLine, stalledStep, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, landStep, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("landStep gives a verified card's land one step for every way its lander can end", () => {
@@ -52,6 +52,8 @@ const readyItem = (id, more) => ({ id, title: `feat: ${id}`, phase: 'ready', rea
 const progressItem = (id) => ({ id, title: `feat: ${id}`, lane: 'progress' });
 const mainRun = (more) => ({ main: { kind: 'claude', started: '2026-12-04T05:30:00.000Z', ...more } });
 const words = (cause) => `Held: this Mac is busy (${cause}). Starts when it's normal.`;
+// A tracked build whose launch was held (runs.mjs launchState's tracked entry): pid null, never launched.
+const unlaunched = (kind = 'claude') => ({ kind, pid: null, relaunched: false, alive: false, limited: false });
 
 test('a ready task whose build a busy host keeps from the pull reads the hold, counted from when it began to wait', () => {
   const held = heldBoard([
@@ -89,7 +91,7 @@ test('a build In Progress waiting on a launch the busy host holds reads the hold
       B6: mainRun({ kind: 'codex' }),
       B7: mainRun({ stopped: { at: '2026-12-04T05:40:00.000Z', run: 'build' } }),
     },
-    unlaunched: ['w/B1', 'w/B6', 'w/B7'],
+    launch: { tracked: { 'w/B1': unlaunched(), 'w/B6': unlaunched('codex'), 'w/B7': unlaunched() } },
     hostHold: { cause: 'load', since: '2026-12-04T05:00:00.000Z', kinds: ['claude'] },
   });
   assert.deepEqual(held, {
@@ -103,10 +105,51 @@ test('a build In Progress waiting on a launch the busy host holds reads the hold
   });
 });
 
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+test('every launch due reads the hold on its card exactly when only the busy host holds it', () => {
+  const at = (m) => `2026-12-04T05:${String(m).padStart(2, '0')}:00.000Z`;
+  const red = { state: 'OPEN', isDraft: false, checks: { state: 'fail' }, failing: ['unit'], reviews: {}, headRefOid: 'a'.repeat(40), headRefName: 'F1' };
+  const conflicting = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {}, mergeable: 'CONFLICTING', headRefOid: 'b'.repeat(40), headRefName: 'C1' };
+  const pause = { cause: 'usage', words: 'usage limit', at: at(10), paused: at(20) };
+  const items = [
+    readyItem('R1'), readyItem('R2'),
+    { id: 'F1', title: 'feat: F1', pr: 1 }, { id: 'C1', title: 'feat: C1', pr: 2 },
+    { id: 'G1', title: 'feat: G1', phase: 'grilling', briefs: [{ kind: 'grill', at: at(1), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(2) } }] },
+    { id: 'Q1', title: 'feat: Q1', phase: 'prototyping' },
+    ...['P1', 'P2', 'H1', 'L1', 'L2'].map(progressItem), { ...progressItem('S1'), lane_at: at(5) },
+  ];
+  const agents = {
+    P1: mainRun({ pause }),
+    P2: mainRun({ done: at(40), handed_back: at(40), rerun: { at: at(45), from: 'orchestrator', text: 'Again.' } }),
+    H1: { ...mainRun(), tests: { kind: 'helper', writes: true } },
+    L1: mainRun(), L2: mainRun({ kind: 'codex' }),
+  };
+  const launch = {
+    queued: { 'w/Q1#prototype': { kind: 'prototype' } },
+    tracked: { 'w/L1': unlaunched(), 'w/L2': unlaunched('codex') },
+    stuckBefore: at(30),
+  };
+  const snapshot = {
+    now: HELD_NOW, owner: {}, events: [{ id: 'cb', ts: at(50), kind: 'card-bump', data: { key: 'w/R2' } }], threads: {}, working: {},
+    hostHold: { cause: 'memory', since: at(0), kinds: ['claude'] }, launch,
+    files: [{ slug: 'w', agents, itemFile: { internal: true, repo: 'o/r', items } }], prs: { 'o/r#1': red, 'o/r#2': conflicting },
+  };
+  const built = buildBoard(snapshot);
+  const due = launchesDue(built.items, { ...launch, now: HELD_NOW });
+  assert.deepEqual([...new Set(due.map((d) => d.run))].sort(), ['brief', 'fix', 'helper', 'planner', 'pull', 'rebase', 'relaunch', 'rerun', 'restart', 'resume']);
+  const busyOnly = (d) => !d.bumped && !d.planner && snapshot.hostHold.kinds.includes(d.kind);
+  const lines = Object.fromEntries(built.items.filter((i) => i.busyHold).map((i) => [i.id, i.busyHold.since]));
+  assert.deepEqual(Object.keys(lines).sort(), [...new Set(due.filter(busyOnly).map((d) => d.key.slice(2)))].sort(), 'a line on every held launch, none on one that goes');
+  assert.deepEqual(Object.keys(lines).sort(), ['C1', 'F1', 'H1', 'L1', 'P1', 'P2', 'R1', 'S1']);
+  assert.deepEqual([lines.R1, lines.P1, lines.P2], [at(0), at(20), at(45)], 'from when its wait began, or the host turned busy if later');
+  // The bumped pull, the planners and the Codex launch a Codex pause would still hold read no busy line.
+  assert.deepEqual(due.filter((d) => !busyOnly(d)).map((d) => [d.run, d.key]).sort(), [['brief', 'w/G1'], ['planner', 'w/Q1'], ['pull', 'w/R2'], ['relaunch', 'w/L2']]);
+});
+
 test('a red fault on a held card wins over the busy hold', () => {
   const agents = { B1: mainRun(), B2: mainRun() };
   const held = heldBoard([progressItem('B1'), progressItem('B2')], {
-    agents, unlaunched: ['w/B1', 'w/B2'], loggedOut: { 'w/B1': true },
+    agents, launch: { tracked: { 'w/B1': unlaunched(), 'w/B2': unlaunched() } }, loggedOut: { 'w/B1': true },
     threads: { 'w/B2': [{ ts: '2026-12-04T05:35:00.000Z', who: 'claude', kind: 'status', phase: 'landing', test: 'end', failed: 2, text: 'landing: tests', run: '2026-12-04T05:30:00.000Z' }] },
   });
   assert.deepEqual(held, { B1: null, B2: null });

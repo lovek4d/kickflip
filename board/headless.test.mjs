@@ -1190,8 +1190,10 @@ test('on a busy host the pull starts a bumped ready task and leaves the unbumped
 
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: a hold refuses nothing.
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
-test('a busy host hold reads on the ready task and on a held launch from the served board, and clears when the build launches', async (t) => {
-  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: ready', phase: 'ready', size: 'large' }, { id: 'P1', title: 'feat: running', lane: 'progress' }]);
+// docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
+test('a launch a busy host holds never launches and reads the hold on its card from the served board, and clears when it launches', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: ready', phase: 'ready', size: 'large' }, { id: 'P1', title: 'feat: running', lane: 'progress' },
+    { id: 'S1', title: 'feat: stuck', lane: 'progress', lane_at: '2026-12-01T00:00:00.000Z' }]);
   const since = '2026-12-04T05:00:00.000Z';
   fs.writeFileSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'), JSON.stringify({ state: 'busy', cause: 'swapping', reason: 'swapping', since }));
   fs.mkdirSync(path.join(b.data, 'agents'), { recursive: true });
@@ -1200,11 +1202,15 @@ test('a busy host hold reads on the ready task and on a held launch from the ser
   const { board } = await b.start();
   const holds = async () => (await fetch(`${board.base}/api/board`).then((r) => r.json())).items.map((i) => [i.id, i.busyHold?.words ?? null]).sort();
   const words = "Held: this Mac is busy (memory). Starts when it's normal.";
-  assert.deepEqual(await holds(), [['P1', words], ['R1', words]]);
+  assert.deepEqual(await holds(), [['P1', words], ['R1', words], ['S1', words]], 'the pull, the held launch and the stuck build');
+  board.minute();
+  await board.settled();
+  assert.equal(b.runs.length, 0, 'nothing launches while the host is busy');
   fs.rmSync(path.join(b.home, '.claude', 'kickflip', 'machine-state.json'));
   board.minute();
   await board.settled();
-  assert.deepEqual(await holds(), [['P1', null], ['R1', null]]);
+  assert.deepEqual(b.runs.map((r) => /builder start t\/(\w+)/.exec(r.prompt)?.[1] ?? 'resumed').sort(), ['P1', 'R1', 'S1'].sort(), 'each launches once the host eases');
+  assert.deepEqual(await holds(), [['P1', null], ['R1', null], ['S1', null]]);
 });
 
 const readyAndUnrefused = (b, id) => assert.deepEqual([b.item(id).lane, b.item(id).phase, b.thread(id).filter((m) => m.line === 'build-refused')], ['todo', 'ready', []], id);
