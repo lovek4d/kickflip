@@ -110,14 +110,14 @@ self.addEventListener('fetch', (event) => {
 });
 
 // The worker's version, in each report to the hub, so the push log tells an old worker from this one.
-const SW_VERSION = '2026-11-18-shell-accepts-html';
+const SW_VERSION = '2026-12-06-no-silent-pushes';
 
 // A declarative push (push.mjs sends one to Apple subscriptions) that reaches the worker, where the browser didn't
 // show it itself, read as the worker's own payload.
 function fromDeclarative(msg) {
   if (msg.web_push !== 8030) return { ...msg, declarative: false };
   const n = msg.notification || {};
-  return { id: msg.id, title: n.title, body: n.body, url: n.navigate, tag: n.tag, silent: n.silent, badge: n.app_badge, declarative: true };
+  return { id: msg.id, title: n.title, body: n.body, url: n.navigate, tag: n.tag, badge: n.app_badge, declarative: true };
 }
 
 // docs/adr/2026-11-15-2230-a-push-closes-the-older-notifications-under-its-tag.md
@@ -146,8 +146,7 @@ self.addEventListener('push', (event) => {
     if (Number.isInteger(msg.badge) && nav && 'setAppBadge' in nav) badge = (msg.badge > 0 ? nav.setAppBadge(msg.badge) : nav.clearAppBadge()).catch(() => {});
   } catch {}
   if (msg.close) { event.waitUntil(Promise.all([closeTagged(msg.close).then((seen) => report(msg, seen)), badge])); return; }
-  // renotify alerts again for a push that replaces one with its tag; a silent push (push.mjs deliver) replaces it
-  // without alerting. Browsers throw on renotify without a tag.
+  // renotify alerts again for a push that replaces one with its tag. Browsers throw on renotify without a tag.
   // iOS home-screen apps don't replace a notification by tag, so the ones with the tag from before the push are closed
   // once the new one shows (it must show first: iOS revokes push from an app whose push shows nothing).
   event.waitUntil(Promise.all([showReplacing(msg).then((seen) => report(msg, seen)), badge]));
@@ -158,8 +157,7 @@ async function showReplacing(msg) {
   await self.registration.showNotification(msg.title || 'Claude', {
     body: msg.body || '',
     tag: msg.tag || undefined,
-    silent: Boolean(msg.silent),
-    renotify: Boolean(msg.tag) && !msg.silent,
+    renotify: Boolean(msg.tag),
     icon: '/_hub/icon-192.png',
     data: { url: new URL(msg.url || '/', self.registration.scope).href },
   });

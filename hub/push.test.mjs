@@ -108,18 +108,6 @@ test('a legacy queued push without a kind still reaches every device when flushe
   assert.deepEqual(read(pushFile('queue.json')).items, []);
 });
 
-// docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-test('an alert switch saves under alerts in settings.json, keeping the rest, and an unknown kind is refused', async () => {
-  write(settingsFile(), { notifications: { on: true, weekends_off: true }, codexShare: 'auto' });
-  assert.deepEqual(push.readAlerts(home), { implement: false, merge: false });
-  assert.deepEqual(await push.setAlert('merge', true, home), { implement: false, merge: true });
-  assert.deepEqual(read(settingsFile()), { notifications: { on: true, weekends_off: true }, codexShare: 'auto', alerts: { implement: false, merge: true } });
-  await push.setAlert('implement', true, home);
-  await push.setAlert('merge', false, home);
-  assert.deepEqual(push.readAlerts(home), { implement: true, merge: false });
-  await assert.rejects(push.setAlert('ticket', true, home), { status: 400 });
-});
-
 test('with notifications off every push is dropped, urgent ones too, and turning them off drops the queue', async () => {
   await deliver({ title: 'A3 waits on Merge', url: '/orch/' }, { kind: 'action', at: NOON });
   const off = await push.setNotifications({ on: false }, new Date(), home);
@@ -202,6 +190,14 @@ test('a stored autoRestart, a setting that no longer exists, is dropped by the m
   assert.equal(await push.migrateSettings(home), null);
 });
 
+// docs/adr/2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md
+test('stored alert switches, a setting that no longer exists, are dropped by the migration', async () => {
+  write(settingsFile(), { alerts: { implement: true, merge: false }, codexShare: 'auto' });
+  assert.notEqual(await push.migrateSettings(home), null);
+  assert.deepEqual(read(settingsFile()), { codexShare: 'auto', quiet: read(settingsFile()).quiet });
+  assert.equal(await push.migrateSettings(home), null);
+});
+
 test('old polling windows migrate to quiet hours once, keeping the other settings, and a save writes quiet alone', async () => {
   write(settingsFile(), { polling: { windows: [{ from: '07:00', every_minutes: 15 }, { from: '23:00', every_minutes: 60 }], hold_overnight: false, wakes: ['07:00'] }, notifications: { on: true, weekends_off: true }, codexShare: 'auto' });
   assert.deepEqual(await push.migrateSettings(home), { start: '23:00', end: '07:00', hold: false });
@@ -231,28 +227,6 @@ test("withdrawing a gone push drops its queued copy on that board, and closes on
   assert.equal(device.received.length, 1);
 });
 
-// docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md
-test("a silent push updates its notification at once, through quiet hours; while its tag's alert is held it rewrites that alert instead, which goes out alerting once the hold ends", async () => {
-  await deliver({ title: 'Orch (2)', body: '2 builds wait on you', url: '/orch/questions.html', tag: 'board-orch' }, { kind: 'action', silent: true, at: NIGHT });
-  assert.deepEqual(device.received.map(({ title, tag, silent }) => [title, tag, silent]), [['Orch (2)', 'board-orch', true]], 'a silent update alerts nothing, so quiet hours do not hold it');
-  assert.equal(fs.existsSync(pushFile('queue.json')), false);
-
-  const held = await deliver({ title: 'A1: Answer 1 question', body: 'Keep?', url: '/learn/#selectedCard=w%2FA1', tag: 'board-learn' }, { kind: 'action', immediate: true, at: NIGHT });
-  assert.equal(held.queued.held, true, 'the first alert waits out quiet hours');
-  const rewritten = await deliver({ title: 'Learn (2)', body: '1 build waits on you · 1 question', url: '/learn/', tag: 'board-learn' }, { kind: 'action', silent: true, at: NIGHT });
-  assert.equal(rewritten.queued.replaced, true);
-  assert.equal(device.received.length, 1, 'the held alert is rewritten, not sent');
-  assert.deepEqual(read(pushFile('queue.json')).items.map(({ title, tag, silent }) => [title, tag, silent]), [['Learn (2)', 'board-learn', undefined]]);
-
-  device.needs = orchWaits(0, '');
-  await flushQueue();
-  assert.deepEqual(device.received.slice(1).map(({ title, url, tag, silent }) => [title, url, tag, silent]), [['Learn (2)', '/learn/', 'board-learn', undefined]],
-    'the rewritten alert goes alerting once the hold ends');
-
-  await push.setNotifications({ on: false }, NOON, home);
-  assert.deepEqual(await deliver({ title: 'Orch (1)', url: '/orch/', tag: 'board-orch' }, { kind: 'action', silent: true, at: NOON }), { dropped: true });
-});
-
 // docs/adr/2026-11-15-2230-a-push-closes-the-older-notifications-under-its-tag.md (the declarative push spike)
 test("an Apple subscription gets a declarative push that iOS shows by itself, with the board's tag, its absolute URL and the badge; other devices keep the worker's payload", async () => {
   const iphone = fakeDevice('https://web.push.apple.com/QGx1');
@@ -260,13 +234,11 @@ test("an Apple subscription gets a declarative push that iOS shows by itself, wi
   write(pushFile('subs.json'), [{ ...iphone.subscription, origin: 'https://mac.tail.ts.net/', agent: IPHONE }, { ...device.subscription, agent: CHROME_MAC }]);
   device.needs = orchWaits(2, '');
   await deliver({ title: 'Orch (2)', body: '2 builds wait on you', url: '/orch/questions.html', tag: 'board-orch' }, { kind: 'action', immediate: true, at: NOON });
-  await deliver({ title: 'Orch (3)', body: '3 builds wait on you', url: '/orch/questions.html', tag: 'board-orch' }, { kind: 'action', silent: true, at: NOON });
-  const [first, ...later] = iphone.received;
-  assert.deepEqual(later, [], 'a silent push shows a notification of its own on Apple, so Apple gets none');
+  const [first] = iphone.received;
   assert.equal(first.web_push, 8030);
-  assert.deepEqual(first.notification, { title: 'Orch (2)', body: '2 builds wait on you', navigate: 'https://mac.tail.ts.net/orch/questions.html', tag: 'board-orch', silent: false, app_badge: 3 });
+  assert.deepEqual(first.notification, { title: 'Orch (2)', body: '2 builds wait on you', navigate: 'https://mac.tail.ts.net/orch/questions.html', tag: 'board-orch', app_badge: 3 });
   assert.match(first.id, /^[0-9a-f]{8}$/, 'an id the worker echoes in its report');
-  assert.deepEqual(device.received.map(({ web_push, title, tag, silent }) => [web_push, title, tag, silent]), [[undefined, 'Orch (2)', 'board-orch', undefined], [undefined, 'Orch (3)', 'board-orch', true]]);
+  assert.deepEqual(device.received.map(({ web_push, title, tag }) => [web_push, title, tag]), [[undefined, 'Orch (2)', 'board-orch']]);
   assert.equal(device.received[0].id, first.id, 'one push, one id across devices');
 });
 
@@ -284,14 +256,12 @@ test("the push log records each push sent to each device, and the worker's repor
   devices.push(iphone);
   write(pushFile('subs.json'), [{ ...iphone.subscription, origin: 'https://mac.tail.ts.net/' }, device.subscription]);
   await deliver({ title: 'Orch (1)', url: '/orch/', tag: 'board-orch' }, { kind: 'action', immediate: true, at: NOON });
-  await deliver({ title: 'Orch (2)', url: '/orch/', tag: 'board-orch' }, { kind: 'action', silent: true, at: NOON });
   await push.withdraw(['board-orch'], 'orch', { home, fetch, at: NOON });
   const sent = push.pushLog(home);
-  assert.deepEqual(sent.map(({ tag, title, silent, close, host, declarative, status }) => [tag, title, silent, close, host, declarative, status]), [
-    ['board-orch', 'Orch (1)', false, undefined, 'web.push.apple.com', true, 201],
-    ['board-orch', 'Orch (1)', false, undefined, 'phone.push.test', undefined, 201],
-    ['board-orch', 'Orch (2)', true, undefined, 'phone.push.test', undefined, 201],
-    ['board-orch', undefined, undefined, true, 'phone.push.test', undefined, 201],
+  assert.deepEqual(sent.map(({ tag, title, close, host, declarative, status }) => [tag, title, close, host, declarative, status]), [
+    ['board-orch', 'Orch (1)', undefined, 'web.push.apple.com', true, 201],
+    ['board-orch', 'Orch (1)', undefined, 'phone.push.test', undefined, 201],
+    ['board-orch', undefined, true, 'phone.push.test', undefined, 201],
   ]);
   assert.ok(sent.every((e) => !Number.isNaN(Date.parse(e.ts)) && /^[0-9a-f]{16}$/.test(e.device)));
 
@@ -299,9 +269,9 @@ test("the push log records each push sent to each device, and the worker's repor
   const report = push.pushLog(home).at(-1);
   assert.deepEqual({ ...report, ts: undefined }, { ts: undefined, report: true, id: sent[0].id, sw: '2026-11-17', tag: 'board-orch', older: 0, closed: 0, declarative: true, device: sent[0].device });
   const lines = push.pushLogLines(push.pushLog(home));
-  assert.equal(lines.length, 4, 'a report prints on the line of its push');
-  assert.match(lines[0], /web\.push\.apple\.com .*board-orch .*alert .*Orch \(1\).*phone: sw 2026-11-17, declarative payload, found 0 older, closed 0/);
-  assert.match(lines[3], /close board-orch/);
+  assert.equal(lines.length, 3, 'a report prints on the line of its push');
+  assert.match(lines[0], /web\.push\.apple\.com board-orch declarative "Orch \(1\)" → 201 · phone: sw 2026-11-17, declarative payload, found 0 older, closed 0/);
+  assert.match(lines[2], /close board-orch/);
 });
 
 test('a report without an id, or with counts that are not counts, is refused; the log keeps its last 1000 entries', () => {

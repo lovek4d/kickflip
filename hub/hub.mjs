@@ -96,8 +96,6 @@
 //                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; snoozeEnd refuses an end not
 //                     after now or more than 30 days on.
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
-//   /_hub/settings/alerts POST kind=implement|merge with value=on (absent for off) turns one Notifications › Alerts
-//                     switch on or off (push.mjs setAlert) → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/idle-notification POST value=on (absent for off), Notifications › Idle notification
 //                     (hub-settings.mjs setIdleNotification) → /_hub/api/settings's JSON
 //   /_hub/settings/push-minutes POST value=5..240 in steps of 5, Notifications › Push after N minutes (hub-settings.mjs
@@ -265,7 +263,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { currentRoute, routeRecord } from './routes.mjs';
-import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, setAlert, readAlerts, deliver } from './push.mjs';
+import { publicKey, reportPush, addSubscription, removeSubscription, removeSubscriptionById, sendAll, flushQueue, queueStatus, saveSettings, readSettings, migrateSettings, setNotifications, deliver } from './push.mjs';
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults, readIdleNotification, setIdleNotification, readPushMinutes, setPushMinutes } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
@@ -777,7 +775,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const timers = [];
 
   // ---------- polling ----------
-  try { if (await migrateSettings()) log('settings: migrated the polling windows to quiet hours'); } catch (e) { log('settings migration failed:', e.message); }
+  try { if (await migrateSettings()) log('settings: migrated settings.json to the current settings'); } catch (e) { log('settings migration failed:', e.message); }
   // A board on Linear falls back to internal tickets while Hub has no Linear key (board/settings.mjs fallBackFromLinear).
   const linearFallback = async () => { try { for (const line of await fallBackFromLinear()) log(`linear: ${line}`); } catch (e) { log('linear fallback failed:', e.message); } };
   await linearFallback();
@@ -1319,7 +1317,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), alerts: readAlerts(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
   };
 
   const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff() });
@@ -1627,14 +1625,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         return json ? sendJSON(400, { error: SNOOZE_REFUSED }) : redirect(res, '/_hub/?refused=snooze#notifications');
       }
       if (r.dropped) log(`notifications off: dropped ${r.dropped} queued push${r.dropped === 1 ? '' : 'es'}`);
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
-    }
-    if (p === '/_hub/settings/alerts' && req.method === 'POST') {
-      const f = new URLSearchParams(await readBody(req));
-      try { await setAlert(f.get('kind'), f.get('value') === 'on'); } catch (e) {
-        if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
-      }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#notifications');
     }
     if (p === '/_hub/settings/idle-notification' && req.method === 'POST') {

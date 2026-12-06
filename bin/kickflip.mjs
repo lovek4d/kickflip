@@ -173,7 +173,7 @@
 //               --no-restart leaves the hub running on its old code (the hub pulls this way, then restarts itself).
 //               A clone refuses (exit 2); update it with git pull
 //   kickflip push --kind action|prompt|fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>]
-//               [--now | --urgent | --silent]
+//               [--now | --urgent]
 //               notify every device that turned on notifications on the Hub page; a tap opens --url.
 //               --kind says what waits on the owner (../hub/push.mjs PUSH_KINDS): action, a card's Action needed
 //               appearing or changing; prompt, a background session's prompt; fault, something only the owner
@@ -181,13 +181,10 @@
 //               news stays on the board.
 //               The push queues, replacing a queued one with the same
 //               --tag, and goes out after the hub's next GitHub check, every minute while the owner is here
-//               and every 5 while away; a board's
-//               several queued pushes go as one summary. --now sends at once unless pushes are held
+//               and every 5 while away. --now sends at once unless pushes are held
 //               (quiet hours, snoozed or the weekend), and queues if no device takes it; it is for questions,
 //               steps only the owner can run and prototypes. --urgent sends at once through
-//               those holds, for a production fault. --silent (needs --tag) updates the notification under
-//               --tag without alerting, at once through those holds; while that tag's push is queued it rewrites
-//               the queued one, which still alerts when it goes. While notifications are off every push is dropped,
+//               those holds, for a production fault. While notifications are off every push is dropped,
 //               urgent ones too.
 //               Prints "sent", "queued" with the next send time, or "dropped". Exit 3 when no device has turned them on.
 //   kickflip remind --at <time> --text "<what>"
@@ -268,7 +265,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'silent' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -1146,9 +1143,8 @@ const commands = {
     if (!args.title) fail('push needs --title', 2);
     if (args.url && !args.url.startsWith('/')) fail('--url is a path on the hub, such as /<route>/page.html', 2);
     const { sendWords, holdLine } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
-    if ([args.now, args.urgent, args.silent].filter(Boolean).length > 1) fail('pass one of --now, --urgent or --silent', 2);
-    if (args.silent && !args.tag) fail('--silent updates the notification under --tag, so it needs one', 2);
-    const r = await deliver({ title: args.title, body: args.body || '', url: args.url || '/', tag: args.tag }, { kind: args.kind, urgent: !!args.urgent, immediate: !!args.now, silent: !!args.silent });
+    if (args.now && args.urgent) fail('pass one of --now or --urgent', 2);
+    const r = await deliver({ title: args.title, body: args.body || '', url: args.url || '/', tag: args.tag }, { kind: args.kind, urgent: !!args.urgent, immediate: !!args.now });
     if (r.noDevice) fail('no device has turned on notifications; open Hub → Notifications (/_hub/#notifications) in the Home Screen app and tap Turn on', 3);
     if (r.dropped) return out('dropped (notifications are off on the Hub page)');
     if (r.queued) {
@@ -1160,7 +1156,7 @@ const commands = {
     }
     out(r.sent);
     if (!r.sent.some((x) => x.status >= 200 && x.status < 300)) fail('every push was refused', 1);
-    out(args.urgent ? 'sent (urgent)' : args.silent ? 'sent (silent)' : 'sent');
+    out(args.urgent ? 'sent (urgent)' : 'sent');
   },
 
   async remind() {

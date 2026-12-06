@@ -2,9 +2,9 @@
 // settingsView's words from GET /_hub/api/settings. Linear's key and Slack open the same modal from the button on their Integrations rows (view-hub.js),
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
 // says how Claude's Slack connector answers the hub, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
-// Idle notification's, which posts to /_hub/settings/idle-notification, Push after N minutes' stepper, which posts to
-// /_hub/settings/push-minutes, and the Alerts sheet's, which Notifications' Alerts row opens stacked on the modal: its toggles post to /_hub/settings/alerts. The Reminders row
-// opens a sheet stacked the same way, each reminder's Cancel posting to /_hub/settings/reminders. Quiet
+// Idle notification's, which posts to /_hub/settings/idle-notification, and Push after N minutes' stepper, which posts
+// to /_hub/settings/push-minutes. The Reminders row
+// opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Quiet
 // hours' times and hold to /_hub/settings/quiet, its Overnight work toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
 // and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes every 30 seconds while nothing is being edited.
@@ -36,22 +36,13 @@
     const onRow = toggle({ icon: tile('power', d.on.on ? '#22c55e' : '#6b7280'), set: 'on', title: 'Push notifications', checked: d.on.on,
       attrs: ` id="notifyOn" data-confirm="${esc(d.on.confirm)}"` });
     const weekendRow = toggle({ icon: tile('calendar', 'var(--color-quiet)'), set: 'weekends', title: 'Off on weekends', checked: d.weekends.on, attrs: ' data-submit' });
-    const alertsRow = `<button type="button" class="row" data-alerts-open aria-haspopup="dialog">${tile('bell', 'var(--accent)')}<span class="body"><span class="text"><span class="title">Alerts</span><span class="sub">${esc(d.alerts.summary)}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
     // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
     const idleRow = `<form class="row field" method="post" action="/_hub/settings/idle-notification">${tile('moon', d.idle.on ? 'var(--accent)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Idle notification</span><span class="sub wrap">${esc(d.idle.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${d.idle.on ? ' checked' : ''}></label></form>`;
     // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
     const pushAfter = HubUI.countControl(`Push after ${d.pushAfter.minutes} minutes`, d.pushAfter.minutes, '/_hub/settings/push-minutes', esc(d.pushAfter.sub), { step: 5, min: 5, max: 240 });
     const reminders = d.reminders.summary ? `<span class="sub">${esc(d.reminders.summary)}</span>` : '';
     const remindersRow = `<button type="button" class="row" data-reminders-open aria-haspopup="dialog">${tile('clock', 'var(--color-info)')}<span class="body"><span class="text"><span class="title">Reminders</span>${reminders}</span><span class="chev" aria-hidden="true">›</span></span></button>`;
-    return `${onRow}\n${snoozeRow(d)}\n${weekendRow}\n${idleRow}\n${pushAfter}\n${alertsRow}\n${remindersRow}`;
-  }
-
-  // docs/adr/2026-11-17-1505-alerts-opt-in-to-sounding-the-live-row-as-implement-or-a-merge-joins.md
-  // The Alerts sheet: what an alert does, then a toggle per kind posting kind=<kind> to /_hub/settings/alerts.
-  function alertsRows(a) {
-    const { tile } = HubUI;
-    const kind = (k) => `<form class="row field" method="post" action="/_hub/settings/alerts"><input type="hidden" name="kind" value="${esc(k.kind)}">${tile(k.kind === 'merge' ? 'merge' : 'power', 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(k.title)}</span><span class="sub wrap">${esc(k.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${k.on ? ' checked' : ''}></label></form>`;
-    return `<p class="note">${esc(a.note)}</p><div class="group">${a.kinds.map(kind).join('')}</div>`;
+    return `${onRow}\n${snoozeRow(d)}\n${weekendRow}\n${idleRow}\n${pushAfter}\n${remindersRow}`;
   }
 
   // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
@@ -142,8 +133,7 @@
   const pollsRow = '<a class="hub-setting" id="polls" href="/_hub/polls"><span class="text"><span class="title">Polls</span><span class="sub">Every job the hub, boards and pages run again and again, fastest first</span></span><span class="chev" aria-hidden="true">›</span></a>';
   const markup = () => `${sections.map(([id, title]) => `<button type="button" class="hub-setting" id="${id}" data-settings-open="${id}" aria-haspopup="dialog"><span class="text"><span class="title">${title}</span><span class="sub" data-summary="${id}">Loading…</span></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}${pollsRow}
 <dialog class="settings-modal hub-modal" id="hubSettingsModal" aria-labelledby="hubSettingsTitle"><div class="settings-head"><div><h2 id="hubSettingsTitle" tabindex="-1"></h2><p class="muted small">Hub settings</p></div><button type="button" class="ghost" data-settings-dismiss aria-label="Close hub settings">✕</button></div><div class="set settings-body"><div class="hs-flash"></div><div class="setting-content"></div></div><div class="settings-footer"><button type="button" data-settings-dismiss>Done</button></div>
-<dialog class="sheet alerts-sheet" id="alertsSheet" aria-labelledby="alertsTitle"><div class="alerts-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="alertsTitle">Alerts</h2><button type="button" class="ghost" data-alerts-dismiss aria-label="Close Alerts">✕</button></div><div class="alerts-content"></div></div></dialog>
-<dialog class="sheet alerts-sheet" id="remindersSheet" aria-labelledby="remindersTitle"><div class="alerts-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="remindersTitle">Reminders</h2><button type="button" class="ghost" data-reminders-dismiss aria-label="Close Reminders">✕</button></div><div class="reminders-content"></div></div></dialog>
+<dialog class="sheet reminders-sheet" id="remindersSheet" aria-labelledby="remindersTitle"><div class="reminders-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="remindersTitle">Reminders</h2><button type="button" class="ghost" data-reminders-dismiss aria-label="Close Reminders">✕</button></div><div class="reminders-content"></div></div></dialog>
 <dialog class="sheet closed-sheet" id="closedSheet" aria-labelledby="closedTitle"><div class="closed-body"><div class="grab" aria-hidden="true"></div><div class="sheet-head"><h2 id="closedTitle"></h2><button type="button" class="ghost" data-closed-dismiss aria-label="Close">✕</button></div><div class="closed-content"></div></div></dialog>
 <dialog class="sheet delete-sheet" id="deleteSheet" aria-labelledby="deleteTitle"><form id="deleteForm"><div class="grab" aria-hidden="true"></div><h2 id="deleteTitle"></h2><div class="delete-words"></div><label for="deleteTyped">Type <strong id="deleteTypeName"></strong> to confirm.<input id="deleteTyped" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><div class="sheet-actions"><button type="button" data-delete-cancel>Cancel</button><button class="danger" type="submit" id="deleteConfirm" disabled>Delete</button></div></form></dialog></dialog>`;
 
@@ -153,7 +143,6 @@
       const top = B.$('.hs-flash');
       const modal = B.$('#hubSettingsModal');
       const content = B.$('.setting-content');
-      const alertsSheet = B.$('#alertsSheet');
       const remindersSheet = B.$('#remindersSheet');
       const closedSheet = B.$('#closedSheet');
       const deleteSheet = B.$('#deleteSheet');
@@ -228,7 +217,6 @@
           B.$('#closedTitle').textContent = shown.title;
           B.$('.closed-content').innerHTML = closedDetail(shown);
         }
-        B.$('.alerts-content').innerHTML = alertsRows(last.alerts);
         B.$('.reminders-content').innerHTML = remindersRows(last.reminders);
         pickers.painted();
         B.$('.settings-body').scrollTop = scrollTop;
@@ -276,7 +264,6 @@
       }
 
       function closeModal(restore = true) {
-        if (alertsSheet.open) alertsSheet.close();
         if (remindersSheet.open) remindersSheet.close();
         if (deleteSheet.open) deleteSheet.close();
         if (closedSheet.open) closedSheet.close();
@@ -327,8 +314,6 @@
       B.on(root, 'click', (e) => {
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) { B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener); return; }
-        if (e.target.closest?.('[data-alerts-open]')) { BoardUI.openSheet(alertsSheet); return; }
-        if (e.target.closest?.('[data-alerts-dismiss]')) { alertsSheet.close(); return; }
         if (e.target.closest?.('[data-reminders-open]')) { BoardUI.openSheet(remindersSheet); return; }
         if (e.target.closest?.('[data-reminders-dismiss]')) { remindersSheet.close(); return; }
         if (e.target.closest?.('[data-settings-dismiss]')) { dismiss(); return; }
@@ -342,11 +327,9 @@
       });
       B.atUnmount(() => closeModal(false));
       B.atUnmount(BoardUI.swipeToDismiss(modal));
-      B.atUnmount(BoardUI.swipeToDismiss(alertsSheet));
       B.atUnmount(BoardUI.swipeToDismiss(remindersSheet));
       B.atUnmount(BoardUI.swipeToDismiss(closedSheet));
       B.atUnmount(BoardUI.swipeToDismiss(deleteSheet));
-      B.on(alertsSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, alertsSheet)) alertsSheet.close(); });
       B.on(remindersSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, remindersSheet)) remindersSheet.close(); });
       B.on(closedSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, closedSheet)) closedSheet.close(); });
       B.on(deleteSheet, 'click', (e) => { if (BoardUI.onBackdrop(e, deleteSheet)) deleteSheet.close(); });

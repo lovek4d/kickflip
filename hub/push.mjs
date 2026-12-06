@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { ALERTS, alertsOf, validate, quietOf, flushAt, hold, notifications, snoozeEnd } from './schedule.mjs';
+import { validate, quietOf, flushAt, hold, notifications, snoozeEnd } from './schedule.mjs';
 import { storedEnd } from './duration.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 
@@ -141,14 +141,14 @@ const isApple = (sub) => new URL(sub.endpoint).host === 'web.push.apple.com';
 const declarative = (sub) => isApple(sub) && Boolean(sub.origin);
 function payloadFor(sub, message, badge, id) {
   if (!declarative(sub)) return { ...message, badge, id };
-  const notification = { title: message.title, body: message.body || '', navigate: new URL(message.url || '/', sub.origin).href, tag: message.tag, silent: Boolean(message.silent) };
+  const notification = { title: message.title, body: message.body || '', navigate: new URL(message.url || '/', sub.origin).href, tag: message.tag };
   if (Number.isInteger(badge)) notification.app_badge = badge;
   return { web_push: 8030, notification, id };
 }
 
 async function sendTo(allSubs, message, needs, { home, fetch }) {
-  // A close or silent push to Apple would show a notification of its own (every push there shows one), so Apple gets none.
-  const subs = message.close || message.silent ? allSubs.filter((sub) => !isApple(sub)) : allSubs;
+  // A close push to Apple would show a notification of its own (every push there shows one), so Apple gets none.
+  const subs = message.close ? allSubs.filter((sub) => !isApple(sub)) : allSubs;
   if (!subs.length) return [];
   const badge = (needs || await hubNeeds(fetch)).total;
   const id = crypto.randomBytes(4).toString('hex');
@@ -168,14 +168,14 @@ async function sendTo(allSubs, message, needs, { home, fetch }) {
   if (gone.size) writePrivate(subsFile(home), readSubs(home).filter((s) => !gone.has(s.endpoint)));
   const ts = new Date().toISOString();
   appendLog(home, results.map((r) => ({
-    ts, id, tag: message.tag || message.close, title: message.title, silent: message.close ? undefined : Boolean(message.silent), close: message.close ? true : undefined,
+    ts, id, tag: message.tag || message.close, title: message.title, close: message.close ? true : undefined,
     host: new URL(r.sub.endpoint).host, device: deviceId(r.sub.endpoint), declarative: !message.close && declarative(r.sub) ? true : undefined, status: r.status, error: r.error,
   })));
   return results.map((r) => ({ host: new URL(r.sub.endpoint).host, agent: r.sub.agent, status: r.status, error: r.error, dropped: gone.has(r.sub.endpoint) || undefined }));
 }
 
 // ---------- push log ----------
-// push/log.jsonl: each push sent to each device, {ts, id, tag, title, silent | close, host, device, declarative?,
+// push/log.jsonl: each push sent to each device, {ts, id, tag, title, close?, host, device, declarative?,
 // status, error?}, and each report a service worker posts back for one of them (reportPush), the last LOG_MAX lines.
 // `kickflip push log` prints it. Two processes send pushes (the hub's flush, kickflip push), so two writes at once
 // can lose a line.
@@ -220,7 +220,7 @@ export function pushLogLines(log) {
   const sentKeys = new Set(log.filter((e) => !e.report).map((e) => `${e.id} ${e.device}`));
   return log.flatMap((e) => {
     if (e.report) return sentKeys.has(`${e.id} ${e.device}`) ? [] : [`${e.ts} ${e.id} ${e.tag || '-'} ${phone(e)}`];
-    const what = e.close ? `close ${e.tag}` : `${e.tag || '-'} ${e.silent ? 'silent' : 'alert'}${e.declarative ? ' declarative' : ''} "${e.title}"`;
+    const what = e.close ? `close ${e.tag}` : `${e.tag || '-'}${e.declarative ? ' declarative' : ''} "${e.title}"`;
     const r = reports.get(`${e.id} ${e.device}`);
     return [`${e.ts} ${e.id} ${e.host} ${what} → ${e.status}${e.error ? ` ${e.error}` : ''}${r ? ` · ${phone(r)}` : ''}`];
   });
@@ -234,13 +234,13 @@ export function readSettings(home) {
   return quietOf(readSettingsFile(home));
 }
 
-// Rewrites old `polling` windows, and the `push` block before them, as `quiet`, and drops the old `autoRestart` key. Returns the quiet hours, or null when
-// there was nothing to migrate.
+// Rewrites old `polling` windows, and the `push` block before them, as `quiet`, and drops the old `autoRestart` and
+// `alerts` keys. Returns the quiet hours, or null when there was nothing to migrate.
 export async function migrateSettings(home) {
   let migrated = null;
   await updateSettings((file) => {
-    if (!file.polling && !file.push && !('autoRestart' in file)) return file;
-    const { push, polling, autoRestart, ...rest } = file;
+    if (!file.polling && !file.push && !('autoRestart' in file) && !('alerts' in file)) return file;
+    const { push, polling, autoRestart, alerts, ...rest } = file;
     migrated = quietOf(file).quiet;
     return { ...rest, quiet: migrated };
   }, home);
@@ -254,18 +254,6 @@ export async function saveSettings(input, home = os.homedir()) {
   if (error) throw Object.assign(new Error(error), { status: 400 });
   await updateSettings(({ push, polling, ...rest }) => ({ ...rest, quiet: settings.quiet, notifications: settings.notifications }), home);
   return settings;
-}
-
-// The saved alert switches (schedule.mjs alertsOf).
-export const readAlerts = (home) => alertsOf(readSettingsFile(home));
-
-// Turns one alert switch on or off, keeping the rest of settings.json. Throws {status: 400} for a kind that isn't in
-// schedule.mjs ALERTS; returns the switches saved.
-export async function setAlert(kind, on, home = os.homedir()) {
-  if (!Object.hasOwn(ALERTS, kind)) throw Object.assign(new Error(`No alert called ${kind}.`), { status: 400 });
-  let saved;
-  await updateSettings((file) => ({ ...file, alerts: (saved = { ...alertsOf(file), [kind]: on }) }), home);
-  return saved;
 }
 
 // change: {on}, {weekends_off} or {snooze}, where snooze is a schedule.mjs snoozeEnd choice or 'off' to end one.
@@ -336,11 +324,7 @@ export const pushKindError = (kind) => (PUSH_KINDS.includes(kind) ? null
 // {sent: results} for an urgent push, or for an immediate one that reached a device while pushes aren't held
 // (schedule.mjs heldUntil); else {queued: {count, replaced, nextFlushAt, held, hold, sendFailed}}. A push queued or
 // sent replaces a queued one with the same tag. A push sent now, or flushed later, reaches every subscription at that moment.
-// silent, for a push with a tag (docs/adr/2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md): with that
-// tag queued, its title, body and url rewrite the queued push, which still alerts when it goes → {queued}; else it is
-// sent at once through every hold but off, and the service worker replaces the tag's notification without alerting
-// → {sent: results}. It never queues.
-export async function deliver(message, { kind, urgent = false, immediate = false, silent = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
+export async function deliver(message, { kind, urgent = false, immediate = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const refused = pushKindError(kind);
   if (refused) throw new PushKindError(refused);
   if (!readSubs(home).length) return { noDevice: true };
@@ -348,19 +332,6 @@ export async function deliver(message, { kind, urgent = false, immediate = false
   const h = hold(at, readSettings(home));
   if (h?.why === 'off') return { dropped: true };
   const held = h !== null;
-  if (silent) {
-    const rewrote = await withQueueLock(home, () => {
-      const q = readQueue(home);
-      const queued = q.items.find((i) => i.tag === msg.tag);
-      if (!queued) return false;
-      Object.assign(queued, { title: msg.title, body: msg.body, url: msg.url });
-      writePrivate(queueFile(home), q);
-      return true;
-    });
-    if (!rewrote) return { sent: await sendTo(readSubs(home), { ...msg, silent: true }, undefined, { home, fetch }) };
-    const status = queueStatus(at, home);
-    return { queued: { replaced: true, count: status.count, nextFlushAt: status.nextFlushAt, held, hold: h, sendFailed: false } };
-  }
   let sendFailed = false;
   if (urgent || (immediate && !held)) {
     const results = await sendTo(readSubs(home), msg, undefined, { home, fetch });

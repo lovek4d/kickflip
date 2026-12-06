@@ -1,5 +1,7 @@
 # A falling count pushes nowhere, and the iPhone gets only alerts
 
+Superseded: the live row is gone, and so is the silent push ([the Alerts switches and silent pushes are gone](2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md)).
+
 Card #1049 (T-706). The owner was spammed: since the declarative push, Apple shows every push, so each silent count update of [the live row](2026-11-15-1300-a-boards-needs-you-pushes-are-one-live-row.md) arrived on the iPhone as a notification. The owner chose only alerts for the iPhone (t706-iphone), nothing for a count going down on either device ("Just drop this type of notification, same on android and iphone", t706-down) and a badge stale until the next alert or page open (t706-badge). This takes the fallback named under **Still open** in [a push closes the older notifications under its tag](2026-11-15-2230-a-push-closes-the-older-notifications-under-its-tag.md).
 
 ## Decision
