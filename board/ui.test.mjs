@@ -979,7 +979,7 @@ test("a sent question, waiting on Claude, replied to or resolved, draws as the g
     assert.match(html, /value="B" checked disabled/);
   }
   assert.doesNotMatch(ui.questionCard({ ...question, state: 'resolved', resolved: 'Replaced by q9' }), /sent-line/, 'one resolved with no answer sent says nothing of sending');
-  assert.equal(ui.isSent({ state: 'open' }) || ui.isSent({ state: 'requested' }), false);
+  assert.equal(ui.isSent({ state: 'open' }), false);
 });
 
 const takeCards = (html) => html.split('<article class="take"').slice(1).map(beforeComposer);
@@ -1035,16 +1035,19 @@ test("a question's link opens in place on this hub, and outside the board anywhe
   assert.match(linear, /target="_blank" rel="noopener">INT-1 <svg class="link-arrow"[^>]*>[^]*<\/svg><\/a>/);
 });
 
-// docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-test('a question asked for a prototype reads prototype requested with a spinner, locked at the pick and note the request sent, with no Prototype, until its round arrives', () => {
-  const asked = { ...question, state: 'requested', request: { id: 'r1', ts: ago(1), note: 'On a phone', choice: question.options[0].id } };
-  const html = ui.questionCard(asked);
-  assert.match(html, /<span class="try-spin" aria-hidden="true"><\/span>prototype requested/);
-  assert.match(html, /^<section class="q pr-busy" id="q1"/, 'it takes the blue tint');
-  assert.doesNotMatch(html, /data-proto|<textarea/);
-  assert.equal((html.match(/<input [^>]*disabled/g) || []).length, question.options.length);
-  assert.match(html, new RegExp(`value="${question.options[0].id}" checked disabled`));
-  assert.match(text(html), /On a phone/);
+// docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
+test('a question the owner sent to a prototype or the grill reads settled: the resolved card naming the request, locked at the pick it sent, with its note', () => {
+  for (const [kind, words] of [['prototype-request', 'Prototype requested'], ['grill-more', 'Grill requested']]) {
+    const asked = { ...question, state: 'requested', request: { id: 'r1', kind, ts: ago(1), note: 'On a phone', choice: question.options[0].id } };
+    assert.equal(ui.isSent(asked), true);
+    const html = ui.questionCard(asked);
+    assert.match(html, /^<section class="q resolved" id="q1"/);
+    assert.match(text(html), new RegExp(`✓ Resolved.*${words}\\.`));
+    assert.doesNotMatch(html, /data-proto|<textarea|try-spin|pr-busy/);
+    assert.equal((html.match(/<input [^>]*disabled/g) || []).length, question.options.length);
+    assert.match(html, new RegExp(`value="${question.options[0].id}" checked disabled`));
+    assert.match(text(html), /On a phone/);
+  }
 });
 
 // docs/adr/2026-11-03-1803-a-question-asked-for-a-prototype-is-resolved.md

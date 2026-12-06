@@ -931,17 +931,14 @@ main > * { transition: opacity .25s ease; }
 .view-settings .close-board-warning:has(li) { border: 1px solid var(--color-danger); padding: 0 12px; border-radius: 10px; margin-bottom: 14px; }
 .view-questions .q { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 12px 0; }
 .view-questions .q.urgent { border-color: var(--color-notice); }
-/* docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
-   A requested question takes an accent tint, with its border drawn inside the card as well, so the card keeps its size.
+/* docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md,
    docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md: a resolved question takes
-   the green border, drawn the same way, beside its Resolved badge, and keeps every description; one that arrived while
-   the sheet was open takes the blue border and a new chip until the owner picks on it or enters its note. */
+   the green border, drawn inside the card as well so the card keeps its size, beside its Resolved badge, and keeps every
+   description; one that arrived while the sheet was open takes the blue border and a new chip until the owner picks on
+   it or enters its note. */
 .view-questions .q.resolved { border-color: var(--color-success); box-shadow: inset 0 0 0 1px var(--color-success); }
 .view-questions .q.q-new { border-color: var(--color-info); }
 .view-questions .qs-new-chip { font-size: 11px; font-weight: 600; color: var(--color-info); border: 1px solid var(--color-info); border-radius: 999px; padding: 0 7px; margin-right: 6px; }
-.view-questions .q.pr-busy { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); }
-.view-questions .q.pr-busy .opt { opacity: .55; cursor: default; }
-.view-questions .q.pr-busy .opt:has(input:checked) { opacity: 1; }
 .view-questions .q.resolved .sent-line { margin: 6px 0; font-size: 13px; color: var(--color-success); }
 /* An answer on its way: its sent line is a thread footer's grammar, the time · sending…, or a red not sent with Retry
    and X at the right (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md). */

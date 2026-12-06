@@ -16,9 +16,12 @@
   // A question's unsent note: its draft.
   const noteOf = (q, draft) => draft.note ?? '';
   // docs/adr/2026-11-05-2331-a-sent-answer-is-resolved-in-place-until-the-page-reloads.md
-  // Whether the owner has resolved a question: an answer is sent, whatever Claude has done with it since, or Claude
+  // Whether the owner has resolved a question: an answer is sent, whatever Claude has done with it since, a prototype
+  // or the grill is asked of it (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md), or Claude
   // resolved it. A sent question draws as resolvedCard, locked.
-  const isSent = (q) => q.state === 'answered' || q.state === 'replied' || q.state === 'resolved';
+  const isSent = (q) => ['answered', 'replied', 'requested', 'resolved'].includes(q.state);
+  // What the owner last sent on a question: the request a prototype or the grill holds it under, else its last answer.
+  const lastSent = (q) => (q.state === 'requested' ? q.request : q.answers.at(-1));
   // A question's unsent {choice, note}, kept on its board's server as the draft q:<id> (board/drafts.mjs: text is the note,
   // choice the pick, absent until one is made; docs/adr/2026-11-18-1200-composer-drafts-live-on-the-server.md). The
   // questions sheet and the prototype viewer's Choose this (prototype-switcher.js) read and write it here: getDraft and
@@ -151,20 +154,13 @@
   }
   const suggestedLine = (q, o, links) => q.suggested?.option === o.id ? linkText(q.suggested.reason ?? `you answered this on ${q.suggested.task}: "${q.suggested.answer}"`, links) : '';
 
-  const SPIN = '<span class="try-spin" aria-hidden="true"></span>';
   // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
   // Under the note box, the thread reply's row: the files, then the request words
-  // and attach (ui.js requestRow). Prototype sends `prototype-request {key?, question, note, choice}` for that
-  // question alone, which then reads requested until its prototype round arrives; Grill sends `grill-more` the same
-  // way, which reads requested, Grilling deeper, until the grill's next questions resolve it, and Visual `visual-request`,
-  // the question staying open (app-questions-sheet.js).
+  // and attach (ui.js requestRow). Each request is for that question alone, as `{key?, question, note, choice}`, and
+  // takes it out of the open questions (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
   const noteComposer = (q, note) => `<div class="composer" data-composer="${esc('q:' + q.id)}">${dropZone(`<textarea class="note" rows="2" maxlength="${globalThis.BoardDraftBox.CAP}" placeholder="Note (optional)">${esc(note || '')}</textarea>`)}
       <div class="note-tools"><div class="pending-files" data-files></div>${requestRow('q:' + q.id, { protoLabel: 'Ask for a prototype instead' })}</div></div>`;
 
-  const QUESTION_STATE = {
-    open: { label: 'open', tone: 'normal' },
-    requested: { label: `${SPIN}prototype requested`, tone: 'normal' },
-  };
   const RULE_ICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>';
   // Each of an answer's replies, oldest first.
   const repliesOf = (a, links) => (a.replies?.length ? a.replies : a.reply ? [a.reply] : []).map((r) => `<div class="rep${r.md ? ' md' : ''}"><div class="muted small">Claude</div>${replyBody(r, links)}</div>`).join('');
@@ -225,11 +221,15 @@
   // read-only with no badge, its sent line "<time> · sending…", "<time> · waiting for the host" while held (the board out
   // of reach), or "<time> · not sent" with Retry and X
   // (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md).
+  // A question the owner sent to a prototype or the grill (requested) reads the request, with its pick and note, in
+  // place of an answer's.
   function resolvedCard(q, links, n, sending = null) {
-    const last = q.answers[q.answers.length - 1];
+    const request = q.state === 'requested' ? q.request : null;
+    const last = lastSent(q);
     const sentLine = sending ? `<div class="sent-line sending">${sending.request ? `<span>${esc(sending.request.said)}</span><span>·</span>` : ''}<span>${esc(time(sending.ts))}</span><span>·</span>${globalThis.BoardUI.pickUp({ state: sending.failed ? 'failed' : sending.held ? 'held' : 'sending', sendId: sending.sendId })}</div>`
-      : q.answers.length ? '<div class="sent-line">Sent.</div>' : '';
-    const outcome = q.resolved ? `${esc(q.resolved)}${/[.!?]$/.test(q.resolved) ? '' : '.'}` : '';
+      : last ? '<div class="sent-line">Sent.</div>' : '';
+    const resolution = request ? globalThis.BoardUI.requestBy('event', request.kind).words : q.resolved;
+    const outcome = resolution ? `${esc(resolution)}${/[.!?]$/.test(resolution) ? '' : '.'}` : '';
     const acted = q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '';
     const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';
@@ -246,9 +246,6 @@
     </section>`;
   }
   // An owner question from /api/board; draft is this device's unsent {choice, note}; links its ui-links.js linkContext.
-  // A question waiting on the prototype the owner asked for is locked at the pick and note the request sent until its
-  // round arrives (docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md).
-  // A requested question takes the accent tint, as a sent one takes the green.
   // sending: the question's entry in the answer outbox, which draws it as resolvedCard does with that answer.
   // settled: an open question's copy that has resolved since it drew (app-questions-sheet.js), drawn as it was with the
   // resolved border and badge, and inert. fresh: one that arrived while the sheet was open, marked new.
@@ -258,17 +255,16 @@
       return resolvedCard({ ...q, answers: [...q.answers, { ts: sending.ts, choice: said.choice, note: said.note, files: said.files, uploads: sending.uploads }] }, links, n, sending);
     }
     if (isSent(q)) return resolvedCard(q, links, n);
-    const locked = q.state === 'requested';
-    const chosen = locked ? q.request.choice : choiceOf(q, draft);
-    const stateBadge = settled ? badge('ready', '✓ Resolved') : badge(QUESTION_STATE[q.state].tone, q.state === 'requested' && q.request.kind === 'grill-more' ? `${SPIN}Grilling deeper` : QUESTION_STATE[q.state].label);
-    return `<section class="q${q.urgent && q.state === 'open' ? ' urgent' : ''}${locked ? ' pr-busy' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
+    const chosen = choiceOf(q, draft);
+    const stateBadge = settled ? badge('ready', '✓ Resolved') : badge('normal', 'open');
+    return `<section class="q${q.urgent ? ' urgent' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
       <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${esc(q.source || '')}</span>${stateBadge}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}
       ${confirmLine(q)}
-      ${drawn(q) ? takes(q, chosen, links, locked) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: chosen === o.id, locked, suggested: suggestedLine(q, o, links), links })).join('')}
-      ${locked ? (q.request.note ? `<div class="ans"><div class="muted small">You · ${esc(time(q.request.ts))}</div><div>${linkText(q.request.note, links)}</div></div>` : '') : noteComposer(q, noteOf(q, draft))}
+      ${drawn(q) ? takes(q, chosen, links) : q.options.map((o) => option(o, { name: 'c-' + q.id, checked: chosen === o.id, suggested: suggestedLine(q, o, links), links })).join('')}
+      ${noteComposer(q, noteOf(q, draft))}
       ${answerHistory(q, links)}
     </section>`;
   }
@@ -298,5 +294,5 @@
   const idsOf = (m) => (m.answers ? m.answers.map((a) => a.id) : [m.id]);
   const answerBox = (sendId, id) => `send:${sendId}:${id}`;
 
-  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, getDraft, setDraft, choiceLabel, choiceOf, noteOf, isSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
+  Object.assign(globalThis.BoardUI, { onOutbox, outboxChanged, ANSWER_OUTBOX, idsOf, answerBox, isPrototype, questionDrafts, getDraft, setDraft, choiceLabel, choiceOf, noteOf, isSent, lastSent, pendingAnswers, answerOf, wireAnswerForm, option, answerHistory, questionCard, roundPill, roundSheet });
 })();

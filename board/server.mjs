@@ -145,9 +145,12 @@
 //                                recorded (docs/adr/2026-11-03-1519-send-records-every-ready-answer-in-one-request.md).
 //                                prototype-request {key?, text?, files?, question?, note?, choice?} and grill-more {key, text?, files?, question?, note?, choice?}
 //                                ask for prototypes or a grill of a card, with the owner's text, or of one question,
-//                                with its note and pick; a question's prototype request reads requested until a
-//                                question naming it in round_of resolves it (domain.mjs ownerQuestion), and its grill
-//                                leaves it open. The server appends prototype-overdue {key, request,
+//                                with its note and pick; a question's request takes it off the owner's open questions
+//                                at once, reading requested until a question naming it in round_of (a prototype's) or
+//                                the grill's next questions resolve it (domain.mjs ownerQuestion), and a question's
+//                                visual or review request resolves it (questions.mjs settleRequested;
+//                                docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
+//                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
 //                                PROTOTYPE_WAIT with no prototype agent running on the card (domain.mjs prototypeWaits).
 //                                Either one on a Todo card owes the orchestrator's brief for its planner, an
@@ -417,7 +420,7 @@ import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
-import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, unrecorded, handedOver } from './questions.mjs';
+import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
@@ -1064,6 +1067,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         id = null;
       }
       else if (effect.do === 'plan') await planAgain(here, key, effect.kind, effect.ask);
+      else if (effect.do === 'settle') await settleRequested(here, kind, body);
       else if (effect.do === 'moveLand') moveQueuedLand(here, key, effect.first ? now().toISOString() : null);
       else if (effect.do === 'line') await appendCommand(here, key, { who: 'love', command: effect.command, sendId });
       else throw new Error(`tapPlan gave an effect applyTap doesn't run: ${effect.do}`);

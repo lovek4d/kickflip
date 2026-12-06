@@ -6448,10 +6448,14 @@ function questionsOnDom({ topics, questions, at = null, gate = null, items = [],
     if (gate?.down) throw Object.assign(new Error('send failed'), { status: 0 });
     if (gate?.unreachable) throw Object.assign(new TypeError('Failed to fetch'), { unreachable: true });
     if (gate?.refuse) throw Object.assign(new Error('send failed: 400'), { status: 400, reason: gate.refuse });
-    // A question's prototype request is recorded, and reads requested; a grill or visual request leaves it open.
-    if (kind === 'prototype-request') {
-      Object.assign(q, { state: 'requested', request: { id: 'r1', ts: '2026-10-30T10:00:00.000Z', note: data.note, choice: data.choice } });
-      topics.find((t) => t.id === q.topic).round = { n: (q.round || 0) + 1, state: 'making' };
+    // A question's prototype or grill request is recorded, and reads requested; a visual or review request resolves it.
+    if (kind === 'prototype-request' || kind === 'grill-more') {
+      Object.assign(q, { state: 'requested', request: { id: 'r1', kind, ts: '2026-10-30T10:00:00.000Z', note: data.note, choice: data.choice } });
+      if (kind === 'prototype-request') topics.find((t) => t.id === q.topic).round = { n: (q.round || 0) + 1, state: 'making' };
+      return { id: 'e1', board: structuredClone(boardBody()) };
+    }
+    if (kind === 'visual-request' || kind === 'review-request') {
+      Object.assign(q, { state: 'resolved', resolved: 'Requested', resolved_at: '2026-10-30T10:00:00.000Z' });
       return { id: 'e1', board: structuredClone(boardBody()) };
     }
     if (kind !== 'owner-answers') return { id: 'g1', board: structuredClone(boardBody()) };
@@ -6747,30 +6751,38 @@ test("a link to a topic of no card opens its questions sheet over the board, whi
 });
 
 // docs/adr/2026-11-16-1100-a-questions-requests-go-out-through-the-answer-outbox.md
-test("the sheet's Prototype, Grill and Visual put their request for that question, with its note and pick, in the outbox at once: it reads its request and sending…, then the visual's opens again and the prototype's leaves the sheet; a refusal opens the question again with its draft and says why", async () => {
+test("the sheet's Prototype, Grill, Visual and Review put their request for that question, with its note and pick, in the outbox at once: it reads its request and sending…, then leaves the sheet; a refusal opens the question again with its draft and says why", async () => {
   const gate = { promise: Promise.resolve(), refuse: '' };
-  const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], questions: [rowQuestion('q1', 'item:w/T1'), rowQuestion('q2', 'item:w/T1')], at: 'q1', gate });
+  const questions = ['q1', 'q2', 'q3', 'q4', 'q5'].map((id) => rowQuestion(id, 'item:w/T1'));
+  const v = questionsOnDom({ topics: [{ id: 'item:w/T1', title: 'T1: Search' }], questions, at: 'q1', gate });
   await v.settle();
-  assert.deepEqual(v.questionsShown(), ['q1', 'q2'], "a link to an open question opens its topic's sheet");
+  assert.deepEqual(v.questionsShown(), ['q1', 'q2', 'q3', 'q4', 'q5'], "a link to an open question opens its topic's sheet");
   v.answer('q1');
   const $ = (sel) => v.sheet().querySelector(sel);
-  const ask = async (sel) => { v.page.fire(v.sheet(), 'click', { target: $(`section.q[data-q="q1"] ${sel}`) }); await v.settle(); };
-  await ask('[data-visual]');
+  const ask = async (id, sel) => { v.page.fire(v.sheet(), 'click', { target: $(`section.q[data-q="${id}"] ${sel}`) }); await v.settle(); };
+  await ask('q1', '[data-visual]');
   assert.deepEqual(JSON.parse(JSON.stringify(v.sent.map(([kind, { sendId, ...d }]) => [kind, d, typeof sendId]))), [['visual-request', { key: 'w/T1', question: 'q1', note: '', choice: 'A' }, 'string']]);
-  assert.equal($('section.q[data-q="q1"] textarea.note') !== null, true, 'a visual leaves the question open once the board has it');
+  assert.deepEqual(v.questionsShown(), ['q2', 'q3', 'q4', 'q5'], 'the visual’s question leaves the sheet');
   let release;
   gate.promise = new Promise((r) => { release = r; });
-  await ask('[data-proto]');
-  assert.match(v.footer('q1'), /^Prototype requested\. · \S.* · sending…$/);
-  assert.equal($('section.q[data-q="q1"] textarea.note'), null, 'a question being sent is locked');
+  v.answer('q2');
+  await ask('q2', '[data-proto]');
+  assert.match(v.footer('q2'), /^Prototype requested\. · \S.* · sending…$/);
+  assert.equal($('section.q[data-q="q2"] textarea.note'), null, 'a question being sent is locked');
   release();
   await v.settle();
-  assert.deepEqual([v.sent.at(-1)[0], v.questionsShown()], ['prototype-request', ['q2']], 'the requested question leaves the sheet');
-  gate.refuse = 'board busy';
-  v.answer('q2');
-  v.page.fire(v.sheet(), 'click', { target: $('section.q[data-q="q2"] [data-grill]') });
+  assert.deepEqual([v.sent.at(-1)[0], v.questionsShown()], ['prototype-request', ['q3', 'q4', 'q5']], 'the prototype’s too');
+  v.page.fire(v.sheet(), 'click', { target: $('[data-qs="resolved"]') });
   await v.settle();
-  assert.deepEqual([v.footer('q2'), v.toast(), v.questionsShown(), JSON.parse(JSON.stringify(v.page.win.BoardUI.getDraft('q2')))], [null, 'Nothing was sent: board busy', ['q2'], { choice: 'A' }]);
+  assert.deepEqual([$('[data-qs-row="q2"] .when').textContent !== '', $('[data-qs-row="q2"] .pick')?.textContent], [true, '→ A. Yes'], 'its resolved row reads when the owner asked, and the pick');
+  v.page.fire(v.sheet(), 'click', { target: $('[data-qs="resolved"]') });
+  await ask('q3', '[data-grill]');
+  await ask('q4', '[data-review]');
+  assert.deepEqual([v.sent.slice(-2).map(([kind]) => kind), v.questionsShown()], [['grill-more', 'review-request'], ['q5']]);
+  gate.refuse = 'board busy';
+  v.answer('q5');
+  await ask('q5', '[data-grill]');
+  assert.deepEqual([v.footer('q5'), v.toast(), v.questionsShown(), JSON.parse(JSON.stringify(v.page.win.BoardUI.getDraft('q5')))], [null, 'Nothing was sent: board busy', ['q5'], { choice: 'A' }]);
   v.unmount();
 });
 
@@ -6786,7 +6798,7 @@ test("a request the board can't be reached for reads not sent with Retry and X i
   assert.ok($('section.q[data-q="q1"] [data-resend]') && $('section.q[data-q="q1"] [data-unsend]'));
   gate.down = false;
   await tapIn('section.q[data-q="q1"] [data-resend]');
-  assert.deepEqual([v.sent.map(([kind]) => kind), v.sent[0][1].sendId === v.sent[1][1].sendId, v.footer('q1')], [['visual-request', 'visual-request'], true, null]);
+  assert.deepEqual([v.sent.map(([kind]) => kind), v.sent[0][1].sendId === v.sent[1][1].sendId, v.questionsShown()], [['visual-request', 'visual-request'], true, ['q2']]);
   gate.down = true;
   v.answer('q2');
   await tapIn('section.q[data-q="q2"] [data-grill]');

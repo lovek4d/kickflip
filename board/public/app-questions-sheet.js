@@ -74,8 +74,8 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   }
   // The Resolved section's questions: the topic's sent and resolved ones the sheet doesn't draw below, oldest first.
   const resolvedOf = () => questionsOf(topic).filter((q) => isSent(q) && !kept.has(q.id)).sort(byAsked);
-  // When a question's answer was submitted, else when Claude resolved it.
-  const submittedAt = (q) => q.answers.at(-1)?.ts || q.resolved_at || '';
+  // When the owner last sent an answer or request on a question, else when Claude resolved it.
+  const submittedAt = (q) => BoardUI.lastSent(q)?.ts || q.resolved_at || '';
 
   // The answer outbox, in send order: each answer set {sendId, topic, key?, ts, answers, text, uploads?, failed?},
   // answers the owner-answers answers it sends, each carrying the set's sendId, and text its one line in the card's
@@ -127,7 +127,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     const last = list.map(submittedAt).sort().at(-1);
     const open = resolvedOpen && count > 0;
     const row = (q) => {
-      const a = q.answers.at(-1);
+      const a = BoardUI.lastSent(q);
       const shown = rowsOpen.has(q.id);
       return `<button type="button" class="qs-row" data-qs-row="${esc(q.id)}" aria-expanded="${shown}"><span class="t">${numberOf(q)}. ${esc(q.question)}</span><span class="when">${submittedAt(q) ? esc(ago(submittedAt(q))) : ''}</span>${a ? `<span class="pick">→ ${esc([choiceLabel(q, a.choice), a.note].filter(Boolean).join(' · '))}</span>` : ''}</button>${shown ? `<div class="qs-full">${card(q, links)}</div>` : ''}`;
     };
@@ -340,12 +340,12 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       }
     } finally { flushing = false; }
   }
-  // A sent entry leaves the outbox. A sent prototype request takes its question out of the sheet; a grill's and a
-  // visual's keep their draft.
+  // A sent entry leaves the outbox, its questions' drafts cleared. A sent request takes its question out of the open
+  // ones (docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
   function sentOff(m) {
     setQueued(queued().filter((o) => o.sendId !== m.sendId));
-    if (m.request?.kind === 'prototype-request') kept.delete(m.id);
-    if (!m.request || m.request.kind === 'prototype-request') for (const id of idsOf(m)) setDraft(id, {});
+    if (m.request) kept.delete(m.id);
+    for (const id of idsOf(m)) setDraft(id, {});
   }
   // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md: a failed entry
   // whose sendId a card's thread turns out to hold (have, app-threads.js heldSends) is sent after all.
@@ -412,10 +412,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   });
 
   // docs/adr/2026-11-02-1822-each-question-has-its-own-prototype-eye.md, docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
-  // A question's Prototype, Grill or Visual puts `prototype-request`, `grill-more` or `visual-request {key?, question, note,
-  // choice, sendId}` for that question in the outbox, its note box the note and its pick so far the choice. The question
-  // reads its request and sending… at once; once the board has it the prototype's question leaves the sheet, the
-  // grill's reads Grilling deeper and the visual's stays open.
+  // A question's request (BoardUI.requestBy's event) goes into the outbox as `{key?, question, note, choice, sendId}`
+  // for that question, its note box the note and its pick so far the choice. The question reads its request and
+  // sending… at once; once the board has it the question leaves the open ones.
   // docs/adr/2026-12-02-2200-the-page-reads-its-requests-from-one-table.md: its text is its thread line's words, the
   // board's for the event it sends (BoardUI.requestWords), from the tap.
   function ask(q, flag) {

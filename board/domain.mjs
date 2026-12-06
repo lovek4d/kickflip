@@ -2522,6 +2522,8 @@ export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in 
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
 // A tap that asks for a planner, and the brief it owes.
 const REQUEST_BRIEFS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': VISUAL, 'review-request': REVIEWER };
+// The requests from a question that no round of questions follows, so the tap itself settles the question.
+const SETTLING_REQUESTS = ['visual-request', 'review-request'];
 // The event kinds tapPlan decides.
 export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'card-unbump', 'card-tag', 'card-relate', 'card-block', 'card-bell', 'tag-archive', ...Object.keys(REQUEST_BRIEFS)]);
 
@@ -2538,6 +2540,7 @@ export const TAP_KINDS = new Set([...CARD_TAPS, 'item-message', 'card-bump', 'ca
 //   {do: 'merge', held}              a held card's Merge starts its land; any other merges the PR
 //   {do: 'build'}                    a Build starts the card's build, whose launch is the tap's answer
 //   {do: 'plan', kind, ask}          the card owes kind's brief, answering ask
+//   {do: 'settle'}                   the question the request came from resolves, noted with it (questions.mjs settleRequested)
 //   {do: 'moveLand', first}          the card's queued lands move to the front, or back
 //   {do: 'line', command}            the owner's line for a tap that writes none of its own (COMMANDS[command]), with its sendId
 export function tapPlan(card, kind, body) {
@@ -2632,7 +2635,9 @@ export function tapPlan(card, kind, body) {
   }
   // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: a request owes the orchestrator's
   // brief, and ends an Implement or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
-  if (!body.key) return [event];
+  // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
+  const settle = body.question && SETTLING_REQUESTS.includes(kind) ? [{ do: 'settle' }] : [];
+  if (!body.key) return [event, ...settle];
   // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a typed /grill, /prototype, /visual
   // or /review on a staged card is refused as its buttons are disabled; only Cancel and the orchestrator's review move it.
   if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${card.ref || key} is staged, so only your Cancel or my review moves it; nothing changed.` } };
@@ -2641,7 +2646,7 @@ export function tapPlan(card, kind, body) {
     ...(Array.isArray(body.files) && body.files.length ? { files: body.files } : {}),
     ...(body.question ? { question: String(body.question), ...(body.note ? { note: String(body.note) } : {}), ...(body.choice != null ? { choice: body.choice } : {}) } : {}),
   };
-  return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }];
+  return [event, { do: 'clearOwnerWait' }, { do: 'plan', kind: REQUEST_BRIEFS[kind], ask }, ...settle];
 }
 
 // The push tag tied to a card's thread: ask-<event id> for ask:<event id>, item-<file>/<id> for a work item.

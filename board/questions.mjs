@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs';
@@ -1117,6 +1117,18 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered } 
   // close anywhere, an Implement only where it is owed.
   if (waitsOn && moved && (waitsOn === 'close' || OWES_IMPLEMENT.includes(moved))) await markWaiting(site, key, waitsOn);
   return file;
+}
+
+// docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
+// The owner's request of kind sent from a question, data its event's {question, note?, choice?}, settles that question as
+// the orchestrator's close does (resolveQuestion), noted with the request, the pick and the note. A question the
+// board no longer holds, or one a prototype or the grill already holds, is left as it is.
+export async function settleRequested(site, kind, { question, note, choice }) {
+  const { asked } = await topicQuestionsAll(site);
+  const q = asked.find((x) => x.id === String(question));
+  if (!q || q.state === 'requested') return;
+  const picked = q.options.find((o) => o.id === choice);
+  await resolveQuestion(site, q.id, [ACTION_LABELS[kind], picked && `${picked.id}. ${picked.label}`, String(note || '').trim()].filter(Boolean).join(' · '));
 }
 
 // docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md

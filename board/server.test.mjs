@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
-import { writeBrief } from './store.mjs';
+import { addPrototype, addQuestions, writeBrief } from './store.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
 import { readInbox } from '../bin/event-lines.mjs';
@@ -263,11 +263,46 @@ test("a prototype request on a question keeps its note and pick on the event and
     assert.deepEqual(b.ownerTopics.find((t) => t.id === 'item:t/R1').round, { n: 1, state: 'making' });
     const card = b.items.find((i) => i.key === 't/R1');
     assert.deepEqual([card.phase, card.next, card.buildable], ['prototyping', 'Prototype again', false]);
+
+    // The round drawn for it still links back to the question it was asked on.
+    const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', takes: ['A:Above'] });
+    const take = lines.find((l) => l.startsWith('take A ')).slice('take A '.length);
+    fs.mkdirSync(path.dirname(take), { recursive: true });
+    fs.writeFileSync(take, '<p>Above</p>');
+    await addQuestions(site, { id: 'where-2', topic: 'item:t/R1', question: 'Is this it?', url: 'prototype-where.html?q=where-2', round_of: 'where', options: [{ id: 'A', label: 'Above' }] });
+    assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.map((q) => [q.id, q.resolved, q.round_of]), [['where', 'Followed by prototype round 1', undefined], ['where-2', undefined, 'where']]);
+  } finally {
+    fs.writeFileSync(ownerFile, '{"items":[]}');
+    fs.rmSync(path.join(site, 'data', 'prototypes.json'), { force: true });
+    // A later test files a task under the same key.
+    fs.rmSync(path.join(site, 'data', 'threads', 't__R1.jsonl'), { force: true });
+  }
+});
+
+// docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
+test("a review or visual request from a question settles it at once, noted with the request, pick and note, and a grilling card it leaves with nothing open goes back to discussing, still owing the brief", async () => {
+  const ownerFile = path.join(site, 'data', 'owner.json');
+  await putWave(JSON.stringify({ items: [{ id: 'RV1', title: 'Search', phase: 'grilling' }, { id: 'RV2', title: 'Filter' }] }));
+  const ask = (id, key) => ({ id, topic: `item:t/${key}`, question: `${id}?`, options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }] });
+  fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('audit', 'RV1'), ask('look', 'RV2')] }));
+  const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const stored = () => JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items;
+  try {
+    const review = await send({ kind: 'review-request', key: 't/RV1', question: 'audit', note: "Don't recall, just audit it", choice: null });
+    await ok200(review);
+    const b = (await review.json()).board;
+    assert.equal(stored()[0].resolved, "Review requested · Don't recall, just audit it");
+    assert.ok(stored()[0].resolved_at);
+    assert.deepEqual([b.owner.map((q) => q.id), b.ownerTopics.find((t) => t.id === 'item:t/RV1').open], [['look'], 0]);
+    const card = b.items.find((i) => i.key === 't/RV1');
+    assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['reviewer']]);
+    await ok200(send({ kind: 'visual-request', key: 't/RV2', question: 'look', note: '', choice: 'B' }));
+    assert.equal(stored()[1].resolved, 'Artifact requested · B. Icon');
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
 // docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
-test("a Grill more or prototype request hands its question over: a Send on it is refused, in one answer or a batch, and a grilling card stays grilling", async () => {
+test("a Grill more or prototype request hands its question over:a Send on it is refused, in one answer or a batch, and a grilling card stays grilling", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
   const eventsFile = path.join(site, 'data', 'events.jsonl');
   await putWave(JSON.stringify({ items: [{ id: 'GM1', title: 'Search', phase: 'grilling' }] }));

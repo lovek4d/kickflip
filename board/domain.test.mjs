@@ -3744,13 +3744,18 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
     ['grill-more', { text: 'and the edges' }, 'grill', { text: 'and the edges' }],
     ['prototype-request', { files: ['a.png'], text: '' }, 'prototype', { files: ['a.png'] }],
     ['visual-request', {}, 'visual', {}],
-    ['review-request', { question: 'q1', note: 'n', choice: 0 }, 'reviewer', { question: 'q1', note: 'n', choice: 0 }],
+    // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md: no round follows a review or a
+    // visual request, so one from a question settles it; a prototype or grill request holds its question for the round.
+    ['review-request', { question: 'q1', note: 'n', choice: 0 }, 'reviewer', { question: 'q1', note: 'n', choice: 0 }, { do: 'settle' }],
+    ['visual-request', { question: 'q1' }, 'visual', { question: 'q1' }, { do: 'settle' }],
     ['grill-more', { question: 'q1', choice: null, files: [] }, 'grill', { question: 'q1' }],
+    ['prototype-request', { question: 'q1' }, 'prototype', { question: 'q1' }],
   ];
-  for (const [kind, body, brief, ask] of rows) {
-    assert.deepEqual(tapPlan(tapCard(), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }], `${kind} ${JSON.stringify(body)}`);
+  for (const [kind, body, brief, ask, ...after] of rows) {
+    assert.deepEqual(tapPlan(tapCard(), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }, ...after], `${kind} ${JSON.stringify(body)}`);
   }
   assert.deepEqual(tapPlan(undefined, 'grill-more', { text: 'no card' }), [EVENT], 'a request with no card is only recorded');
+  assert.deepEqual(tapPlan(undefined, 'review-request', { question: 'q1' }), [EVENT, { do: 'settle' }], 'a question off the tasks is settled too');
 });
 
 test("tapPlan moves a bumped card's queued lands after its event, then writes the owner's line", () => {
