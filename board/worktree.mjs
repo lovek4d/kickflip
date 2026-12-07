@@ -1119,19 +1119,21 @@ export async function land(tree, { hold = false, ...opts } = {}) {
 // release when it is one (release.mjs landRelease) and runs push, which throws when base didn't reach origin. The
 // worktree, branch and tested ref stay, so a land that stops before its card closes is finished by the card's next land
 // (docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md). → {release, commit}, landRelease's release
-// and the commit it landed, or false, changing nothing, when base moved past tested or the branch moved.
+// the commit it landed and whether this land fast-forwarded base, or false, changing nothing, when base moved past tested or the branch moved.
 function landPrepared({ branch, repo, base }, tested, { say = console.log, push = () => {} } = {}) {
   onBase(repo, base);
   if (git(repo, 'rev-parse', branch).out !== tested) return false;
+  let fastForwarded = false;
   if (!git(repo, 'merge-base', '--is-ancestor', tested, base).ok) {
     if (!git(repo, 'merge-base', '--is-ancestor', base, tested).ok) return false;
     const merged = git(repo, 'merge', '--quiet', '--ff-only', tested);
     if (!merged.ok) fail(`could not fast-forward ${base} in ${repo}: ${merged.err}`);
+    fastForwarded = true;
     say(`${base} fast-forwarded to ${short(repo, base)} in ${repo}`);
   }
 
   // docs/adr/2026-11-12-1251-land-tags-a-release-commit-and-pushes-the-tag.md: the release is the commit as it landed.
   const release = landRelease(repo, tested);
   push();
-  return { release, commit: tested };
+  return { release, commit: tested, fastForwarded };
 }

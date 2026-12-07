@@ -189,7 +189,7 @@ function pushBase(repo, base) {
 
 // What follows base reaching origin, with the card closed: its ticket's comment, then release, the land's (release.mjs
 // landRelease), ships (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md).
-async function afterPush(site, key, repo, base, { release, commit }, permissions) {
+async function afterPush(site, key, repo, base, { release, commit, fastForwarded }, permissions) {
   const lines = [`pushed ${base} to origin`];
   // The landed commit is announced on the card's ticket once, when its push put it on origin.
   const github = boardRepo(boardAt(site).route).github;
@@ -198,8 +198,10 @@ async function afterPush(site, key, repo, base, { release, commit }, permissions
     const posted = await commentTicket(await boardSource(site), (await loadItem(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
     if (posted) lines.push((await appendStatus(site, key, posted.kind, posted.inputs)).line.text);
   }
-  if (!release) return lines;
-  const shipped = shipRelease(repo, release, permissions, site);
+  // One line on the task for the push: whether this land fast-forwarded base, and a release that shipped.
+  const shipped = release ? shipRelease(repo, release, permissions, site) : null;
+  await appendStatus(site, key, 'pushed', { base, fastForwarded, release: shipped && !shipped.failed && !shipped.offer ? release.version : undefined });
+  if (!shipped) return lines;
   if (shipped.failed) await appendStatus(site, key, 'push-failed', { base: `release ${release.version}`, error: shipped.failed });
   if (shipped.offer) await offerScript(site, key, shipped.offer);
   return [...lines, shipped.line];

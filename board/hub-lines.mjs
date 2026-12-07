@@ -198,6 +198,8 @@ export const HUB_LINES = {
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
   'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => fit('', `${branch} is gone from ${host}`, ', so this task is Done') },
   'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: `${PR}, ${PR}` } },
+  // A land's push to origin: base fast-forwarded when this land moved it, and the release that shipped after it.
+  pushed: { tone: 'green', mark: DONE, text: ({ base, fastForwarded, release }) => fit(fastForwarded ? 'Fast-forwarded and pushed ' : 'Pushed ', base, ` to origin${release ? `, shipped release ${release}` : ''}`), longest: { fastForwarded: true, release: VERSION } },
   'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge') },
   // A land a lander takes over: the card still reads merging (domain.mjs workItem).
   'lander-handoff': { tone: 'orange', mark: BUILD, text: ({ why }) => `Not merged yet: ${why}`, longest: { why: 'rebase conflicts' } },

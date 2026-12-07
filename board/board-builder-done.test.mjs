@@ -485,7 +485,7 @@ test("with Auto-merge off, builder done on a local board verifies the build and 
   assert.equal(git(repo, 'show', 'main:later.txt'), 'main moved');
   assert.equal(git(origin, 'rev-parse', 'main'), git(repo, 'rev-parse', 'main'));
   assert.deepEqual([itemOf().lane, itemOf().merge_ready], ['done', undefined]);
-  assert.equal(threadOf().at(-1).text, 'Landed on main on your Merge');
+  assert.deepEqual(threadOf().slice(-2).map((m) => m.text), ['Landed on main on your Merge', 'Fast-forwarded and pushed main to origin']);
   assert.equal(fs.existsSync(worktree()), false);
 });
 

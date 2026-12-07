@@ -196,6 +196,8 @@ test("a repo's .kickflip/release replaces land's release: check before landing r
   const landed = git(repo, 'rev-parse', 'main');
   assert.ok(shipped.out.includes('\npushed main to origin\nshipped release 0.7.0 with .kickflip/release\nship ok\n'), shipped.out);
   assert.deepEqual(called(), [`check 0.7.0 ${landed}`, `ship 0.7.0 ${landed}`]);
+  const pushLines = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.text).filter((t) => /to origin/.test(t));
+  assert.deepEqual(pushLines, ['Fast-forwarded and pushed main to origin, shipped release 0.7.0'], 'one line on the task for the push and its release');
   assert.equal(git(repo, 'tag', '--list'), '', 'land makes no tag of its own');
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: the landed release
   // card keeps its release, which holds it in In Review until the owner's Done, its ticket open.
