@@ -6,7 +6,8 @@ Once Implement is tapped and the card is staged or ready, the thread's second bu
 Implement but a quiet "Cancel", drawn like Block (`app-threads.js` `sends`, `todo-staged` and `todo-ready`). It acts at
 once with no confirm and sends `card-cancel {key}`. The server applies it as it does a Reopen
 (`store.mjs` `recordOwnerTap`): the card goes back to Todo, discussing, with its staging and ready marks cleared, its
-Implement owed again and a ready card's ticket kept, and the thread gets one line, "Cancelled Implement". One on a card
+Implement owed again (the card's waits_on_owner mark is set to Implement afresh, since the phase change drops the old
+one, so no "owes nobody anything" wait opens on the orchestrator) and a ready card's ticket kept, and the thread gets one line, "Cancelled Implement". One on a card
 that is not staged or ready is a 400 and records nothing. `card-cancel` wakes no session: leaving staging clears the
 orchestrator's "judge the staged task" wait, and a card no longer ready is not pulled.
 

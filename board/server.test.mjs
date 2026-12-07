@@ -1191,6 +1191,8 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
     const thread = fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(thread.some((m) => m.text === 'Cancelled Implement'));
     assert.ok(cancelled().some((e) => e.data.key === `t/${id}`));
+    assert.equal(stored.waits_on_owner.on, 'implement');
+    assert.deepEqual([stored.waits_on_owner.phase, stored.waits_on_owner.lane], ['discussing', 'todo']);
   }
   await board.settled();
   const before = cancelled().length;
