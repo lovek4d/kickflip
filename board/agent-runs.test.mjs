@@ -101,6 +101,29 @@ test('a working run reads thinking…, counted from its start, and a run with no
   assert.match(textOf(summaryOf(live)), /^Reviewer · Reviewing the diff \(6m\)/, 'a reviewer keeps what it reviews');
 });
 
+test('a run that died reads failed in its own row, waiting on the orchestrator… from its end until answered, red either way', () => {
+  const agents = { 'research-1': research({ started: at(4), done: at(8) }) };
+  const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Research ended after 4 m: its process crashed' };
+  const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended] }));
+  assert.equal(html.match(/<details class="msg status-line calls status-fold/g).length, 1, 'the failed line folds into its run');
+  assert.match(textOf(summaryOf(html)), /^Claude Opus research · failed · waiting on the orchestrator… \(2m\) · /);
+  assert.match(summaryOf(html), /class="waiting fault"/);
+  const answered = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended, { ts: at(9), who: 'claude', text: 'Saw it.' }] }));
+  assert.match(textOf(summaryOf(answered)), /^Claude Opus research · failed · /);
+  assert.doesNotMatch(summaryOf(answered), /waiting on the orchestrator/);
+  assert.match(summaryOf(answered), /class="finished fault"/);
+});
+
+test("a builder that died with its record open reads failed in its row, waiting on the orchestrator… until it answers", () => {
+  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) } };
+  const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Builder ended after 4 m: its process ended without a result' };
+  const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended] }));
+  assert.equal(html.match(/<details class="msg status-line calls status-fold/g).length, 1);
+  assert.match(textOf(summaryOf(html)), /^Claude Opus implementer · failed · waiting on the orchestrator… \(2m\) · /);
+  const answered = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended, { ts: at(9), who: 'claude', text: 'On it.' }] }));
+  assert.match(textOf(summaryOf(answered)), /^Claude Opus implementer · failed · \d/);
+});
+
 test('builder notes keeps the open run its notes log, named for the card and run, and refuses a run that is not open', async () => {
   write(homeAt('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'bench', '--kind', 'bench')).code, 0);

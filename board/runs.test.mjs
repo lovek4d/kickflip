@@ -106,6 +106,7 @@ test("a build's run starts, reads alive, is relaunched once when its process die
   assert.equal(tracked().handedBack, true);
   assert.equal((await runs.alive(site))['t/B1'], false, 'the card reads its run stopped');
   assert.ok(lines(site, 't/B1').some((m) => m.line === 'exited-twice'));
+  assert.match(lines(site, 't/B1').find((m) => m.line === 'planner-ended')?.text ?? '', /^Builder ended after \d+ s: its process ended without a result$/);
 });
 
 test('stop with kill stops the board-launched builder and marks it, so revive never relaunches it; stop without kill closes the record', async (t) => {

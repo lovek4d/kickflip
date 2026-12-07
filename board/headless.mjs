@@ -540,18 +540,22 @@ export function sessionIdOf(session) {
 
 // Why a Claude run whose process is gone failed, read from its stream-json log: null when its last result event is a
 // clean one, that event's text when it is an error, and words of its own when the log has no result event (the run was
-// killed or crashed) or can't be read.
-const NO_RESULT = 'its process ended before it finished';
+// killed or crashed) or can't be read: "crashed" only when the log shows a crash (a Bun panic's Trap instruction or a
+// fatal signal), else "ended without a result".
+export const NO_RESULT = 'its process ended without a result';
+const CRASHED = 'its process crashed';
+const CRASH = /Trap instruction|SIG(?:SEGV|ABRT|ILL|BUS|TRAP|FPE)/;
 export function runFailure(file) {
   let text;
   try { text = fs.readFileSync(file, 'utf8'); } catch { return NO_RESULT; }
+  const none = CRASH.test(text) ? CRASHED : NO_RESULT;
   for (const line of text.split('\n').reverse()) {
     try {
       const e = JSON.parse(line);
       if (e.type === 'result') return e.is_error ? String(e.result || e.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
     } catch {}
   }
-  return NO_RESULT;
+  return none;
 }
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md

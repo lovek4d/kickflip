@@ -35,12 +35,14 @@ test('a planner whose process is gone with its record open closes, and its card 
   assert.ok(w.thread().some((l) => l.line === 'planner-unasked' && l.detail === 'grill'));
 });
 
-test('a planner that exited non-zero closes with planner-failed and the error, not the unasked line', async () => {
+test('a planner that exited non-zero closes with planner-ended, how long it ran and the error, not the unasked line', async () => {
   const w = world('prototyping');
   w.open('prototype');
   const closed = await closeGonePlanners(w.site, { alive: () => false, failure: () => 'its command was refused' });
   assert.deepEqual(closed, [{ key: 't/A1', kind: 'prototype', failed: 'its command was refused' }]);
-  const line = w.thread().find((l) => l.line === 'planner-failed');
+  const line = w.thread().find((l) => l.line === 'planner-ended');
+  assert.match(line.text, /^Prototype ended after \d+ s: /);
+  assert.equal(line.run, w.record().started);
   assert.ok(line.text.includes('its command was refused'));
   assert.equal(w.thread().some((l) => l.line === 'planner-unasked'), false);
   assert.ok(w.record().done);
@@ -117,6 +119,9 @@ test('runFailure reads a run log: null after a clean result, the error text afte
   const write = (name, events) => { const f = path.join(dir, name); fs.writeFileSync(f, events.map((e) => JSON.stringify(e)).join('\n') + '\n'); return f; };
   assert.equal(runFailure(write('ok.log', [{ type: 'system' }, { type: 'result', is_error: false, result: 'done' }])), null);
   assert.equal(runFailure(write('bad.log', [{ type: 'result', is_error: true, result: 'Credit balance is too low' }])), 'Credit balance is too low');
-  assert.equal(runFailure(write('cut.log', [{ type: 'system' }, { type: 'assistant' }])), 'its process ended before it finished');
-  assert.equal(runFailure(path.join(dir, 'missing.log')), 'its process ended before it finished');
+  assert.equal(runFailure(write('cut.log', [{ type: 'system' }, { type: 'assistant' }])), 'its process ended without a result');
+  assert.equal(runFailure(path.join(dir, 'missing.log')), 'its process ended without a result');
+  const panic = path.join(dir, 'panic.log');
+  fs.writeFileSync(panic, `${JSON.stringify({ type: 'system' })}\nBun has crashed: Trap instruction at 0x1\n`);
+  assert.equal(runFailure(panic), 'its process crashed');
 });

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubText, detailOf, fit, lineFault } from './hub-lines.mjs';
+import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubText, detailOf, fit, lineFault, ranFor } from './hub-lines.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 
 // Every input a kind doesn't bound in its longest is as long as an error, a path or a title can be. unbounded, when
@@ -58,6 +58,12 @@ test('each ticket line names the source its ticket is in, GitHub or Linear', () 
   assert.equal(hubText('ticket-failed', { ...github, why: 'boom' }), "Couldn't close #1243 on GitHub: boom");
   assert.equal(hubText('ticket-failed', { ...linear, to: 'In Progress', why: 'boom' }), "Couldn't move ENG-12 to In Progress on Linear: boom");
   assert.equal(hubText('ticket-failed', { ...github, comment: true, why: 'boom' }), "Couldn't comment on #1243 on GitHub: boom");
+});
+
+test('a run that died reads "ended after", how long it ran, and a launch that never ran reads "Couldn\'t start"', () => {
+  assert.equal(hubText('planner-ended', { kind: 'research', after: ranFor(206000), error: 'its process crashed' }), 'Research ended after 3 m: its process crashed');
+  assert.equal(hubText('planner-failed', { kind: 'research', error: 'no slot' }), "Couldn't start the research: no slot");
+  assert.deepEqual([ranFor(40000), ranFor(180000), ranFor(3900000)], ['40 s', '3 m', '1 h 5 m']);
 });
 
 test('lineFault is the one length rule of a status line: words fit their room, BRIEF_LINE_LIMIT unless a lead takes part of it, else it names their length and the room', () => {

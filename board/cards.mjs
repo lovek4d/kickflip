@@ -454,10 +454,11 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
 // questions: the ids a questions-added line holds, which colour it (domain.mjs threadOf).
 // → {line, lines for the CLI to print}
 // wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line (domain.mjs builderOf).
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: inputs.ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  // run: the started time of the agent record the line belongs to, which folds it into that run's row.
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: inputs.ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, line.text) : [] };
 }

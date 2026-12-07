@@ -189,9 +189,13 @@
   function foldedRun(m, links) {
     const newest = m.folded.at(-1);
     // Its newest line but a reviewer's findings, which share its finished line's time and draw after it.
-    const end = m.folded.findLast((f) => f.kind !== 'reviewer');
-    const state = !end.finished ? 'working' : end.waiting ? 'waiting' : 'finished';
-    const tail = state === 'finished' ? 'finished' : state === 'waiting' ? counted('pickup-wait', 'waiting on the orchestrator…', end.ts, '')
+    // A run that died carries the board's planner-ended line, which reads failed and leaves its finished line's end.
+    // A builder's record stays open, so the failed line itself says whether the orchestrator owes an answer.
+    const failed = m.folded.find((f) => f.line === 'planner-ended');
+    const end = m.folded.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
+    const state = failed ? (failed.waiting ? 'waiting' : 'finished') : !end.finished ? 'working' : end.waiting ? 'waiting' : 'finished';
+    const wait = counted('pickup-wait', 'waiting on the orchestrator…', end.ts, '');
+    const tail = failed ? (state === 'waiting' ? `failed · ${wait}` : 'failed') : state === 'finished' ? 'finished' : state === 'waiting' ? wait
       : m.reviewer ? counted('reviewing', `Reviewing the ${m.reviewer}`, m.ts) : counted('thinking', 'thinking…', m.ts, '');
     const log = m.folded.find((f) => f.log)?.log;
     const logLine = log ? `<div class="small fold-log"><a href="log.html?file=${encodeURIComponent(log)}">View transcript</a></div>` : '';
@@ -205,7 +209,7 @@
   }
   function foldStatus(lines) {
     const runs = new Map();
-    const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer');
+    const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
     for (const m of lines) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
     return lines.flatMap((m) => {
       const run = folds(m) ? runs.get(m.run) : null;

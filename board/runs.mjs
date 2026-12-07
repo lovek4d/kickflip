@@ -43,7 +43,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -58,7 +58,7 @@ import { appendEvent } from '../hub/boards.mjs';
 import { audit, auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
 import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
-import { DETAIL_CAP, lineFault } from './hub-lines.mjs';
+import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { appendCommand, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
@@ -843,6 +843,12 @@ async function reviveHeadless(site, built, io) {
     const { open, stopped, paused } = reviveSets(items);
     const handBack = async (card) => {
       io.log({ call: 'relaunch', key: card.key, result: 'handed back', reason: 'Its builder exited twice with its record open.', inputs: tracked[card.key] });
+      // A builder that started and died also reads ended, so its row reads failed (planner-ended).
+      const record = await readJSON(await builderFile(site, card.key), null);
+      if (record?.started) {
+        const failed = runFailure(path.join(ioOf(io).home, '.claude', 'kickflip', 'logs', tracked[card.key]?.log ?? '')) ?? NO_RESULT;
+        await appendStatus(site, card.key, 'planner-ended', { kind: 'builder', after: ranFor(Date.now() - Date.parse(record.started)), error: failed }, { run: record.started });
+      }
       await appendStatus(site, card.key, 'exited-twice');
     };
     const relaunch = async (card) => {
@@ -1573,7 +1579,7 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
   if (record && !record.done) await writeJSON(file, { ...record, done: new Date().toISOString() });
   releaseLaunch(site, key, agent);
   await publishStaged(site, key);
-  await appendStatus(site, key, kind, inputs);
+  await appendStatus(site, key, kind, inputs, { run: kind === 'planner-ended' ? record?.started : undefined });
 }
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
@@ -2546,7 +2552,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-failed', { kind: record.kind === VISUAL ? 'artifact agent' : record.kind, error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'artifact agent' : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

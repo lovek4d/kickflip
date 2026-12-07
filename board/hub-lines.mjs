@@ -219,6 +219,9 @@ export const HUB_LINES = {
   'tool-denied': { mark: FAULT, fault: true, detail: ({ tool, input }) => `${tool} ${JSON.stringify(input)}`, text: ({ tool, input, reason }) => fit(`Auto mode denied ${deniedWhat(tool, input)}: `, reason) },
   'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its artifact agent ended without placing its page, so it waits on the orchestrator' },
+  // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
+  // A planner run that started and then died (runs.mjs closeGonePlanners), after the time it ran (ranFor); its row reads failed.
+  'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => fit(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'artifact agent', after: '99 h 59 m' } },
   'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'artifact agent' } },
   'helper-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ name, error }) => fit(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
   // run names what exited: the builder, the lander or the rebase run (runs.mjs reviveHeadless, launchLanders, launchRebases).
@@ -243,6 +246,12 @@ export const HUB_LINES = {
   'check-broken': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("The owner step's check can't run, so it stopped: ", error) },
   'run-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ kind, code }) => `${kind} failed (exit ${code})`, longest: { kind: 'Serve', code: 255 } },
 };
+// How long a run lasted: "40 s", "3 m" or "1 h 5 m".
+export function ranFor(ms) {
+  const minutes = Math.floor(ms / 60000);
+  if (minutes < 1) return `${Math.floor(ms / 1000)} s`;
+  return minutes < 60 ? `${minutes} m` : `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
+}
 // A kind's words from its inputs, refused when the kind is unknown or the words are empty or break lineFault.
 export function hubText(line, inputs = {}) {
   const kind = HUB_LINES[line];
