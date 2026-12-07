@@ -40,3 +40,13 @@ test('no answer from ps, or no candidate, finds none and asks lsof nothing', () 
   assert.deepEqual(detachedIn(WT, SINCE, { ps: () => null, cwds: cwdsNever, uid: 501, now: NOW }), []);
   assert.deepEqual(detachedIn(WT, NOW, { ps: () => PS, cwds: cwdsNever, uid: 501, now: NOW }), []);
 });
+
+test("the build's own session is never left behind, whichever process asks (a shell child or the board server's MCP tool)", () => {
+  const run = (session, pid) => detachedIn(WT, SINCE, { ps: () => PS, cwds, uid: 501, now: NOW, pid, session }).map((p) => p.pid);
+  // From the MCP path the caller (here 7777, not under 9000) isn't the session's child: the record's pid or id still skips it.
+  assert.ok(run(undefined, 7777).includes(9000), 'unnamed, an unrelated caller counts the session');
+  assert.ok(!run({ pid: 9000 }, 7777).includes(9000), 'skipped by pid');
+  assert.ok(!run({ id: 'abc' }, 7777).includes(9000), 'skipped by session id on its command line');
+  assert.ok(!run({ pid: 9000, id: 'abc' }, 9002).includes(9000), 'the shell path still skips it');
+  assert.ok(run({ id: 'zzz' }, 7777).includes(9000), 'another id does not skip it');
+});

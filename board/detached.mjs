@@ -2,7 +2,8 @@
 // The processes a build left running detached, which builder done refuses to finish over (runs.mjs refuseDetached):
 // this user's, left to launchd (parent pid 1), started since the build began, working in its worktree (their working
 // directory, or a path on their command line, inside it), and not git's or the calling command's own ancestors (a
-// resumed builder's session is left to launchd and works in its worktree, yet is the one finishing).
+// resumed builder's session is left to launchd and works in its worktree, yet is the one finishing, whichever process
+// makes the call: the record's session pid or id skips it too).
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +21,7 @@ function lsofCwds(pids) {
 
 // dir: the build's worktree; since: when the build began (ms). → [{pid, command}], by pid; none when ps gave no answer
 // in time, so a busy host never holds a finish.
-export function detachedIn(dir, since, { ps = () => runPs(['-axo', 'pid=,ppid=,uid=,etime=,command=']), cwds = lsofCwds, uid = process.getuid(), now = Date.now(), pid: self = process.pid } = {}) {
+export function detachedIn(dir, since, { ps = () => runPs(['-axo', 'pid=,ppid=,uid=,etime=,command=']), cwds = lsofCwds, uid = process.getuid(), now = Date.now(), pid: self = process.pid, session = {} } = {}) {
   const text = ps();
   if (text === null) return [];
   const parent = new Map();
@@ -30,10 +31,12 @@ export function detachedIn(dir, since, { ps = () => runPs(['-axo', 'pid=,ppid=,u
   }
   const ancestors = new Set();
   for (let p = parent.get(self); p && !ancestors.has(p); p = parent.get(p)) ancestors.add(p);
+  // The record's own session, however the finishing command reached the board (a shell child, or the board server's MCP tool).
+  const ownSession = (p, command) => p === session.pid || Boolean(session.id && command.includes(session.id));
   const candidates = text.split('\n').flatMap((line) => {
     const m = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
     // git detaches its own auto gc and maintenance, which end by themselves.
-    if (!m || Number(m[2]) !== 1 || Number(m[3]) !== uid || path.basename(m[5].split(/\s/)[0]) === 'git' || ancestors.has(Number(m[1]))) return [];
+    if (!m || Number(m[2]) !== 1 || Number(m[3]) !== uid || path.basename(m[5].split(/\s/)[0]) === 'git' || ancestors.has(Number(m[1])) || ownSession(Number(m[1]), m[5])) return [];
     // ps's elapsed time counts whole seconds, so a process started in the build's first second still counts.
     return now - etimeSeconds(m[4]) * 1000 >= since - 1000 ? [{ pid: Number(m[1]), command: m[5] }] : [];
   });

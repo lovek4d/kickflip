@@ -2277,7 +2277,7 @@ export async function checkCallsVerified(site, key, { dir } = {}) {
 export async function refuseDetached(site, key, { agent = 'main' }, find) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
   if (!record?.started || record.done || !record.worktree?.path) return;
-  const left = find(record.worktree.path, Date.parse(record.started));
+  const left = find(record.worktree.path, Date.parse(record.started), { session: { pid: record.session?.pid, id: sessionIdOf(record.session) } });
   if (!left.length) return;
   fail(`builder done refuses while ${key}'s build leaves processes running detached: ${left.map((p) => `${p.pid} ${p.command}`).join('; ')}. `
     + `Stop them (kill ${left.map((p) => p.pid).join(' ')}) and run builder done again.`);
