@@ -721,7 +721,7 @@ const ACTS = {
 
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md
 // The cards a command writes to, which must be sorted: a card still in New takes nothing until item triage sorts it.
-// A thread line of the owner's (--who love) is the owner's message, which a New card is made of. The Quick pair also
+// A comment brought in (thread --who <name> --via) is its author's, which a New card may hold. The Quick pair also
 // sorts a New card: item notes, then item set --phase ready --from-ask <id>.
 const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
 const WRITES = {

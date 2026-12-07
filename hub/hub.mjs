@@ -310,6 +310,7 @@ import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
 import { saveUpload, sendUpload } from '../board/cards.mjs';
+import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
 import { defaultBacklog } from './issue-pull.mjs';
@@ -2175,7 +2176,10 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 }
 
 // node hub/hub.mjs: the hub on KICKFLIP_HUB_PORT, else 4500, until SIGTERM or SIGINT.
+// Each thread line it writes, such as a comment its polls bring in, names the hub as its actor
+// (docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md).
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
+  actAs(HUB_ACTOR);
   const hub = await startHub({ port: Number(process.env.KICKFLIP_HUB_PORT || 4500) });
   process.on('SIGTERM', hub.shutdown);
   process.on('SIGINT', hub.shutdown);

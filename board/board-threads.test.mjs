@@ -132,8 +132,8 @@ test("thread appends a line to an item's thread", async () => {
   assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', 'Merged.')).code, 0);
   const msgs = lines(site('orch', 'data', 'threads', 'w__A1.jsonl'));
   assert.deepEqual(msgs.map(({ ts, ...m }) => m), [
-    { who: 'Jamie', text: 'Built.', link: 'https://github.com/o/r/pull/1', via: 'github' },
-    { who: 'claude', text: 'Merged.' },
+    { who: 'Jamie', text: 'Built.', link: 'https://github.com/o/r/pull/1', via: 'github', actor: { role: 'orchestrator' } },
+    { who: 'claude', text: 'Merged.', actor: { role: 'orchestrator' } },
   ]);
   assert.ok(!Number.isNaN(Date.parse(msgs[0].ts)));
   write(site('orch', 'public', 'prototype-x.html'), '<p>Hand-written</p>');
@@ -232,7 +232,7 @@ test("a Claude thread line or reply rewrites its item's queued push to the lates
 
   assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'Second answer\nwith more below')).code, 0);
   assert.deepEqual(queue(), { 'ask-e1': 'Second answer · and 1 reply', 'item-w/A1': 'Pick a layout' });
-  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--who', 'love', '--text', 'Thanks')).code, 0);
+  assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--who', 'love', '--via', 'slack', '--text', 'Thanks')).code, 0);
   assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--who', 'Jamie', '--via', 'github', '--text', 'Looks good')).code, 0);
   assert.deepEqual(queue(), { 'ask-e1': 'Second answer · and 1 reply', 'item-w/A1': 'Pick a layout' });
 
@@ -302,7 +302,7 @@ test('a reminder the owner asked for goes out as kickflip push sends a fault', a
 
 test("thread writes in an ask's thread and refuses an unknown ask", async () => {
   assert.equal((await board('thread', 'ask:e1', '--site', 'orch', '--text', 'Answered here.')).code, 0);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', text: 'Answered here.' }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', text: 'Answered here.', actor: { role: 'orchestrator' } }]);
   assert.match((await board('thread', 'ask:e9', '--site', 'orch', '--text', 'x')).err, /no ask "e9"/);
 });
 
@@ -340,7 +340,7 @@ test('a message runs to at most 2000 characters, and a longer one is refused wit
   assert.notEqual(read(at('waves', 'w', 'wave.json')).items.find((i) => i.id === 'A1').lane, 'done', 'refused before it closes');
 });
 
-test('the board writes a thread only through appendStatus and appendMessage: no code appends a plain line to a thread file', async () => {
+test('the board writes a thread only through appendThreadLine, which stamps its actor: no code appends a plain line to a thread file', async () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const sources = ['board', 'board/bin', 'hub', 'shared', 'bin'].flatMap((dir) => fs.readdirSync(path.join(root, dir))
     .filter((f) => /\.m?js$/.test(f) && !f.includes('.test.')).map((f) => path.join(root, dir, f)));
@@ -350,10 +350,13 @@ test('the board writes a thread only through appendStatus and appendMessage: no 
     const code = fs.readFileSync(file, 'utf8');
     const name = path.relative(root, file);
     assert.doesNotMatch(code, /appendFile(Sync)?\([^)]*thread/i, `${name} appends to a thread file itself`);
+    // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: no code appends to a thread file but through
+    // appendThreadLine, which stamps the line's actor; only a merged card's lines move to its ask's thread as written.
+    assert.doesNotMatch(code, /appendLine\(threadFile\(/, `${name} appends a thread line with no actor`);
     if (!data.includes(name)) continue;
-    // In the board's data modules, every raw write to a thread is a line of a kind or a command, or one of the line a
-    // writer built: appendStatus's, appendMessage's, appendCommand's and a move's.
-    const writes = [...code.matchAll(/appendLine\((?:threadFile\([^)]*\)|file), ([^\n]*)\);\n/g)];
+    // Every write to a thread is a line of a kind or a command, or one of the line a writer built: appendStatus's,
+    // appendMessage's, appendCommand's and a move's.
+    const writes = [...code.matchAll(/appendThreadLine\((?:threadFile\([^)]*\)|file|askThread), ([^\n]*)\);\n/g)];
     raw += writes.length;
     for (const w of writes) {
       const writer = [...code.slice(0, w.index).matchAll(/function (\w+)\(/g)].at(-1)[1];

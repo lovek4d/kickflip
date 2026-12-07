@@ -8,7 +8,7 @@ import { ON_CARD, ownerWords } from '../bin/event-lines.mjs';
 
 // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
 const items = () => read(site('audit', 'data', 'items.json')).items;
-const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, ...m }) => m);
+const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
 const asks = () => (fs.existsSync(site('audit', 'data', 'events.jsonl')) ? lines(site('audit', 'data', 'events.jsonl')).filter((e) => e.kind === 'ask') : []);
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', ...args);
 const grilling = (id) => board('item', 'add', `audit/${id}`, '--site', 'audit', '--relate', 'audit/A1', '--title', `feat: ${id.toLowerCase()}`, '--phase', 'grilling', '--notes', 'Notes.');

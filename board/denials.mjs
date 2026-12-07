@@ -8,8 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeBin } from '../bin/install.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
-import { appendLine, itemSources, readJSON } from './files.mjs';
-import { appendStatus, readActedOn, threadFile } from './cards.mjs';
+import { itemSources, readJSON } from './files.mjs';
+import { appendStatus, appendThreadLine, readActedOn, threadFile } from './cards.mjs';
 import { turnOf } from './domain.mjs';
 import { hubText } from './hub-lines.mjs';
 import { builderFile } from './runs.mjs';
@@ -29,7 +29,7 @@ const auditDenial = (site, key, input, more = {}) => audit(boardAudit(site), { c
 // A headless agent's denial (input, its hook's): a red status line on its open run, which folds into the run's row.
 export async function recordDenial(site, key, agent, input) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', wordsOf(input)) });
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', wordsOf(input)) });
   auditDenial(site, key, input, { agent });
 }
 

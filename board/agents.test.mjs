@@ -166,3 +166,34 @@ setInterval(() => {}, 1000);
     process.kill(agentPid);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md
+test("launchAgent stamps a run with its role in the agent's environment and its MCP URL, and passes on no stamp of its own", async () => {
+  const dir = tmp('agent-stamp-');
+  const stamp = process.env.KICKFLIP_ACTOR;
+  process.env.KICKFLIP_ACTOR = '{"role":"builder","run":{"key":"w/Z9","agent":"main","label":"Builder"}}';
+  try {
+    const seen = path.join(dir, 'env.json');
+    const init = `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', cwd: dir })}\n`;
+    const bin = path.join(dir, 'claude');
+    fs.writeFileSync(bin, `#!/usr/bin/env node
+require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ stamp: process.env.KICKFLIP_ACTOR ?? null, argv: process.argv.slice(2) }));
+process.stdout.write(${JSON.stringify(init)});
+${untilTestEnds()};
+`);
+    fs.chmodSync(bin, 0o755);
+    const read = () => JSON.parse(fs.readFileSync(seen, 'utf8'));
+    const run = { key: 'w/A1', agent: 'main', label: 'Lander' };
+    await launchAgent({ kind: 'claude', bin, model: 'sonnet', cwd: dir, site: path.join(dir, 'shop'), prompt: 'Land it.', role: 'builder', run, log: path.join(dir, 'A1.log'), sessionWait: Infinity });
+    const { stamp: given, argv } = read();
+    assert.deepEqual(JSON.parse(given), { role: 'builder', run });
+    const url = new URL(JSON.parse(argv[argv.indexOf('--mcp-config') + 1]).mcpServers.kickflip.url);
+    assert.equal(url.pathname, '/shop/mcp/builder');
+    assert.deepEqual(JSON.parse(url.searchParams.get('run')), run);
+    await launchAgent({ kind: 'claude', bin, model: 'sonnet', cwd: dir, site: path.join(dir, 'shop'), prompt: 'Look.', log: path.join(dir, 'A2.log'), sessionWait: Infinity });
+    assert.equal(read().stamp, null, "a launch with no run carries no stamp, not even its launcher's");
+  } finally {
+    if (stamp === undefined) delete process.env.KICKFLIP_ACTOR; else process.env.KICKFLIP_ACTOR = stamp;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

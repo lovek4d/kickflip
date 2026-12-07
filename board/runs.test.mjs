@@ -229,11 +229,17 @@ test('a launch tells the agent seam a planner is no builder, so Builders priorit
   const { site } = board([{ id: 'C4', title: 'fix(board): roles', lane: 'progress' }]);
   const { launch } = launcher(t);
   const asked = [];
-  const seen = (args) => { asked.push(args.builder ?? true); return launch(args); };
+  const seen = (args) => { asked.push([args.builder ?? true, args.role, args.run]); return launch(args); };
   await launchBuilder(site, { key: 't/C4' }, { launch: seen });
   await launchBuilder(site, { key: 't/C4', agent: 'helper-a', kind: 'helper' }, { launch: seen });
   await launchBuilder(site, { key: 't/C4', agent: 'grill', kind: 'grill', brief: { heading: 'Brief', text: 'Ask what the roles are.' } }, { launch: seen });
-  assert.deepEqual(asked, [true, true, false]);
+  assert.deepEqual(asked.map(([builder]) => builder), [true, true, false]);
+  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run each agent is stamped as.
+  assert.deepEqual(asked.map(([, role, run]) => [role, run]), [
+    ['builder', { key: 't/C4', agent: 'main', label: 'Builder' }],
+    ['builder', { key: 't/C4', agent: 'helper-a', label: 'Helper helper-a' }],
+    ['planner', { key: 't/C4', agent: 'grill', label: 'Grill planner' }],
+  ]);
 });
 
 test('a launch that rejects frees its claim, so the next pass tries again', async (t) => {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { site, lines, board, read, write } from './board-fixture.mjs';
 
 // docs/adr/2026-11-06-1130-linking-two-cards-posts-a-keyed-line-in-both-threads.md
-const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, ...m }) => m) : []);
+const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; }) : []);
 const set = async (id, ...args) => assert.equal((await board('item', 'set', `audit/${id}`, '--site', 'audit', ...args)).code, 0, args.join(' '));
 // docs/adr/2026-11-16-0900-a-card-in-new-takes-no-writes-until-it-is-triaged.md: an agent-added card is sorted by item triage.
 const triage = async (id) => assert.equal((await board('item', 'triage', `audit/${id}`, '--site', 'audit', '--title', 'feat: child', '--phase', 'grilling')).code, 0);

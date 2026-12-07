@@ -8,6 +8,7 @@ import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { denialHookSettings } from './denials.mjs';
+import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
 
@@ -21,14 +22,14 @@ const AGENTS = {
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its log is one stream-json
   // event per line, which the board's log sheet reads (app-reader.js); the first, the init event, carries the session id.
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
-  // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent}), the
-  // card and agent it runs as, a PermissionDenied hook that puts auto mode's denials on its run's row
+  // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent, label}), the
+  // card and agent it runs as, which its MCP URL carries, and a PermissionDenied hook that puts auto mode's denials on its run's row
   // (denials.mjs denialHookSettings).
   claude: {
     bin: claudeBin,
     args: ({ prompt, model = 'opus', resume, site, role, run }) => [
       ...(resume ? ['--resume', resume] : []), '-p', prompt,
-      ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role)] : []),
+      ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run)] : []),
       ...(run ? ['--settings', denialHookSettings(site, run.key, run.agent)] : []),
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
@@ -87,6 +88,9 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   const out = fs.openSync(log, 'a');
   const offset = fs.fstatSync(out).size;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run's stamp, which every board command it runs
+  // reads as its actor (actor.mjs actorFromEnv).
+  if (run && role) Object.assign(env, stampEnv(role, run));
   env.PATH = withKickflip(env.PATH);
   if (path.isAbsolute(command)) env.PATH = `${path.dirname(command)}:${env.PATH}`;
   // The background wrapper starts whatever it's given, so a missing agent is caught here, not as the wrapper's exit.

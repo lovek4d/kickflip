@@ -118,6 +118,10 @@ _Avoid_: board model, session model
 One JSON line for each call the code makes on its own, with when, the call, the task, its result, the reason and the inputs it read: a board's in its `data/audit.jsonl`, such as the pick a build started on, a pull, a relaunch or an auto-merge, and the hub's own (usage pauses and resumes, Linear moves) in `~/.claude/kickflip/audit.jsonl`. Each keeps the last 30 days. `board.mjs audit [<card>]` and `kickflip audit` print them ([the hub and each board keep an audit log of the calls their code makes](docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md)).
 _Avoid_: hub.log (the hub's free-text stderr), history
 
+**Actor**:
+Who acted on a thread line, beside its `who` (the voice the page shows): the owner, the orchestrator, the board, the hub, or an agent the board launched by its run (a builder, lander, planner, visual agent or reviewer of a card). The code that writes the line sets it from the launch stamp its process carries, never from a caller's flag; the page reads it as "by <actor>" ([each thread line names who acted](docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md)).
+_Avoid_: author (that is `who`)
+
 **Board registry**:
 `hub/boards.mjs`, the only hub code that reads a board's `board.json` and item files. Every hub feature that serves boards (the GitHub check, wakes, rules, the handshake, the not-listening push) takes its boards from it, so a board over `~/.claude/waves` and a board over its own file get the same links ([one board registry for every hub feature](docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md)).
 _Avoid_: board list, wave boards and file boards (as separate code paths)

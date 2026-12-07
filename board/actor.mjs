@@ -1,0 +1,68 @@
+// docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md
+// Who acted, as each thread line records it beside `who`: {role, run?}, role one of ROLES, and run, for an agent the
+// board launched, {key, agent, label}: the card and agent its builder record names, and the run's name (Builder,
+// Lander, Grill planner…). The code that writes a line reads the actor here; no caller names it.
+// - A command's actor is the launch stamp its process or MCP session carries (stampEnv, mcpActor), and the orchestrator's
+//   when it carries none: the orchestrator's own session is the one the board never launched.
+// - The board server's own work is the board's, and a signed-in request's the owner's; the hub's, the hub's.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { BoardError } from './checks.mjs';
+
+export const ROLES = ['owner', 'orchestrator', 'builder', 'planner', 'visual', 'reviewer', 'board', 'hub'];
+export const OWNER = { role: 'owner' };
+export const ORCHESTRATOR = { role: 'orchestrator' };
+export const BOARD = { role: 'board' };
+export const HUB = { role: 'hub' };
+// The roles a launched agent runs as: its MCP tools' role (mcp-tools.mjs ROLES) but the orchestrator's.
+const AGENT_ROLES = ['builder', 'planner', 'visual', 'reviewer'];
+
+const scope = new AsyncLocalStorage();
+let processActor = BOARD;
+// The actor of everything this process does outside an asActor scope: the board server's is the board's (the default),
+// the hub's the hub's.
+export const actAs = (actor) => { processActor = actor; };
+// Runs fn with actor as the actor of every line it writes, the async work it starts included.
+export const asActor = (actor, fn) => scope.run(actor, fn);
+export const actorNow = () => scope.getStore() ?? processActor;
+
+// The environment variable a launched agent's processes carry, the run as JSON {role, run}.
+export const STAMP = 'KICKFLIP_ACTOR';
+// role: the agent's MCP tools' role; run {key, agent, label}. → the environment entries that stamp the agent.
+export const stampEnv = (role, run) => ({ [STAMP]: JSON.stringify({ role, run }) });
+
+// A stamped run as the board launched it; anything else is a hard error, never read as the orchestrator.
+function agentActor(role, run, from) {
+  if (!AGENT_ROLES.includes(role)) throw new BoardError(`${from} names role ${JSON.stringify(role)}, not one of ${AGENT_ROLES.join(', ')}`);
+  const fine = run && typeof run === 'object' && ['key', 'agent', 'label'].every((k) => typeof run[k] === 'string' && run[k]);
+  if (!fine) throw new BoardError(`${from} names no run {key, agent, label}: ${JSON.stringify(run)}`);
+  return { role, run: { key: run.key, agent: run.agent, label: run.label } };
+}
+
+// The actor of a CLI command run with env: its launch stamp, or the orchestrator's with none.
+export function actorFromEnv(env = process.env) {
+  const stamp = env[STAMP];
+  if (stamp === undefined || stamp === '') return ORCHESTRATOR;
+  let parsed;
+  try { parsed = JSON.parse(stamp); } catch { throw new BoardError(`${STAMP} is not JSON: ${stamp}`); }
+  return agentActor(parsed?.role, parsed?.run, STAMP);
+}
+
+// The actor of a call on role's tools whose MCP URL carries run, the launched run as JSON (shared/board-cli.mjs
+// mcpArgs): the orchestrator's tools, or an agent's tools with no run (a session started before stamps), act as their
+// role alone.
+export function mcpActor(role, run) {
+  if (role === 'orchestrator') return ORCHESTRATOR;
+  if (run === null || run === undefined || run === '') return { role };
+  let parsed;
+  try { parsed = JSON.parse(run); } catch { throw new BoardError(`the MCP run is not JSON: ${run}`); }
+  return agentActor(role, parsed, 'the MCP run');
+}
+
+// The word a line's actor reads as on card key's thread, after "by": you for the owner, the role for the rest, and an
+// agent's run by its name, its card's id first when it ran on another card ("T-12 lander").
+export function actorWord(actor, key) {
+  if (actor.role === 'owner') return 'you';
+  if (!actor.run) return actor.role;
+  const label = actor.run.label.toLowerCase();
+  return actor.run.key === key ? label : `${actor.run.key.split('/').pop()} ${label}`;
+}

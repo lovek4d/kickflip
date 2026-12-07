@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { site, lines, board, read, write } from './board-fixture.mjs';
 
 // docs/adr/2026-11-16-0946-a-link-onto-a-card-awaiting-a-reply-needs-that-reply-first.md
-const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, ...m }) => m) : []);
+const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; }) : []);
 const card = (id) => {
   const file = site('audit', 'data', 'items.json');
   write(file, { ...read(file), items: [...read(file).items, { id, title: `feat: ${id.toLowerCase()}`, lane: 'todo', phase: 'discussing' }] });

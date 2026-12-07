@@ -414,6 +414,7 @@ import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:f
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
+import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
@@ -1014,7 +1015,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       track(new Promise((resolve) => { changeSent = resolve; }));
     }
     clearTimeout(changeTimer);
-    changeTimer = setTimeout(() => {
+    // The passes are the board's own work, whoever's write signalled them.
+    changeTimer = asActor(BOARD, () => setTimeout(() => {
       changeTimer = null;
       const sent = changeSent;
       // A write made while the server starts signals once the startup passes are done (ready), so no pass reads the
@@ -1024,7 +1026,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         for (const pass of [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, checkActions, checkWaits, checkAuto, checkIdle]) track(pass());
         sent();
       });
-    }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at)));
+    }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at))));
   }
   // The server writes through files.mjs as every process does. A data/ file the board build reads is told (changed); a
   // file only the passes read is written with told false, since the pass that wrote it has acted on it already.
@@ -1032,7 +1034,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Requests that come in while the startup passes run wait for them (ready), so none reads the board half-migrated.
   let started;
   const ready = new Promise((resolve) => { started = resolve; });
-  const server = http.createServer((req, res) => track(ready.then(() => answer(req, res))));
+  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a request from the owner's signed-in device acts as
+  // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
+  const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => answer(req, res)))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (domain.mjs tapPlan) in order through the board's data modules; a refusal on the way is a BoardError whose
   // status answer() sends. → the tap's event id, or a Build's (runs.mjs start), or null for a tap that records none.
@@ -1095,10 +1099,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // An MCP request for role's tools: 404 for no such role, 405 for anything but a POST (no server-sent stream), 202 for
   // notifications alone, else the answers as JSON.
-  async function answerMcpCall(req, res, role) {
+  // run: the URL's run query, the agent the board launched (actor.mjs mcpActor); a malformed one is a 400.
+  async function answerMcpCall(req, res, role, run) {
     if (!mcpRoles.includes(role)) return json(res, 404, { error: `no MCP tools for a ${role}` });
     if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end(); return; }
-    const answered = await answerMcp({ site: here, route: boardAt(here)?.route ?? path.basename(here), role }, await readBody(req, 1024 * 1024));
+    let actor;
+    try { actor = mcpActor(role, run); } catch (e) {
+      if (e instanceof BoardError) return json(res, 400, { error: e.message });
+      throw e;
+    }
+    const answered = await answerMcp({ site: here, route: boardAt(here)?.route ?? path.basename(here), role, actor }, await readBody(req, 1024 * 1024));
     if (!answered) { res.writeHead(202, { 'cache-control': 'no-store' }).end(); return; }
     return json(res, 200, answered);
   }
@@ -1119,11 +1129,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // signed-in device's cookie a request gets only AGENT_PATHS from a process on this host (an event of any kind but
       // the owner's, ownerKind), and reads of files that aren't pages: the app's code, and the site's own preview files,
       // which a sandboxed preview loads with no cookie.
-      const owner = signedIn(req);
+      const owner = actorNow() === OWNER;
       if (!owner && !(agentCaller(req) && (AGENT_PATHS.has(`${req.method} ${p}`) || (req.method === 'POST' && MCP_PATH.test(p)))) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
       if (p === '/_claude/health') return json(res, 200, { ok: true });
       const mcp = MCP_PATH.exec(p);
-      if (mcp) return answerMcpCall(req, res, mcp[1]);
+      if (mcp) return answerMcpCall(req, res, mcp[1], url.searchParams.get('run'));
       if (p === '/api/board') {
         const b = await answerBoard(req, String(url.searchParams.get('since') || ''));
         const etag = `W/"${b.version}"`;

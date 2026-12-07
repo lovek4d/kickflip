@@ -2,8 +2,10 @@
 // The board server's MCP endpoint: POST /mcp/<role> on the board (/<route>/mcp/<role> through the hub), one JSON-RPC
 // message or a batch in, the answers out as JSON, with no session and no server-sent stream. A role's session lists
 // only its tools (mcp-tools.mjs ROLES), and each call runs the command commands.mjs runCommand runs for the CLI, so a
-// tool's answer is what the CLI prints. A task is the resource kickflip://<route>/<file>/<id>, its thread and notes
-// parts of it, and the orchestrator's waits kickflip://<route>/waits.
+// tool's answer is what the CLI prints. An agent's URL carries the run the board launched it as (?run=, actor.mjs
+// mcpActor), so each call acts as that run ([Each thread line names who acted](../docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md)).
+// A task is the resource kickflip://<route>/<file>/<id>, its thread and notes parts of it, and the orchestrator's
+// waits kickflip://<route>/waits.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
@@ -14,6 +16,7 @@ import { loadItem } from './cards.mjs';
 import { UsageError, runCommand } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
 import { waitsAgain } from '../bin/event-lines.mjs';
+import { STAMP, asActor, stampEnv } from './actor.mjs';
 
 const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
@@ -37,12 +40,12 @@ function routeConsole() {
   }
 }
 
-// → {ok, text}: what the command printed, and its refusal last.
-async function inServer(site, { name, args, flags }) {
+// → {ok, text}: what the command printed, and its refusal last. The command acts as the session's actor.
+async function inServer(site, actor, { name, args, flags }) {
   routeConsole();
   const lines = [];
   try {
-    await printed.run(lines, async () => { lines.push(...await runCommand(name, args, flags, { site })); });
+    await printed.run(lines, () => asActor(actor, async () => { lines.push(...await runCommand(name, args, flags, { site })); }));
     return { ok: true, text: lines.join('\n') };
   } catch (e) {
     if (e instanceof UsageError || e instanceof store.BoardError) return { ok: false, text: [...lines, e.message].join('\n') };
@@ -51,9 +54,13 @@ async function inServer(site, { name, args, flags }) {
 }
 
 const argvOf = ({ name, args, flags }) => [...name.split(' '), ...args, ...Object.entries(flags).flatMap(([k, v]) => (v === true ? [`--${k}`] : v.flatMap((one) => [`--${k}`, one])))];
-function inChild(route, call) {
+// The child carries the session's launch stamp, so the CLI acts as the session's actor (actor.mjs actorFromEnv).
+function inChild(route, actor, call) {
+  const env = { ...process.env };
+  delete env[STAMP];
+  if (actor.run) Object.assign(env, stampEnv(actor.role, actor.run));
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, '--site', route, ...argvOf(call)], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, '--site', route, ...argvOf(call)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '';
     child.stdout.on('data', (d) => { text += d; });
     child.stderr.on('data', (d) => { text += d; });
@@ -101,7 +108,7 @@ const METHODS = {
       if (e instanceof UsageError) return { isError: true, content: [{ type: 'text', text: e.message }] };
       throw e;
     }
-    const { ok, text } = OWN_PROCESS.has(call.name) ? await inChild(board.route, call) : await inServer(board.site, call);
+    const { ok, text } = OWN_PROCESS.has(call.name) ? await inChild(board.route, board.actor, call) : await inServer(board.site, board.actor, call);
     return { isError: !ok, content: [{ type: 'text', text: text || 'done' }] };
   },
   'resources/list': ({ route }) => ({ resources: [{ uri: `kickflip://${route}/waits`, name: 'waits', description: "Every wait open on the orchestrator, as the watcher's waits lines", mimeType: 'text/plain' }] }),

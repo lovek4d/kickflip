@@ -29,7 +29,7 @@ test('every write to a card still in New refuses, and works once item triage has
     assert.match(r.err, /audit\/T-1 is still in New: sort it first with item triage audit\/T-1/, c.join(' '));
     assert.notEqual(r.code, 0);
   }
-  assert.equal((await board('thread', key, '--text', 'hi', '--who', 'love', '--site', 'audit')).code, 0, 'the owner\'s own line is what a New card is made of');
+  assert.equal((await board('thread', key, '--text', 'hi', '--who', 'Jamie', '--via', 'slack', '--site', 'audit')).code, 0, 'a comment brought in is its author\'s, which a New card may hold');
   assert.equal((await board('item', 'triage', key, '--title', 'fix(board): the header jumps', '--phase', 'discussing', '--site', 'audit')).code, 0);
   for (const c of [commands()[1], commands()[3], commands()[4]]) {
     const r = await board(...c, '--site', 'audit');

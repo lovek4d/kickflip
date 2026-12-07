@@ -30,6 +30,7 @@ import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs }
 import { parseDep, outside } from './deps.mjs';
 import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
+import { actorNow } from './actor.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
@@ -448,6 +449,9 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 // A thread takes two kinds of line: the board's status lines (appendStatus) and messages (appendMessage), which the
 // orchestrator writes in its own words, as do the reviewers it names and GitHub's and Slack's comments brought in.
 // Nothing else writes a plain line to a thread; board-threads.test.mjs holds the code to it.
+// docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
+// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself.
+export const appendThreadLine = (file, line) => appendLine(file, { ...line, actor: actorNow() });
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
 // A ticket line's inputs carry the url of the ticket's issue, which the line keeps as ticket {id, url} for the thread to link.
@@ -459,7 +463,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
   const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: inputs.ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
-  await appendLine(threadFile(site, key), line);
+  await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, line.text) : [] };
 }
 // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
@@ -481,7 +485,7 @@ export async function appendHoldEnd(site, key) {
 export async function appendWaitOver(site, key, of) {
   needSite(site);
   await checkThreadKey(site, key);
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: WAIT_OVER, of });
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: WAIT_OVER, of });
 }
 // The line a resumed builder posts, "Builder resumed", when something else came after the builder's section: a plain
 // message on the thread or an owner event on the card, newer than the newest status or hub line (the builder's, the
@@ -506,8 +510,11 @@ export async function appendMessage(site, key, { text: body, link, log, who = 'c
   if (scriptFile !== undefined && (who !== 'claude' || via !== undefined)) fail("--script is the orchestrator's offer: it takes no --who or --via");
   if (scriptFile !== undefined && String(key).startsWith('ask:')) fail('--script goes on a task: name it <file>/<id>');
   await checkThreadKey(site, key);
-  if (!/^[^\n]{1,40}$/.test(who.trim())) fail('--who takes claude, love or a reviewer\'s name');
+  if (!/^[^\n]{1,40}$/.test(who.trim())) fail('--who takes claude, love or a commenter\'s name');
   if (via !== undefined && !VIA.includes(via)) fail(`--via takes ${VIA.join(' or ')}`);
+  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a line in another's name is only a comment brought in
+  // from where it was written; the owner's words on the board are their own messages, which the orchestrator quotes.
+  if (who.trim() !== 'claude' && via === undefined) fail(`--who ${who.trim()} names the author of a comment brought in, so it takes --via ${VIA.join(', ')}: write the owner's words into your own message, quoted, never in their name`);
   const words = via === undefined ? messageText(body) : text(body, '--text');
   const script = scriptFile === undefined ? undefined : scriptOf(scriptFile);
   const page = optional(link, (v) => pageUrl(v, '--link'));
@@ -520,7 +527,7 @@ export async function appendMessage(site, key, { text: body, link, log, who = 'c
   const line = { ts: new Date().toISOString(), who: who.trim(), text: words, link: page, log, via, script };
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
-  await appendLine(file, line);
+  await appendThreadLine(file, line);
   return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, line.text) : [] };
 }
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
@@ -575,7 +582,7 @@ export function messageText(body) {
 // card's key, whose ref and title the thread draws when it renders (domain.mjs threadOf).
 export async function appendCommand(site, key, { command, text: words = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
   const line = { ts, who, command, text: words, ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
-  await appendLine(threadFile(site, key), line);
+  await appendThreadLine(threadFile(site, key), line);
   return { lines: [] };
 }
 
@@ -768,7 +775,7 @@ export async function moveCard(site, key, to, why, phase, snapshot) {
   });
   if (!moved) return null;
   const line = { ts: now, who: 'claude', kind: MOVE, text: `Moved to ${LANES[to]}: ${text(why, 'why')}` };
-  await appendLine(threadFile(site, key), line);
+  await appendThreadLine(threadFile(site, key), line);
   return line.text;
 }
 // docs/adr/2026-11-17-2200-card-state-comes-from-one-snapshot-reader.md: the card at key as the board draws it
@@ -1277,7 +1284,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
-  if (moveLine) await appendLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
+  if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, said);
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });

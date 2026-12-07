@@ -122,3 +122,20 @@ test("a task's thread, notes and summary are resources, and waits a tool", (t) =
   const waits = await call('orchestrator', 'waits', {});
   assert.equal(waits.result.isError, false);
 }));
+
+// docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md
+test("each call's thread line names its actor: the URL's run, the orchestrator's tools, and the owner's signed-in tap", (t) => withBoard(t, async ({ call, base, settled }) => {
+  const run = { key: 's/A1', agent: 'review-1', label: 'Reviewer' };
+  const findings = path.join(site, 'findings.json');
+  fs.writeFileSync(findings, '[]');
+  const posted = await call(`reviewer?run=${encodeURIComponent(JSON.stringify(run))}`, 'reviewer_post', { key: 's/A1', file: findings });
+  assert.equal(posted.result.isError, false, posted.result.content[0].text);
+  assert.equal((await call('orchestrator', 'thread', { key: 's/A1', text: 'Read it.' })).result.isError, false);
+  const tap = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-hold', key: 's/A1', hold: true }) });
+  assert.equal(tap.status, 200, await tap.text());
+  await settled();
+  const written = fs.readFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).slice(1);
+  assert.deepEqual(written.map((m) => m.actor), [{ role: 'reviewer', run }, { role: 'orchestrator' }, { role: 'owner' }]);
+  const forged = await fetch(`${base}/mcp/reviewer?run=%7B`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
+  assert.equal(forged.status, 400);
+}));

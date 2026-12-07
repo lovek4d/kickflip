@@ -42,7 +42,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
-import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
+import { editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
@@ -60,7 +60,7 @@ import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
-import { appendCommand, appendHold, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -985,7 +985,7 @@ async function statusToThread(site, key, agent = 'main', builder, { phase, detai
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
   const file = threadFile(site, key);
   if ((await readLog(file)).filter((m) => m.kind === 'status').pop()?.text === body) return;
-  await appendLine(file, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
+  await appendThreadLine(file, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
 }
 
 // The thread's status line for a card whose open run ended on Claude's login error: LOGGED_OUT_WORDS, once until another
@@ -1861,7 +1861,7 @@ export async function addVisual(site, key, { file, title }, readsCheck = async (
   for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
   await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
   const link = `visuals/${id}/${page}`;
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
   return { lines: [link] };
 }
 
@@ -1888,7 +1888,7 @@ export async function postFindings(site, key, { file }) {
   const target = records.filter((r) => r?.kind === REVIEWER && r.started).sort((a, b) => String(a.started).localeCompare(String(b.started))).at(-1)?.target || 'plan';
   const n = findings.length;
   const words = n ? `${n} finding${n === 1 ? '' : 's'} on the ${target}${n > 1 ? ', most severe first' : ''}` : `No findings on the ${target}`;
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: REVIEWER, kind: REVIEWER, text: words, findings });
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: REVIEWER, kind: REVIEWER, text: words, findings });
   return { lines: [`${await cardName(site, key)}: ${words}, posted in its thread`] };
 }
 
@@ -1985,7 +1985,7 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
 export async function landingLine(site, key) {
   const file = threadFile(site, key);
   if ((await readLog(file)).filter((m) => m.kind === 'status').pop()?.phase === 'landing') return;
-  await appendLine(file, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing', run: (await newestBuild(site, key)).started });
+  await appendThreadLine(file, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing', run: (await newestBuild(site, key)).started });
 }
 
 // Whether `builder verified` has stamped any of the card's records, a lander's carrying the mark of the build it lands.
@@ -2061,7 +2061,7 @@ export async function askOrchestrator(site, key, question, { agent = 'main' }) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
   if (!record?.started || record.done) fail(`builder ask needs an open builder record on ${key}; run builder start first`);
   const id = `ask${(await builderAsks(site, key)).length + 1}`;
-  await appendLine(threadFile(site, key), { ts: new Date().toISOString(), who: `${modelName(record) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: `${modelName(record) || record.kind || 'Claude'} builder`, kind: BUILDER_ASK.ask, ask: id, agent, text: words });
   await appendEvent(boardTarget(site), 'builder-ask', { key, ask: id, agent, text: words });
   return { id, lines: await builderReply(site, key, { agent }) };
 }
@@ -2073,7 +2073,7 @@ export async function answerBuilder(site, key, id, reply, { deferred = false } =
   const ask = (await builderAsks(site, key)).find((a) => a.id === id) || fail(`no ask "${id}" on ${key}; builder asks ${key} lists them`);
   if (ask.answer) fail(`${id} on ${key} is already ${ask.deferred ? 'deferred' : 'answered'}`);
   const now = new Date().toISOString();
-  await appendLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
+  await appendThreadLine(threadFile(site, key), { ts: now, who: 'claude', kind: BUILDER_ASK.answer, ask: id, ...(deferred ? { deferred: true } : {}), text: said });
   if (deferred) {
     const file = await builderFile(site, key, undefined, ask.agent);
     const record = await readJSON(file, null);

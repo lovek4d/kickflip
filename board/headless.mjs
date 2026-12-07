@@ -475,11 +475,11 @@ export async function underClaim(site, key, agent, step) {
 
 // Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
 // deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn. The run is
-// the card's agent, which a Claude agent's denials name (agents.mjs launchAgent's run).
-// → launch's answer, or null when another process holds the claim.
-async function launchClaimed(site, key, agent, launch, args, { claim, spawned } = {}) {
-  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, launch, args, { claim: won, spawned }));
-  const launched = await launch({ ...args, run: { key, agent }, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
+// the card's agent, which a Claude agent's denials name and its stamp carries with label, the run's name (Builder,
+// Lander, Grill planner…) (agents.mjs launchAgent's run). → launch's answer, or null when another process holds the claim.
+async function launchClaimed(site, key, agent, label, launch, args, { claim, spawned } = {}) {
+  if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, label, launch, args, { claim: won, spawned }));
+  const launched = await launch({ ...args, run: { key, agent, label }, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
   claim.settle(launched.pid);
   return launched;
 }
@@ -518,7 +518,8 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   let atSpawn = Promise.resolve();
   // The board's MCP tools its brief names (mcp-tools.mjs ROLES): a lander, rebase run and helper call a builder's.
   const tools = visual ? 'visual' : reviewer ? 'reviewer' : planner ? 'planner' : 'builder';
-  const launched = await launchClaimed(site, key, agent, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
+  const label = planner ? `${kind[0].toUpperCase()}${kind.slice(1)} planner` : role;
+  const launched = await launchClaimed(site, key, agent, label, launch, { kind: planner || helper ? 'claude' : kind, model, cwd, site, prompt, log, role: tools, ...(planner ? { builder: false } : {}) }, { claim, spawned: (pid) => { atSpawn = recordSession(site, key, null, pid, agent, path.basename(log)); } });
   if (!launched) return null;
   await atSpawn;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
@@ -642,7 +643,7 @@ export async function resumeBuilder(site, { key, kind = 'claude', model, session
     return withResumed(launched, false);
   }
   const facts = await briefFacts(site, key);
-  const launched = await launchClaimed(site, key, 'main', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, { claim });
+  const launched = await launchClaimed(site, key, 'main', land ? 'Lander' : 'Builder', launch, { kind, model, cwd: session.worktree ?? facts.worktree, site, prompt: brief(facts), resume: session.id, role: 'builder', log: logFile(key.split('/')[1], 'builder') }, { claim });
   if (!launched) return null;
   await recordSession(site, key, launched.sessionId ?? session.id, launched.pid, 'main', path.basename(launched.log));
   return { ...launched, resumed: true };

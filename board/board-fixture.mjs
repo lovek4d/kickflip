@@ -15,6 +15,10 @@ import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import * as store from './store.mjs';
 
+// A board command acts as the agent its process is stamped as (actor.mjs actorFromEnv): a test run by a launched
+// builder drops the builder's own stamp, so its commands act as the orchestrator unless a test stamps them.
+delete process.env.KICKFLIP_ACTOR;
+
 export const bin = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', name);
 export let home;
 export const at = (...p) => path.join(home, '.claude', ...p);

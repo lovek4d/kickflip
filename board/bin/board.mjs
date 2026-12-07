@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { routeRecord } from '../../hub/routes.mjs';
 import * as store from '../store.mjs';
 import { BOOLEAN, COMMANDS, UsageError, commandOf, runCommand } from '../commands.mjs';
+import { actorFromEnv, asActor } from '../actor.mjs';
 
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS, intoParts } from '../commands.mjs';
 
@@ -54,7 +55,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
       orange and it reads Action needed until the owner taps Implement or writes in its thread. The mark lasts while
       the task keeps its phase and lane. Text asking the owner to tap Implement is refused without --implement, and
       text asking them to tap Done without --close
-  thread <file>/<id> --text <t> [--link <url>]   one line in the item's thread; ask:<eventId> in place
+  thread <file>/<id> --text <t> [--link <url>]   one line in the item's thread
     [--implement | --close]   marks the task waiting on the owner's Implement or Done, as reply --implement or --close
       does, for any ticket; --implement is refused on a task already staged, ready or past Todo. The tap words need
       their flag, as for reply
@@ -63,7 +64,10 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
       reads Action needed and pushes until the owner runs or declines it; a newer offer replaces it. The board server
       runs it in the board's repo folder, 10 minutes at most, and a script-result event brings back its exit code and
       output tail
-    [--who claude|love|<name>] [--via github|slack] of <file>/<id> writes in that ask's thread
+    [--who <name> --via github|slack|linear]   brings in a comment written there, in its author's name. Only a
+      comment brought in takes --who: the owner's words go quoted in your own line, never in their name. Each line
+      records who ran the command as its actor: the agent the board launched, or the orchestrator
+    ask:<eventId> in place of <file>/<id> writes in that ask's thread
     A Claude thread line, or a reply to an ask or item-message, rewrites the body of the thread's
     queued push (tag ask-<eventId> or item-<file>/<id>) to the message's first line, keeping
     "· and N replies", and prints the new body. It never pushes: the thread's unread mark carries it
@@ -782,7 +786,10 @@ export async function main(argv, options = {}) {
     if (!name) throw new UsageError(rest.length ? `unknown command "${rest.slice(0, 2).join(' ')}"` : 'no command given');
     const { site: routes, ...given } = flags;
     if (routes?.length > 1) throw new UsageError('--site is given twice');
-    for (const line of await runCommand(name, rest.slice(name.split(' ').length), given, { route: routes?.[0], options })) console.log(line);
+    // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the command acts as the agent its launch stamped, or
+    // the orchestrator.
+    const printed = await asActor(actorFromEnv(), () => runCommand(name, rest.slice(name.split(' ').length), given, { route: routes?.[0], options }));
+    for (const line of printed) console.log(line);
     return 0;
   } catch (e) {
     if (e instanceof UsageError) {

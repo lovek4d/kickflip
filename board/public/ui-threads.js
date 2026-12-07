@@ -100,6 +100,12 @@
     return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
+  // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted on a line (domain.mjs threadOf's actedBy),
+  // "by orchestrator", "by T-12 lander", in a status line's footer beside its own by, and in a message's only when it was
+  // relayed from where it was written (via). A line inside a run's row reads none: the row names its run. A line older
+  // than the actor field has none.
+  const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
+  const byOf = (m, folded) => [m.by, !folded && actedBy(m)].filter(Boolean).join(' · ') || undefined;
   // A ticket line (hub-lines.mjs ticket-*): its ticket links to its issue, the rest reads as text.
   const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
   const linked = (link, text) => `<a href="${esc(link)}">${text}</a>`;
@@ -145,23 +151,23 @@
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.posted === undefined ? [] : [VIA[m.posted].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
-    : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts)
+    : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts, { by: byOf(m, folded) })
     // A request line's mark is its words' icon, or m.mark's for a line whose words vary; a Full person's names them.
-    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts)
+    : m.request && m.card ? statusLine(`request${tone(m)}`, statusMark(m.mark) + named(m, links), m.ts, { by: byOf(m, folded) })
     // A bare tap's line, the outbox's or its event's, carries where it is after its time, as a message's footer does; the
     // board's own lines (a Block's, a bare Implement's) have no state, as no session picks them up.
-    : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + escText(m.text), m.ts, { by: m.by, after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
+    : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + escText(m.text), m.ts, { by: byOf(m, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
-    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { rest: `<pre class="fault-error">${esc(m.detail)}</pre>` })
+    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { by: byOf(m, folded), rest: `<pre class="fault-error">${esc(m.detail)}</pre>` })
     // An artifact's published line links the Claude artifact, a page of another site (artifact-publish.mjs).
-    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? (m.line === 'artifact-published' ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">${escText(`${m.text} ↗`)}</a>` : linked(m.link, escText(m.text))) : m.ticket ? ticketLine(m) : linkText(m.text, links)), m.ts)
+    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? (m.line === 'artifact-published' ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">${escText(`${m.text} ↗`)}</a>` : linked(m.link, escText(m.text))) : m.ticket ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
-    : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts)
+    : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts, { by: byOf(m, folded) })
     : m.folded ? runRow(m)
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark.
-    : m.kind === 'status' && m.fault ? statusLine('builder-status fault', statusMark('Fault') + linkText(m.text, links), m.ts)
-    : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts)
+    : m.kind === 'status' && m.fault ? statusLine('builder-status fault', statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts, { by: byOf(m, folded) })
     // A builder's judgment calls: their posted time, then whether the session verified them and when.
     : m.kind === 'calls' ? statusLine('calls', `${statusMark('judgment calls')}${escText(m.text)}'s judgment calls · ${m.calls.length}`, m.ts, {
       after: m.verified ? `verified ${esc(time(m.verified.at))}` : ['working', 'waiting'].includes(m.state) ? pickUp(m) : 'not verified yet',
@@ -172,7 +178,7 @@
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
-        ${msgFooter(m, [!copied(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
+        ${msgFooter(m, [!copied(m) && VIA[m.via]?.slice(3), m.via && esc(actedBy(m)), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md

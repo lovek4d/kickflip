@@ -650,7 +650,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const done = await closeCard('orch', 'd/A1', { text: 'Done.' });
   assert.equal(done.code, 0);
   assert.deepEqual(done.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A2']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing' }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'unblocked-closed', text: 'Unblocked: A1 closed without landing', actor: { role: 'board' } }]);
   assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'd__A3.jsonl')), false);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'd/A2' }]);
   assert.ok(events()[0].id);
@@ -811,7 +811,7 @@ test('item relate-ask folds an ask into an item with one summary line, ask unfol
   const r = await board('item', 'relate-ask', 'e1', 'w/A1', '--summary', 'Asked to keep the header spacing', '--site', 'orch');
   assert.equal(r.code, 0);
   assert.deepEqual(read(site('orch', 'data', 'ask-links.json')), { links: { e1: 'w/A1' } });
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', text: 'Asked to keep the header spacing' }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', text: 'Asked to keep the header spacing', actor: { role: 'orchestrator' } }]);
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1' } }) + '\n');
   assert.match((await board('item', 'relate-ask', 'm1', 'w/A1', '--summary', 'x', '--site', 'orch')).err, /no ask "m1"/);
   assert.match((await board('item', 'relate-ask', 'e1', 'w/A9', '--summary', 'x', '--site', 'orch')).err, /no item "A9"/);
@@ -870,7 +870,7 @@ test("ask move sends a New ask to another board with the owner's latest text, it
   assert.equal(read(site('audit', 'data', 'uploads', '.meta', `${file.url.slice(8)}.json`)).name, 'shot.png');
   const link = `/audit/#selectedCard=ask%3A${moved.id}`;
   assert.match(r.out, new RegExp(`moved to ${link.replace(/[/#%]/g, '\\$&')}`));
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Audit', link }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'ask__e2.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'ask-moved', text: 'Moved to Audit', link, actor: { role: 'orchestrator' } }]);
 
   assert.match((await board('ask', 'move', 'e2', '--to', 'audit', '--site', 'orch')).err, /ask "e2" was already moved to \/audit/);
   assert.match((await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'ready', '--site', 'orch', '--text', 'On it.')).err, /ask "e2" was moved to \/audit/);
@@ -944,7 +944,7 @@ test('handoff files a ticket on another board as a New task naming its source wi
   assert.equal(made.title, 'feat: shared header');
   const link = `/audit/#selectedCard=${encodeURIComponent(`audit/${made.id}`)}`;
   assert.match(r.out, new RegExp(`handed to ${link.replace(/[/#%]/g, '\\$&')}`));
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'handed-to', text: `Handed to /audit · ${made.id}`, link }]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'handed-to', text: `Handed to /audit · ${made.id}`, link, actor: { role: 'orchestrator' } }]);
   assert.deepEqual(read(at('waves', 'w', 'wave.json')).items.map((i) => [i.id, i.lane]), [['A1', 'todo']]);
 });
 
@@ -1152,7 +1152,7 @@ test('a split moves every open card waiting on the card onto the cards it split 
   assert.deepEqual(deps().B1, ['B3', 'N1', 'N2']);
   assert.deepEqual(deps().B2, ['A1']);
   assert.equal(lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).at(-1).text, 'Split into N1, N2');
-  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__B1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'split-moved', text: 'Split: A1 became N1, N2, so it waits on those now' }]);
+  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__B1.jsonl')).map(({ ts, ...m }) => m), [{ who: 'claude', kind: 'hub', line: 'split-moved', text: 'Split: A1 became N1, N2, so it waits on those now', actor: { role: 'board' } }]);
 
   assert.match((await closeCard('audit', 'audit/A1', { splitInto: 'N1,N2' })).err, /audit\/A1 is already Done, so the tasks waiting on it were unblocked then/);
 

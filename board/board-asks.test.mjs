@@ -19,7 +19,8 @@ const asked = async (...extra) => {
   assert.equal(r.code, 0, r.err);
   return { r, id: lines(site('audit', 'data', 'events.jsonl')).find((e) => e.kind === 'board-ask').id };
 };
-const thread = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, ...m }) => m);
+// Each line as written, past its time and its actor: an orchestrator's command's (thread-actor.test.mjs holds the rest).
+const thread = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
 const events = (route) => lines(site(route, 'data', 'events.jsonl'));
 
 test('ask files the question on the other board as a board-ask event and writes the asker\'s quiet line on its card', async () => {
