@@ -351,6 +351,8 @@
 //   POST /api/try/kill           {key}: a card's Kill, forwarded to the hub's loopback /_hub/kill. A card's Serve or Kill
 //                                the hub took writes the owner's line, "Serve started" or "Serve killed".
 //   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
+//   GET  /api/run-notes?file=<name>.md {markdown}: an agent run's notes log (runs.mjs builderNotes), by name only; the
+//                                reader sheet shows it and re-reads it while it shows
 //   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
 //                                only; log.html and the reader sheet's raw toggle (app-reader.js) show it and re-read it while it grows
 //   GET  /api/transcript?file=<name>.log&from=<byte> {rows, next, size, stream, finished}: that log, whole, as transcript
@@ -1423,6 +1425,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           if (e.code === 'ENOENT') return json(res, 404, { error: 'No such log.' });
           throw e;
         } finally { await file?.close(); }
+      }
+      // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
+      if (p === '/api/run-notes' && req.method === 'GET') {
+        try {
+          const markdown = await runs.readRunNotes(here, url.searchParams.get('file') || '');
+          return markdown === null ? json(res, 404, { error: 'No such notes log.' }) : json(res, 200, { markdown });
+        } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
       if (p === '/api/transcript' && req.method === 'GET') {
         const name = url.searchParams.get('file') || '';

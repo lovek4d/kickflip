@@ -59,6 +59,11 @@ const finishSteps = ({ route, key, worktree, base }) => [
 ];
 const finishCommand = ({ route, key }) => `\`${cli(route)} builder done ${key} --text "<what you checked>"\``;
 
+// docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
+// The step under an agent's builder start that keeps its run's notes log (runs.mjs builderNotes); agent is its --agent,
+// none for the card's main record.
+const notesStep = (b, key, agent) => `   Keep a notes log of this run as you go, markdown in a file of your own outside the repo: what you read, plan, decide and find. Send it whole with \`${b} builder notes ${key}${agent ? ` --agent ${agent}` : ''} --file <notes.md>\` after this start and each time it grows; the owner reads it live from your run's row in the thread.`;
+
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // How a builder hands part of its card to helpers running beside it, which the board launches and counts.
 const helperSteps = (b, key) => [
@@ -95,6 +100,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
       '',
     ] : []),
     `1. Run \`${b} builder start ${key} --kind build${fix ? ' --label "Fix CI"' : ''}\`. If it refuses, stop.`,
+    notesStep(b, key),
     `2. Report progress with \`${b} builder progress ${key} --phase reading|building|checking|landing "<plain, 80 characters or fewer>"\`, at least every 10 minutes. The board adds the phase word; don't start the text with it. The phases:`,
     '   - reading: the notes and the code, until the first test is written.',
     '   - building: the tests and the code, the runs of the tests you write or change, the ADR and docs, and the commit.',
@@ -211,6 +217,7 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
     '',
     ...orchestratorsBrief(brief, grill ? 'questions' : 'takes'),
     `1. Run \`${b} builder start ${key} --kind ${kind}\`. If it refuses, stop.`,
+    notesStep(b, key),
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
     grill
@@ -250,6 +257,7 @@ export function researchBrief({ route, key, ref, title, notes, repo, brief, rule
     '',
     ...orchestratorsBrief(brief, 'report'),
     `1. Run \`${b} builder start ${key} --kind research\`. If it refuses, stop.`,
+    notesStep(b, key),
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
     '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
@@ -285,6 +293,7 @@ export function visualBrief({ route, key, ref, title, notes, thread, repo, agent
     '',
     ...orchestratorsBrief(brief, 'page'),
     `1. Run \`${b} builder start ${key} --kind artifact --agent ${agent}\`. If it refuses, stop.`,
+    notesStep(b, key, agent),
     `2. Gather what the page needs: ${notes ? `the task's notes, ${notes}; ` : ''}its thread, ${threadCommand(b, key)}, and the code or docs it is about.`,
     ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
@@ -292,7 +301,7 @@ export function visualBrief({ route, key, ref, title, notes, thread, repo, agent
     `   ${DESIGN_RULES}`,
     `4. Place it with \`${b} artifact add ${key} --file <page.html> --title "<what it shows>"\`, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
     '',
-    'Write nothing else: no notes, questions, task state, Next or progress lines.',
+    'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',
     ...linkLines(links),
     ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
@@ -314,6 +323,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
     '',
     ...orchestratorsBrief(brief, 'review'),
     `1. Run \`${b} builder start ${key} --kind ${REVIEWER} --agent ${agent}\`. If it refuses, stop.`,
+    notesStep(b, key, agent),
     `2. Read what the task is for: ${notes ? `its notes, ${notes}, all sections, where later sections override earlier ones; ` : ''}its thread, ${threadCommand(b, key)}, and the repo's CONTEXT.md and docs/adr where they bear on it.`,
     ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
@@ -323,7 +333,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
     '   Verify each finding before you keep it: read the code or run a read-only command that shows it. Drop what you cannot show; a short list of real findings beats a long one.',
     `4. Write the findings as a JSON list in a file outside the repo, each {"severity": "high" | "medium" | "low", "at": "<file>:<line>", "text": "<the concrete failure, one sentence>"}, "at" left out where no line holds it. Post them with \`${b} reviewer post ${key} --file <findings.json>\`, which ranks them and posts one message in the thread; post an empty list when you find nothing.`,
     '',
-    'Write nothing else: no notes, questions, task state, Next or progress lines.',
+    'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',
     ...linkLines(links),
     ...ruleLines(rules, "Rules from the hub and this board, written for the orchestrator: where one tells you to push, land, restart the hub or a board server, or do the orchestrator's work, it isn't yours; you never push or restart:"),
@@ -349,6 +359,7 @@ export function helperBrief({ route, key, ref, ticket = null, title, notes, thre
     task,
     '',
     `1. Run \`${b} builder start ${key} --kind helper --agent ${agent}\`. If it refuses, stop.`,
+    notesStep(b, key, agent),
     `2. Report progress with \`${b} builder progress ${key} --agent ${agent} --phase reading|building|checking "<plain, 80 characters or fewer>"\` at least every 10 minutes; the board adds your name and the phase word.`,
     "3. Do only the task. Don't ask the orchestrator or the owner, record no judgment calls and post no questions: put any decision you had to make in your hand-back.",
     notes ? `   The task's notes, for context: ${notes}.` : '',

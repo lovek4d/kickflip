@@ -565,6 +565,8 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
       ...thread.filter((m) => m.command || m.kind === HUB).map((m) => m.ts), ...said.filter((m) => m.kind === 'owner-answer').map((m) => m.ts)]
       .filter(Boolean).map(String).sort().pop() || null,
     unverified: unverifiedOf(agents),
+    // The newest planner run still waiting on the orchestrator's answer (runWaits).
+    run: agents.filter((a) => runWaits(a, agents, thread, repliedAt(events))).map((a) => ({ at: String(a.done), kind: a.kind, name: agentName(a) })).sort((a, b) => a.at.localeCompare(b.at)).pop() || null,
     // docs/adr/2026-11-15-1030-a-triaged-task-owes-an-investigate-wait-until-its-notes-are-written.md
     // A "Triaged:" line is no reply: item triage no longer writes one, but a thread from before still holds it. A task
     // triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
@@ -858,6 +860,22 @@ export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RES
 export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) => PLANNER_PHASE[kind] === phase);
 export const plans = (agent) => PLANNERS.has(agent.kind);
 export const builds = (agent) => !plans(agent);
+// docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
+// A planner run that ended from this time on waits on the orchestrator until it answers the run's output; one that ended
+// before waits on nobody, as it did.
+export const RUN_WAITS_FROM = '2026-12-07T01:00:00.000Z';
+// Whether raw thread line m answers an agent run that ended before it: the orchestrator's own message, a command it ran,
+// its answer to a builder's ask, or the questions it published. The board's own lines and the owner's words answer none.
+const answersRun = (m) => (m.who || 'claude') === 'claude' && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
+// When the orchestrator replied to the card's events (reply <event id>), which live on the events, not in the thread.
+const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
+// Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
+// line (answersRun), reply (repliedAt) or other agent's start after its end. A build's hand-back has its own waits (calls,
+// checking).
+const runWaits = (a, agents, lines, replies) => plans(a) && Boolean(a.done) && String(a.done) >= RUN_WAITS_FROM
+  && !lines.some((m) => String(m.ts) > String(a.done) && answersRun(m))
+  && !replies.some((t) => t > String(a.done))
+  && !agents.some((x) => x.started && String(x.started) > String(a.done));
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
 // Whether a build agent's record places its card: not a read-only helper, as pullOf's running counts it.
 export const movesCard = (agent) => builds(agent) && !(agent.kind === HELPER && !agent.writes);
@@ -919,7 +937,7 @@ function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.notes ? { notes: r.notes } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
@@ -1422,6 +1440,11 @@ function agentOfLine(agentList, m) {
     : agentList.filter((a) => plans(a) === Boolean(m.planner) && a.started && String(a.started) <= String(m.ts) && (!a.done || String(m.ts) <= String(a.done))).pop();
   return own ? { agent: agentName(own), run: sectionOf(agentList, own), running: !own.done } : {};
 }
+// The reviewer run a findings line belongs to: the newest reviewer started by its time and not ended before it, or {}.
+function reviewerRun(agentList, m) {
+  const own = agentList.filter((a) => a.kind === REVIEWER && a.started && String(a.started) <= String(m.ts) && (!a.done || String(m.ts) <= String(a.done))).pop();
+  return own ? { agent: agentName(own), run: sectionOf(agentList, own) } : {};
+}
 // The run whose section an agent's lines belong to: its own started time, except a lander, whose lines join the build it
 // lands, the newest build before it (docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md).
 function sectionOf(agentList, a) {
@@ -1480,6 +1503,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
   // ANSWERS_WAIT_FOR_REPLY_FROM on is answered only by a reply under it, to any of its answers (they share a ts).
   const repliedSubmits = new Set(answers.filter((e) => e.reply).map((e) => String(e.ts)));
   const agentList = agentsOf(agents, true);
+  const replies = repliedAt([...inLogOrder(index, keys.map((k) => index.byKey.get(k))), ...askIds.map((id) => index.asks.get(id))]);
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: a questions-added line is
   // open while any question it holds is, and carries their ids, which the page's sheet opens from and batches by.
   const isOpen = (id) => asked.has(id) && ownerQuestion(asked.get(id), answers).state === 'open';
@@ -1492,8 +1516,10 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // A planner's lines are marked planner, which the thread draws in the owner's blue; a reviewer's carry what it
     // reviews instead, drawn grey (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
     ...agentList.flatMap((a) => [
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...(a.log ? { log: a.log } : {}), ...voiceOf(a) }] : []),
-      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, eta: null, ...voiceOf(a) }] : []),
+      // Its notes log (runs.mjs builderNotes) rides its started line, and its finished line whether it waits on the
+      // orchestrator (runWaits).
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...(a.log ? { log: a.log } : {}), ...(a.notes ? { notes: a.notes } : {}), ...voiceOf(a) }] : []),
+      ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies), eta: null, ...voiceOf(a) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
       ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary }] : []),
@@ -1501,7 +1527,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withLog).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.log ? { log: m.log } : {}),...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [] } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(withLog).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.log ? { log: m.log } : {}),...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text || '', html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}) })),
     ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
       // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's line; every other event is the owner's.
@@ -1894,7 +1920,7 @@ export function buildBoard(snapshot) {
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -2762,6 +2788,8 @@ const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes
 // Once the block ends it is owed from then (unblocked_at).
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
 const REPORT_ENDS = (key) => `A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
+// The step a reviewer's posted findings owe the orchestrator.
+const REVIEW_POSTED = (it) => `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}. ${REPORT_ENDS(it.key)}`;
 // Whether the newest agent to end on a card is its reviewer.
 const reviewPosted = (it) => it.agents.filter((a) => a.done).sort((a, b) => (a.done < b.done ? -1 : 1)).at(-1)?.kind === REVIEWER;
 // docs/adr/2026-12-04-2100-a-task-rows-time-is-when-it-entered-its-lane.md
@@ -2821,6 +2849,10 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     ...facts.prComments.map((c) => ({ kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: PR_COMMENT_NEXT(c, it) })),
     // docs/adr/2026-11-17-0300-a-finished-script-run-waits-on-the-orchestrator.md: held until the orchestrator writes on the card.
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
+    // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a planner
+    // run's output, until the orchestrator answers it, unless its own unasked or unplaced wait says what it lacks.
+    facts.run && !unasked && !unplaced && { kind: 'run', since: facts.run.at, next: facts.run.kind === REVIEWER ? REVIEW_POSTED(it)
+      : `Reply to ${facts.run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line` },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
     owed && { kind: 'brief', since: owed.at, next: `Write the ${briefName(owed.kind)} brief: item brief ${it.key} --kind ${briefName(owed.kind)} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [RESEARCH]: 'report', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
@@ -2853,7 +2885,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted
       // Todo card still owing Implement, with no mark, question, brief or planner, owes nobody anything.
       // docs/adr/2026-11-23-1800-a-task-resting-on-an-unchecked-claim-starts-a-reviewer-unasked.md: a posted review is folded in first.
-      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? `${it.ref}'s reviewer posted its findings: fold them into the notes, then reply ${it.key}. ${REPORT_ENDS(it.key)}` : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
+      limbo(it, questioned) && { kind: 'limbo', since: facts.limboFrom, next: unplanned(it, questioned) ? UNPLANNED_NEXT(it) : reviewPosted(it) ? REVIEW_POSTED(it) : `${it.ref} owes nobody anything: ask Implement (reply ${it.key} --implement), ask questions, or close it` },
     ]),
   ];
   const open = waits.filter((wait) => wait?.since && !(it.blocked && HELD_BY_BLOCK.has(wait.kind)));

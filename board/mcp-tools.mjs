@@ -57,6 +57,11 @@ export const TOOLS = {
     args: ['key', 'text'],
     properties: { key: KEY, text: TEXT('the call, one line'), agent: AGENT, dir: PATH('an item file\'s folder off the board') },
   }),
+  builder_notes: tool('builder notes', "Keeps the run's notes log: the whole markdown file, sent again each time it grows, which the owner reads live from the run's row in the thread.", {
+    args: ['key'],
+    properties: { key: KEY, file: PATH('the notes log, markdown, a file of the agent\'s own outside the repo'), agent: AGENT },
+    required: ['key', 'file'],
+  }),
   builder_ask: tool('builder ask', "A running builder's one-line question to the board's orchestrator, only when blocked (every way forward would likely be thrown away). Prints its id; then wait with builder_asks and wait: true.", {
     args: ['key', 'text'],
     properties: { key: KEY, text: TEXT('the question'), agent: AGENT },
@@ -655,7 +660,7 @@ export const TOOLS = {
 };
 
 // The tools of a headless agent, by the brief it runs: each names the commands its brief tells it to call.
-const CHECK_IN = ['builder_start', 'builder_progress', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
+const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
   builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test'],
   planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'artifact_add'],

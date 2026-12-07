@@ -552,6 +552,12 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 /* A reviewer's run is grey from start to finish, on the card too (.sub.agent.reviewer), its pulse included. */
 .msg.calls.status-fold.reviewer summary { color: var(--muted); }
 .reviewer .it-pulse { color: inherit; }
+/* docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a run's
+   thinking… and waiting on the orchestrator… take its row's colour and size; a run waiting on the orchestrator is orange,
+   whatever its agent, and its Notes link is a link. */
+.status-fold summary .thinking, .status-fold summary .pickup-wait { color: inherit; font-size: inherit; font-weight: inherit; }
+.msg.calls.status-fold summary.waiting { color: var(--color-notice); }
+.status-fold summary .run-notes { color: var(--accent); }
 .msg.fault-detail summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
 .msg.fault-detail summary::-webkit-details-marker { display: none; }
 .msg.fault-detail[open] summary .mark .it-i { transform: rotate(90deg); }

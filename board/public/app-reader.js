@@ -175,6 +175,23 @@ BoardView.part((B) => {
     log = { file, read: false, next: 0, rows: [], calls: new Map(), opened: new Set(), stream: false, finished: false, raw: false, text: null, following: true, unseen: 0 };
     readLog(n);
   }
+  // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
+  // An agent run's notes log (GET /api/run-notes), opened from its row in the thread (ui-threads.js foldedRun) and read
+  // again while it shows, since the agent sends it whole each time it grows. who: the run's agent, for the header.
+  function openRunNotes(file, who) {
+    readRunNotes(show('notes', `${who || 'Run'} notes`), file, null);
+  }
+  async function readRunNotes(n, file, shown) {
+    let answer;
+    try {
+      const r = await fetch(B.site.url(`api/run-notes?file=${encodeURIComponent(file)}`), { cache: 'no-store' });
+      answer = { ok: r.ok, ...(await r.json()) };
+    } catch { answer = null; }
+    if (n !== opened) return;
+    if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this notes log.')}</p>`; return; }
+    if (answer && answer.markdown !== shown) body.innerHTML = `<article class="plan reader-md">${markdown(answer.markdown, linkContext(state.board?.items || [], null))}</article>`;
+    stopReading = B.later(3000, () => readRunNotes(n, file, answer ? answer.markdown : shown)); // poll: run-notes
+  }
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
@@ -415,7 +432,9 @@ BoardView.part((B) => {
     if (!a) return;
     ev.preventDefault();
     const href = a.getAttribute('href');
-    if (href.startsWith('log.html')) openLog(new URLSearchParams(href.slice(href.indexOf('?'))).get('file'));
+    const search = new URLSearchParams(href.slice(href.indexOf('?')));
+    if (href.startsWith('log.html')) openLog(search.get('file'));
+    else if (search.has('run')) openRunNotes(search.get('run'), a.dataset.who);
     else openNotes(href.slice(href.indexOf('?')));
   });
   // Publish: the board puts the artifact shown up as a private Claude artifact, and its link comes in the card's thread.

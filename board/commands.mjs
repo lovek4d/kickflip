@@ -539,6 +539,10 @@ export const COMMANDS = {
     if (more.length) throw new UsageError('audit takes one <file/id> at most');
     return store.auditLog(site, key);
   }],
+  'builder notes': [['file/id'], ['file', 'agent'], (site, [key], f) => {
+    if (f.file === undefined) throw new UsageError('builder notes needs --file <notes.md>, or --file - for stdin');
+    return store.builderNotes(site, key, readInput(f.file), f);
+  }],
   'builder call': [['file/id', '...text'], ['dir', 'agent'], (site, [key, ...words], f) => store.recordCall(site, key, words.join(' '), f)],
   'builder calls': [['file/id'], ['dir', 'agent'], (site, [key], f) => store.listCalls(site, key, f)],
   'builder ask': [['file/id', '...text'], ['agent'], (site, [key, ...words], f) => store.askOrchestrator(site, key, words.join(' '), f)],
@@ -691,6 +695,7 @@ const SAID = {
   'builder start': async (site, [key], f, result) => `${await card(site, key)}: ${result.alreadyOpen ? 'already open: the Implement tap opened its record; launch the agent, whose own builder start takes it up' : `${builderOf(f)} started`}`,
   'builder progress': async (site, [key]) => `progress line on ${await card(site, key)}`,
   'builder done': async (site, [key], f, result) => `${await card(site, key)}: ${result?.said ?? `${builderOf(f)} done${f['owner-step'] === undefined ? '' : `; owner step "${f['owner-step'].trim()}"`}`}`,
+  'builder notes': async (site, [key]) => `notes log kept on ${await card(site, key)}`,
   'builder call': async (site, [key]) => `judgment call recorded on ${await card(site, key)}`,
   'builder ask': async (site, [key], f, { id }) => `${await card(site, key)}: asked the orchestrator, ${id}`,
   'builder resume': async (site, [key], f, { running }) => `${await card(site, key)}: ${running ? 'passed to its running builder, which reads it at its next command' : 'the board resumes its builder in its own session'}`,

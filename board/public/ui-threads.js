@@ -174,26 +174,37 @@
         ${msgFooter(m, [!copied(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
-  // One agent run (domain.mjs threadOf gives its started line, status lines and finished line the same `run`) is one
-  // closed details line at its first line's place: the action, then its status, finished when its newest line is a finished
-  // line and running otherwise, then its newest line's time;
-  // expanding it shows the run's lines, a status line there leaving its dot's place empty so its text stays level, and, when the run has a log, a View transcript link.
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's run is grey, and while it runs reads
-  // what it reviews and for how long, "Reviewer · Reviewing the diff (2m)", counted live.
+  // One agent run (domain.mjs threadOf gives its started line, status lines, a reviewer's findings and finished line the
+  // same `run`) is one closed details line at its first line's place: the agent, then where its run is, then its newest
+  // line's time and, when the run keeps one, its Notes log, which opens in the reader sheet (app-reader.js); expanding it
+  // shows the run's lines, a status line there leaving its dot's place empty so its text stays level, and, when the run
+  // has a log, a View transcript link.
+  // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: where it is
+  // reads thinking… while it works, counted from its start; waiting on the orchestrator…, orange and counted from its
+  // end, once it ended and the orchestrator owes its output an answer (threadOf's waiting); else finished.
+  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's run is grey while it works, and
+  // reads what it reviews and for how long, "Reviewer · Reviewing the diff (2m)", counted live.
   function foldedRun(m, links) {
     const newest = m.folded.at(-1);
-    const tail = newest.finished ? 'finished' : m.reviewer ? counted('reviewing', `Reviewing the ${m.reviewer}`, m.ts) : 'running';
+    // Its newest line but a reviewer's findings, which share its finished line's time and draw after it.
+    const end = m.folded.findLast((f) => f.kind !== 'reviewer');
+    const state = !end.finished ? 'working' : end.waiting ? 'waiting' : 'finished';
+    const tail = state === 'finished' ? 'finished' : state === 'waiting' ? counted('pickup-wait', 'waiting on the orchestrator…', end.ts, '')
+      : m.reviewer ? counted('reviewing', `Reviewing the ${m.reviewer}`, m.ts) : counted('thinking', 'thinking…', m.ts, '');
     const log = m.folded.find((f) => f.log)?.log;
     const logLine = log ? `<div class="small fold-log"><a href="log.html?file=${encodeURIComponent(log)}">View transcript</a></div>` : '';
+    const notes = m.folded.find((f) => f.notes)?.notes;
     return statusLine(`calls status-fold${m.planner ? ' planner' : m.reviewer ? ' reviewer' : ''}`, `${statusMark('status lines')}${escText(m.agent)} · ${tail}`, newest.ts, {
-      summary: tail === 'finished' ? ' class="finished"' : '', rest: m.folded.map((f) => line(f, links, true)).join('') + logLine,
+      summary: state === 'working' ? '' : ` class="${state}"`, rest: m.folded.map((f) => line(f, links, true)).join('') + logLine,
+      after: notes && `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(notes))}" data-who="${esc(m.agent)}">Notes</a>`,
     });
   }
   function foldStatus(lines) {
     const runs = new Map();
-    for (const m of lines) if (m.run && (m.kind === 'status' || m.kind === 'agent')) runs.set(m.run, [...(runs.get(m.run) || []), m]);
+    const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer');
+    for (const m of lines) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
     return lines.flatMap((m) => {
-      const run = m.run && (m.kind === 'status' || m.kind === 'agent') ? runs.get(m.run) : null;
+      const run = folds(m) ? runs.get(m.run) : null;
       if (!run) return [m];
       return m === run[0] ? [{ ...m, folded: run }] : [];
     });

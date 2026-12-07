@@ -642,6 +642,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       judgment call as the builder makes it, or a "Question: …" for the session; refused with no open record. A
       builder start on a record with unverified calls resumes that build, keeping its calls and worktree. The thread
       shows them, collapsed
+  builder notes <file>/<id> --file <notes.md> [--agent <name>]   keeps the open run's notes log: the whole markdown
+      file, sent again each time it grows, which the thread's row for the run opens; refused with no open record
   builder calls <file>/<id> [--agent <name>]   prints the record's calls, numbered, then "verified <time>" or "not
       verified yet"
   builder ask <file>/<id> <question> [--agent <name>]   a running builder's one-line question for the board's session,

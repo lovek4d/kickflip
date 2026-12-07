@@ -1172,9 +1172,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
 // calls, worktree or hand-back, which belong to the open record.
 async function keepPastRun(file, before) {
   if (!before?.started || !before.done || !file.endsWith('.json') || path.basename(file).includes('@')) return;
-  const { label, kind, model, started, done, session, summary } = before;
+  const { label, kind, model, started, done, session, summary, notes } = before;
   const past = path.join(path.dirname(file), `${path.basename(file, '.json')}@past-${Date.parse(started)}.json`);
-  await writeJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}) });
+  await writeJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
 }
 
 // The owner's Build tap, in the board server: it refuses what a build's builder start refuses, in the owner's words,
@@ -1985,6 +1985,33 @@ export async function isVerified(site, key) {
 // any record on the card has a call after its stamp
 // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
 const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || c.at > record.verified.at);
+
+// docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
+// Each agent run keeps a markdown notes log as it works, which the owner reads from its row in the thread: the run's
+// agent keeps it in a file of its own and sends it whole with `builder notes` each time it grows. It lives in the
+// board's data/run-notes/, named for the card and the run's start, so a run that becomes a past one keeps it; the
+// record names it (notes), which is how the thread knows the run has one.
+const RUN_NOTES_CAP = 200 * 1024;
+const runNotesDir = (site) => path.join(site, 'data', 'run-notes');
+export const runNotesName = (key, started) => `${key.replace('/', '__')}-${Date.parse(started)}.md`;
+export async function builderNotes(site, key, notes, { agent = 'main' }) {
+  needSite(site, 'builder notes');
+  if (!notes.trim()) fail('builder notes needs the notes in its file; it is empty');
+  if (Buffer.byteLength(notes) > RUN_NOTES_CAP) fail(`builder notes takes ${RUN_NOTES_CAP / 1024} KiB at most; keep the log to what the owner needs`);
+  const file = await builderFile(site, key, undefined, agent);
+  const record = await readJSON(file, null);
+  if (!record?.started || record.done) fail(`builder notes needs an open builder record on ${key}; run builder start first`);
+  const name = runNotesName(key, record.started);
+  await fs.mkdir(runNotesDir(site), { recursive: true });
+  await fs.writeFile(path.join(runNotesDir(site), name), notes);
+  if (record.notes !== name) await editJSON(file, (r) => { r.notes = name; });
+  return { file, lines: [] };
+}
+// The notes log named name (runNotesName) in the board at site, or null when there is none; any other name is refused.
+export async function readRunNotes(site, name) {
+  if (!/^[\w][\w.-]*\.md$/.test(name)) fail('file takes a run notes file’s name');
+  return fs.readFile(path.join(runNotesDir(site), name), 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+}
 
 export async function recordCall(site, key, call, { dir, agent = 'main' }) {
   const words = text(call, 'builder call');

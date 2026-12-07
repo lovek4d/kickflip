@@ -2453,7 +2453,7 @@ test("one agent run folds into one closed line with a caret holding its started 
   const html = ui.threadMessages([ln(0), agentLine(1, false, live), ln(2, live), { ts: ago(7.5), who: 'claude', text: 'Between' }, ln(3, live), { ts: ago(6), who: 'love', text: 'Owner says' }]);
   assert.equal(html.match(/<details/g).length, 1);
   assert.match(html, /<details class="msg status-line calls status-fold"><summary><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-chevron" aria-hidden="true"><svg/);
-  assert.match(text(html), /^Step 0 · \S.* Claude main · running · \S.* Claude main started/);
+  assert.match(text(html), /^Step 0 · \S.* Claude main · thinking… \(\S+\) · \S.* Claude main started/);
   assert.match(text(html), /Claude main started · \S.* Step 2 · \S.* Step 3 · \S.* Between .*Owner says/);
   assert.doesNotMatch(html, /<details[^>]* open/);
   assert.equal(html.match(/it-pulse/g).length, 1, 'only the line outside the run draws a dot, none inside the fold');
@@ -2464,7 +2464,7 @@ test("one agent run folds into one closed line with a caret holding its started 
   assert.doesNotMatch(html, /finished/);
   assert.match(html, /<details class="msg status-line calls status-fold"><summary>/);
   assert.ok(text(done).startsWith(`Claude grill · finished · ${ui.time(ago(6))} `));
-  assert.ok(text(ui.threadMessages([agentLine(1, false, live)])).startsWith(`Claude main · running · ${ui.time(ago(9))} `));
+  assert.ok(text(ui.threadMessages([agentLine(1, false, live)])).startsWith(`Claude main · thinking… (9h) · ${ui.time(ago(9))} `));
   assert.ok(text(ui.threadMessages([agentLine(1, false, p), agentLine(2, true, p)])).startsWith(`Claude grill · finished · ${ui.time(ago(8))} `));
 });
 
@@ -2579,12 +2579,12 @@ test("only Claude's and GitHub's messages are unread: the owner's answers after 
   assert.deepEqual(waits(acted), ['Q10']);
 });
 
-test("a run's fold ends its summary at its status (running or finished) and its newest line's time; its log is a link inside the open section, and a run with no log has none", () => {
+test("a run's fold ends its summary at its status (thinking… or finished) and its newest line's time; its log is a link inside the open section, and a run with no log has none", () => {
   const started = (extra = {}) => ({ ts: ago(3), who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Opus grill', text: 'Claude Opus grill started', finished: false, planner: true, ...extra });
   const status = { ts: ago(2), who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Opus grill', planner: true, text: 'Reading' };
   const done = { ts: ago(1), who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Opus grill', text: 'Claude Opus grill finished', finished: true, planner: true };
   const running = ui.threadMessages([started({ log: 'planner-A1-2026.log' }), status]);
-  assert.match(running, /Claude Opus grill · running <span class="muted">· [^<]+<\/span><\/summary>.*<a href="log\.html\?file=planner-A1-2026\.log">View transcript<\/a><\/div><\/details>$/);
+  assert.match(running, /Claude Opus grill · <span class="thinking"[^>]*>.*thinking… \(3h\)<\/span> <span class="muted">· [^<]+<\/span><\/summary>.*<a href="log\.html\?file=planner-A1-2026\.log">View transcript<\/a><\/div><\/details>$/);
   assert.match(ui.threadMessages([started({ log: 'planner-A1-2026.log' }), status, done]), /grill · finished <span class="muted">· [^<]+<\/span><\/summary>/);
   assert.doesNotMatch(ui.threadMessages([started(), status]), /View transcript/);
 });
@@ -3794,7 +3794,7 @@ test("a run's section reads finished or running by its newest line, so a finishe
   const landing = ui.threadMessages([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })]);
   assert.match(landing, /<summary><span/);
   assert.doesNotMatch(landing, /<summary class="finished">/);
-  assert.match(text(landing), /^Claude implementer · running/);
+  assert.match(text(landing), /^Claude implementer · thinking…/);
   assert.match(text(landing), /finished · \S.* Landing: rebasing/);
   const relanded = ui.threadMessages([...lines, l(4, { kind: 'agent', text: 'lander started', finished: false }), l(5, { kind: 'agent', text: 'lander finished', finished: true })]);
   assert.match(relanded, /<summary class="finished">/);
