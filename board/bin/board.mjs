@@ -17,7 +17,7 @@ A --file argument of - reads stdin.
 A new task is keyed T-<n> with no ticket until it goes ready, or until item add or item set --new-ticket makes one or
 --ticket links one, in the board's source (GitHub, Linear through Hub's Linear key, or none); a source that can't
 make one fails the command. A ticket moves one way, and only one assigned to the owner or made by kickflip: a build's
-start → In Progress, --pr, --pushed or a verified build → In Review, --done → Done. One that can't move prints
+start → In Progress, --pr, --pushed or a verified build → In Review, the owner's Done → Done. One that can't move prints
 "ticket <id>: …" and the change stands. docs/reference.md's Tickets has the rest.
 
   inbox read [<file>/<id>]   prints the owner's unread words, on that task or on every task, each with its sent time,
@@ -170,11 +170,11 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       reviews it names, refusing one not waiting before anything posts
   pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment that needs no answer, with a thread line
       giving why
-  item set <file>/<id> [--done --text <t> [--force]]   edits the item in its item file; --done closes the task
-      (below). A task has no status: it stores its lane, which a build's start, a handover, a block and a close move,
-      and the board server moves the rest, each with a thread line; --status is refused
+  item set <file>/<id>   edits the item in its item file. A task has no status: it stores its lane, which a build's
+      start, a handover and a block move, and the board server moves the rest, each with a thread line; --status is
+      refused. No flag closes a task: Done is the owner's tap alone, and reply --close waits for it
     [--next <t> | --clear-next]   an empty --next "" clears it, as --clear-next does naming another unfinished task
-      requires it in --blocked-by. A close clears it. One set on a landed or closed task, or passed with --done, is
+      requires it in --blocked-by. A close clears it. One set on a landed or closed task is
       what is left: the task waits in In Review on it until the owner's Done or --clear-next, the tasks it blocked
       free; refused once the owner's own Done closed the task, until their Reopen
     [--pr <n> | --pr <owner/repo#n>]...   adds a PR to the task, a bare number in the board's repo; repeatable, and
@@ -237,11 +237,6 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       download-manifest&url=https://…/manifest.plist for iOS, an https:// .apk URL for Android. --install-sha is the
       head it was built from: the badge reads "Install (stale)" once the branch moves past it. Hidden once the task is
       Done
-    [--text <t>]   with --done, required on a site: the task's closing line, written last in its thread, saying why it
-      closed (merged, dropped, superseded)
-    [--split-into <id>,<file>/<id>]   with --done, in place of --text: closes a split task. Each open task waiting on
-      it waits on the tasks it split into instead, with a line in its thread, and the closing line reads "Split into
-      …". Refused when a waiting task is one of them, or the task is already Done
     builder start for a build moves the task to In Progress with "Moved to In Progress: a build
     started", resolving its answered questions, noting "Acted on: build started". It refuses while
     the owner has blocked the item or a dep isn't done, and while the newest owner answer to its questions that
@@ -250,12 +245,11 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
     --pr closes ordinary builders and moves the task to In Review; install builders keep running.
     A builder's hand-back of work it couldn't land (builder done with judgment calls) keeps the task
     In Progress, in Orchestrator review, until the owning session lands it; it unblocks nothing.
-    --done moves the task to Done and its ticket to Done: it resolves each of its questions (topic
-    item:<file>/<id>) that has an answer, noting "Closed with the task", and prints "resolved: <id>"
-    for each. It refuses while one has no answer yet; [--force] closes it and resolves that one too.
-    It prints "unblocked: <file>/<id>" and appends card-unblocked {key} once per unblocking,
-    including tasks the owner blocked: start each task nothing blocks next. It refuses a task the owner reopened: it
-    closes again only on the owner's Done
+    The owner's Done, a land or a merge moves the task to Done and its ticket to Done: it resolves each of its
+    questions (topic item:<file>/<id>) that has an answer, noting "Closed with the task". A land refuses while one
+    has no answer yet; the owner's Done resolves it too.
+    A close prints "unblocked: <file>/<id>" and appends card-unblocked {key} once per unblocking,
+    including tasks the owner blocked: start each task nothing blocks next
   item add <file>[/<id>] --title <t> [--ticket <id> | --new-ticket]
       a new task, unstarted; never hand-edit the item file to add one. Refuses an id the file has. A task with no
       ticket unless --ticket links one or --new-ticket makes one from the title and notes
@@ -310,7 +304,7 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
   item split <file>/<id> --into "<title>|<notes.md>" [--into …] [--chain]   files a split in one call: each
       --into slice as item add <file> --title … --notes-from … --parent <file>/<id> --split would, staged while the
       split stages (Automatically stage split tickets on and the task staging), else as an ask in New, then closes the
-      task as item set --done --split-into those. --chain blocks each slice by the one before. Every notes file is
+      task as Done, "Split into" those, each open task waiting on it moving to wait on them. --chain blocks each slice by the one before. Every notes file is
       read before any slice is filed. Prints "<file>/<id> split into <keys>"
   item thread <file>/<id>   prints the task's thread in order, one line each: the owner's messages, Implement and
       Reply words and answers, and the board's and agents' lines. The owner's record: notes never copy it
@@ -353,12 +347,11 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       most). Past the last board it goes back to the hub, where Haiku answers it. Refuses an ask the router didn't
       file Then sends the queued pushes, each on its own, unless pushes are held (overnight, snoozed, the weekend or
       off)
-  handoff (<file>/<id> | <eventId>) --to <route> [--note <t>] [--done]
+  handoff (<file>/<id> | <eventId>) --to <route> [--note <t>]
       hands work to another board in the hub's manifest. A New ask, or a task still New from one, moves as ask move
       does. Any other task becomes a New task there: its title and a link to its notes here, "From /<this board> ·
       <ref>" linking back, and --note quoted under it, its thread opening "Handed from". Here it gets a grey "Handed
-      to /<route> · <ref>" line linking that task and stays open as a pointer; --done, only for a full handoff, closes
-      it as item set --done does. Prints "handed to <link>"
+      to /<route> · <ref>" line linking that task and stays open as a pointer. Prints "handed to <link>"
   ask <route> <question> [--from <file>/<id>]   asks another board in the hub's manifest a one-line question, when
       this repo doesn't explain why something is the way it is and that board owns it. There it shows in the New strip
       and waits on its orchestrator, which answers with answer; while none listens it stays queued. --from names the
@@ -688,8 +681,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, --done 
       them, naming each failing test and saving the TAP output under ~/.claude/kickflip/logs; fast-forwards the branch
       in the repo; removes the worktree and its branch. It restarts nothing: the hub restarts what runs new code once
       idle. Without --site it never pushes. One land runs at a time on the host: a second refuses, naming the task
-      landing. With --site, --text <what was checked> is required, and once it lands the task closes as item set
-      --done --text does; it refuses first what that close would. With --site it is builder done's finish: the push
+      landing. With --site, --text <what was checked> is required, and once it lands the task closes Done with that
+      text; it refuses first what that close would. With --site it is builder done's finish: the push
       after a land, and on a GitHub or plain-remote board the branch push (and draft PR) instead of the fast-forward.
       --owner-step <t>, as builder done takes it, keeps the landed task in In Review on that step until the owner's
       Done, or until its --check passes.

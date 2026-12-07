@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, closeCard } from './board-fixture.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, orchestratorWaits } from './domain.mjs';
 import { stageBlockedReady } from './migrations.mjs';
@@ -132,7 +132,7 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
 test('a blocker that closed without landing unblocks its waiters with a check; one that landed does not ask it', async (t) => {
   asHome(t);
   items({ lane: 'review', pr: 7, deps: ['B1'] });
-  assert.equal((await onOrch('item', 'set', 'w/B1', '--done', '--text', 'Dropped: not needed.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/B1', { text: 'Dropped: not needed.' })).code, 0);
   assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing');
   assert.deepEqual([Boolean(itemOf().unblocked_at), itemOf().unblock_check], [true, 'B1']);
 

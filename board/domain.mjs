@@ -2525,7 +2525,7 @@ function phaseOf(it) {
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // The moves the board server's settle pass makes after a build (cards.mjs moveCard): each work card whose built lane
 // differs from its stored one moves to it, with why as its thread line. Done is left to what closes
-// a card (item set --done, a land, a merge, the owner's Done), which records why itself, and a stored Done shown
+// a card (a land, a merge, the owner's Done, item split's close of its parent), which records why itself, and a stored Done shown
 // elsewhere stays there: an owner step shows a landed card in In Review while it stays Done, and only the owner's
 // Reopen moves it (cards.mjs recordOwnerTap). → [{key, to, phase, why, from: {lane, phase}}], from the card's stored lane and phase the move was made
 // from, which moveCard checks against the file.

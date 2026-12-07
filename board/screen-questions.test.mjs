@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { home, at, site, write, read, board, question } from './board-fixture.mjs';
+import { closeCard, home, at, site, write, read, board, question } from './board-fixture.mjs';
 import { publishUnscreened, readScreening, SCREEN_AFTER } from './store.mjs';
 
 const gate = (id) => question(id, { topic: 'item:w/A1', question: 'Prototype round first?', options: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No', recommended: true }], prototype_gate: true });
@@ -125,7 +125,7 @@ test('screened questions a running planner holds past 15 minutes get no thread l
 
 test('closing the card publishes its screened questions at once', async () => {
   await grilled();
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--done', '--force', '--text', 'Dropped.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/A1', { force: true, text: 'Dropped.' })).code, 0);
   assert.deepEqual(owner().map((q) => q.id), ['q1', 'q2', 'q-gate']);
   assert.deepEqual(await readScreening(site('orch')), {});
 });

@@ -1279,7 +1279,7 @@ export async function closeQuestions(site, key, by, force) {
   if (!site) return async () => [];
   const { owner, asked } = await cardQuestions(site, key);
   const open = asked.filter((q) => q.state === 'open').map((q) => q.id);
-  if (open.length && !force) fail(`${by}: ${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')} with no answer yet; pass --force to close the task and resolve ${open.length === 1 ? 'it' : 'them'} too`);
+  if (open.length && !force) fail(`${by}: ${key} has ${open.length === 1 ? 'an open question' : 'open questions'} ${open.join(', ')} with no answer yet; the owner's Done resolves ${open.length === 1 ? 'it' : 'them'} with the task`);
   const ids = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
   return async () => {
     if (ids.length) await markResolved(site, owner, ids, 'Closed with the task');

@@ -502,7 +502,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   if (said !== undefined) messageText(said);
   if (foldInto !== undefined) {
     if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
-    if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then close it with item set ${key} --done`);
+    if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then mark it waiting on the owner's Done with reply ${key} --close`);
     const folded = `Triaged: folded in ${await cardName(site, key)} "${item.title}"${said === undefined ? '' : `; ${said}`}`;
     await relateAsk(site, item.from_ask, foldInto, folded);
     return { lines: [] };
@@ -780,8 +780,8 @@ const noteOf = (note) => (String(note ?? '').trim() ? { note: String(note).trim(
 // Hands ref, a card's key or an ask's event id, to the board at route. A New ask, or a card still New from one, moves as
 // moveAsk does. Any other card is filed there as an ask, its title and a link to its notes here, with `from {route,
 // title, key, ref}` and note, and filed into its task there at once; here its thread gets a grey Handed to line linking
-// that task, and it stays open as a pointer, unless done, a full handoff, closes it with the existing done.
-export async function handoff(site, ref, { to, note, done } = {}) {
+// that task, and it stays open as a pointer.
+export async function handoff(site, ref, { to, note } = {}) {
   needSite(site);
   if (!String(ref).includes('/')) return moveAsk(site, ref, to, { note, command: 'handoff' });
   const target = targetBoard(site, to, 'handoff');
@@ -800,8 +800,7 @@ export async function handoff(site, ref, { to, note, done } = {}) {
   const handed = { route: to, ref: await cardName(target.dir, made.key) };
   const link = `/${to}/#selectedCard=${encodeURIComponent(made.key)}`;
   await appendStatus(site, ref, 'handed-to', handed, { link });
-  const closed = done ? await setItem(site, ref, { done: true, closing: ['handed-closed', handed] }) : null;
-  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${link}`, ...(closed?.lines || [])] };
+  return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${link}`] };
 }
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md

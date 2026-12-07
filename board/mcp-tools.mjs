@@ -267,16 +267,13 @@ export const TOOLS = {
   prototype_rm: tool('prototype rm', 'Drops a prototype\'s record, keeping its take files; refuses while an open question links it.', {
     args: ['topic'], properties: { topic: TEXT('the prototype\'s topic') },
   }),
-  item_set: tool('item set', "Edits a task: its phase, title, links, blocks, tags, PRs, size and model, or closes it with done. A task has no status: the board moves its lane. phase ready refuses a task not staging or ready, one with an open question, and one without size or notes; done refuses while one of its questions has no answer (force closes it anyway). kickflip board --site <route> item set --help has every flag and refusal.", {
+  item_set: tool('item set', "Edits a task: its phase, title, links, blocks, tags, PRs, size and model. It never closes a task: Done is the owner's tap, and reply with close waits for it. A task has no status: the board moves its lane. phase ready refuses a task not staging or ready, one with an open question, and one without size or notes. kickflip board --site <route> item set --help has every flag and refusal.", {
     args: ['key'],
     properties: {
       key: KEY,
       phase: TEXT('a Todo task\'s phase: ready, discussing, grilling, prototyping or researching; never staging'),
       title: TEXT('renames the task'),
-      done: FLAG('close the task: needs text, or split-into'),
-      text: TEXT('with done, the closing line saying why it closed; with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
-      force: FLAG('with done, close it though a question has no answer'),
-      'split-into': TEXT('with done, in place of text: the tasks it split into, "<id>,<file>/<id>"'),
+      text: TEXT('with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
       next: TEXT('its Next; "" clears it. On a landed task, what is left: it waits In Review on it'),
       'clear-next': FLAG('clear its Next'),
       'clear-status': FLAG('clear an old stored status'),
@@ -410,13 +407,12 @@ export const TOOLS = {
     properties: { ask: TEXT('the question\'s id'), text: TEXT('the answer, links welcome') },
     required: ['ask', 'text'],
   }),
-  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a New task there linking back, and stays here as a pointer unless done closes it. Prints "handed to <link>".', {
+  handoff: tool('handoff', 'Hands work to another board: a New ask moves as ask_move does; any other task becomes a New task there linking back, and stays here as a pointer. Prints "handed to <link>".', {
     args: ['key'],
     properties: {
       key: TEXT('the task, <file>/<id>, or an ask\'s event id'),
       to: TEXT('the board\'s route'),
       note: TEXT('words quoted under it there'),
-      done: FLAG('a full handoff: close it here'),
     },
     required: ['key', 'to'],
   }),

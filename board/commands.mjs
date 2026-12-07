@@ -182,11 +182,8 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
 }
 
 // The words each flag of item set adds to the line it prints; null for a flag that only shapes another (--text is the
-// message of --from-ask or --done, --force goes with --done). Every flag item set takes is named here, so none is
-// accepted and left unreported.
+// message of --from-ask). Every flag item set takes is named here, so none is accepted and left unreported.
 export const ITEM_SET_SAYS = {
-  done: (f) => f.done && (f['split-into'] ? `done, split into ${f['split-into'].split(',').join(', ')}` : 'done'),
-  'split-into': null,
   status: null, 'clear-status': null,
   next: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),
   'clear-next': () => 'next line cleared',
@@ -216,7 +213,6 @@ export const ITEM_SET_SAYS = {
   title: () => 'renamed',
   size: (f) => `size ${f.size}`,
   model: (f) => `model ${f.model}`,
-  force: null,
   ticket: (f) => `ticket ${f.ticket}`,
   'new-ticket': () => 'ticket made',
   text: null,
@@ -224,7 +220,7 @@ export const ITEM_SET_SAYS = {
   check: (f) => (f.check.trim() ? `check ${f.check.trim().split(/\s+/).join(' ')}` : 'check removed'),
   'reply-on': null,
 };
-export const ITEM_SET_FLAGS = ['done', 'split-into', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'force', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on'];
+export const ITEM_SET_FLAGS = ['status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 // artifact add, and visual add, its old name.
@@ -299,7 +295,6 @@ export const COMMANDS = {
   'item set': [['file/id'], ITEM_SET_FLAGS, async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);
     await store.refuseUnborn(site, f.text);
-    if (f.done && site) await store.checkNotReopened(site, key);
     if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
     // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: --tag and --untag are the card's tags alone, set
     // before the rest of the call's changes.
@@ -308,8 +303,8 @@ export const COMMANDS = {
       if (!changed) throw new store.BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
     }
-    return store.setItem(site, key, { done: f.done, finishAsk: true, splitInto: f['split-into'], status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
-      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, force: f.force, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
+    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
+      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
   'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
@@ -418,10 +413,7 @@ export const COMMANDS = {
     return { lines: keys.length ? cardTimingLines(timings[0]) : timingDaysLines(timingDays(timings, { from })) };
   }],
   answer: [['askId'], ['text'], (site, [id], f) => store.answerBoardAsk(needSite(site, 'answer'), id, f.text)],
-  handoff: [['file/id|eventId'], ['to', 'note', 'done'], async (site, [ref], f) => {
-    if (f.done && site && ref.includes('/')) await store.checkNotReopened(site, ref);
-    return store.handoff(site, ref, { to: f.to, note: f.note, done: f.done });
-  }],
+  handoff: [['file/id|eventId'], ['to', 'note'], (site, [ref], f) => store.handoff(site, ref, { to: f.to, note: f.note })],
   slack: [[], [], () => ({ lines: [JSON.stringify(readSlack())] })],
   'slack signature': [[], [], () => ({ lines: [signOffLine()] })],
   'slack set': [[], ['self-dm', 'user', 'domain', 'timezone'], async (site, _, f) => {

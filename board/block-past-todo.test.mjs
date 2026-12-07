@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeCard } from './board-fixture.mjs';
 import { fakeGh, prView, writePR, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -80,7 +80,7 @@ test("a blocked card's held Merge can't be tapped, and the lander skips its veri
 
 test('a finishing dep unblocks a card In Review, waking the orchestrator', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  const r = await onOrch('item', 'set', 'w/ENG-1', '--done', '--text', 'Done.');
+  const r = await closeCard('orch', 'w/ENG-1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /unblocked: w\/A1/);
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
@@ -89,7 +89,7 @@ test('a finishing dep unblocks a card In Review, waking the orchestrator', async
 
 test('a finishing dep records unblocked_at on a staging card, which reopens its staging wait unpicked', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'staging', staged_at: '2026-11-16T10:00:00.000Z', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  assert.equal((await onOrch('item', 'set', 'w/ENG-1', '--done', '--text', 'Done.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
   assert.ok(itemOf().unblocked_at);
 });
 
@@ -130,7 +130,7 @@ test("the staging re-judge answers a stale question again with question settle, 
 
 test('an unblock outside ready leaves the phase, and records when the block ended', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two', phase: 'grilling', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
-  assert.equal((await onOrch('item', 'set', 'w/ENG-1', '--done', '--text', 'Done.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
   assert.equal(itemOf('A2').phase, 'grilling', 'its grill goes on; staging judges it after');
   assert.ok(itemOf('A2').unblocked_at);
 });

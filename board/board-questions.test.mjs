@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { addPrototype, readPrototypes } from './store.mjs';
 import { unpickedPrototype } from './questions.mjs';
-import { home, at, site, write, read, run, board, question, takePath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
+import { closeCard, home, at, site, write, read, run, board, question, takePath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
 
 test('question add appends valid questions and rejects the whole file otherwise', async () => {
   const drawn = (more = {}) => ({ id: 'A', label: 'Keep', diagram: [[{ text: 'Hub' }, { text: 'Board', tone: 'info', to: [0] }], [{ text: 'Owner', tone: 'success' }]], practice: ['One place to change.'], ...more });
@@ -60,7 +60,7 @@ test('question add appends valid questions and rejects the whole file otherwise'
   Object.assign(merged.items[0], { lane: 'done', lane_at: '2026-10-23T10:00:00Z', closed_at: '2026-10-23T10:00:00Z', prs: [{ number: 5, merged_at: '2026-10-23T10:00:00Z' }] });
   write(at('waves', 'w', 'wave.json'), merged);
   assert.equal((await onCard('q-merged')).code, 0);
-  assert.equal((await board('item', 'set', 'w/ENG-1', '--site', 'orch', '--done', '--force', '--text', 'Done.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/ENG-1', { force: true, text: 'Done.' })).code, 0);
   write(path.join(home, 'card.json'), question('q-done', { topic: 'item:w/ENG-1' }));
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'card.json'))).code, 0);
   const added = read(site('orch', 'data', 'owner.json')).items;
@@ -464,7 +464,7 @@ test("a planner that is stopped or abandoned publishes the questions staged on i
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
   assert.deepEqual(read(owner).items, []);
   // Closing the card abandons its planner.
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--done', '--text', 'Dropped: no longer wanted.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/A1', { text: 'Dropped: no longer wanted.' })).code, 0);
   assert.deepEqual(read(owner).items.map((q) => q.id), ['q1']);
   assert.equal(typeof read(at('waves', 'w', 'agents', 'A1.json')).done, 'string');
 });

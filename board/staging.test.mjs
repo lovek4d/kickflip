@@ -51,7 +51,7 @@ test("staging to ready needs the orchestrator's judgment as --text, which goes i
   assert.match(fs.readFileSync(at('waves', 'w', 'a1.md'), 'utf8'), /\n## Ready \(orchestrator, \d\d\/\d\d \d\d:\d\d\)\nNo open task overlaps it; #12 lands first and touches other files\.\n$/);
   assert.deepEqual(await set('--text', 'Again.'), { code: 1, out: '', err: 'w/A1 reads ready, not staging, so there is no judgment for --text to record\n' });
   assert.equal((await set()).code, 0);
-  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask, --done, or --phase ready on a staging task/);
+  assert.match((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'x', '--text', 'y')).err, /--text goes with --from-ask or --phase ready on a staging task/);
 });
 
 // The readied line is "Marked as ready · <--text>", a status line: a --text too long for it is refused, never cut.

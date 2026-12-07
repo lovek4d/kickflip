@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { boardWith, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
+import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
 
 test('agent.mjs still writes builder records, beside the wave file it names', async () => {
@@ -86,7 +86,7 @@ test('a hand-back closes ordinary builders while an install survives until expli
   assert.equal(typeof read(install).done, 'string');
   assert.equal('eta' in read(install), false);
   assert.equal((await board('builder', 'start', 'w/A1', '--agent', 'install', '--kind', 'install')).code, 0);
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--done', '--text', 'Closed.')).code, 0);
+  assert.equal((await closeCard('orch', 'w/A1', { text: 'Closed.' })).code, 0);
   assert.equal(typeof read(install).done, 'string');
 });
 

@@ -821,14 +821,14 @@ async function unblockedBy(site, key) {
     .filter((c) => !c.finished && !c.blocked && c.blockers.some((d) => d.key === key)).map((c) => c.key);
 }
 
-// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md: --split-into for card key, closing as a split: a comma
+// docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md: splitInto for card key, closing as a split: a comma
 // list of cards (deps entries), none of them key. → {entries: each card's full key, words: what it split into, "#a, #b",
 // waiters: the keys of the open cards with a dep on key}. It refuses a waiter that is one of the cards it splits into,
 // which would wait on itself.
 async function splitPlan(site, key, splitInto) {
   const slug = parseKey(key).file;
   const entries = depCards(slug, await depList(site, slug, splitInto));
-  if (!entries.length) fail('--split-into takes the tasks the split filed, <id>,<file>/<id>');
+  if (!entries.length) fail('a split close takes the tasks the split filed, <id>,<file>/<id>');
   if (entries.includes(key)) fail(`${key} can't be split into itself`);
   const words = await Promise.all(entries.map((d) => cardName(site, d)));
   const waiters = [];
@@ -949,7 +949,7 @@ export const mergedLine = (prs, repo) => (prs.length ? `Merged PR${prs.length > 
 function closingLine(site, key, merged, text, repo, closing) {
   if (closing) return { status: closing };
   if (merged && text === undefined) return { status: ['merged', { words: mergedLine(merged, repo) }] };
-  if (text === undefined && site) fail(`--done needs --text "<what was done, or why it closes without landing>", which becomes ${key}'s last thread line`);
+  if (text === undefined && site) fail(`closing ${key} needs its closing text, which becomes the task's last thread line`);
   return text === undefined ? null : { text };
 }
 // Marks each of merged [{repo?, number, at?}] that the card holds with its merge time, merged_at.
@@ -982,13 +982,11 @@ const RISKS = ['low', 'medium', 'high'];
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
 async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
-  if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. Close it with --done --text "<what was done, or why it closes without landing>"`);
+  if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
   // Staging is the board's: here, item triage keeping the owner's Implement (triageItem).
   checkPhase(triaged && phase === 'staging' ? undefined : phase, state);
-  if (force && !done) fail('--force goes with --done');
-  if (splitInto !== undefined && !done) fail('--split-into goes with --done');
   if (splitInto !== undefined && said !== undefined) fail('--split-into writes the closing line; drop --text');
   const split = splitInto === undefined ? null : await splitPlan(site, key, splitInto);
   if (split) said = `Split into ${split.words}`;
@@ -997,13 +995,13 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (ownerStep !== undefined) text(ownerStep, '--owner-step');
   if (risk !== undefined && !RISKS.includes(risk)) fail(`--risk takes low, medium or high, not "${risk}"`);
   const spec = check === undefined || check === '' ? check : checkSpec(check);
-  if (said !== undefined && fromAsk === undefined && !done && phase !== 'ready') fail('--text goes with --from-ask, --done, or --phase ready on a staging task');
+  if (said !== undefined && fromAsk === undefined && !done && phase !== 'ready') fail('--text goes with --from-ask or --phase ready on a staging task');
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');
   if (next !== undefined && clearNext) fail('pass --next or --clear-next, not both');
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = holdOf({ block, unblock, pickUpAt });
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --done, --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --pick-up-at, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --pick-up-at, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
@@ -1040,7 +1038,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (spec === '' || !item.owner_step) delete item.owner_check;
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
   // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: nothing landed for an ask no build
-  // ran on, so the orchestrator's --done on it is refused; it waits in Todo for the owner's Done (reply --close).
+  // ran on, so the board's close of it (item split's) is refused; it waits in Todo for the owner's Done (reply --close).
   if (finishAsk && done && item.from_ask && !merged && !landed && !ownerDone && !closing && !split && !wasFinished
     && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready) {
     fail(`${key} is an ask no build ran on, so nothing landed to mark Done; post the answer with reply ${key} --text "<answer>" --close (or thread ${key} --close) and it waits in Todo for the owner's Done`);
@@ -1115,7 +1113,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   }
   const unpicked = start && site ? await unpickedPrototype(site, key) : null;
   if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
-  const resolve = done ? await closeQuestions(site, key, '--done', force) : async () => [];
+  const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
   const lastLine = done ?closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
   if (merged) markMerged(item, merged, boardRepoOf(site, itemFile));
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
@@ -1360,7 +1358,7 @@ function pickUpTime(value) {
   if (ms <= Date.now()) fail(`--pick-up-at ${value} has passed; pass a later time, or --unblocked to unblock the task now`);
   return new Date(ms).toISOString();
 }
-// A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, --done, --pr,
+// A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, a close, --pr,
 // --pushed and --merge-ready drop their block and its pick-up time.
 function clearHold(item) {
   delete item.held;
@@ -1558,7 +1556,7 @@ export function archiveTag(site, name, archived) {
 // The owner's Block, Unblock, Done or Reopen tap (card-hold {key, hold, until?}, card-done {key} or card-reopen {key}),
 // a tag's pick or × (card-tag {key, tag, on}, tagItem), a link's pick or × (card-relate {key, other, on}, relateItem), a
 // blocker's or a condition's (card-block {key, dep or until, on}, blockItem) or a bell (card-bell {key, on}, bellItem),
-// recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as item set --done does
+// recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
 // blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Implement, whose build is what the
 // block held. → the item set result, or null when there is nothing to write.
@@ -1899,7 +1897,7 @@ export async function refuseAskedSplit(site, slug, parent) {
 }
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
 // slice as item add would (staged while the Parent's split stages, else an ask through New), with --chain each blocked
-// by the one before, then closes the Parent into them, as item set --done --split-into. into: [{title, notesFrom}].
+// by the one before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
 // Every slice is checked before any is filed. → {keys}
 export async function splitItem(site, parent, { into, chain = false }, options) {
   if (!into?.length) fail('item split needs at least one --into "<title>|<notes file>"');

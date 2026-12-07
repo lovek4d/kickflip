@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { boardWith, home, at, site, write, read, lines, run, board, runAsync, withDevice, wave, recordPrototype } from './board-fixture.mjs';
+import { boardWith, closeCard, home, at, site, write, read, lines, run, board, runAsync, withDevice, wave, recordPrototype } from './board-fixture.mjs';
 
 test('install posts only the route and key to the hub once it quotes the owner, prints started, and reports refusals plainly', async () => {
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Please build A1 so I can\n try it' } }) + '\n');
@@ -334,7 +334,7 @@ test('a message runs to at most 2000 characters, and a longer one is refused wit
   assert.match(long.err, /runs to 2001 characters, past a message's 2000: rewrite it shorter, or put the detail in an HTML page \(board\.mjs artifact add, or --link to a page\) and link it/);
   assert.equal((await board('thread', 'w/A1', '--site', 'orch', '--text', 'z'.repeat(2001), '--via', 'github', '--who', 'Jamie')).code, 0);
   assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.text[0]), ['x', 'z']);
-  const close = await board('item', 'set', 'w/A1', '--site', 'orch', '--done', '--text', 'y'.repeat(2001));
+  const close = await closeCard('orch', 'w/A1', { text: 'y'.repeat(2001) });
   assert.equal(close.code, 1);
   assert.match(close.err, /past a message's 2000/);
   assert.notEqual(read(at('waves', 'w', 'wave.json')).items.find((i) => i.id === 'A1').lane, 'done', 'refused before it closes');

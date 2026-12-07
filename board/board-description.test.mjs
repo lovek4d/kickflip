@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, site, write, read, board } from './board-fixture.mjs';
+import { at, site, write, read, board, closeCard } from './board-fixture.mjs';
 
 const manifestFile = () => at('kickflip', 'manifest.json');
 const entry = (route) => read(manifestFile()).sites[route];
@@ -42,7 +42,7 @@ test('item add records a description proposal, refuses a second while it is open
   assert.equal(second.code, 1);
   assert.match(second.err, new RegExp(`/audit already has an open description proposal, ${key}`));
 
-  const closed = await board('--site', 'audit', 'item', 'set', key, '--done', '--text', 'Kept the current description', '--force');
+  const closed = await closeCard('audit', key, { text: 'Kept the current description', force: true });
   assert.equal(closed.code, 0, closed.err);
   assert.equal(JSON.parse((await board('--site', 'audit', 'description')).out).proposal, null);
   const again = await propose();

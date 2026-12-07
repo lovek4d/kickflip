@@ -1,7 +1,7 @@
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { at, site, write, read, lines, board, wave, launched } from './board-fixture.mjs';
+import { at, site, write, read, lines, board, wave, launched, closeCard } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
 import { migrateStatuses } from './migrations.mjs';
 import { buildBoard, movesOf } from './domain.mjs';
@@ -12,14 +12,13 @@ const auditItem = (id = 'A1') => read(site('audit', 'data', 'items.json')).items
 const auditThread = (id = 'A1') => { try { return lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)); } catch { return []; } };
 const moveLines = (id) => auditThread(id).filter((m) => m.kind === 'move').map((m) => m.text);
 
-test('item set refuses --status and --clear-status, and --done closes the card in Done with its line last', async () => {
+test('item set refuses --status and --clear-status, and a close puts the card in Done with its line last', async () => {
   for (const args of [['--status', 'done'], ['--clear-status']]) {
     const r = await board('item', 'set', 'audit/A1', '--site', 'audit', ...args);
     assert.equal(r.code, 1);
-    assert.match(r.err, /--(clear-)?status (and --clear-status )?(is|are) gone: .* Close it with --done --text/);
+    assert.match(r.err, /--(clear-)?status (and --clear-status )?(is|are) gone: .* A task ends with reply --close, which waits for the owner's Done/);
   }
-  assert.match((await board('item', 'set', 'audit/A1', '--site', 'audit', '--done')).err, /--text/);
-  const r = await board('item', 'set', 'audit/A1', '--site', 'audit', '--done', '--text', 'Dropped: superseded by A2.');
+  const r = await closeCard('audit', 'audit/A1', { text: 'Dropped: superseded by A2.' });
   assert.equal(r.code, 0, r.err);
   const item = auditItem();
   assert.equal(item.lane, 'done');

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { boardWith, home, site, write, read, lines, wave } from './board-fixture.mjs';
+import { boardWith, home, site, write, read, lines, wave, closeCard } from './board-fixture.mjs';
 import { fakeGh, prView, writePR } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf } from './domain.mjs';
@@ -54,7 +54,7 @@ test("a card blocked by another board's task isn't readied, and that task's Done
   assert.equal(ready.code, 1);
   assert.match(ready.err, /audit\/A1 is blocked by orch:w\/A1, so it stays staged/);
 
-  const done = await onOrch('item', 'set', 'w/A1', '--done', '--text', 'Dropped: not needed.');
+  const done = await closeCard('orch', 'w/A1', { text: 'Dropped: not needed.' });
   assert.equal(done.code, 0, done.err);
   assert.equal(auditItem().deps_ended['orch:w/A1'].how, 'closed');
   assert.deepEqual(auditThread().map((l) => [l.line, l.text]).at(-1), ['unblocked-closed', 'Unblocked: orch:w/A1 closed without landing']);

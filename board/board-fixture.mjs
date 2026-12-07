@@ -13,6 +13,7 @@ import { main } from './bin/board.mjs';
 import { startFakeDevice } from '../hub/fake-device.mjs';
 import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import * as store from './store.mjs';
 
 export const bin = (name) => path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', name);
 export let home;
@@ -297,4 +298,22 @@ export function digestCommand(args, now) {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   return args.length ? r.stdout : JSON.parse(r.stdout);
+}
+
+// A close the board makes itself (a land, a merge, the owner's Done, item split): no CLI flag asks for it, so the tests
+// that need a closed card call the store as those do, and get what the CLI would have printed: { code, out, err }.
+// text is the closing line, force closes over an open question, splitInto closes as a split.
+export async function closeCard(route, key, { text, force, splitInto, options, env } = {}) {
+  const set = cliEnv(env);
+  const saved = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, set);
+  try {
+    const { lines } = await store.setItem(site(route), key, { done: true, finishAsk: true, force, splitInto, text }, options);
+    return { code: 0, out: lines.map((l) => `${l}\n`).join(''), err: '' };
+  } catch (e) {
+    if (!(e instanceof store.BoardError)) throw e;
+    return { code: e.exitCode ?? 1, out: '', err: `${e.message}\n` };
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 }

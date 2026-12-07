@@ -1,8 +1,8 @@
 // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardWith, home, at, site, write, read, board, wave, git, commit, scratchRepo, worktree } from './board-fixture.mjs';
-import { shownCard, recordOwnerTap, passOwnerCheck } from './store.mjs';
+import { boardWith, home, at, site, write, read, board, wave, git, commit, scratchRepo, worktree, closeCard } from './board-fixture.mjs';
+import { shownCard, recordOwnerTap, passOwnerCheck, setItem } from './store.mjs';
 
 const LEFT = 'Turn on the connector';
 const items = (...more) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One' }, ...more] });
@@ -19,7 +19,12 @@ const set = async (...flags) => {
   const r = await board('item', 'set', 'w/A1', '--site', 'orch', ...flags);
   assert.equal(r.code, 0, r.err);
 };
-const close = (...more) => set('--done', '--text', 'Checked.', ...more);
+const close = async () => {
+  const r = await closeCard('orch', 'w/A1', { text: 'Checked.' });
+  assert.equal(r.code, 0, r.err);
+};
+// A close that also sets what the card leaves: the store reads the board in this process.
+const closeWith = (extra) => inHome(() => setItem(site('orch'), 'w/A1', { done: true, finishAsk: true, text: 'Checked.', ...extra }));
 const look = (c) => [c.lane, c.waitsOn, c.next, c.action?.label ?? null, c.finished];
 const closed = ['done', null, null, null, true];
 const held = (words, finished = true) => ['review', 'owner', words, words, finished];
@@ -31,7 +36,7 @@ test("a Next set on a landed task holds it In Review on those words, its depende
   await set('--next', LEFT);
   assert.deepEqual(look(await view()), held(LEFT));
   assert.equal(stored().lane, 'done');
-  // A session's --done again keeps what is left.
+  // A close again keeps what is left.
   await close();
   assert.deepEqual(look(await view()), held(LEFT));
   await set('--clear-next');
@@ -61,7 +66,7 @@ test("a Done card whose Next is older than its close, or carries no time, stays 
 test('a close that passes --next leaves the task In Review on it', async () => {
   items();
   await set('--next', 'Waits on review');
-  await close('--next', LEFT);
+  await closeWith({ next: LEFT });
   assert.deepEqual(look(await view()), held(LEFT));
 });
 
@@ -94,7 +99,7 @@ test("an owner step and a Next both left read the step first; clearing the Next 
   const step = 'Tag the first release';
   const both = async () => {
     items();
-    await close('--owner-step', step, '--check', 'tag o/r v*');
+    await closeWith({ ownerStep: step, check: 'tag o/r v*' });
     await set('--next', LEFT);
     // The step held the task at its close, so the tasks waiting on it wait on.
     assert.deepEqual(look(await view()), held(step, false));
