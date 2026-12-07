@@ -332,7 +332,8 @@ function runForeground(bin, argv) {
 
 // Every board's orchestrator runs on Hub settings' Orchestrators (push.mjs readOrchestratorModel), read at each start
 // (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md). A board's, with its route, gets the board's
-// MCP tools, every one, which BG_SETTINGS allows by name; a course's session, with none, the CLI alone
+// MCP tools, every one, none allowed by name: BG_SETTINGS allows only Bash(kickflip doctor), and auto mode checks
+// the tools; a course's session, with none, the CLI alone
 // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md).
 const common = ({ name, route }) => [...(route ? mcpArgs(route, 'orchestrator') : []), '--name', name, '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', readOrchestratorModel()];
 // The session passes the board name to kickflip board through its shell, so the name stays one quoted word.
