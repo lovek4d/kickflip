@@ -292,6 +292,15 @@
     const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
     return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
   }
+  // The card's open questions beside an owed action: the blue open items link to the first question, which the owed
+  // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
+  function besideOpenWords(it) {
+    if (!it.action || ASKS.has(it.action.kind) || !it.questions || it.questions.state === 'resolved' || !(it.questions.open > 0)) return '';
+    const n = it.questions.open;
+    const word = `${n} open item${n === 1 ? '' : 's'}`;
+    const label = `Answer ${n} question${n === 1 ? '' : 's'}`;
+    return `<a class="card-action card-open-items" href="${esc(`questions.html#${it.questions.first}`)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}">${word}</a>`;
+  }
   // The server's blocked entry (domain.mjs footerOf): each unfinished dep linking to its card after the lead
   // ("blocked by #53, #54"), then its tail's words
   // (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
@@ -547,9 +556,15 @@
     const iso = it.laneSince;
     const footer = [iso && `<time datetime="${esc(iso)}">${esc(cardTime(iso))}</time>`, phaseWord(it), ...(it.footer || []).map(footerWord), bars].filter(Boolean);
     const news = newWords(unread, 'message');
-    const alert = [actionWords(it), news && `<span class="card-unread">${news}</span>`, it.notSent && NOT_SENT, it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
+    // An owed action's Action needed drops to a line of its own under open items or new messages, else leads the row.
+    const asks = it.action && ASKS.has(it.action.kind);
+    const open = asks ? actionWords(it) : besideOpenWords(it);
+    const owed = it.action && !asks ? actionWords(it) : '';
+    const below = (open || news) && owed;
+    const alert = [open || (!below && owed), news && `<span class="card-unread">${news}</span>`, it.notSent && NOT_SENT, it.stalled && '<span class="card-stalled">stalled</span>', it.plannerQueued && PAUSED].filter(Boolean);
     return [footer.length && `<div class="line6 sub card-time">${footer.join(SEP)}</div>`,
-      alert.length && `<div class="line6 sub card-alert">${alert.join(SEP)}</div>`].filter(Boolean).join('');
+      alert.length && `<div class="line6 sub card-alert">${alert.join(SEP)}</div>`,
+      below && `<div class="line6 sub card-alert">${owed}</div>`].filter(Boolean).join('');
   }
   // The Block sheet's picker (app-cards.js): /api/board's holdChoices, the chips hub/duration.mjs shares with Snooze and
   // Pause hub, then Custom. Its .hub-view root takes hub.css's duration picker rules, which view-hub-settings.js

@@ -214,7 +214,10 @@ test('a stale review reads one stale; a blocked ready card shows ready, then its
 test("questions and a pick read their open items on the card's footer row, every other owner action Action needed", async () => {
   const actionOf = (kind) => card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind, url: '#x', label: 'Answer' } }).match(/<a class="(card-action[^"]*)"[^>]*>([^<]+)<\/a>/).slice(1);
   for (const kind of ['questions', 'pick']) assert.deepEqual(actionOf(kind), ['card-action card-open-items', '1 open item'], kind);
-  assert.deepEqual(actionOf('implement'), ['card-action', 'Action needed']);
+  // An owed action keeps Action needed, and the open questions beside it keep their open items.
+  assert.deepEqual(actionOf('implement'), ['card-action card-open-items', '1 open item']);
+  const owed = card({ lane: 'todo', phase: 'grilling', questions: { open: 1, first: 'q1' }, action: { kind: 'implement', url: '#x', label: 'Answer' } });
+  assert.match(owed, /<a class="card-action" [^>]*>Action needed<\/a>/);
 });
 
 test('new messages and open items read bold blue in every lane; Action needed is the only orange', async () => {

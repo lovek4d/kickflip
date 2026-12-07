@@ -28,6 +28,7 @@ const built = (opts) => build(opts).items.find((i) => i.key === 'w/A1');
 
 const plain = (html) => html.replace(/<[^>]+>/g, '');
 const row = (html, cls) => { const m = html.match(new RegExp(`<div class="${cls}[^"]*">(.*?)</div>`)); return m ? plain(m[1]) : null; };
+const alertRows = (html) => [...html.matchAll(/<div class="line6 sub card-alert">(.*?)<\/div>/g)].map((m) => plain(m[1]));
 const face = (it) => {
   const html = ui.workLines(it);
   const time = html.match(/<div class="line6 sub card-time">(.*?)<\/div>/)?.[1] ?? '';
@@ -69,9 +70,19 @@ test("the owner's Done reads Done in Next, and an owner step its own words", () 
 
 test('several things of the owner’s read the first in order, then how many more', () => {
   // The footer follows the card's action: an owed Merge or script goes ahead of the open questions, which Next still names.
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items +1']);
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', 'Action needed', 'Next: 2 open items +2']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: 2 open items +1']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', '2 open items', 'Next: 2 open items +2']);
   assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script +1']);
+});
+
+test('Action needed drops to its own line under open items and new messages, and leads the single row without them', () => {
+  const rows = (opts, unread = 0) => alertRows(ui.workLines(built(opts), { unread }));
+  assert.deepEqual(rows({ pr: APPROVED }), ['Action needed']);
+  assert.deepEqual(rows({ questions: QUESTIONS }), ['2 open items']);
+  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }), ['2 open items', 'Action needed']);
+  assert.deepEqual(rows({ pr: APPROVED }, 2), ['2 new messages', 'Action needed']);
+  assert.deepEqual(rows({ pr: APPROVED, questions: QUESTIONS }, 1), ['2 open items · 1 new message', 'Action needed']);
+  assert.match(ui.workLines(built({ pr: APPROVED, questions: QUESTIONS })), /<a class="card-action card-open-items" href="questions\.html#q1" title="Answer 2 questions"[^>]*>2 open items<\/a><\/div><div class="line6 sub card-alert"><a class="card-action" /);
 });
 
 test('a draft and a stale card keep their word on the first line', () => {
