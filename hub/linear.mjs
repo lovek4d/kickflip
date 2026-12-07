@@ -119,9 +119,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       const issue = await this.issue(identifier);
       return !issue || ['completed', 'canceled'].includes(issue.state.type);
     },
+    // → the comment's id
     async commentIssue(identifier, body) {
-      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }', { input: { issueId: identifier, body } });
+      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id } } }', { input: { issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
+      return d.commentCreate.comment.id;
     },
     // docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md
     // A comment on the project of the source {team, project}, the project by id or name. → its url
@@ -140,10 +142,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-    // The comments on the issues of project (an id, else a name) created after since, in one query: up to 100, oldest
-    // first. → [{id, body, createdAt, url, issue: its identifier, author: the writer's {id, name}, or null}]
-    async issueComments(project, { since }) {
-      const filter = { issue: { project: PROJECT_ID.test(project) ? { id: { eq: project } } : { name: { eqIgnoreCase: project } } }, createdAt: { gt: since } };
+    // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
+    // The comments on the issues of projects (each an id, else a name) created after since, in one query whatever the
+    // count: up to 100, oldest first. → [{id, body, createdAt, url, issue: its identifier, author: the writer's {id, name}, or null}]
+    async issueComments(projects, { since }) {
+      const filter = { issue: { project: { or: projects.map((p) => (PROJECT_ID.test(p) ? { id: { eq: p } } : { name: { eqIgnoreCase: p } })) } }, createdAt: { gt: since } };
       const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier } } } }', { filter });
       return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));

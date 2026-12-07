@@ -399,6 +399,8 @@
         const out = await r.json();
         if (!r.ok) throw new Error(out.error || 'Could not save tickets.');
         savedTickets = out.settings.tickets || { source: 'none' };
+        // Mirror Linear issues shows only while the tickets are in Linear.
+        if (auto) { auto = { ...auto, settings: out.settings }; paintOverrides(); }
         return true;
       } catch (e) {
         if (B.alive()) ticketsStatus.textContent = e.message || 'Could not save. Is the host awake?';
@@ -577,6 +579,10 @@
       { key: 'pull_issues', label: 'Pull in issues', choices: ['off', 'assigned', 'all'], sub: () => 'The hub files each open issue on this board’s GitHub repo or Linear project that no task names as a task to discuss. Needs GitHub issues or Linear as the ticket source.',
         saved: (value) => ({ off: 'Saved. Issues come onto this board only when you add them.', assigned: 'Saved. Open issues assigned to you come in as tasks to discuss.',
           all: 'Saved. Each open issue no task names comes in as a task to discuss.' })[value] },
+      // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md: shown only while the tickets are in Linear.
+      { key: 'linear_mirror', label: 'Mirror Linear issues', only: () => auto.settings.tickets?.source === 'linear',
+        sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not.',
+        saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
     ];
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
     const choicesOf = (row) => row.choices || ['on', 'off'];
@@ -594,7 +600,8 @@
           + `<div class="model-seg" role="group" aria-label="${esc(row.label)}">${['default', ...choicesOf(row)].map((v) => `<button type="button" data-override="${row.key}" value="${v}"></button>`).join('')}</div>`
           + `<p class="u-share-desc" data-override-sub="${row.key}"></p><p class="muted small" id="${row.key}Status" role="status"></p></div>`).join('');
       }
-      for (const { key, sub } of OVERRIDES) {
+      for (const { key, sub, only } of OVERRIDES) {
+        rows.querySelector(`[data-override-row="${key}"]`).hidden = only ? !only() : false;
         for (const button of rows.querySelectorAll(`[data-override="${key}"]`)) {
           button.textContent = button.value === 'default' ? `Hub default (${CHOICE_WORDS[wordOf(auto.defaults[key])]})` : CHOICE_WORDS[button.value];
           button.setAttribute('aria-pressed', String(button.value === choiceOf(key)));

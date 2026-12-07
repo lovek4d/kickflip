@@ -867,8 +867,8 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' } };
-  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/pull-issues': 'pull_issues' };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off', linear_mirror: false } };
+  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ now, st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
@@ -918,7 +918,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.equal(claude().querySelectorAll('.model-label').length, 0, 'Usage keeps no model control');
   assert.equal(root.querySelector('section.usage').nextSibling, defaults());
   assert.equal(defaults().querySelector('h2').textContent, 'Board defaults');
-  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues']);
+  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues', 'Mirror Linear issues']);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
   assert.deepEqual(control('builders').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Auto', 'Sonnet']);

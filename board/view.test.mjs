@@ -507,7 +507,7 @@ test("the board's Settings and Notes views, mounted then unmounted, leave no lis
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'pull_issues'];
+const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'pull_issues', 'linear_mirror'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -584,7 +584,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues', 'Mirror Linear issues']);
   assert.deepEqual(row('auto_review'), [['Hub default (On)', 'true'], ['On', 'false'], ['Off', 'false']]);
   assert.deepEqual(row('auto_merge'), [['Hub default (Off)', 'false'], ['On', 'true'], ['Off', 'false']]);
   assert.match(s.root.querySelector('[data-override-row="auto_review"]').textContent, /May use a lot of usage\./);
@@ -649,6 +649,25 @@ test("Board Settings' Pull in issues takes Hub default, Off, Assigned only or Al
   s.chooseAnswer = 'all';
   await tap('assigned');
   assert.deepEqual([s.posts.at(-1), s.chosen.at(-1)[0]], [{ pull_issues: 'assigned', pull_issues_since: null }, 'Pull in 1 open issue?']);
+  s.view.unmount();
+});
+
+// docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md
+test("Board Settings' Mirror Linear issues shows only while the board's tickets are in Linear, and saves its override at once", async () => {
+  const hidden = async (settings) => {
+    const s = await settingsPage({ settings, dom: true }).mount();
+    const out = s.root.querySelector('[data-override-row="linear_mirror"]').hidden;
+    s.view.unmount();
+    return out;
+  };
+  assert.deepEqual([await hidden({}), await hidden({ tickets: { source: 'github' } })], [true, true], 'no ticket source, or GitHub issues: no row');
+  const s = await settingsPage({ settings: { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'P' } }, dom: true }).mount();
+  const $ = (sel) => s.root.querySelector(sel);
+  assert.equal($('[data-override-row="linear_mirror"]').hidden, false);
+  assert.deepEqual(s.root.querySelectorAll('[data-override="linear_mirror"]').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Hub default (Off)', 'true'], ['On', 'false'], ['Off', 'false']]);
+  s.page.fire($('#overrideRows'), 'click', { target: $('[data-override="linear_mirror"][value="on"]') });
+  for (let i = 0; i < 4; i++) await tick();
+  assert.deepEqual([s.posts.at(-1), s.confirms, $('#linear_mirrorStatus').textContent], [{ linear_mirror: true }, [], 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.']);
   s.view.unmount();
 });
 

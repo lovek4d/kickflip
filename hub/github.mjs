@@ -20,9 +20,8 @@
 // blocked by, and one that merged or closed unblocks it (endDepPRs,
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md). Each Linear-ticket board's project is read
 // for new !kfb posts (kfb.mjs hearKfb,
-// docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md), and its issues' new comments
-// land on their tasks, the orchestrator's replies to them posting back (linear-comments.mjs,
-// docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
+// docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md). Its issues' comments are the
+// hub's Linear comment poll's (linear-comments.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -43,7 +42,6 @@ import { runReleaseWatch } from './release-watch.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from './issue-pull.mjs';
 import { hearKfb } from './kfb.mjs';
-import { hearIssueComments, sendLinearReplies } from './linear-comments.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
 const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
@@ -132,8 +130,6 @@ export async function checkGitHub({ every, manifest }) {
   for (const board of boards) {
     await pullIssues(board, query?.issues ?? {}, query?.login ?? null, failed);
     if (query) await closeGone(board, query.issues, failed);
-    await hearIssueComments(board, failed);
-    await sendLinearReplies(board, failed);
   }
   await hearKfb(boards, failed);
   const raw = new Map(distinct.map((p, i) => [prKey(p), query ? query.results[i] : null]));

@@ -273,6 +273,7 @@ import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { checkGitHub, sendWakes } from './github.mjs';
+import { pollLinearComments } from './linear-comments.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
@@ -862,6 +863,20 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (r.due.length) log(`wake ${r.due.join(', ')}: check-github → ${r.events.map((e) => e.route).join(', ') || 'no board'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('wake failed:', e.message)).finally(() => { waking = null; });
     return track(waking);
+  }
+
+  // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
+  // the Linear comment poll (linear-comments.mjs), each 15 s tick while the owner is present and every other one while
+  // away, one beat at a time, apart from the GitHub poll.
+  let commenting = null, commentTicks = 0, commentErrorLoggedAt = 0;
+  function runLinearComments() {
+    commentTicks++;
+    if (commenting || (!owner.state().present && commentTicks % 2)) return;
+    const failed = [];
+    commenting = pollLinearComments(listBoards(loadManifest()), failed).then(() => {
+      if (failed.length && clock() - commentErrorLoggedAt > ERROR_LOG_MS) { commentErrorLoggedAt = clock(); log(`linear comments: ${failed.length} step${failed.length === 1 ? '' : 's'} failed, first: ${failed[0]} (logged at most hourly)`); }
+    }).catch((e) => log('linear comments failed:', e.message)).finally(() => { commenting = null; });
+    return track(commenting);
   }
 
   // The nightly full suite (nightly-suite.mjs), every 15 minutes on the 15 s clock, apart from the tick: a run takes
@@ -2133,6 +2148,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     'leftovers-sweep': runSweep, // poll: leftovers-sweep
     reminders: () => { if (!reminding) reminding = track(sendDue({ now: new Date(clock()) }).catch((e) => log('reminders failed:', e.message)).finally(() => { reminding = null; })); }, // poll: reminders
     'slack-poll': () => track(slackPoller.run().catch((e) => log('slack poll failed:', e.message))), // poll: slack-poll
+    'linear-comments': runLinearComments, // poll: linear-comments
   };
   for (const p of POLLS) if (p.clock && !jobs[p.id]) throw new Error(`shared/polls.mjs names ${p.id} on the hub's ${p.clock} clock, which runs no such job`);
   if (ticks) {

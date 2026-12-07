@@ -588,15 +588,21 @@ async function cardThread(site, key) {
   return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
     cards: await refsOf(site, threadNames(key, lines, events)) });
 }
+// A card's thread in order, one {ts, who, via, text} per message and reply.
+const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
+const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who, via: m.via ?? null, text: String(m.text ?? '').trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+  .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 // The card's thread in order, one "<time> <who>: <text>" line per message and reply.
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
   await markDelivered(site, thread.filter((m) => m.who === 'love' && m.eventId).map((m) => m.eventId));
-  const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-  return thread.flatMap((m) => [{ ts: m.ts, who: m.who, text: m.text }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', text: replyText(r) }))])
-    .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => `${m.ts} ${m.who}: ${String(m.text ?? '').trim()}`);
+  return entriesOf(thread).map((m) => `${m.ts} ${m.who}: ${m.text}`);
 }
+// [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
+// The card's thread in order as readThread reads it, {ts, who, via, text} each, handing nothing over: what the hub's
+// Linear mirror copies (hub/linear-comments.mjs).
+export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
 // The words of card key's ask and thread: its messages and the replies to them, without the lines the board writes

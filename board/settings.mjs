@@ -121,8 +121,9 @@ const validGithubLogin = (value) => typeof value === 'string' && /^[A-Za-z0-9](?
 export const storedTickets = (value) => { try { return value ? ticketSource(value) : null; } catch { return null; } };
 // A board's settings in board.json (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): auto_merge,
 // auto_build, auto_review, stage_splits
-// (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md) and pull_issues, off, assigned or all
-// (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), each the board's override when board.json sets it, else defaults, Hub
+// (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), pull_issues, off, assigned or all
+// (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md) and linear_mirror
+// (docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md), each the board's override when board.json sets it, else defaults, Hub
 // settings' Board defaults (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md), skip_draft, off when
 // absent (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md), prs, on unless false, and on the hub board (board is its listBoards
 // entry, `hub: true`) off unless true (opensPRs; docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md,
@@ -134,7 +135,7 @@ export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
   return { auto_merge: auto('auto_merge'), auto_build: auto('auto_build'), auto_review: auto('auto_review'),
-    stage_splits: auto('stage_splits'), pull_issues: auto('pull_issues'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
+    stage_splits: auto('stage_splits'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
     ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}) };
 };
@@ -231,7 +232,7 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 
 // changes {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, stage_splits?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
-// pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
+// linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
 // PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
 // then pushes main (permissions.mjs pushMain). Each save drops tool_use, the retired Tool use setting, which nothing
 // reads since the orchestrator always works as High (docs/adr/2026-11-19-1000-the-orchestrator-always-works-as-high.md),
@@ -241,7 +242,7 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 // hub's alone (docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md,
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md).
 export async function saveBoardSettings(site, changes) {
-  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target'], 'the settings');
+  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
   for (const [k, v] of Object.entries(changes)) {
@@ -295,7 +296,7 @@ export async function fallBackFromLinear() {
 // The CLI's `settings set <name> <value>`; names are the board.json keys with "-" for "_".
 export async function setBoardSetting(site, name, value) {
   const key = String(name).replace(/-/g, '_');
-  const names = ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target'];
+  const names = ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target'];
   if (!names.includes(key)) fail(`no board setting "${name}"; settings are ${names.map((k) => k.replace(/_/g, '-')).join(', ')}`);
   if (key === 'tickets') {
     let tickets;
@@ -334,8 +335,8 @@ export async function setBoardSetting(site, name, value) {
 // → one `/<route>: <key> <value>` line per board that takes it, saying so when its events couldn't be added.
 // Throws setBoardDefault's {status: 400} for another key or value.
 // The Board defaults no session acts on, so a change wakes none: stage_splits, which item add checks as it files
-// (cards.mjs), and pull_issues, which the hub's poll acts on.
-export const SILENT_DEFAULTS = ['stage_splits', 'pull_issues'];
+// (cards.mjs), and pull_issues and linear_mirror, which the hub's polls act on.
+export const SILENT_DEFAULTS = ['stage_splits', 'pull_issues', 'linear_mirror'];
 const valueWord = (v) => (typeof v === 'boolean' ? (v ? 'on' : 'off') : v);
 export async function saveBoardDefault(key, value, { from, now = new Date() } = {}) {
   if (from !== undefined && (key !== 'pull_issues' || !['now', 'all'].includes(from))) throw Object.assign(new Error('from goes with pull-issues, as now or all'), { status: 400 });

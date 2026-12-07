@@ -109,11 +109,13 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
   await replace(file, text(md, 'the reply'));
   // slack is the reply for the caller to queue to its Slack thread (slack-store.mjs queueSlackReply), linear the one to
-  // queue to its Linear issue (linear-store.mjs queueLinearReply), else null.
+  // queue to its Linear issue (linear-store.mjs queueLinearReply), else null. With Mirror Linear issues on, the mirror
+  // posts the reply as it does every line, so none queues
+  // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
   const thread = event.kind === 'ask' ? event.data?.routed?.slack : event.data?.slack?.thread;
   const name = path.basename(file, '.md');
   const slack = posts && slackSourced(event) ? { key: taskKey, name, ...(thread ? { thread: { channel: thread.channel, thread_ts: thread.thread_ts } } : {}) } : null;
-  const linear = posts && linearSourced(event) ? { key: taskKey, name, issue: event.data.linear.issue } : null;
+  const linear = posts && linearSourced(event) && !(await mirrorsLinear(site)) ? { key: taskKey, name, issue: event.data.linear.issue } : null;
   const lines = taskKey ? await freshenPush(site, taskKey, md) : [];
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
   if (card) lines.push(...await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied'));
@@ -431,6 +433,8 @@ async function unansweredOn(site, key, item) {
   }
   return open;
 }
+// Whether the board's Mirror Linear issues is on (settings.mjs settingsOf linear_mirror).
+const mirrorsLinear = async (site) => settingsOf(await boardConfig(site)).linear_mirror;
 export async function answerCard(site, key, md, title, { waitsOn } = {}) {
   needSite(site);
   const { source, itemFile, item } = await loadItem(site, key);

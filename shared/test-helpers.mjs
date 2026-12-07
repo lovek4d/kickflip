@@ -108,13 +108,15 @@ export function fakeLinear(world) {
     }
     if (query.includes('commentCreate')) {
       (world.issues[variables.input.issueId].comments ||= []).push(variables.input.body);
-      (world.issueComments ||= []).push({ id: `comment-${++next}`, issue: variables.input.issueId, body: variables.input.body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
-      return ok({ commentCreate: { success: true } });
+      const id = `comment-${++next}`;
+      (world.issueComments ||= []).push({ id, issue: variables.input.issueId, body: variables.input.body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
+      return ok({ commentCreate: { success: true, comment: { id } } });
     }
     if (query.includes('comments(first') && variables.filter.issue) {
-      const { issue: { project }, createdAt } = variables.filter;
-      const inProject = (c) => (project.id ? world.issues[c.issue]?.project === project.id.eq
-        : world.teams.some((t) => t.projects.some((p) => p.id === world.issues[c.issue]?.project && p.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase())));
+      const { issue: { project: { or: projects } }, createdAt } = variables.filter;
+      const named = (project, id) => (project.id ? id === project.id.eq
+        : world.teams.some((t) => t.projects.some((p) => p.id === id && p.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase())));
+      const inProject = (c) => projects.some((project) => named(project, world.issues[c.issue]?.project));
       const nodes = (world.issueComments || []).filter((c) => inProject(c) && c.createdAt > createdAt.gt)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue } }));

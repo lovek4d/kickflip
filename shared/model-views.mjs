@@ -54,6 +54,11 @@ const AUTO = {
     assigned: 'The hub files each open issue assigned to you on a board’s GitHub repo that no task names, as a task to discuss.',
     all: 'The hub files each open issue on a board’s GitHub repo that no task names, as a task to discuss.',
   }],
+  // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md
+  linear_mirror: ['Mirror Linear issues', {
+    on: 'On a board whose tickets are in Linear, each task’s thread posts to its issue, and every comment there reaches the task as your message does.',
+    off: 'Only Linear comments naming kickflip wake the orchestrator, and only its replies to them post back.',
+  }],
 };
 // defaults: shared/hub-settings.mjs readBoardDefaults. → one view per Auto setting, named by its board.json key, its
 // value on or off, or the word a setting with choices holds.

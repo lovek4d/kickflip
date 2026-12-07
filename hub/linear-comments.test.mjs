@@ -11,7 +11,8 @@ const home = tempDir('linear-comments-');
 process.env.HOME = home;
 process.env.PATH = `${fakeGh(home)}:${process.env.PATH}`;
 writeUser(home, { login: 'owner' });
-const { checkGitHub } = await import('./github.mjs');
+const { pollLinearComments } = await import('./linear-comments.mjs');
+const { listBoards } = await import('./boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
 const { githubSignOffLine } = await import('./slack.mjs');
 const { namesKickflip } = await import('./codeword.mjs');
@@ -19,31 +20,42 @@ const { namesKickflip } = await import('./codeword.mjs');
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
 
-async function linearBoard(t, route, items) {
+// A Linear world with boards on it, each {route, items, project?, mirror?}: project the board's Linear project by name,
+// Backend Audit by default, and mirror its Mirror Linear issues.
+async function linearBoards(t, boards) {
   const world = linearWorld();
   const linear = fakeLinear(world);
   const server = await linear.serve();
   process.env.KICKFLIP_LINEAR_URL = server.url;
   write(path.join(home, '.claude', 'kickflip', 'secrets.json'), { linear: { key: world.key, workspace: 'Acme', url_key: 'acme', viewer: world.viewer } });
   t.after(() => server.close());
-  const dir = path.join(home, route);
-  write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: route, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Backend Audit' } });
-  write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
-  const manifest = { sites: { [route]: { dir, port: 1, github: 'o/r', cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };
+  const sites = {};
+  for (const { route, items, project = 'Backend Audit', mirror } of boards) {
+    const dir = path.join(home, route);
+    write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: route, tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project }, ...(mirror === undefined ? {} : { linear_mirror: mirror }) });
+    write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
+    sites[route] = { dir, port: 1, github: 'o/r', cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] };
+  }
+  const manifest = { sites };
   let minute = 0;
   return {
-    world, dir,
-    open: (id, over = {}) => { world.issues[id] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null, ...over }; },
+    world, linear, manifest,
     // A comment on issue a minute after the last, by user ({id, name}, null for an integration's).
     say: (issue, body, user = { id: 'user-ann', name: 'Ann' }) => {
       const id = `c${(world.issueComments ||= []).length + 1}`;
       world.issueComments.push({ id, issue, body, createdAt: new Date(Date.now() + 60_000 * ++minute).toISOString(), user });
       return id;
     },
-    poll: () => checkGitHub({ every: 15, manifest }),
-    thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
-    woken: () => lines(path.join(dir, 'data/events.jsonl')).filter((e) => e.kind === 'item-message'),
+    poll: async () => { const failed = []; await pollLinearComments(listBoards(manifest), failed); return { failed }; },
+    open: (id, over = {}) => { world.issues[id] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null, ...over }; },
+    thread: (key) => lines(path.join(home, key.split('/')[0], 'data/threads', `${key.replace('/', '__')}.jsonl`)),
+    woken: (route) => lines(path.join(home, route, 'data/events.jsonl')).filter((e) => e.kind === 'item-message'),
   };
+}
+
+async function linearBoard(t, route, items, { mirror } = {}) {
+  const b = await linearBoards(t, [{ route, items, mirror }]);
+  return { ...b, dir: path.join(home, route), woken: () => b.woken(route) };
 }
 
 test('the codeword is kickflip as a word, with or without the @, in any case', () => {
@@ -73,7 +85,6 @@ test("a comment on a board's own Linear issue lands on its task's thread; one na
   b.say('ENG-3', 'kickflip, other project');
   b.say('ENG-4', 'kickflip, a Done task');
   b.say('ENG-5', 'kickflip, no task');
-  b.say('ENG-1', `Looking now.\n${githubSignOffLine()}`, me);
   assert.deepEqual((await b.poll()).failed, []);
 
   const url = (issue, id) => `https://linear.app/acme/issue/${issue}#comment-${id}`;
@@ -83,7 +94,7 @@ test("a comment on a board's own Linear issue lands on its task's thread; one na
   ], "kickflip by anyone wakes, the owner's own with no by");
   const said = (key) => b.thread(key).map(({ who, text, via, link }) => ({ who, text, via, link: link.replace(/.*#comment-/, '') }));
   assert.deepEqual(said('lin-hear/T-1'), [{ who: 'Ann', text: 'Seen it on Safari too.', via: 'linear', link: 'c3' }, { who: 'Linear', text: 'A bot saw it.', via: 'linear', link: 'c6' }],
-    'a comment without kickflip is a line that wakes no one; our own signed reply is not heard');
+    'a comment without kickflip is a line that wakes no one');
   assert.deepEqual(said('lin-hear/T-2'), [{ who: 'love', text: 'Note to self: check the logs.', via: 'linear', link: 'c4' }], "the owner's own without kickflip wakes nothing");
   for (const key of ['lin-hear/T-3', 'lin-hear/T-4']) assert.deepEqual(b.thread(key), [], `${key}: another project's issue and a Done task's are never heard`);
 
@@ -102,10 +113,73 @@ test("the orchestrator's reply to a woken Linear comment posts back on its issue
   await runCommand('thread', ['lin-reply/T-1'], { text: ['Reading the profile.'] }, { site: b.dir });
   await b.poll();
   assert.deepEqual(b.world.issues['ENG-1'].comments ?? [], [], 'a thread line posts nothing');
-  await runCommand('reply', [woken.id], { text: ['The poll reads every issue twice.'] }, { site: b.dir });
+  await runCommand('reply', [woken.id], { text: ['The poll reads every issue twice, kickflip says.'] }, { site: b.dir });
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
   assert.deepEqual((await b.poll()).failed, []);
-  assert.deepEqual(b.world.issues['ENG-1'].comments, [`The poll reads every issue twice.\n${githubSignOffLine()}`]);
+  assert.deepEqual(b.world.issues['ENG-1'].comments, [`The poll reads every issue twice, kickflip says.\n${githubSignOffLine()}`]);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted once');
+  assert.deepEqual([b.woken().length, b.thread('lin-reply/T-1').filter((m) => m.via === 'linear')], [1, []], 'the posted reply, though it names kickflip, is not heard back');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
+});
+
+test("one read hears every Linear board's comments, whatever the board count, each on its own tasks", async (t) => {
+  const other = '0b1e7f2a-0000-4000-8000-000000000002';
+  const b = await linearBoards(t, [
+    { route: 'lin-a', items: [{ id: 'T-1', title: 'feat: a', ticket: 'ENG-1', lane: 'todo' }] },
+    { route: 'lin-b', items: [{ id: 'T-1', title: 'feat: b', ticket: 'ENG-2', lane: 'todo' }], project: other },
+    { route: 'lin-idle', items: [{ id: 'T-1', title: 'feat: done', ticket: 'ENG-3', lane: 'done' }] },
+  ]);
+  b.open('ENG-1');
+  b.open('ENG-2', { project: other });
+  b.open('ENG-3');
   await b.poll();
-  assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted once, and the posted reply is not heard back');
-  assert.equal(b.woken().length, 1);
+  b.say('ENG-1', 'kickflip, on a');
+  b.say('ENG-2', 'kickflip, on b');
+  b.say('ENG-3', 'kickflip, on a Done task');
+  const reads = () => b.linear.calls.filter((c) => c.query.includes('comments(first')).length;
+  const before = reads();
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.equal(reads() - before, 1, 'one query for both boards, none for the one with no open Linear task');
+  assert.deepEqual([b.woken('lin-a'), b.woken('lin-b'), b.woken('lin-idle')].map((w) => w.map((e) => [e.data.key, e.data.text])),
+    [[['lin-a/T-1', 'kickflip, on a']], [['lin-b/T-1', 'kickflip, on b']], []]);
+});
+
+test("Mirror Linear issues on: every comment wakes, kickflip named or not, and the task's new lines post as one comment per poll", async (t) => {
+  const b = await linearBoard(t, 'lin-mirror', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }, { id: 'T-2', title: 'feat: two', ticket: 'ENG-2', lane: 'todo' }], { mirror: true });
+  b.open('ENG-1');
+  b.open('ENG-2');
+  await runCommand('thread', ['lin-mirror/T-1'], { text: ['Before the mirror.'] }, { site: b.dir });
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.world.issues['ENG-1'].comments ?? [], [], 'the first poll starts the mirror from now: no backfill');
+
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  const asked = b.say('ENG-1', 'Why is it slow?');
+  await runCommand('thread', ['lin-mirror/T-1'], { text: ['Reading the profile.'] }, { site: b.dir });
+  await runCommand('thread', ['lin-mirror/T-1'], { text: ['Found it: the poll reads twice.'] }, { site: b.dir });
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.woken().map((e) => [e.data.text, e.data.sendId]), [['Why is it slow?', `linear:${asked}`]], 'a comment without kickflip wakes');
+  assert.deepEqual(b.world.issues['ENG-1'].comments, [`**claude:** Reading the profile.\n\n**claude:** Found it: the poll reads twice.\n${githubSignOffLine()}`],
+    "one signed comment holding the poll's new lines, the Linear comment's own line left out");
+  assert.equal(b.world.issues['ENG-2'].comments, undefined, 'a task with no new line posts nothing');
+
+  b.world.now = new Date(Date.now() + 7_200_000).toISOString();
+  b.say('ENG-1', 'And on Safari?');
+  assert.deepEqual((await b.poll()).failed, []);
+  const [, safari] = b.woken();
+  await runCommand('reply', [safari.id], { text: ['Safari too.'] }, { site: b.dir });
+  await runCommand('thread', ['lin-mirror/T-1'], { text: ['Fixed.'] }, { site: b.dir });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).replies, undefined, 'no reply queues: the mirror posts it');
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.world.issues['ENG-1'].comments.at(-1), `**claude:** Safari too.\n\n**claude:** Fixed.\n${githubSignOffLine()}`, 'the reply posts once, with the other lines');
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'each line posts once');
+  assert.equal(b.woken().length, 2, 'our mirrored comments are not heard back');
+
+  write(path.join(b.dir, 'board.json'), { items: 'data/items.json', slug: 'lin-mirror', tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Backend Audit' }, linear_mirror: false });
+  await runCommand('thread', ['lin-mirror/T-1'], { text: ['While off.'] }, { site: b.dir });
+  assert.deepEqual((await b.poll()).failed, []);
+  write(path.join(b.dir, 'board.json'), { items: 'data/items.json', slug: 'lin-mirror', tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Backend Audit' }, linear_mirror: true });
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'turned off then on, the lines written while off never post');
 });

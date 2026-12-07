@@ -176,11 +176,13 @@ export async function setServes(value, home = os.homedir()) {
 
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // Hub settings' Board defaults: Auto serve, Auto review, Auto-merge, Automatically stage split
-// tickets and Pull in issues, settings.json's boardDefaults keyed as board.json keys them. A board takes each unless its
-// board.json sets that key (board/settings.mjs settingsOf). A key unset here reads its built-in: stage_splits on
-// (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), pull_issues off
-// (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), the rest off.
-export const BOARD_DEFAULT_BUILT_INS = { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off' };
+// tickets, Pull in issues and Mirror Linear issues, settings.json's boardDefaults keyed as board.json keys them. A board
+// takes each unless its board.json sets that key (board/settings.mjs settingsOf). A key unset here reads its built-in:
+// stage_splits on (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), pull_issues off
+// (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md), linear_mirror off
+// ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)),
+// the rest off.
+export const BOARD_DEFAULT_BUILT_INS = { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off', linear_mirror: false };
 export const BOARD_DEFAULT_KEYS = Object.keys(BOARD_DEFAULT_BUILT_INS);
 // The Board defaults that take a word rather than on or off: each one's words.
 export const BOARD_DEFAULT_CHOICES = { pull_issues: ['off', 'assigned', 'all'] };
