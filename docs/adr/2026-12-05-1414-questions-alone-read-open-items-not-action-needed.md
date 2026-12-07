@@ -4,6 +4,6 @@
 
 - **Action needed is one tap that blocks the workflow:** Implement, Done (a close or an owner step), Run the script, the manual steps, Merge, a green draft's Ready, or a stalled task.
 - **Questions and a pick are open items.** The row reads blue "N open items" (a pick counts as one), linking to the questions (`actionWords` in board/public/ui-cards.js). Next still names them.
-- **The word follows the task's one action.** A script or a stalled task goes ahead of open questions, so it reads Action needed. Open questions go ahead of a Merge, the manual steps and the owner's Done, which aren't offered until they're answered, so the row reads open items and Next counts the rest ("2 open items +1"). The board filter's Action needed box already read it this way.
+- **The word follows the task's one action.** A script or a stalled task goes ahead of open questions, so it reads Action needed. Open questions came ahead of a Merge, the manual steps and the owner's Done, so the row read open items and Next counted the rest ("2 open items +1"); [Open items come after an owed action](2026-12-07-0100-open-items-come-after-an-owed-action.md) reversed that order. The board filter's Action needed box already read it this way.
 - **Needs you's kind follows it too** (`needsOf` in board/domain.mjs): Question for questions alone, Action needed once the task's action is another, its line then naming both.
 - **The orange button is unchanged:** it follows the task's action, so Questions stays orange for open items.

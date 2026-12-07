@@ -68,8 +68,8 @@ test("the owner's Done reads Done in Next, and an owner step its own words", () 
 });
 
 test('several things of the owner’s read the first in order, then how many more', () => {
-  // The footer follows the card's action: questions hold the Merge back, and a waiting script goes ahead of them.
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: 2 open items +1']);
+  // The footer follows the card's action: an owed Merge or script goes ahead of the open questions, which Next still names.
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', 'Action needed', 'Next: 2 open items +1']);
   assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', 'Action needed', 'Next: 2 open items +2']);
   assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script +1']);
 });

@@ -630,21 +630,26 @@ function actionOf(it, questionById, autoMerge) {
   if (closedLane(it)) return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' } : null;
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' };
-  if (asking(it)) {
-    const q = questionById.get(it.questions.first);
-    if (PROTOTYPE_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
-    return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
-  }
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
   if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Implement' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
   if (it.ownerWait === 'close' || it.doneWait) return closeOf(it);
   // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Implement and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
-  if (it.blocked) return merge;
+  if (it.blocked) return merge ?? openItemsOf(it, questionById);
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
   if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
-  return merge;
+  return merge ?? openItemsOf(it, questionById);
+}
+
+// docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md
+// The card's open questions or prototype pick as its action, or null: the last of its actions, so one the card owes
+// besides is never hidden by them.
+function openItemsOf(it, questionById) {
+  if (!asking(it)) return null;
+  const q = questionById.get(it.questions.first);
+  if (PROTOTYPE_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
+  return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
 }
 
 // docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
@@ -2566,7 +2571,8 @@ export function tapPlan(card, kind, body) {
     // orchestrator stalled clears the stall, and reaches the orchestrator as any message does.
     // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md: the message waits on the
     // orchestrator, which relays what belongs in a running build (builder resume --quote); the builder hears nothing.
-    const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && { do: 'clearOwnerWait' }].filter(Boolean);
+    // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: a message keeps the Done wait, still owed until Done or a reopen.
+    const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && card.ownerWait !== 'close' && { do: 'clearOwnerWait' }].filter(Boolean);
     // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: a bare Implement stages the
     // card as it is, with no event.
     if (bare && (card.ready || card.lane === 'todo')) return [...before, { do: 'stage', as: 'asIs' }];
