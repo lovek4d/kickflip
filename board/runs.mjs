@@ -44,11 +44,11 @@ import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { appendLine, editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
-import { builderPick, heldFor, launchHeldWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, heldFor, launchHeldWords, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { runLimit, runHeld } from '../hub/usage.mjs';
@@ -60,7 +60,7 @@ import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
-import { appendCommand, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendStatus, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -79,9 +79,13 @@ const ioOf = (io) => ({ ...quiet, home: os.homedir(), ...io });
 
 // The board's launch ({kind, bumped, planner}, a launchesDue entry's) is held now (shared/usage-gate.mjs heldFor),
 // marked on the pass.
-function heldNow(site, pass, { kind, bumped, planner }) {
-  const held = heldFor(readUsageGate({ dir: site }), kind, bumped, planner);
-  if (held) pass.held = true;
+// A launch for a card (key) that is held writes the card's held line, once until the hold ends (cards.mjs appendHold).
+async function heldNow(site, pass, { key, kind, bumped, planner }) {
+  const gate = readUsageGate({ dir: site });
+  const held = heldFor(gate, kind, bumped, planner);
+  if (!held) return held;
+  pass.held = true;
+  if (key) await appendHold(site, key, 'held', { words: `Launch held: ${planner ? pausedWords(gate) : launchHeldWords(gate, kind, bumped)}` });
   return held;
 }
 // Whether gate holds a launch of kind on the card key, a planner's when planner, reading its standing bump (landFirst)
@@ -206,7 +210,7 @@ async function handOff(site, started, io) {
     const gate = readUsageGate({ dir: site });
     if (await heldOn(gate, site, started.key, started.kind)) {
       io.log({ call: 'launch-held', key: started.key, result: 'held', reason: pauseReasonFor(gate, started.kind), inputs: { kind: started.kind, model: started.model ?? null, gate } });
-      if (gate.machine.state === 'busy') await appendStatus(site, started.key, 'host-busy');
+      if (gate.machine.state === 'busy') await appendHold(site, started.key, 'host-busy');
       await trackLaunch(site, started.key, { ...entry, pid: null });
     } else {
       const launched = await launchBuilder(site, started, { launch: io.launch });
@@ -234,7 +238,7 @@ async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) 
     pass.held = true;
     await queuePlanner(site, key, kind, kept ? { kept } : {});
     io.log({ call: 'planner-queued', key, result: kind, reason: pauseReasonFor(gate, 'claude'), inputs: { kind, gate } });
-    await appendStatus(site, key, 'planner-held', { kind });
+    await appendHold(site, key, 'planner-held', { kind });
     return;
   }
   let won = false;
@@ -445,7 +449,7 @@ export async function closeGone(site, io) {
 async function launchQueuedPlanners(site, due, io, pass) {
   for (const d of due) {
     const { queuedKey, key, agent: kind, kept } = d;
-    if (heldNow(site, pass, d)) return;
+    if (await heldNow(site, pass, d)) return;
     io.log({ call: 'planner-queued', key, result: 'launching', reason: 'What it waited on has lifted.', inputs: { kind } });
     if (beside({ kind })) {
       await dropQueued(site, queuedKey);
@@ -469,7 +473,7 @@ function launchBriefs(site, due, io, pass) {
 async function launchBriefed(site, due, io, pass) {
   for (const d of due) {
     const { key, agent: kind } = d;
-    if (heldNow(site, pass, d)) return;
+    if (await heldNow(site, pass, d)) return;
     io.stale();
     if (beside({ kind })) await launchBeside(site, key, kind, io);
     else await launchPlanner(site, key, kind, null, io, pass);
@@ -489,6 +493,8 @@ async function launchBriefed(site, due, io, pass) {
 // only ever due on a handed-back card, so with none handed back and none sent back, landable's read of the wave files is
 // skipped. Bumped cards' landers go first; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
+// The land steps that wait on something: a hold or a skip, which write the card's held line.
+const LAND_WAITS = ['held', 'blocked', 'resuming', 'asking', 'worktree-gone'];
 async function launchLanders(site, items, stopped, io, pass) {
   const anyChecking = items.some((i) => i.waitsOn === 'checking');
   const status = Object.fromEntries(items.map((i) => [i.key, i.waitsOn === 'checking' ? 'checking'
@@ -520,6 +526,7 @@ async function launchLanders(site, items, stopped, io, pass) {
     const step = landStep({ verified: c.verified, entry: sent[c.key], alive: sent[c.key]?.alive, limited: sent[c.key]?.limited, skip: landSkipOf(cards.get(c.key), c.skip), held: launchHeldWords(gate, c.kind ?? 'claude', Boolean(bump(c.key))) });
     const inputs = { verified: c.verified, before: kept[c.key] ?? null };
     if (step.step === 'held') pass.held = true;
+    if (LAND_WAITS.includes(step.step)) await appendHold(site, c.key, 'held', { words: landWordsOf(step) });
     if (step.step === 'fault' && !kept[c.key].handedBack) {
       io.log({ call: 'lander', key: c.key, result: 'handed back', reason: 'Its lander was relaunched and exited again without landing.', inputs });
       await appendStatus(site, c.key, 'exited-twice', { run: 'lander' });
@@ -594,7 +601,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
   }
   try {
     for (const d of due) {
-      if (heldNow(site, pass, d)) break;
+      if (await heldNow(site, pass, d)) break;
       const id = d.key.split('/')[1];
       const entry = { call: 'rebase-run', key: d.key, reason: `Its PR #${d.pr} conflicts with ${d.base}.`, inputs: { pr: d.pr, conflict: d.conflict, before: sent[d.key] ?? null } };
       let won = false;
@@ -644,7 +651,7 @@ async function launchFixes(site, due, io, pass) {
   const sent = await readJSON(file, {});
   try {
     for (const d of due) {
-      if (heldNow(site, pass, d)) break;
+      if (await heldNow(site, pass, d)) break;
       const id = d.key.split('/')[1];
       const entry = { call: 'fix-run', key: d.key, reason: `Its PR #${d.pr} has red CI.`, inputs: { pr: d.pr, fix: d.fix, before: sent[d.key] ?? null } };
       sent[d.key] = d.fix;
@@ -763,7 +770,7 @@ export async function tick(site, built, io, due) {
   const { stopped } = reviveSets(built);
   const of = (run) => due.filter((d) => d.run === run);
   // Each launch of run in turn, until one is held.
-  const each = (run, launch) => async () => { for (const d of of(run)) { if (heldNow(site, pass, d)) return; await launch(d); } };
+  const each = (run, launch) => async () => { for (const d of of(run)) { if (await heldNow(site, pass, d)) return; await launch(d); } };
   const passes = [
     () => launchQueuedPlanners(site, of('planner'), io, pass),
     () => launchBriefs(site, of('brief'), io, pass),
@@ -775,7 +782,7 @@ export async function tick(site, built, io, due) {
     each('helper', (d) => { io.stale(); return launchHelper(site, d.key, d.name, io); }),
   ];
   for (const run of passes) {
-    if (heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;
+    if (await heldNow(site, pass, { kind: 'claude', bumped: true, planner: false })) break;
     await run();
   }
   return pass;
@@ -1231,6 +1238,7 @@ async function leaveReady(site, key, why) {
     await writeJSON(source.file, itemFile);
   }
   await clearRefusal(site, key);
+  await appendHold(site, key, 'held', { words: `Start held: ${why}` });
   return { key, waits: why };
 }
 

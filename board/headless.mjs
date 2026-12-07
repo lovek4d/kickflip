@@ -19,7 +19,7 @@ import { builderRepo, git } from './worktree.mjs';
 import { standardWords } from './commit-message.mjs';
 import { BoardError } from './checks.mjs';
 import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
-import { appendBuilderResumed, appendStatus } from './cards.mjs';
+import { appendBuilderResumed, appendHoldEnd, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, plans, RESEARCH, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
@@ -522,6 +522,7 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   if (!launched) return null;
   await atSpawn;
   await recordSession(site, key, launched.sessionId, launched.pid, agent, path.basename(launched.log));
+  await appendHoldEnd(site, key);
   return launched;
 }
 
@@ -669,5 +670,6 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
     launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, claim, launch });
   }
   if (launched?.resumed) await appendBuilderResumed(site, key);
+  if (launched) await appendHoldEnd(site, key);
   return launched;
 }

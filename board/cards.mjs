@@ -462,6 +462,21 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   await appendLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, line.text) : [] };
 }
+// docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
+// A hold's start line (HOLD_STARTS) is written when none stands open on the task or the newest open one reads other
+// words; its end line when one stands open. The thread's newest hold line says which, so a pass that finds the same
+// hold again writes nothing. → the line as appendStatus gives it, or null when nothing changed.
+const HOLD_STARTS = ['held', 'planner-held', 'host-busy'];
+const newestHold = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === HUB && (HOLD_STARTS.includes(m.line) || m.line === 'held-ended')).pop();
+export async function appendHold(site, key, kind, inputs = {}) {
+  const last = await newestHold(site, key);
+  if (last && last.line !== 'held-ended' && last.text === hubText(kind, inputs)) return null;
+  return appendStatus(site, key, kind, inputs);
+}
+export async function appendHoldEnd(site, key) {
+  if (!HOLD_STARTS.includes((await newestHold(site, key))?.line)) return null;
+  return appendStatus(site, key, 'held-ended');
+}
 // The end of the wait whose wait line is stamped `of` (hub-lines.mjs WAIT_OVER).
 export async function appendWaitOver(site, key, of) {
   needSite(site);

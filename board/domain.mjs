@@ -771,6 +771,8 @@ const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
 // runs.mjs landable's skip: a gone worktree, which a block can't hide, else what blocks the card, else landable's.
 export const landSkipOf = (it, skip) => (skip?.step === 'worktree-gone' ? skip
   : it.blocked ? { step: 'blocked', blocked: blockWordsOf(it) } : skip ?? null);
+// The words of a land step on the card's status line, as the held and skip lines on its thread read them.
+export const landWordsOf = (step) => LAND_WORDS[step.step].card(step);
 // The card's land step from its landStep inputs (workItem landFrom) and what blocks it; the card's status line reads
 // the step's words (public/ui-cards.js). An unpushed land reads as a fault until its lander runs.
 function landOf(it) {

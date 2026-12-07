@@ -74,6 +74,10 @@ export const TONES = ['red', 'orange', 'blue', 'green', 'purple', 'grey'];
 export const HUB_LINES = {
   // Holds and waits.
   'host-busy': { tone: 'grey', mark: HELD, text: () => 'Host is busy, work will resume when the host recovers' },
+  // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md: a hold or skip's start
+  // (words say what holds it) and its end, each once per change (cards.mjs appendHold).
+  held: { tone: 'grey', mark: HELD, text: ({ words }) => fit('', words) },
+  'held-ended': { tone: 'orange', mark: RESUMED, text: () => 'Hold ended' },
   'planner-held': { tone: 'grey', mark: HELD, text: ({ kind }) => `The ${kind} waits and starts when the hold lifts`, longest: { kind: KIND } },
   paused: { tone: 'grey', mark: HELD, text: ({ words }) => (words === 'usage limit' ? 'Paused at usage limit' : fit('Paused: ', words)) },
   'run-stopped': { tone: 'grey', mark: HELD, text: ({ words }) => words, longest: { words: 'build stopped by orchestrator' } },
