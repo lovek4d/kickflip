@@ -417,7 +417,7 @@ BoardView.part((B) => {
       // Collapsing the card the URL selects drops its selectedCard, so a reload doesn't reopen it.
       if (AppRouter.fragmentOf(location.hash).selectedCard === key) B.saveFragment({ selectedCard: null });
     }
-    store.set('openItems', [...state.openItems]);
+    store.setOpen(key, el.open);
   }, true);
 
   B.on(B.root, 'click', async (ev) => {

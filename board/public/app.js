@@ -44,6 +44,14 @@ window.BoardView = (function () {
       get(k, d) { try { const v = localStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v); } catch { return d; } },
       set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)); } catch {} },
       remove(k) { try { localStorage.removeItem(keyOf(k)); } catch {} },
+      // Writes only this card's key into the stored openItems, so another tab's open cards survive this tab's toggle.
+      setOpen(key, open) {
+        try {
+          const keys = new Set(JSON.parse(localStorage.getItem(keyOf('openItems')) ?? '[]'));
+          if (open) keys.add(key); else keys.delete(key);
+          localStorage.setItem(keyOf('openItems'), JSON.stringify([...keys]));
+        } catch {}
+      },
     };
   }
 
@@ -224,7 +232,7 @@ window.BoardView = (function () {
       const typing = document.activeElement?.closest?.('form[data-reply]')?.dataset.reply;
       const moved = new Set(items.filter((i) => (i.key !== typing || i.lane === 'done') && state.openItems.has(i.key) && state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane).map((i) => i.key));
       for (const key of moved) state.openItems.delete(key);
-      if (moved.size) store.set('openItems', [...state.openItems]);
+      for (const key of moved) store.setOpen(key, false);
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));
       steady(() => {
         B.renderHeader(d);
@@ -232,7 +240,10 @@ window.BoardView = (function () {
         B.renderWaits(d);
         B.paintMain();
         B.renderMainLog(d.main, load);
-        for (const el of $$('details.item[open]')) if (!moved.has(el.dataset.key)) state.openItems.add(el.dataset.key);
+        // setHTML reopens a card whose toggle hasn't fired yet, so a moved card is closed at once.
+        for (const el of $$('details.item[open]')) {
+          if (moved.has(el.dataset.key)) BoardUI.closeDetails(el); else state.openItems.add(el.dataset.key);
+        }
         B.takeMarks(d.items);
         B.drafts.take(d.drafts, d.items.map((i) => i.key));
         BoardUI.questionDrafts.take(d.drafts);
@@ -383,6 +394,8 @@ window.BoardView = (function () {
       readHash();
       hashRead = true;
       render();
+      // The saved copy's lanes are not a lane change seen live: a card that moved while the page was closed stays open.
+      state.laneOf = new Map();
       scrollToFocus(false);
       returnToPlace();
       B.holdForFlash();
@@ -586,6 +599,8 @@ window.BoardView = (function () {
     B.headerWired();
     B.on(document, 'visibilitychange', () => {
       if (document.hidden) return;
+      // Cards that moved while the page was hidden stay open, as on a reload.
+      state.laneOf = new Map();
       if (signalMissed) { signalMissed = false; signalled(); } else loadBoard();
     });
     B.readCopy().then(paintCopy).catch((e) => console.error(e)).then(() => { if (B.alive()) loadBoard(); });
