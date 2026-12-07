@@ -140,7 +140,7 @@
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
     BoardUI.swipeToDismiss(dialog);
     dialog.showModal();
-    wrap.querySelector('#linearKeyTitle').focus({ preventScroll: true });
+    BoardUI.focusIn(dialog);
     fetch('/_hub/api/settings', { cache: 'no-store', headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : Promise.reject())).then((out) => {
       if (finished) return;
       key = mount(content, { state: out.linear, worked: finish, busy: (on) => doneBusy(wrap.querySelectorAll('[data-lk-done]'), on) });

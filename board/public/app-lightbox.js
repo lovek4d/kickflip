@@ -26,7 +26,7 @@ BoardView.part((B) => {
       ev.preventDefault();
       set = [...thumb.closest('.files').querySelectorAll('a.file-thumb')];
       show(set.indexOf(thumb));
-      if (!box.open) box.showModal();
+      if (!box.open) { box.showModal(); BoardUI.focusIn(box); }
       return;
     }
     const step = ev.target.closest('[data-lightbox]')?.dataset.lightbox;

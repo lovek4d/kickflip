@@ -289,6 +289,34 @@ test('a sheet with no cancel of its own closes on Escape through closeSheet', as
   assert.ok(timers.some((t) => t.ms === 180), 'closing played');
 });
 
+test('a dialog takes focus in its heading when it has no autofocus field, modal or not, and keeps focus already inside it', async () => {
+  await fresh();
+  const { focusIn } = context.BoardUI;
+  const head = { tabIndex: 0, matches: () => false, focus(o) { doc.activeElement = head; head.focused = o; } };
+  const a = sheetEl('a');
+  a.querySelector = (sel) => (sel === 'h1, h2' ? head : null);
+  a.contains = (n) => n === a || n === head;
+  a.open = true;
+  doc.activeElement = null;
+  focusIn(a);
+  assert.deepEqual([doc.activeElement, head.focused?.preventScroll, head.tabIndex], [head, true, -1]);
+  doc.activeElement = { other: true };
+  a.contains = (n) => n === a || n === head || n === doc.activeElement;
+  focusIn(a);
+  assert.deepEqual(doc.activeElement, { other: true }, 'focus already inside stays');
+  const shut = sheetEl('shut');
+  shut.open = false;
+  doc.activeElement = null;
+  focusIn(shut);
+  assert.equal(doc.activeElement, null, 'a closed dialog takes none');
+});
+
+test('every hand-built modal focuses itself through focusIn after it opens', () => {
+  for (const [file, count] of [['sidebar.js', 3], ['dialogs.js', 2], ['linear-key.js', 1], ['app-lightbox.js', 1]]) {
+    assert.ok((src(file).match(/BoardUI\.focusIn\(/g) || []).length >= count, file);
+  }
+});
+
 test('a sheet takes focus when it opens or comes back on top: its autofocus field, else itself', async () => {
   await fresh();
   const a = sheetEl('a'), b = sheetEl('b'), field = { focus: (o) => { doc.activeElement = field; field.focused = o; } };

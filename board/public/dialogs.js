@@ -564,7 +564,7 @@
     const stopFitting = fitSheet(el);
     BoardUI.swipeToDismiss(el);
     el.showModal();
-    el.querySelector('h2').focus({ preventScroll: true });
+    BoardUI.focusIn(el);
     picker();
     loadRepos();
     return () => { sending = false; el.close(); };
@@ -615,7 +615,7 @@
     const stopFitting = fitSheet(el);
     BoardUI.swipeToDismiss(el);
     el.showModal();
-    el.querySelector('h2').focus({ preventScroll: true });
+    BoardUI.focusIn(el);
     fetch(`/_hub/branches?${repo.remote ? 'remote' : 'github'}=${encodeURIComponent(repo.github || repo.remote)}`, { signal: controller.signal })
       .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load branches. Try again.'); return d; })
       .then((d) => {

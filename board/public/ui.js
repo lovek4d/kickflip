@@ -715,14 +715,19 @@
     shown = order;
     focusTop();
   }
-  // The top sheet holds the focus: its autofocus field, else the sheet itself, so the keys go to it. Focus already inside
-  // it stays.
+  // A dialog takes the keyboard focus when it opens, modal or not: its autofocus field, else its heading, else the dialog
+  // itself, so the keys go to it. Focus already inside it stays. Nothing scrolls.
+  function focusIn(box) {
+    if (!box.open || box.contains(document.activeElement)) return;
+    const field = box.querySelector('[autofocus]');
+    const into = field || box.querySelector('h1, h2') || box;
+    if (!field) into.tabIndex = -1;
+    into.focus({ preventScroll: true });
+  }
+  // The top sheet holds the focus (focusIn).
   function focusTop() {
     const top = layers.at(-1)?.sheet;
-    if (!top?.open || top.contains(document.activeElement)) return;
-    const target = top.querySelector('[autofocus]');
-    if (target) target.focus({ preventScroll: true });
-    else { top.tabIndex = -1; top.focus({ preventScroll: true }); }
+    if (top) focusIn(top);
   }
   // A shortcut's key puts the focus on the board's lanes, the left pane, before it acts, wherever the focus was; a page
   // with no lanes leaves it. Open sheets stay open.
@@ -973,7 +978,7 @@
   // After ui-icon-text.js, whose iconText, ICON_SHAPES and ICON_COLOURS stay on BoardUI.
   globalThis.BoardUI = {
     ...globalThis.BoardUI,
-    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
+    LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
     attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, ALT, requestRow, requestShown, keyedRequest, requestOf, REQUESTS, requestBy, requestWords, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };

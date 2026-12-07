@@ -310,7 +310,10 @@
           if (!response.ok) throw new Error(`The hub answered ${response.status}.`);
           data = await response.json();
           if (top && el.querySelector('.ls-top')) drawTop();
-          else el.innerHTML = loadSheet(data, { hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
+          else {
+            el.innerHTML = loadSheet(data, { hours, open: new Set([...el.querySelectorAll('[data-fold][aria-expanded="true"]')].map((b) => b.dataset.fold)) });
+            BoardUI.focusIn(el);
+          }
         } catch (e) {
           const note = el.querySelector('.ls-note');
           if (note) note.textContent = `Couldn't read the host: ${e.message}`;
@@ -359,6 +362,7 @@
       document.body.appendChild(el);
       BoardUI.swipeToDismiss(el);
       el.showModal();
+      BoardUI.focusIn(el);
       const ticker = setInterval(() => BoardUI.recountAges(el), 1000); // poll: load-sheet-ages
       const topTicker = setInterval(() => read({ top: true }), TOP_MS); // poll: load-sheet-top
       el.addEventListener('close', () => { clearInterval(ticker); clearInterval(topTicker); });
@@ -476,6 +480,7 @@
       document.body.appendChild(el);
       BoardUI.swipeToDismiss(el);
       el.showModal();
+      BoardUI.focusIn(el);
     }
 
     function keydown(e) {
