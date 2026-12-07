@@ -1,7 +1,7 @@
 // The questions sheet (docs/adr/2026-11-15-0030-a-threads-questions-open-in-a-sheet-from-their-line.md,
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md): every way into a topic's
 // questions opens this one sheet with that topic's open questions, a card's or a topic of no card's, drawn by questionCard
-// (ui-questions.js) with each question's Prototype, Grill, Visual and attach, and answered with Send. A prototype question shows
+// (ui-questions.js) with each question's Artifact, Grill, Prototype and attach, and answered with Send. A prototype question shows
 // its options and its View prototypes link. The questions group by the batch that asked them, oldest first, as are the
 // questions in each, where the thread is at hand; one batch shows no heading.
 // docs/adr/2026-12-04-1504-the-questions-sheet-is-live-with-resolved-folded-at-the-top.md: above them the topic's sent and

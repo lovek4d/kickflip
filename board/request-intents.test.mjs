@@ -12,7 +12,7 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 
 test("the page's one table of requests names each request the board takes, with the board's event, brief kind and words", () => {
   const requests = plain(ui.REQUESTS);
-  assert.deepEqual(requests.map((r) => r.flag), ['prototype', 'grill', 'visual', 'review'], "the request row's order");
+  assert.deepEqual(requests.map((r) => r.flag), ['visual', 'grill', 'prototype', 'review'], "the request row's order");
   for (const r of requests) {
     assert.equal(REQUEST_COMMANDS[r.event], r.brief, `${r.flag}: the board reads its event as its brief`);
     assert.equal(COMMANDS[r.brief], r.words, `${r.flag}: the board's words`);

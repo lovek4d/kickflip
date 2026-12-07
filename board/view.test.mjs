@@ -3942,7 +3942,7 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
   const box = () => form().querySelector('textarea');
   const tap = async (button, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: button }); await b.settle(); };
   const send = async (text) => { box().value = text; b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') }); await b.settle(); };
-  assert.match(box().getAttribute('placeholder'), /\/prototype, \/grill, \/artifact or \/review/);
+  assert.match(box().getAttribute('placeholder'), /\/artifact, \/grill, \/prototype or \/review/);
   assert.equal(form().querySelector('[data-hint]'), null);
   assert.deepEqual([eye().getAttribute('aria-pressed'), fire().getAttribute('aria-pressed')], [null, null]);
   await tap(eye());
@@ -4024,8 +4024,8 @@ test("the New task box has the thread's request words spread under its text box,
   await b.settle();
   const form = b.root.querySelector('#askForm');
   assert.deepEqual(form.querySelector('.note-tools').children.map((c) => c.getAttribute('class')), ['pending-files', 'request-row']);
-  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for prototypes', 'Ask for a grill', 'Ask for an artifact', 'Ask for a review']);
-  assert.deepEqual(form.querySelector('.request-row').children.slice(0, 4).map((c) => c.textContent), ['Prototype⌥P', 'Grill⌥G', 'Artifact⌥A', 'Review⌥R']);
+  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for an artifact', 'Ask for a grill', 'Ask for prototypes', 'Ask for a review']);
+  assert.deepEqual(form.querySelector('.request-row').children.slice(0, 4).map((c) => c.textContent), ['Artifact⌥A', 'Grill⌥G', 'Prototype⌥P', 'Review⌥R']);
   assert.ok(form.querySelector('.dz .attach'));
   assert.equal(form.querySelector('.request-row .attach'), null);
   const tap = async (text, sel) => {
@@ -4789,7 +4789,7 @@ test("a Todo card's thread box has Reply (⌘↵) and Implement (⌥↵), which 
 });
 
 // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
-test("a thread box's row holds only Prototype, Grill, Visual and Review, with the attach icon inside the text box, and the send pair below", async () => {
+test("a thread box's row holds only Artifact, Grill, Prototype and Review, with the attach icon inside the text box, and the send pair below", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
@@ -4798,7 +4798,7 @@ test("a thread box's row holds only Prototype, Grill, Visual and Review, with th
   assert.deepEqual(row('w/T1'), ['request-row', 'todo']);
   assert.deepEqual(row('w/P1'), ['request-row', 'progress']);
   for (const key of ['w/T1', 'w/P1']) {
-    assert.deepEqual(icons(key), ['proto', 'grill', 'visual', 'review']);
+    assert.deepEqual(icons(key), ['visual', 'grill', 'proto', 'review']);
     assert.ok(form(key).querySelector('.dz .attach'));
     assert.equal(form(key).querySelector('.request-row .attach'), null);
     assert.ok(form(key).querySelector('.dz .dz-hint'));
@@ -5739,7 +5739,7 @@ const SENDING_TAPS = [
   { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
   { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
-  ...[['Prototype', 'proto'], ['Grill', 'grill'], ['Artifact', 'visual'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
+  ...[['Artifact', 'visual'], ['Grill', 'grill'], ['Prototype', 'proto'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
 const PENDING = [true, false, null];
 for (const row of SENDING_TAPS) {
@@ -8067,7 +8067,7 @@ test("the thread's Review button, fifth after Visual, sends what /review sends: 
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const box = () => form().querySelector('textarea');
-  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Prototype', 'Grill', 'Artifact', 'Review']);
+  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Artifact', 'Grill', 'Prototype', 'Review']);
   const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: form().querySelector('button[data-review]') }); await b.settle(); };
   await tap();
   await tap('Check the diff');
@@ -9341,16 +9341,16 @@ test('a selected option draws the blue selected look', async () => {
 });
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
-test("the thread's Visual button, after Prototype and Grill, asks for a visual at once, with the typed text if any, as /visual does on Reply", async () => {
+test("the thread's Visual button, before Grill and Prototype, asks for a visual at once, with the typed text if any, as /visual does on Reply", async () => {
   const b = boardOnDom({ open: ['w/A1'], board: boardOf([workCard('A1')]), threads: { 'w/A1': [] } });
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const image = () => form().querySelector('button[data-visual]');
   const box = () => form().querySelector('textarea');
   const icons = [...form().querySelector('.request-row').children];
-  assert.equal(icons.at(-2), image(), 'Artifact follows Prototype and Grill, Review last');
+  assert.equal(icons[0], image(), 'Artifact leads, then Grill and Prototype, Review last');
   assert.equal(image().getAttribute('aria-label'), 'Ask for an artifact');
-  assert.match(box().getAttribute('placeholder'), /\/prototype, \/grill, \/artifact or \/review asks for one/);
+  assert.match(box().getAttribute('placeholder'), /\/artifact, \/grill, \/prototype or \/review asks for one/);
   const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: image() }); await b.settle(); };
   await tap();
   await tap('Draw the land queue');
