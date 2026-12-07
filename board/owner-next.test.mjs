@@ -69,10 +69,22 @@ test("the owner's Done reads Done in Next, and an owner step its own words", () 
 });
 
 test('several things of the owner’s read the first in order, then how many more', () => {
-  // The footer follows the card's action: an owed Merge or script goes ahead of the open questions, which Next still names.
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: 2 open items +1']);
-  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', '2 open items', 'Next: 2 open items +2']);
+  // Next reads the order the card's action does: an owed script or Merge goes ahead of the open questions.
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS }), ['', '2 open items', 'Next: Merge +1']);
+  assert.deepEqual(look({ pr: APPROVED, questions: QUESTIONS, thread: [SCRIPT] }), ['', '2 open items', 'Next: Run the script +2']);
   assert.deepEqual(look({ pr: APPROVED, thread: [SCRIPT] }), ['', 'Action needed', 'Next: Run the script +1']);
+});
+
+test("Next's first thing is the card's action: an owed Done leads open questions, and a Done they hold back drops out of both", () => {
+  const mark = { waits_on_owner: { on: 'close', at: at(1) } };
+  const asking = built({ pr: null, item: { lane: 'review', ...mark }, questions: QUESTIONS });
+  assert.deepEqual([asking.action.kind, asking.ownerNext], ['questions', '2 open items']);
+  const owed = built({ pr: null, item: { lane: 'review', ...mark } });
+  assert.deepEqual([owed.action.kind, owed.ownerNext], ['close', 'Done']);
+  const both = built({ pr: null, item: { lane: 'review', ...mark }, questions: QUESTIONS.map((q) => ({ ...q, resolved: 'ANSWERED' })) });
+  assert.deepEqual([both.action.kind, both.ownerNext], ['close', 'Done']);
+  const script = built({ pr: null, item: { lane: 'review', ...mark }, thread: [SCRIPT] });
+  assert.deepEqual([script.action.kind, script.ownerNext], ['script', 'Run the script +1']);
 });
 
 test('Action needed drops to its own line under open items and new messages, and leads the single row without them', () => {

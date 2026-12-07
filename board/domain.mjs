@@ -660,18 +660,21 @@ const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || it
 const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady;
 
 // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
+// docs/adr/2026-12-07-1200-a-cards-next-reads-the-order-of-its-action.md
 // What a card's Next line names in place of its Next while its action is one of these: the first thing of the owner's
-// in this order, open questions or a pick, a script, the manual steps or the Merge, then their Done (an owner step in
-// its own words), and how many more wait behind it. Null for any other action, whose card keeps its Next.
+// in the order actionOf picks them, a script, their Done (an owner step in its own words), the manual steps or the
+// Merge, then open questions or a pick, and how many more wait behind it. Null for any other action, whose card keeps
+// its Next.
 const NAMED_ACTIONS = new Set([ACTION_KIND.pick, ACTION_KIND.questions, ACTION_KIND.script, ACTION_KIND.steps, ACTION_KIND.merge, ACTION_KIND.close]);
 function ownerNextOf(it, autoMerge) {
   if (!NAMED_ACTIONS.has(it.action?.kind)) return null;
-  const merges = !closedLane(it) && !it.blocked;
+  const open = !closedLane(it);
   const [first, ...more] = [
-    asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
     it.scriptWaiting && 'Run the script',
-    merges && (stepsOwed(it) ? 'Run the steps' : mergeOwed(it, autoMerge) && 'Merge'),
-    !closedLane(it) && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
+    open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
+    open && !it.blocked && stepsOwed(it) && 'Run the steps',
+    open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && 'Merge',
+    asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
   ].filter(Boolean);
   return more.length ? `${first} +${more.length}` : first;
 }
