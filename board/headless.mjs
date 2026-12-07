@@ -474,11 +474,12 @@ export async function underClaim(site, key, agent, step) {
 }
 
 // Launches through launch, with args, under claim, or under one it wins itself (underClaim), so two servers or passes
-// deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn.
+// deciding to launch the same run launch it once. The claim holds the launched process's pid from its spawn. The run is
+// the card's agent, which a Claude agent's denials name (agents.mjs launchAgent's run).
 // → launch's answer, or null when another process holds the claim.
 async function launchClaimed(site, key, agent, launch, args, { claim, spawned } = {}) {
   if (!claim) return underClaim(site, key, agent, (won) => launchClaimed(site, key, agent, launch, args, { claim: won, spawned }));
-  const launched = await launch({ ...args, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
+  const launched = await launch({ ...args, run: { key, agent }, onSpawn: (pid) => { claim.settle(pid); spawned?.(pid); } });
   claim.settle(launched.pid);
   return launched;
 }

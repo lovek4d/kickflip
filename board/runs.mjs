@@ -927,7 +927,7 @@ export async function revive(site, read, io, { boot = false } = {}) {
 // ---- A run's record ----
 // One record per agent on an item: agents/<id>.json for agent main, agents/<id>@<agent>.json for any other
 // (server.mjs readAgents reads both). dir, when given, is the directory holding the item file; the item is not looked up.
-async function builderFile(site, key, dir, agent = 'main') {
+export async function builderFile(site, key, dir, agent = 'main') {
   const { id } = parseKey(key);
   if (!/^[\w-]{1,40}$/.test(agent)) fail(`--agent takes a name of letters, digits, "_" and "-", not "${agent}"`);
   const name = agent === 'main' ? `${id}.json` : `${id}@${agent}.json`;

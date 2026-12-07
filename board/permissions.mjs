@@ -1,9 +1,8 @@
 // A board's session permissions (docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md): a fixed
 // list of switches, each one allow rule that the hub writes into the board folder's .claude/settings.local.json, which
 // Claude Code reads for sessions in that folder alone. The hub keeps every other key and rule there, and switching one
-// off removes only its own rule. A refusal is a matching command the session was still refused or asked about while its
-// switch was on; the board's data/permission-refusals.json {<id>: {command, how: 'denied' | 'asked', at}} keeps the
-// latest, and a change to that switch clears it. A switch that needs a release script
+// off removes only its own rule. The board's data/permission-refusals.json {boardCli: {command, how: 'denied' | 'asked',
+// at}} keeps the latest refused board CLI call (recordRefusal). A switch that needs a release script
 // (docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md) can't be turned on while the board
 // has none: its site has no scripts/release and the repo's HEAD has no .kickflip/release; that switch's rule names the
 // release script the board runs (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
@@ -48,7 +47,7 @@ export async function readPermissions(folder, site) {
   return Object.fromEntries(PERMISSIONS.map((p) => [p.id, allow.includes(ruleOf(p, site))]));
 }
 
-// Turns one switch on or off in the folder's settings.local.json and clears its refusal in the board's site folder.
+// Turns one switch on or off in the folder's settings.local.json.
 // → readPermissions's answer after the write
 export async function setPermission(folder, site, id, on) {
   const permission = PERMISSIONS.find((p) => p.id === id);
@@ -62,11 +61,6 @@ export async function setPermission(folder, site, id, on) {
   if (allow.includes(rule) !== on) {
     settings.permissions = { ...settings.permissions, allow: on ? [...allow, rule] : allow.filter((r) => r !== rule) };
     await writeJSON(file, settings);
-  }
-  const refusals = await readRefusals(site);
-  if (refusals[id]) {
-    delete refusals[id];
-    await writeJSON(refusalsFile(site), refusals);
   }
   return readPermissions(folder, site);
 }
@@ -99,20 +93,20 @@ export function permissionFor(command, site) {
 }
 
 // A hook's input from the board's session: a PermissionDenied (auto mode refused, how 'denied') or a PermissionRequest
-// (the session asked, how 'asked') for a Bash command one of the folder's switches allows while it is on. → the
-// switch's id it recorded, or null
-// A refused call of the board CLI, in any of its forms and inside a compound command too, is recorded as boardCli, which
-// no switch shows: kickflip doctor reports it (docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md).
+// (the session asked, how 'asked') for a Bash command. One a switch allows while it is on names that switch, which the
+// hub logs; no switch shows it. A refused call of the board CLI, in any of its forms and inside a compound command too,
+// is recorded as boardCli, which kickflip doctor reports
+// (docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md). → the switch's id or boardCli, or null
 export async function recordRefusal(folder, site, input, now = new Date()) {
   if (input?.tool_name !== 'Bash') return null;
   const command = input.tool_input?.command;
   const permission = permissionFor(command, site);
-  const id = permission && (await readPermissions(folder, site))[permission.id] ? permission.id : boardCliCall(command) ? 'boardCli' : null;
-  if (!id) return null;
+  if (permission && (await readPermissions(folder, site))[permission.id]) return permission.id;
+  if (!boardCliCall(command)) return null;
   const refusals = await readRefusals(site);
-  refusals[id] = { command, how: input.hook_event_name === 'PermissionDenied' ? 'denied' : 'asked', at: now.toISOString() };
+  refusals.boardCli = { command, how: input.hook_event_name === 'PermissionDenied' ? 'denied' : 'asked', at: now.toISOString() };
   await writeJSON(refusalsFile(site), refusals);
-  return id;
+  return 'boardCli';
 }
 const boardCliCall = (command) => typeof command === 'string' && /(?:^|[\s;&|(])(?:kickflip board --site|node \S*board\.mjs)\s/.test(command);
 
@@ -122,8 +116,8 @@ const unavailable = (folder, site, permission) => {
   return `No ${releaseShownOf(site)} in this repo, and none in kickflip`;
 };
 
-// GET and POST /api/permissions's answer: each switch with its state, refusal, and unavailable, why it can't be turned on.
+// GET and POST /api/permissions's answer: each switch with its state and unavailable, why it can't be turned on.
 export async function permissionsView(folder, site) {
-  const [on, refusals] = await Promise.all([readPermissions(folder, site), readRefusals(site)]);
-  return { file: settingsFile(folder), permissions: PERMISSIONS.map(({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], refused: on[p.id] ? refusals[p.id] || null : null, unavailable: unavailable(folder, site, { needsReleaseScript }) })) };
+  const on = await readPermissions(folder, site);
+  return { file: settingsFile(folder), permissions: PERMISSIONS.map(({ needsReleaseScript, ...p }) => ({ ...p, rule: ruleOf({ needsReleaseScript, rule: p.rule }, site), on: on[p.id], unavailable: unavailable(folder, site, { needsReleaseScript }) })) };
 }

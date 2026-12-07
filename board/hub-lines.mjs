@@ -35,6 +35,24 @@ export function fit(prefix, free, suffix = '') {
   return `${prefix}${words.slice(0, room - 1).trimEnd()}…${suffix.replace(/^\./, '')}`;
 }
 
+// A denied call in short, at most DENIED_ROOM characters: a Bash command on one line, or a board MCP tool as its
+// command's words and its flags, the task left out since the line sits on it, or any other tool by its name and what it
+// works on (its file, path, URL, pattern or query), the file by its name alone.
+const MCP_TOOL = 'mcp__kickflip__';
+const DENIED_ROOM = 40;
+const TARGETS = ['file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
+export function deniedWhat(tool, input) {
+  const flags = () => Object.entries(input ?? {}).filter(([k]) => k !== 'key').map(([k, v]) => (v === true ? `--${k}` : `--${k} ${JSON.stringify(v)}`));
+  const target = () => {
+    const field = TARGETS.find((k) => typeof input?.[k] === 'string');
+    return field === undefined ? [] : [/_path$/.test(field) ? input[field].split('/').pop() : input[field]];
+  };
+  const what = tool === 'Bash' ? String(input?.command ?? '')
+    : String(tool).startsWith(MCP_TOOL) ? [tool.slice(MCP_TOOL.length).replaceAll('_', ' '), ...flags()].join(' ') : [String(tool), ...target()].join(' ');
+  const words = what.replace(/\s+/g, ' ').trim();
+  return words.length > DENIED_ROOM ? `${words.slice(0, DENIED_ROOM - 1).trimEnd()}…` : words;
+}
+
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
 const REMINDER = 'Reminder';
 const REMIND_WORDS = { done: "it's done", 'needs-you': 'it needs you' };
@@ -195,6 +213,10 @@ export const HUB_LINES = {
   'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment }) => fit(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't close ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
   // brief, when the refusal has one, is its reason in a line's room (commit-message.mjs startTitleBrief); why is whole.
   'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start implementing: ", brief ?? why) },
+  // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: auto mode refused one of an agent's calls
+  // (tool and input, its PermissionDenied hook's), for the classifier's reason. A headless agent's run takes these words
+  // as its red status line (denials.mjs recordDenial).
+  'tool-denied': { mark: FAULT, fault: true, detail: ({ tool, input }) => `${tool} ${JSON.stringify(input)}`, text: ({ tool, input, reason }) => fit(`Auto mode denied ${deniedWhat(tool, input)}: `, reason) },
   'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its artifact agent ended without placing its page, so it waits on the orchestrator' },
   'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'artifact agent' } },

@@ -129,7 +129,8 @@ export function logStartPrompt(input, { manifest = readManifest(), now = new Dat
 // hook sends the session's prompts to the phone, and its timeout stays a minute past the hook's own wait
 // (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md). Every session the hub starts or resumes gets them,
 // the hub board's foreground one in tmux included. The PermissionDenied hook tells the hub when auto mode refused a
-// command, which notes it under the board setting that allows it (board/permissions.mjs). The deny rule refuses the
+// call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
+// noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the
 // Workflow tool at once, since its opt-in prompt waits at a terminal nobody watches
 // (docs/adr/2026-11-04-0036-a-board-session-never-stalls-on-a-workflow-prompt.md). The allow rule lets a session run
 // `kickflip doctor`, which only reads, without a prompt, since a starting session that checks a failed step with it
@@ -146,7 +147,7 @@ export const BG_SETTINGS = JSON.stringify({
   permissions: { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
   hooks: {
     PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-hook.mjs')}"`, timeout: PROMPT_HOOK_TIMEOUT_S }] }],
-    PermissionDenied: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],
+    PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],
     Stop: [{ hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'watcher-stop.mjs')}"` }] }],
   },
 });

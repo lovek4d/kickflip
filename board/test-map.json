@@ -30,6 +30,9 @@
       "hub/permission-denied-hook.mjs",
       "bin/wait-events.mjs"
     ],
+    "board/denials.mjs": [
+      "board/permission-denied-hook.mjs"
+    ],
     "bin/install.mjs": [
       "hooks-plugin/hooks/"
     ],

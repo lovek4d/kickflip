@@ -921,15 +921,10 @@
     // switch as it was and a spinner beside it, then draws the server's answer. A switch the server calls unavailable,
     // such as Run release script in a repo with no .kickflip/release, is disabled with the reason while it is off.
     const permissions = $('#permissions');
-    const REFUSED = {
-      denied: (command) => `Auto mode still refused this once: ${command}. Approve it under /permissions, Recently blocked.`,
-      asked: (command) => `The session still asked before running ${command}, so it hasn’t picked the rule up yet. It applies once the session restarts.`,
-    };
     const permRow = (p) => `<label class="who" for="perm-${esc(p.id)}"><span><span>${esc(p.name)}</span>
       <span class="muted small sub">${p.unavailable ? `${esc(p.unavailable)}. ` : ''}${esc(p.allows)} Writes <code>${esc(p.rule)}</code></span></span>
       <span class="toggle-slot"><span class="try-spin toggle-spin" aria-hidden="true"></span><input type="checkbox" class="toggle" data-perm="${esc(p.id)}" id="perm-${esc(p.id)}"${p.on ? ' checked' : ''}${p.unavailable && !p.on ? ' disabled' : ''}></span></label>
-      <p class="muted small" id="perm-${esc(p.id)}Status" role="status"></p>
-      ${p.refused ? `<p class="muted small refused-note">${esc(REFUSED[p.refused.how](p.refused.command))}</p>` : ''}`;
+      <p class="muted small" id="perm-${esc(p.id)}Status" role="status"></p>`;
     const drawPermissions = (d) => {
       permissions.innerHTML = d.permissions.map(permRow).join('');
     };

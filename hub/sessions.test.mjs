@@ -277,7 +277,7 @@ test('start runs claude --bg in the folder, in auto mode with isolation off, and
   assert.deepEqual(Object.keys(settings), ['worktree', 'permissions', 'hooks']);
   assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionRequest', 'PermissionDenied', 'Stop']]);
   const [{ matcher: deniedMatcher, hooks: [denied, ...moreDenied] }] = settings.hooks.PermissionDenied;
-  assert.deepEqual([deniedMatcher, denied.type, moreDenied], ['Bash', 'command', []]);
+  assert.deepEqual([deniedMatcher, denied.type, moreDenied], ['*', 'command', []]);
   assert.equal(denied.command, `"${nodeBin()}" "${path.join(SKILL, 'hub', 'permission-denied-hook.mjs')}"`);
   const [{ matcher, hooks: [hook, ...more] }] = settings.hooks.PermissionRequest;
   assert.deepEqual([matcher, hook.type, more], ['*', 'command', []]);

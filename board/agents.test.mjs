@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { launchAgent } from './agents.mjs';
+import { denialHookSettings } from './denials.mjs';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -88,6 +89,18 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
     if (port === undefined) delete process.env.KICKFLIP_HUB_PORT; else process.env.KICKFLIP_HUB_PORT = port;
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
+test("launchAgent with a run gives claude the PermissionDenied hook naming the board's site, the card and the agent", async () => {
+  const dir = tmp('agent-denied-');
+  try {
+    const fake = fakeAgent(dir, 'claude', { stdout: `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', cwd: dir })}\n`, stays: true });
+    const site = path.join(dir, 'shop');
+    await launchAgent({ kind: 'claude', bin: fake.bin, model: 'opus', cwd: dir, site, prompt: 'Build it.', run: { key: 'w/A1', agent: 'main' }, log: path.join(dir, 'A1.log'), sessionWait: Infinity });
+    const argv = fake.seen().argv;
+    assert.equal(argv[argv.indexOf('--settings') + 1], denialHookSettings(site, 'w/A1', 'main'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('launchAgent gives no session id for an agent that exits without one, and rejects when the agent does not start', async () => {

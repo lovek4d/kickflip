@@ -88,7 +88,8 @@ test('a command matches the switch whose rule allows it, with * for any run of c
   assert.equal(permissionFor(undefined), null);
 });
 
-test('a refusal shows under its switch only while it is on, and a change to that switch clears it', async () => {
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a denial shows on its card, never under a switch.
+test('a refusal of a command its switch allows names that switch only while it is on, and no switch shows it', async () => {
   const { root, folder, site } = scratch();
   try {
     releaseScriptIn(folder);
@@ -96,20 +97,17 @@ test('a refusal shows under its switch only while it is on, and a change to that
     await setPermission(folder, site, 'runRelease', true);
     assert.equal(await recordRefusal(folder, site, bash('npm publish')), null);
     assert.equal(await recordRefusal(folder, site, { tool_name: 'Edit', tool_input: { file_path: '/x' } }), null);
-    const at = new Date('2026-11-03T20:00:00Z');
-    assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.0 abc'), at), 'runRelease');
+    assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.0 abc')), 'runRelease');
+    assert.equal(await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.1 abc', 'PermissionRequest')), 'runRelease');
+    assert.equal(fs.existsSync(path.join(site, 'data', 'permission-refusals.json')), false);
     const view = await permissionsView(folder, site);
     assert.equal(view.file, settingsFile(folder));
-    assert.deepEqual(view.permissions.map((p) => [p.id, p.on, p.refused, p.unavailable]), [
-      ['pushMain', false, null, null],
-      ['runRelease', true, { command: '.kickflip/release ship 1.0.0 abc', how: 'denied', at: at.toISOString() }, null],
-      ['draftPr', false, null, null],
-      ['approvePr', false, null, null],
+    assert.deepEqual(view.permissions.map((p) => [p.id, p.on, p.unavailable, 'refused' in p]), [
+      ['pushMain', false, null, false],
+      ['runRelease', true, null, false],
+      ['draftPr', false, null, false],
+      ['approvePr', false, null, false],
     ]);
-    await recordRefusal(folder, site, bash('.kickflip/release ship 1.0.1 abc', 'PermissionRequest'), at);
-    assert.equal((await permissionsView(folder, site)).permissions[1].refused.how, 'asked');
-    await setPermission(folder, site, 'runRelease', true);
-    assert.equal((await permissionsView(folder, site)).permissions[1].refused, null);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -123,7 +121,7 @@ test('a refused board CLI call is recorded as boardCli, a compound command holdi
     assert.equal(await recordRefusal(folder, site, bash('d=$(mktemp -d); kickflip board --site shop item add shop --ask x'), at), 'boardCli');
     assert.equal(await recordRefusal(folder, site, bash('node board/bin/board.mjs --site shop item add shop --ask x'), at), 'boardCli', 'the old forms are board CLI calls too');
     assert.equal(await recordRefusal(folder, site, bash('echo kickflip board'), at), null);
-    assert.ok((await permissionsView(folder, site)).permissions.every((p) => p.refused === null));
+    assert.ok((await permissionsView(folder, site)).permissions.every((p) => !('refused' in p)));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

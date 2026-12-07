@@ -159,6 +159,8 @@
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts)
     : m.folded ? foldedRun(m, links)
+    // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark.
+    : m.kind === 'status' && m.fault ? statusLine('builder-status fault', statusMark('Fault') + linkText(m.text, links), m.ts)
     : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts)
     // A builder's judgment calls: their posted time, then whether the session verified them and when.
     : m.kind === 'calls' ? statusLine('calls', `${statusMark('judgment calls')}${escText(m.text)}'s judgment calls · ${m.calls.length}`, m.ts, {
@@ -194,8 +196,10 @@
     const log = m.folded.find((f) => f.log)?.log;
     const logLine = log ? `<div class="small fold-log"><a href="log.html?file=${encodeURIComponent(log)}">View transcript</a></div>` : '';
     const notes = m.folded.find((f) => f.notes)?.notes;
+    // A run holding a denial reads red closed too, since red outranks its own colour (AGENTS.md's colour priority).
+    const classes = [state !== 'working' && state, m.folded.some((f) => f.fault) && 'fault'].filter(Boolean).join(' ');
     return statusLine(`calls status-fold${m.planner ? ' planner' : m.reviewer ? ' reviewer' : ''}`, `${statusMark('status lines')}${escText(m.agent)} · ${tail}`, newest.ts, {
-      summary: state === 'working' ? '' : ` class="${state}"`, rest: m.folded.map((f) => line(f, links, true)).join('') + logLine,
+      summary: classes ? ` class="${classes}"` : '', rest: m.folded.map((f) => line(f, links, true)).join('') + logLine,
       after: notes && `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(notes))}" data-who="${esc(m.agent)}">Notes</a>`,
     });
   }

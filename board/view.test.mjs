@@ -7602,7 +7602,7 @@ test("the Auto Review lane leads the lanes; a held review's #review= link opens 
 });
 
 // docs/adr/2026-11-03-1921-board-settings-grant-a-boards-session-permissions.md
-test("Board Settings' Permissions switches sit below Auto, wait for the server with a spinner beside them, and note a refusal", async () => {
+test("Board Settings' Permissions switches sit below Auto, wait for the server with a spinner beside them, and note no refusal", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   assert.ok(html.indexOf('<h2>Auto</h2>') < html.indexOf('<h2>Permissions</h2>') && html.indexOf('<h2>Permissions</h2>') < html.indexOf('<h2>Reviewers</h2>'));
@@ -7612,8 +7612,7 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   let unavailable = null;
   let answer = null;
   const posts = [];
-  const view = () => ({ file: '/r/.claude/settings.local.json', permissions: Object.keys(rules).map((id) => ({ id, name: names[id], allows: `Allows ${id}.`, rule: rules[id], on: state[id], unavailable: id === 'runRelease' ? unavailable : null,
-    refused: id === 'runRelease' && state[id] ? { command: '.kickflip/release ship 0.9.0 abc', how: 'denied', at: '2026-11-03T20:00:00.000Z' } : null })) });
+  const view = () => ({ file: '/r/.claude/settings.local.json', permissions: Object.keys(rules).map((id) => ({ id, name: names[id], allows: `Allows ${id}.`, rule: rules[id], on: state[id], unavailable: id === 'runRelease' ? unavailable : null })) });
   const reply = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   page.win.fetch = async (url, opts = {}) => {
     if (!url.endsWith('/api/permissions')) return reply({});
@@ -7636,7 +7635,8 @@ test("Board Settings' Permissions switches sit below Auto, wait for the server w
   const rows = [...root.querySelectorAll('#permissions label.who')];
   assert.deepEqual(rows.map((r) => r.querySelector('span span').textContent), Object.values(names));
   assert.match(rows[1].innerHTML, /Writes <code>Bash\(\.kickflip\/release \*\)<\/code>/);
-  assert.equal(root.querySelector('#permissions .refused-note').textContent, 'Auto mode still refused this once: .kickflip/release ship 0.9.0 abc. Approve it under /permissions, Recently blocked.');
+  // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a denial shows on its card, never under a switch.
+  assert.doesNotMatch(root.querySelector('#permissions').innerHTML, /refused/i);
   assert.equal(root.querySelector('#permissionsNotOwner'), null);
 
   const change = (id) => page.fire(root.querySelector('#permissions'), 'change', { target: toggle(id) });
@@ -8188,7 +8188,7 @@ test("a Permissions switch keeps its spinner past the server's answer until the 
   const html = page.win.AppViews.settings.markup({}, { siteTitle: 'Orch' });
   let on = false;
   let holdBody = null;
-  const view = () => ({ permissions: [{ id: 'pushMain', name: 'Push main', allows: 'Allows it.', rule: 'Bash(git push origin main)', on, refused: null }] });
+  const view = () => ({ permissions: [{ id: 'pushMain', name: 'Push main', allows: 'Allows it.', rule: 'Bash(git push origin main)', on }] });
   const reply = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => { await holdBody; return body; } });
   page.win.fetch = async (url, opts = {}) => {
     if (!url.endsWith('/api/permissions')) return reply({});

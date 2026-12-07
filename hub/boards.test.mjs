@@ -960,33 +960,37 @@ test("a board session's permission prompt pushes to the hub page, counts in that
   assert.equal((await needs('orch')).items.some((x) => x.kind === 'Prompt'), false);
 });
 
-test("a command auto mode still refused, or the session still asked about, while its board's permission switch is on is noted under that switch", async () => {
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
+test("a board session's denial goes on the card it named as a red line and in the board's audit log, and no switch notes it", async () => {
   const manifestFile = claude('kickflip', 'manifest.json');
   const original = read(manifestFile);
   const folder = path.join(home, 'perm-shop');
   const refusals = site('shop', 'data', 'permission-refusals.json');
+  const shopThread = site('shop', 'data', 'threads', 'shop__S1.jsonl');
+  const shopAudit = site('shop', 'data', 'audit.jsonl');
   write(path.join(folder, '.claude', 'settings.local.json'), { permissions: { allow: ['Bash(.kickflip/release *)', 'Bash(git push origin main)'] } });
   const changed = read(manifestFile);
   changed.sites.shop.owner = { ...changed.sites.shop.owner, repo: folder };
-  const denied = (command, session = 's-shop') => new Promise((resolve) => {
+  const denied = (tool_name, tool_input, session = 's-shop') => new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(HUB_DIR, 'permission-denied-hook.mjs')], { env: { ...process.env, KICKFLIP_HUB_PORT: String(port) } });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.on('close', (status) => resolve({ status, out }));
-    child.stdin.end(JSON.stringify({ session_id: session, cwd: folder, hook_event_name: 'PermissionDenied', tool_name: 'Bash', tool_input: { command }, reason: 'auto mode' }));
+    child.stdin.end(JSON.stringify({ session_id: session, cwd: folder, hook_event_name: 'PermissionDenied', tool_name, tool_input, reason: 'auto mode' }));
   });
+  const jsonLines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const since = new Date().toISOString();
+  const denials = () => jsonLines(shopThread).filter((m) => m.line === 'tool-denied');
+  const logged = () => jsonLines(shopAudit).filter((e) => e.call === 'permission-denied' && e.at >= since);
   try {
     await writeManifestFile(changed);
-    assert.deepEqual(await denied('.kickflip/release ship 0.9.0 abc', 's-nobody'), { status: 0, out: '' });
-    assert.deepEqual(await denied('npm publish'), { status: 0, out: '' });
-    assert.equal(fs.existsSync(refusals), false);
-    assert.deepEqual(await denied('.kickflip/release ship 0.9.0 abc'), { status: 0, out: '' });
-    assert.deepEqual(Object.entries(read(refusals)).map(([id, r]) => [id, r.command, r.how]), [['runRelease', '.kickflip/release ship 0.9.0 abc', 'denied']]);
-    const asked = await fetch(`${base}/_hub/prompts`, { method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ session_id: 's-shop', cwd: folder, hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'git push origin main', description: 'Push' } }) });
-    assert.equal(asked.status, 200);
-    assert.deepEqual([read(refusals).pushMain.command, read(refusals).pushMain.how], ['git push origin main', 'asked']);
-    assert.equal((await fetch(`${base}/_hub/prompts/${(await asked.json()).id}`, { method: 'DELETE' })).status, 200);
+    assert.deepEqual(await denied('mcp__kickflip__item_set', { key: 'shop/S1', done: true }, 's-nobody'), { status: 0, out: '' });
+    assert.deepEqual([denials(), logged()], [[], []], "a session that owns no board's denial goes nowhere");
+    assert.deepEqual(await denied('Bash', { command: '.kickflip/release ship 0.9.0 abc' }), { status: 0, out: '' });
+    assert.equal(fs.existsSync(refusals), false, 'a switch notes no refusal');
+    assert.deepEqual(await denied('mcp__kickflip__item_set', { key: 'shop/S1', done: true }), { status: 0, out: '' });
+    assert.deepEqual(denials().map((m) => m.text), ['Auto mode denied item set --done: auto mode']);
+    assert.deepEqual(logged().map((e) => [e.key ?? null, e.inputs.tool]), [[null, 'Bash'], ['shop/S1', 'mcp__kickflip__item_set']]);
     assert.equal((await fetch(`${base}/_hub/permission-denied`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"hook_event_name":"PreToolUse"}' })).status, 400);
   } finally {
     await writeManifestFile(original);

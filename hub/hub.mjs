@@ -185,9 +185,10 @@
 //   /_hub/prompts/<id>/answer  POST the owner's {choice: allow | always | deny, answers?} from a page → {ok};
 //                     404 when gone, 409 when already answered, 400 {error} for a choice that doesn't fit
 //   /_hub/prompts/<id> DELETE, the hook giving up at its deadline
-//   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted}: the board
-//                     permission switch whose rule allows the refused command, noted under it while on, or null. A
-//                     PermissionRequest for such a command notes it the same way
+//   /_hub/permission-denied  POST a PermissionDenied hook's input (permission-denied-hook.mjs) → {noted, card}: noted
+//                     the board permission switch whose rule allows the refused command while on (logged), boardCli for a
+//                     board CLI call, or null; card the card whose thread took the denial's red line, or null
+//                     (board/denials.mjs noteDenial). A PermissionRequest for a switch's command is logged the same way
 // Every request and upgrade first passes the owner gate (board/on-host.mjs ownerGate): anyone but the host, a direct
 // loopback caller or a device signed in to Tailscale as the host's user gets front-door.mjs's refusal, the same on
 // every path (docs/adr/2026-11-04-2156-the-whole-hub-answers-only-the-owner.md). Nothing is shared with anyone else
@@ -314,6 +315,7 @@ import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../b
 import { defaultBacklog } from './issue-pull.mjs';
 import { runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
+import { noteDenial } from '../board/denials.mjs';
 import { clientIdentity, hubGate } from '../board/on-host.mjs';
 import { hubUrl, localUrl } from '../shared/tailnet.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, safeNext } from './front-door.mjs';
@@ -948,18 +950,30 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   const promptContext = () => ({ running: liveSessions(), boards: listBoards(loadManifest()) });
 
+  const sessionBoard = (input) => listBoards(loadManifest()).find((b) => b.owner?.session && b.owner.session === input.session_id);
   // A session's PermissionDenied or PermissionRequest hook input for a command that one of its board's permission
-  // switches allows while on becomes a note under that switch, and one for a board CLI call a boardCli note that kickflip
-  // doctor reports (board/permissions.mjs recordRefusal). A failure to write
-  // the note is logged; the prompt goes on. → the switch noted, or null
+  // switches allows while on is logged here, and one for a board CLI call becomes a boardCli note that kickflip doctor
+  // reports (board/permissions.mjs recordRefusal). A failure to write the note is logged; the prompt goes on.
+  // → the switch noted, or null
   async function noteRefusal(input) {
-    const board = listBoards(loadManifest()).find((b) => b.owner?.session && b.owner.session === input.session_id);
+    const board = sessionBoard(input);
     if (!board) return null;
     try {
       const noted = await recordRefusal(boardRepo(board.route).repo, board.dir, input);
       if (noted) log(`permissions: /${board.route} was still ${input.hook_event_name === 'PermissionDenied' ? 'refused' : 'asked about'} ${input.tool_input.command}`);
       return noted;
     } catch (e) { log(`permissions: could not note /${board.route}'s refusal: ${e.message}`); return null; }
+  }
+  // A board session's PermissionDenied: a red line on the card it was about (board/denials.mjs noteDenial). → the card, or
+  // null
+  async function noteSessionDenial(input) {
+    const board = sessionBoard(input);
+    if (!board) return null;
+    try {
+      const card = await noteDenial(board.dir, input);
+      log(`permissions: /${board.route} was denied ${input.tool_name}${card ? `, noted on ${card}` : ''}`);
+      return card;
+    } catch (e) { log(`permissions: could not note /${board.route}'s denial: ${e.message}`); return null; }
   }
 
   // One check runs at a time. A call while one runs waits for it, then for one more check that reads the gate afresh, so a
@@ -1877,7 +1891,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       let input;
       try { input = await readJSONBody(req, 8 * 1024 * 1024); } catch (e) { if (e.status) throw e; return sendJSON(400, { error: 'Send the hook input as JSON.' }); }
       if (input?.hook_event_name !== 'PermissionDenied') return sendJSON(400, { error: 'Send a PermissionDenied hook input.' });
-      return sendJSON(200, { noted: await noteRefusal(input) });
+      return sendJSON(200, { noted: await noteRefusal(input), card: await noteSessionDenial(input) });
     }
     const prompt = /^\/_hub\/prompts\/([\w-]+)(\/wait|\/answer)?$/.exec(p);
     if (prompt) return promptRoute(req, res, { id: prompt[1], op: prompt[2]?.slice(1) || null, url, sendJSON });
