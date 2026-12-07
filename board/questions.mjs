@@ -1273,6 +1273,15 @@ export async function clearNext(site, key) {
   await writeJSON(source.file, itemFile);
 }
 
+// The owner's Done waits until every open question on the card is answered or resolved
+// (docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md).
+export async function refuseCloseWhileAsking(site, key) {
+  const open = (await cardQuestions(site, key)).asked.filter((q) => q.state === 'open').map((q) => q.id);
+  if (!open.length) return;
+  const one = open.length === 1;
+  fail(`${key} has ${one ? 'an open question' : 'open questions'} ${open.join(', ')}: the owner's Done waits until ${one ? 'it is' : 'they are'} answered or resolved; resolve ${one ? 'it' : 'each'} the owner answered in the thread with question resolve <id> --note "Answered in the thread: <their words>", then mark Done`);
+}
+
 // Closing a card resolves its questions (topic item:<key>) that have an answer, and refuses while one has none, naming
 // `by`, unless force. → resolve(): writes the resolutions and returns `resolved: <id>` lines. Changes nothing itself.
 export async function closeQuestions(site, key, by, force) {

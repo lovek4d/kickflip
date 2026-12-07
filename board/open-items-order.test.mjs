@@ -13,7 +13,6 @@ test('open questions alone are open items, and each action a card owes shows ahe
   assert.deepEqual([alone.action.kind, alone.action.label, alone.questions.open], ['questions', 'Answer 1 question', 1]);
   const owed = [
     ['implement', { waits_on_owner: { on: 'implement', at: at(2), phase: 'discussing', lane: 'todo' } }, 'Tap Implement'],
-    ['close', { waits_on_owner: { on: 'close', at: at(2) } }, 'Tap Done'],
   ];
   for (const [kind, item, label] of owed) {
     const card = built(item);
@@ -22,6 +21,16 @@ test('open questions alone are open items, and each action a card owes shows ahe
   const stalled = built({ stalled: { reason: 'stuck', at: at(2) } });
   assert.equal(stalled.action.kind, 'stalled');
   assert.equal(stalled.questions.open, 1, 'open items still counted');
+});
+
+test('a held Done yields to open questions and returns once they settle', () => {
+  const marked = { waits_on_owner: { on: 'close', at: at(2) } };
+  const asking = built(marked);
+  assert.deepEqual([asking.action.kind, asking.questions.open], ['questions', 1]);
+  assert.notEqual(asking.ownerNext, 'Done');
+  const settled = buildBoard({ now: Date.parse(at(59)), owner: { items: [{ ...question, resolved: 'ANSWERED' }] }, events: [], threads: {}, working: {}, prs: {},
+    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: at(0), phase: 'discussing', lane: 'todo', ...marked }] } }] }).items.find((i) => i.key === 'w/A1');
+  assert.equal(settled.action.kind, 'close');
 });
 
 test('a message keeps a Done wait, and clears an Implement wait', () => {

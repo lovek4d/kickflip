@@ -33,7 +33,7 @@ import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
-import { pageServed, publishStaged, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
+import { pageServed, publishStaged, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // A route a board was renamed from is its current one's folder.
@@ -502,6 +502,7 @@ export async function appendMessage(site, key, { text: body, link, log, who = 'c
     if ((await readLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
   const line = { ts: new Date().toISOString(), who: who.trim(), text: words, link: page, log, via, script };
+  if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
   await appendLine(file, line);
   return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, line.text) : [] };

@@ -928,8 +928,7 @@ test("a task Claude answered with an open question waits in In Review on its Don
     const i = build(events).items.find((x) => x.key === 'w/T-1');
     return [i.lane, i.waitsOn, Boolean(i.isNew), i.action?.kind ?? null];
   };
-  assert.deepEqual(card(), ['review', 'owner', false, 'close']);
-  assert.deepEqual(build().needs.map((n) => [n.kind, n.text]), [['Action needed', 'T-1: a1 first line · 1 question · Tap Done']]);
+  assert.deepEqual(card(), ['review', 'owner', false, 'questions']);
   assert.deepEqual(card([answer]), ['review', null, false, null]);
   assert.deepEqual(card([{ ...answer, reply: { html: 'Home it is.' } }]), ['review', 'owner', false, 'close']);
   assert.deepEqual(card([{ id: 'd1', ts: '2026-10-23T09:40:00Z', kind: 'card-done', data: { key: 'w/T-1' } }]), ['done', null, false, null]);
@@ -1417,7 +1416,7 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
   assert.deepEqual(card(said, 'A6').blockedBy, []);
   assert.deepEqual(state(reopened, 'A7'), ['review', null, null, null, 'Your reply waits on the orchestrator']);
   assert.equal(card(reopened, 'A7').reopened, true);
-  assert.deepEqual(state(reopened, 'A8'), ['review', 'owner', null, 'close', 'Tap Done']);
+  assert.deepEqual(state(reopened, 'A8'), ['review', 'owner', null, 'questions', 'Answer 1 question']);
   const answered = reopen({ ...said, threads: { 'w/A4': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } });
   assert.deepEqual(state(answered, 'A4'), ['review', 'owner', null, 'close', 'Tap Done']);
   assert.deepEqual((({ bumpable, action }) => [bumpable, resolvedByOf(action)])(card(answered, 'A4')), [false, 'done']);

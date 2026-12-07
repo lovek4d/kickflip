@@ -511,7 +511,7 @@ function PR_COMMENT_NEXT(c, it) {
   return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
 }
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
-  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer that settles another open question, question resolve <id> --note "Settled by <what>", adding --close or --implement when it ends at the owner's Done or Implement`;
+  ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Implement`;
 const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
@@ -635,7 +635,8 @@ function actionOf(it, questionById, autoMerge) {
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
   if (it.ownerWait === 'implement' && it.lane === 'todo' && OWES_IMPLEMENT.includes(it.storedPhase || 'new')) return { kind: ACTION_KIND.implement, url: `${thread}&reply`, label: 'Tap Implement' };
   // docs/adr/2026-11-12-0800-reply-close-marks-a-card-waiting-to-be-closed.md
-  if (it.ownerWait === 'close' || it.doneWait) return closeOf(it);
+  // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits until the card's questions settle.
+  if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
   // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Implement and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge ?? openItemsOf(it, questionById);
@@ -670,7 +671,7 @@ function ownerNextOf(it, autoMerge) {
     asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
     it.scriptWaiting && 'Run the script',
     merges && (stepsOwed(it) ? 'Run the steps' : mergeOwed(it, autoMerge) && 'Merge'),
-    !closedLane(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
+    !closedLane(it) && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
   ].filter(Boolean);
   return more.length ? `${first} +${more.length}` : first;
 }

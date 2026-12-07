@@ -83,3 +83,16 @@ test('reply --questions refuses a question on another topic, and posts nothing',
   assert.equal(fs.existsSync(site('audit', 'data', 'owner.json')), false);
   assert.equal(fs.existsSync(auditThread()) && lines(auditThread()).some((l) => l.text === 'Never posted.'), false);
 });
+
+// docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: the owner's Done waits for every open question.
+test('thread --close and reply --close are refused while the card has an open question, naming it', async () => {
+  await board('question', 'add', '--file', file(ask('q1')), '--site', 'orch');
+  for (const args of [['thread', 'w/A1', '--text', 'Done.', '--close'], ['reply', 'w/A1', '--text', 'Done.', '--close']]) {
+    const r = await board(...args, '--site', 'orch');
+    assert.notEqual(r.code, 0, args[0]);
+    assert.match(r.err, /open question q1.*answered or resolved/);
+  }
+  assert.ok(!lines(threadFile()).some((l) => l.text === 'Done.'));
+  assert.equal((await board('question', 'resolve', 'q1', '--note', 'Answered in the thread: yes', '--site', 'orch')).code, 0);
+  assert.equal((await board('thread', 'w/A1', '--text', 'Done.', '--close', '--site', 'orch')).code, 0);
+});
