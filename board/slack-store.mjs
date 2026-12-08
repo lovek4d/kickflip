@@ -6,7 +6,7 @@ import path from 'node:path';
 import { githubStateFile, appendEvent } from '../hub/boards.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { ticketBadge } from '../tickets/tickets.mjs';
-import { boardConfig, editJSON, itemSources, readJSON, readLog } from './files.mjs';
+import { boardConfig, editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { reviewLinks, reviewTime, topicItems, reviewersOf } from './review.mjs';
@@ -283,7 +283,7 @@ const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
 // {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the @kickflip's sender and permalink, and heard, the
 // newest reply read, else the @kickflip's ts, since the replies up to it were its words.
 export async function followedSlackThreads(site) {
-  const asks = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
+  const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
   const { threads: heard = {} } = await readJSON(slackThreadsFile(site), {});
   const out = [];
@@ -326,7 +326,7 @@ async function ownerWaitWords(site, card) {
 // when no wait line was posted for that wait. Records each thread whose task is open, so a task Done before its thread
 // was first read posts no end line.
 export async function slackOutbox(site) {
-  const asks = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
+  const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
   const { replies = {}, ends = {}, waits = {} } = await readJSON(slackThreadsFile(site), {});
   const out = [];
@@ -388,7 +388,7 @@ function messageStatus(m, { posted, owner, listening }) {
 // the ones it had stay beside it. listening() says whether the board's session hears its events, asked only while a
 // task is open. Records each message first seen while its task is open. → [{key, channel, ts, kind, emoji}]
 export async function slackStatusDue(site, { emojis, listening }) {
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const asks = events.filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
   const { replies = {}, reactions = {} } = await readJSON(slackThreadsFile(site), {});
@@ -445,7 +445,7 @@ function orchestratorWords(words) {
 // A slack-question event: {id, data: {reviewer, channel, thread_ts, ts, from: reviewer|owner, answer, name?, text?}},
 // name and text as the hub heard them.
 async function slackQuestions(site) {
-  return (await readLog(path.join(needSite(site), 'data', 'events.jsonl'))).filter((x) => x.kind === 'slack-question');
+  return (await readEvents(needSite(site))).filter((x) => x.kind === 'slack-question');
 }
 async function slackQuestion(site, eventId) {
   domId(eventId, 'the event id');

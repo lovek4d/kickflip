@@ -102,7 +102,7 @@ test('the sweep removes the peer outbox the asks between hubs left', async (t) =
 });
 
 // docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
-test("the sweep deletes the hub's and each board's line log days past 30, and trims hub.log to 30 days", async (t) => {
+test("the sweep deletes the hub's and each board's line log days past 30, its event log and waits records among them, and trims hub.log to 30 days", async (t) => {
   onHome(t);
   boardsManifest();
   const { appendDayLine, localDay } = await import('../shared/retention.mjs');
@@ -110,7 +110,11 @@ test("the sweep deletes the hub's and each board's line log days past 30, and tr
   const { logRestart } = await import('./auto-restarts.mjs');
   const ago = (days) => new Date(NOW - days * DAY);
   const limbo = site('orch', 'data', 'limbo-waits.jsonl');
+  const events = site('orch', 'data', 'events.jsonl');
+  const waits = site('orch', 'data', 'waits-history.jsonl');
   for (const days of [31, 29]) {
+    appendDayLine(events, { kind: 'ask' }, { now: ago(days) });
+    appendDayLine(waits, { kind: 'orchestrator-waits' }, { now: ago(days) });
     audit(hubAudit(), { call: 'usage-pause', result: 'paused', reason: `${days}`, inputs: {} }, { now: ago(days) });
     audit(boardAudit(site('orch')), { call: 'pull', result: 'started', reason: `${days}`, inputs: {} }, { now: ago(days) });
     logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: ago(days) });
@@ -118,11 +122,15 @@ test("the sweep deletes the hub's and each board's line log days past 30, and tr
   }
   const hubLog = at('kickflip', 'hub.log');
   write(hubLog, `${ago(31).toISOString()} hub on\nbuild /orch main: started\n${ago(29).toISOString()} hub on\n`);
+  // An event log of one file the board's server has yet to split by day stays whole for it.
+  write(site('shop', 'data', 'events.jsonl'), '{"kind":"ask"}\n');
+  fs.utimesSync(site('shop', 'data', 'events.jsonl'), ago(40), ago(40));
 
   const swept = await sweepLeftovers({ now: NOW });
   const old = localDay(ago(31));
-  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `limbo-waits-${old}.jsonl`]);
-  for (const base of [hubAudit(), boardAudit(site('orch')), limbo, at('kickflip', 'auto-restarts.jsonl')]) {
+  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `events-${old}.jsonl`, `limbo-waits-${old}.jsonl`, `waits-history-${old}.jsonl`]);
+  assert.equal(fs.existsSync(site('shop', 'data', 'events.jsonl')), true);
+  for (const base of [hubAudit(), boardAudit(site('orch')), limbo, events, waits, at('kickflip', 'auto-restarts.jsonl')]) {
     assert.deepEqual(fs.readdirSync(path.dirname(base)).filter((n) => n.startsWith(path.basename(base, '.jsonl') + '-')), [`${path.basename(base, '.jsonl')}-${localDay(ago(29))}.jsonl`]);
   }
   assert.equal(fs.readFileSync(hubLog, 'utf8'), `${ago(29).toISOString()} hub on\n`);

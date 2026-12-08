@@ -9,6 +9,13 @@ import { setTimeout } from 'node:timers/promises';
 import { lockWaits, withFileLock } from '../hub/locks.mjs';
 import { chromePath, openTab, startChrome } from './chrome.mjs';
 import { tempDir } from './temp-dir.mjs';
+import { logParts } from './retention.mjs';
+
+// A board's event log as text, or its waits records' with log 'waits-history.jsonl': the single file it was, then its
+// day files, oldest first (board/files.mjs appendEvents), each line ending in a newline; '' when it has none.
+export const eventLogText = (site, log = 'events.jsonl') => logParts(path.join(site, 'data', log)).flatMap((p) => p.lines).map((l) => `${l}\n`).join('');
+// Those lines parsed.
+export const eventLog = (site, log) => eventLogText(site, log).split('\n').filter(Boolean).map((l) => JSON.parse(l));
 
 export async function freePorts(count = 1) {
   const servers = [];

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
 import { liveLogs } from '../board/runs.mjs';
-import { itemSources, readJSON } from '../board/files.mjs';
+import { eventsLog, itemSources, readJSON, waitsLog } from '../board/files.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { AGENT_LOG, launchLives } from '../board/headless.mjs';
 import { LAND_LOG, gitAsync, removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
@@ -82,16 +82,19 @@ async function expireLogs(logs, now, manifest) {
   return expired;
 }
 
-// The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit
-// and limbo-waits, their days past the table's deleted; then hub.log trimmed to its days. → the day files' names deleted
+// The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit,
+// limbo-waits, event log and waits records, their days past the table's deleted; then hub.log trimmed to its days. A
+// board's event log of one file is left whole for its server's start to split by day (board/migrations.mjs
+// splitEventDays). → the day files' names deleted
 async function expireDays(home, now, manifest) {
   const at = new Date(now);
   const logs = [[hubAudit(home), RETENTION.audit], [autoRestartsFile(), RETENTION['auto-restarts']]];
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
-    logs.push([boardAudit(site.dir), RETENTION.audit], [path.join(site.dir, 'data', 'limbo-waits.jsonl'), RETENTION['limbo-waits']]);
+    logs.push([boardAudit(site.dir), RETENTION.audit], [path.join(site.dir, 'data', 'limbo-waits.jsonl'), RETENTION['limbo-waits']],
+      [eventsLog(site.dir), RETENTION.events, { adopt: false }], [waitsLog(site.dir), RETENTION['waits-history'], { adopt: false }]);
   }
   const deleted = [];
-  for (const [base, days] of logs) deleted.push(...await sweepDays(base, days, at));
+  for (const [base, days, options] of logs) deleted.push(...await sweepDays(base, days, at, options));
   trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
   return deleted;
 }

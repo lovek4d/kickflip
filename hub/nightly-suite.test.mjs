@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const home = tempDir('nightly-suite-');
 process.env.HOME = home;
@@ -34,10 +35,7 @@ function makeRepo(name) {
   fs.writeFileSync(path.join(repo, 'which.txt'), 'uncommitted');
   return repo;
 }
-const asks = (dir) => {
-  const file = path.join(dir, 'data', 'events.jsonl');
-  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(JSON.parse).filter((e) => e.kind === 'ask') : [];
-};
+const asks = (dir) => eventLog(dir).filter((e) => e.kind === 'ask');
 const failing = { ok: false, pass: 10, fail: 2, failures: ['a > breaks\n  board/a.test.mjs:3:1\n  AssertionError: no'], log: '/logs/land-1.tap', error: 'test runner exited 1' };
 const passing = { ok: true, pass: 12, fail: 0 };
 const eases = async () => {};

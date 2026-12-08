@@ -26,7 +26,7 @@ export const readReviews = async (site) => (await readJSON(recordsFile(site), { 
 // reads the live data only for its shapes.
 const HUB_SCOPE = {
   paths: ['hub/', 'board/', 'shared/', 'CONTEXT.md', 'docs/adr/'],
-  data: ['~/.claude/kickflip/manifest.json', '~/.claude/kickflip/sites/*/data/items.json', '~/.claude/kickflip/sites/*/data/owner.json', '~/.claude/kickflip/sites/*/data/events.jsonl'],
+  data: ['~/.claude/kickflip/manifest.json', '~/.claude/kickflip/sites/*/data/items.json', '~/.claude/kickflip/sites/*/data/owner.json', '~/.claude/kickflip/sites/*/data/events-*.jsonl'],
 };
 
 export const repoName = ({ github, repo }) => (github ? github.split('/').pop() : path.basename(repo || '')) || 'this repo';

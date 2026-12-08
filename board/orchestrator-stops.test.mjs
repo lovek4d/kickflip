@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import readline from 'node:readline';
 import { home, at, site, write, read, lines, board } from './board-fixture.mjs';
-import { fakePs, until } from '../shared/test-helpers.mjs';
+import { eventLog, fakePs, until } from '../shared/test-helpers.mjs';
 import { stopRuns } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { holdingLandLock, moveQueuedLand, landQueue } from './worktree.mjs';
@@ -242,7 +242,7 @@ test('item bump moves a queued land first with a thread line, item unbump puts i
   const bumped = await cli('item', 'bump', 'w/A1');
   assert.equal(bumped.code, 0, bumped.err);
   assert.equal(bumped.out, 'A1 bumped: its land moved first\n');
-  assert.deepEqual(lines(site('orch', 'data', 'events.jsonl')).slice(-1).map((e) => [e.kind, e.data.key]), [['card-bump', 'w/A1']]);
+  assert.deepEqual(eventLog(site('orch')).slice(-1).map((e) => [e.kind, e.data.key]), [['card-bump', 'w/A1']]);
   assert.deepEqual(thread().map((l) => l.text), ['land moved first by orchestrator']);
   assert.equal((await cli('land', 'queue')).out, 'C3 landing now\n1. A1 (bumped)\n2. B9\n');
   const unbumped = await cli('item', 'unbump', 'w/A1');

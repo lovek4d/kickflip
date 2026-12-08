@@ -14,7 +14,7 @@ import { reposDir } from '../shared/repos.mjs';
 import * as tailnet from '../shared/fake-tailnet.mjs';
 import { startFakeDevice } from './fake-device.mjs';
 import { fakeGh, prView, writePR, writeUser, queried } from '../shared/fake-gh.mjs';
-import { freePorts, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
+import { eventLog, freePorts, signInFetches, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 // The board servers the hub starts are their own processes, which check the owner's sign-in.
@@ -36,7 +36,7 @@ const site = (route, ...p) => claude('kickflip', 'sites', route, ...p);
 const write = (file, v) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof v === 'string' ? v : JSON.stringify(v)); };
 const writeManifestFile = (m) => withManifestLock(() => saveJSON(claude('kickflip', 'manifest.json'), m));
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const events = (route, kind) => { try { return fs.readFileSync(site(route, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === kind); } catch { return []; } };
+const events = (route, kind) => eventLog(site(route)).filter((e) => e.kind === kind);
 const ago = (min) => new Date(Date.now() - min * 60_000).toISOString();
 const sleeper = () => spawn(process.execPath, ['-e', untilTestEnds(), 'wait-events.mjs'], { stdio: 'ignore' });
 const liveSession = (sessionId) => {
@@ -124,7 +124,7 @@ test('the registry lists every board site, over the waves or its own file, with 
 test("an event for a board that is down is appended directly, and one a board took without answering in time is not written twice", async () => {
   const { appendEvent } = await import('./boards.mjs');
   const dir = fs.mkdtempSync(path.join(home, 'append-'));
-  const lines = () => { try { return fs.readFileSync(path.join(dir, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+  const lines = () => eventLog(dir);
   const [downPort] = await freePorts(1);
   const id = await appendEvent({ dir, port: downPort }, 'ping', { title: 'Down' });
   assert.deepEqual(lines().map((e) => [e.id, e.kind, e.data]), [[id, 'ping', { title: 'Down' }]]);

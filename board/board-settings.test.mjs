@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
 import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, digestCommand, closeCard } from './board-fixture.mjs';
+import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 
 // ticketCli's close: the card closes inside the board, with the fake gh runner and Linear fetch ticketCli's cli passes, and
 // what setItem says goes to out as the CLI printed it (a refusal to err), the exit code returned.
@@ -973,13 +974,13 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   assert.equal(readBoardDefaults(home).auto_merge, true);
   assert.equal((await settings()).auto_merge, true);
   assert.equal((await settings('audit')).auto_merge, false, 'an Off override holds');
-  assert.deepEqual(lines(site('orch', 'data', 'events.jsonl')).map((e) => [e.kind, e.data]), [['settings', { auto_merge: true }], ['check-github', { reason: 'auto-merge' }]]);
-  assert.equal(fs.readFileSync(site('audit', 'data', 'events.jsonl'), 'utf8'), '');
+  assert.deepEqual(eventLog(site('orch')).map((e) => [e.kind, e.data]), [['settings', { auto_merge: true }], ['check-github', { reason: 'auto-merge' }]]);
+  assert.equal(eventLogText(site('audit')), '');
   assert.deepEqual(listBoards().map((b) => [b.route, b.autoMerge, b.auto_build]), [['orch', true, false], ['audit', false, false]]);
   // Automatically stage split tickets wakes no session: item add checks it as it files.
   assert.deepEqual(await saveBoardDefault('stage_splits', false), ['/orch: stage-splits off', '/audit: stage-splits off']);
   assert.deepEqual(await saveBoardDefault('stage_splits', true), ['/orch: stage-splits on', '/audit: stage-splits on']);
-  assert.equal(lines(site('orch', 'data', 'events.jsonl')).length, 2);
+  assert.equal(eventLog(site('orch')).length, 2);
   // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md: the idle push is no board setting.
   await assert.rejects(saveBoardDefault('idle_notification', true), /no board default "idle_notification"/);
   assert.match((await board('settings', 'set', 'idle-notification', 'on', '--site', 'orch')).err, /no board setting "idle-notification"/);
@@ -1001,13 +1002,13 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: Automatically stage split tickets is
   // on until set, overrides as the others do, and wakes no session, since item add checks it as it files.
   assert.equal((await settings()).stage_splits, true);
-  const told = lines(site('orch', 'data', 'events.jsonl')).length;
+  const told = eventLog(site('orch')).length;
   assert.deepEqual(await saveBoardDefault('stage_splits', 'off'), ['/orch: stage-splits off', '/audit: stage-splits off']);
   assert.equal((await settings()).stage_splits, false);
   assert.deepEqual(await board('settings', 'set', 'stage-splits', 'on', '--site', 'orch'), { code: 0, out: 'stage-splits on\n', err: '' });
   assert.deepEqual([(await settings()).stage_splits, overridesOf(cfg())], [true, { stage_splits: true }]);
   assert.deepEqual(await board('settings', 'set', 'stage-splits', 'default', '--site', 'orch'), { code: 0, out: 'stage-splits default (off)\n', err: '' });
-  assert.equal(lines(site('orch', 'data', 'events.jsonl')).length, told);
+  assert.equal(eventLog(site('orch')).length, told);
 });
 
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
@@ -1032,7 +1033,7 @@ test("Pull in issues is a three-way Board default a board can override, wakes no
   assert.deepEqual([(await settings()).pull_issues, cfg().pull_issues_since, cfg('audit').pull_issues_since], ['assigned', now.toISOString(), undefined]);
   assert.deepEqual(await saveBoardDefault('pull_issues', 'all'), ['/orch: pull-issues all'], 'already on, its mark stays');
   assert.equal(cfg().pull_issues_since, now.toISOString());
-  assert.equal(fs.readFileSync(site('orch', 'data', 'events.jsonl'), 'utf8'), '', 'the hub poll acts on it, so no session is told');
+  assert.equal(eventLogText(site('orch')), '', 'the hub poll acts on it, so no session is told');
   await assert.rejects(saveBoardDefault('pull_issues', 'on'), /pull-issues takes off, assigned or all/);
   await saveBoardDefault('pull_issues', 'off');
   assert.deepEqual(await saveBoardDefault('pull_issues', 'all', { from: 'all' }), ['/orch: pull-issues all, every open issue']);

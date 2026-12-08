@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, writeUser, writeIssues, calls } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 
 const home = tempDir('issue-pull-');
 process.env.HOME = home;
@@ -34,7 +34,7 @@ function fileBoard(route, cfg, items, { archive = [] } = {}) {
     poll: () => checkGitHub({ every: 15, manifest }),
     items: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')).items,
     thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
-    events: () => lines(path.join(dir, 'data/events.jsonl')).filter((e) => e.kind === 'issue-pulled'),
+    events: () => eventLog(dir).filter((e) => e.kind === 'issue-pulled'),
   };
 }
 

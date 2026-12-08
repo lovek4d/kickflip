@@ -1,5 +1,6 @@
 // The skill's entry points as CLI commands: kickflip board, page and handoff, each over join or the router's queue.
 import { home, web, write } from '../hub/hub-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,6 @@ const cli = (...args) => {
 };
 const ok = (r) => { assert.equal(r.status, 0, r.stderr); return r.json(); };
 const manifest = () => JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
-const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const boardJson = (route) => JSON.parse(fs.readFileSync(path.join(web, 'sites', route, 'board.json'), 'utf8'));
 
 test('kickflip board joins a board as the session with its watcher, on its own cards when new, keeping a rejoined board\'s items', () => {
@@ -91,7 +91,7 @@ test('kickflip handoff files the objective as a New ask on the named board, with
   const r = cli('handoff', 'desk', '--text', 'Make checkout retry once', '--label', 'checkout fix');
   assert.equal(r.status, 0, r.stderr);
   assert.ok(!fs.existsSync(path.join(web, 'route-queue.json')), 'a named board skips the router');
-  const [ask] = lines(path.join(web, 'sites', 'desk', 'data', 'events.jsonl')).filter((e) => e.kind === 'ask');
+  const [ask] = eventLog(path.join(web, 'sites', 'desk')).filter((e) => e.kind === 'ask');
   assert.equal(r.stdout.trim(), `handed to /desk/#selectedCard=${encodeURIComponent(`ask:${ask.id}`)}`);
   assert.deepEqual({ ...ask.data, routed: { ...ask.data.routed, at: 'x' } },
     { text: 'Make checkout retry once', routed: { reason: 'checkout fix named this board', via: 'handoff', by: 'checkout fix', at: 'x' } });
@@ -99,11 +99,11 @@ test('kickflip handoff files the objective as a New ask on the named board, with
   fs.writeFileSync(file, 'From a file\n');
   const fromFile = cli('handoff', 'desk', '--file', file);
   assert.equal(fromFile.status, 0, fromFile.stderr);
-  const last = lines(path.join(web, 'sites', 'desk', 'data', 'events.jsonl')).at(-1);
+  const last = eventLog(path.join(web, 'sites', 'desk')).at(-1);
   assert.deepEqual([last.data.text, last.data.routed.by], ['From a file', 'a session']);
   // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
   assert.equal(cli('handoff', 'desk', '--text', 'Settle it', '--request', 'grill').status, 0);
-  assert.equal(lines(path.join(web, 'sites', 'desk', 'data', 'events.jsonl')).at(-1).data.request, 'grill');
+  assert.equal(eventLog(path.join(web, 'sites', 'desk')).at(-1).data.request, 'grill');
   const wrong = cli('handoff', 'desk', '--text', 'x', '--request', 'build');
   assert.deepEqual([wrong.status, /--request takes grill, prototype, visual, reviewer/.test(wrong.stderr)], [2, true]);
 });

@@ -8,6 +8,7 @@ import { board, boardsManifest, home, lines, read, site, write, at } from './boa
 import { boardAskWaits, boardAsksOf, buildBoard, withHub } from './domain.mjs';
 import { listBoardAsks, siteDir } from './store.mjs';
 import { builderBrief, plannerBrief } from './headless.mjs';
+import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 
 const QUESTION = 'Why does land rebase first?';
 const setUp = () => {
@@ -17,11 +18,11 @@ const setUp = () => {
 const asked = async (...extra) => {
   const r = await board('ask', 'audit', QUESTION, '--site', 'orch', ...extra);
   assert.equal(r.code, 0, r.err);
-  return { r, id: lines(site('audit', 'data', 'events.jsonl')).find((e) => e.kind === 'board-ask').id };
+  return { r, id: eventLog(site('audit')).find((e) => e.kind === 'board-ask').id };
 };
 // Each line as written, past its time and its actor: an orchestrator's command's (thread-actor.test.mjs holds the rest).
 const thread = () => lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ ts, actor, ...m }) => { assert.deepEqual(actor, { role: 'orchestrator' }); return m; });
-const events = (route) => lines(site(route, 'data', 'events.jsonl'));
+const events = (route) => eventLog(site(route));
 
 test('ask files the question on the other board as a board-ask event and writes the asker\'s quiet line on its card', async () => {
   setUp();
@@ -47,7 +48,7 @@ test('ask refuses before sending anything: no such board, this board, an unknown
     assert.equal(r.code, 1, args.join(' '));
     assert.match(r.err, err);
   }
-  assert.equal(fs.existsSync(site('audit', 'data', 'events.jsonl')), false);
+  assert.equal(eventLogText(site('audit')), '');
   assert.equal(fs.existsSync(site('orch', 'data', 'board-asks.jsonl')), false);
 });
 

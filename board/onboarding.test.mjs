@@ -7,6 +7,7 @@ import { droppedScripts, kickflipHas, onboardingCards, onboardingItems, onboardi
 import { writeScript } from './build-script.mjs';
 import { cardTitleFault } from './commit-message.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const dir = () => tempDir('onboarding-');
 const CONTEXT = 'chore(repo): write the CONTEXT.md glossary and the first ADR';
@@ -161,7 +162,7 @@ test("refileDropped files a chore task again when main, however it moved, lost a
   const site = dir();
   const items = [];
   const board = { dir: site, title: 'App', files: [{ itemFile: { items } }] };
-  const asks = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse) : []).map((e) => e.data.text);
+  const asks = () => eventLog(site).map((e) => e.data.text);
   commit({ '.kickflip/test': 0o755, '.kickflip/release': 0o755 });
   assert.deepEqual(await refileDropped(board, d, 'main'), [], 'the first sight records main');
   commit({}, ['.kickflip/release']);

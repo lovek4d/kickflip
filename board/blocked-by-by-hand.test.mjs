@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { home, at, site, lines, read, write, boardWith, wave } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { tapPlan } from './domain.mjs';
 import { recordOwnerTap, checkBlocker } from './cards.mjs';
 import { ON_CARD, recordOnly } from '../bin/event-lines.mjs';
@@ -16,7 +17,7 @@ const thread = (id) => {
   const file = site('audit', 'data', 'threads', `audit__${id}.jsonl`);
   return fs.existsSync(file) ? lines(file) : [];
 };
-const events = () => (fs.existsSync(site('audit', 'data', 'events.jsonl')) ? lines(site('audit', 'data', 'events.jsonl')) : []);
+const events = () => eventLog(site('audit'));
 const cards = (...list) => write(itemsFile(), { ...read(itemsFile()), items: [...read(itemsFile()).items, ...list.map(([id, extra]) => ({ id, title: `feat: ${id}`, ...extra }))] });
 const block = (id, fields, sendId) => recordOwnerTap(site('audit'), 'card-block', { key: `audit/${id}`, ...fields, ...(sendId ? { sendId } : {}) });
 const owners = (id) => thread(id).filter((m) => m.who === 'love').map((m) => [m.command, m.text, m.card, m.sendId]);

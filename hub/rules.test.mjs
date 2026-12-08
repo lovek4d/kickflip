@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePorts } from '../shared/test-helpers.mjs';
+import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { SNOOZE_REFUSED } from './views.mjs';
 import { ruleText, rulesOf, addRule, editRule, removeRule, applyRules, changed, ruleLines, RULE_MAX, RuleError } from './rules.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -189,7 +189,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     assert.equal(settings.other_key, 'kept');
     assert.deepEqual(settings.quiet, { start: '23:59', end: '00:00', hold: false });
     assert.deepEqual(settings.rules.map((x) => [x.text, x.by]), [['Screenshots </script> in every PR', 'owner']]);
-    const events = fs.readFileSync(path.join(siteDir, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'rules');
+    const events = eventLog(siteDir).filter((e) => e.kind === 'rules');
     assert.deepEqual(events.map((e) => e.data), [{ scope: 'hub', added: ['Screenshots </script> in every PR'], edited: [], removed: [] }]);
     assert.deepEqual((await hubRules()).map((x) => x.text), ['Screenshots </script> in every PR']);
 
@@ -380,8 +380,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
         assert.deepEqual([r.status, r.headers.get('location')], [303, '/_hub/']);
       }
       const stateFile = path.join(web, 'usage-gate-state.json');
-      const eventsFile = path.join(siteDir, 'data', 'events.jsonl');
-      const resumed = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter((e) => e.kind === 'usage-resumed');
+      const resumed = () => eventLog(siteDir).filter((e) => e.kind === 'usage-resumed');
       const count = resumed().length;
       fs.writeFileSync(stateFile, JSON.stringify({ state: 'paused', window: 'five_hour' }));
       fs.writeFileSync(path.join(web, 'usage.json'), JSON.stringify({ claude: { at: new Date().toISOString(), five_hour: { used_percentage: 91, resets_at: new Date(Date.now() - 1000).toISOString() } } }));
@@ -398,8 +397,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
       const post = (body, json = true) => fetch(`${base}/_hub/settings/hub-pause`, {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(json ? { accept: 'application/json' } : {}) }, body, redirect: 'manual',
       });
-      const eventsFile = path.join(siteDir, 'data', 'events.jsonl');
-      const resumed = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter((e) => e.kind === 'usage-resumed');
+      const resumed = () => eventLog(siteDir).filter((e) => e.kind === 'usage-resumed');
       const count = resumed().length;
       const paused = await post('pause=3h');
       assert.equal(paused.status, 200);

@@ -2,12 +2,12 @@
 // other kind the board writes has an action line here
 // (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md; bin/event-lines.test.mjs keeps it so).
 import fsSync from 'node:fs';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { askedBy, longWaitsLine, slackSourced, slashAsk, NOT_THE_OWNER, waitsAgainLine } from '../board/domain.mjs';
 import { cardName, editedAsks, markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/store.mjs';
 import { askCardOf } from '../board/cards.mjs';
 import { routeRecord } from '../hub/routes.mjs';
+import { logParts } from '../shared/retention.mjs';
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
@@ -181,9 +181,7 @@ function age(ts, now) {
 // plain line, then its event line; each is stamped picked up before they print, as working (the New strip, the waits)
 // and delivered (the thread and the card read thinking…), and an edit moves its ask's mark to now.
 export async function readInbox(dir, key = null, now = Date.now()) {
-  const file = path.join(dir, 'data', 'events.jsonl');
-  let raw = [];
-  try { raw = (await fs.readFile(file, 'utf8')).split('\n').filter(Boolean); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  const raw = logParts(path.join(dir, 'data', 'events.jsonl')).flatMap((p) => p.lines);
   const delivered = await readDelivered(dir);
   const unread = [];
   for (const line of raw) {

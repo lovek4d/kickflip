@@ -26,6 +26,8 @@ import { claudeBin, inherited } from './sessions.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/asks.mjs';
+import { eventsLog } from '../board/files.mjs';
+import { dayFilesOf } from '../shared/retention.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';
 import { slackMrkdwn } from './slack.mjs';
 import { queueSlack } from './slack-queue.mjs';
@@ -246,7 +248,7 @@ export async function placeRow(id, route, { manifest = readManifest() } = {}) {
   const target = boards.find((b) => b.route === route);
   if (!target) throw refused(404, `no board at /${route} in the hub's manifest`);
   const last = boards.find((b) => b.route === entry.route);
-  const data = (last && (await readEvents(path.join(last.dir, 'data', 'events.jsonl'))).find((e) => e.id === entry.eventId && e.kind === 'ask')?.data) || {};
+  const data = (last && (await readEvents(last.dir)).find((e) => e.id === entry.eventId && e.kind === 'ask')?.data) || {};
   const files = await Promise.all((data.files || []).map((f) => copyUpload(last.dir, target.dir, f)));
   const { passed: _, ...routed } = data.routed || { via: entry.via, by: entry.by, id };
   const intent = Object.fromEntries(['request', 'quick'].filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
@@ -281,7 +283,7 @@ async function movedTo(board, eventId, boards) {
 }
 const parseLines = (text) => text.split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 
-// Each board's events file as parsed lines, read once and then only what was appended: the file only grows, so a read
+// Each file of a board's event log as parsed lines, read once and then only what was appended: the file only grows, so a read
 // takes the bytes past the last whole line it parsed. A file that shrank or was replaced (another inode) is read afresh.
 // Reads of one file queue, so none parses the same bytes twice.
 const eventTails = new Map();
@@ -304,16 +306,22 @@ async function tailEvents(file) {
     return tail.lines;
   } finally { await fh.close(); }
 }
-function readEvents(file) {
+function readEventFile(file) {
   const run = (eventReads.get(file) || Promise.resolve()).then(() => tailEvents(file));
   eventReads.set(file, run.catch(() => {}));
   return run;
+}
+// The board in dir's events: its event log of one file, if there, then its day files, oldest first (board/files.mjs
+// appendEvents).
+async function readEvents(dir) {
+  const base = eventsLog(dir);
+  return (await Promise.all([base, ...dayFilesOf(base).map((f) => f.file)].map(readEventFile))).flat();
 }
 
 // The asks other boards put to board (domain.mjs boardAsksOf over its events), as hub rows {id, at, text, asked: {from,
 // to: {route, href}, answered: {at, href} | null}}: href is the asking card, where the answer landed as a message.
 async function askedRows(board, boards) {
-  return boardAsksOf(await readEvents(path.join(board.dir, 'data', 'events.jsonl'))).map((a) => {
+  return boardAsksOf(await readEvents(board.dir)).map((a) => {
     const asker = boards.find((b) => b.route === a.from.route);
     const answered = a.answer && { at: a.answer.at, href: a.from.key && asker ? cardHref(a.from.route, a.from.key) : null };
     return { id: a.id, at: a.at, text: a.text, asked: { from: a.from, to: { route: board.route, href: cardHref(board.route, `ask:${a.id}`) }, answered: answered || null } };
@@ -344,7 +352,7 @@ async function taken(board, eventId, events) {
 // board, queued or answered, less the rows dismissRow hid.
 export async function routedRows({ manifest = readManifest() } = {}) {
   const boards = listBoards(manifest);
-  const events = (board) => () => readEvents(path.join(board.dir, 'data', 'events.jsonl'));
+  const events = (board) => () => readEvents(board.dir);
   const waiting = readJSON(ROUTE_QUEUE, { queue: [] }).queue.map((q) => ({ id: q.id, at: q.at, text: q.text, via: q.from?.via, by: q.from?.by, waiting: true }));
   const routed = await Promise.all(readRouted().map(async (r) => {
     const board = boards.find((b) => b.route === r.route);

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh } from '../shared/fake-gh.mjs';
 import { withNotes } from './board-fixture.mjs';
@@ -266,7 +266,7 @@ test('once Hub has no Linear key, every board on Linear falls back to no ticket 
   const moved = await fallBackFromLinear();
   assert.ok(moved.includes('/was-linear fell back to no ticket source: Hub has no Linear key'), moved.join('\n'));
   assert.ok(!moved.some((line) => line.startsWith('/on-github ')));
-  const told = fs.readFileSync(path.join(onLinear.site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).at(-1);
+  const told = eventLog(onLinear.site).at(-1);
   assert.deepEqual([told.kind, told.data], ['settings', { tickets: null }]);
   assert.equal(Object.hasOwn(read(path.join(onLinear.site, 'board.json')), 'tickets'), false);
   assert.deepEqual(read(path.join(onGithub.site, 'board.json')).tickets, { source: 'github' });

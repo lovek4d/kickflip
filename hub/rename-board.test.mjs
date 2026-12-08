@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { freePorts } from '../shared/test-helpers.mjs';
+import { eventLogText, freePorts } from '../shared/test-helpers.mjs';
 import { NAME_RULE, currentRoute, nameProblem, routeTaken } from './routes.mjs';
 import { deleteClosedBoard } from './close-board.mjs';
 import { renameBoard, renameCheck } from './rename-board.mjs';
@@ -140,7 +140,7 @@ test('a rename moves a running board to its new route, and the old one leads the
   assert.equal(fs.realpathSync(site('shop')), fs.realpathSync(site('store')));
   write(path.join(site('other'), 'data', 'events.jsonl'), JSON.stringify({ id: 'q1', ts: new Date().toISOString(), kind: 'board-ask', data: { text: 'Why?', from: { route: 'shop', title: 'The Shop' } } }) + '\n');
   assert.equal((await answerBoardAsk(site('other'), 'q1', 'Because')).route, 'shop');
-  assert.match(fs.readFileSync(path.join(site('store'), 'data', 'events.jsonl'), 'utf8'), /"board-answer".*Because/);
+  assert.match(eventLogText(site('store')), /"board-answer".*Because/);
   const cli = (...args) => promisify(execFile)(process.execPath, [path.join(HUB_DIR, '..', 'bin', 'kickflip.mjs'), ...args], { env: { ...process.env, KICKFLIP_HUB_PORT: String(hub.port) } });
   assert.match((await cli('rename', 'store', 'store', '--title', 'Store')).stdout, /Store/);
   assert.equal(manifest().sites.store.title, 'Store');

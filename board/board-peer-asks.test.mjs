@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import vm from 'node:vm';
 import { boardWith, boardsManifest, home, lines, site, write, at } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { boardAskWaits, buildBoard } from './domain.mjs';
 import { appendEvent, listBoards } from '../hub/boards.mjs';
 
@@ -14,7 +15,7 @@ const setUp = () => {
   boardsManifest();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'feat: shared header', lane: 'progress' }] });
 };
-const events = (route) => lines(site(route, 'data', 'events.jsonl'));
+const events = (route) => eventLog(site(route));
 // listBoards reads the manifest under HOME.
 const asHome = (t) => {
   const saved = process.env.HOME;

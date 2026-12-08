@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const home = tempDir('release-watch-');
 process.env.HOME = home;
@@ -34,7 +35,7 @@ function releaseBoard(route, items) {
     },
     item: (id) => itemFile().items.find((i) => i.id === id),
     thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
-    events: () => lines(path.join(dir, 'data/events.jsonl')),
+    events: () => eventLog(dir),
   };
 }
 

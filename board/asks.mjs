@@ -7,7 +7,7 @@ import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, linearSourced, slackSourced, slashAsk } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { appendLine, boardConfig, itemSources, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
 import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.mjs';
@@ -60,7 +60,7 @@ async function refuseOtherRefs(site, key, md, allowRefs, where) {
 export async function writeReply(site, eventId, md, title, notes = [], allowRefs = []) {
   needSite(site);
   domId(eventId, 'the event id');
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   let event = events.find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
   if (event.kind === 'owner-answer') {
@@ -129,7 +129,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
 export async function markNoReply(site, eventId) {
   needSite(site);
   domId(eventId, 'the event id');
-  const event = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === eventId);
+  const event = (await readEvents(site)).find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
   if (!slackSourced(event)) fail(`reply --no-reply marks a Slack message that needs no words; "${eventId}" did not come from Slack: answer it with reply ${eventId} --text`);
   const key = event.kind === 'ask' ? (await askTaskOf(site, eventId))?.key : event.data.key;
@@ -173,7 +173,7 @@ function askTitle(ask, events) {
 // filed (askItem) goes in the item file it names and is born with the links it carries.
 export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, async () => {
   needSite(site);
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const ask = pending || events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   if (await askCardOf(site, eventId) || await askNotNew(site, eventId, events)) return null;
   const { source, itemFile } = await askFile(site, ask.data?.file);
@@ -302,7 +302,7 @@ async function newAskCard(site, source, ask, title, events) {
 export const fileAsks = (site) => ticketWrite(site, async () => {
   needSite(site);
   const data = (...p) => path.join(site, 'data', ...p);
-  const events = await readLog(data('events.jsonl'));
+  const events = await readEvents(site);
   const links = await readAskLinks(site);
   // Each ask's card by its id: a live card it became, else the card it went into.
   const carded = new Map(Object.entries(links));
@@ -346,7 +346,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
 export const retitleAskCard = (site, eventId) => ticketWrite(site, async () => {
   const card = await askCardOf(needSite(site), eventId);
   if (!card || !stillNew(card.item)) return null;
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   card.item.title = askTitle(events.find((e) => e.id === eventId && e.kind === 'ask'), events);
   await writeJSON(card.source.file, card.itemFile);
   return card.key;
@@ -420,7 +420,7 @@ export async function refuseFiled(site, eventId, key) {
 // "Linear · <name>" (a woken Linear comment, whose reply posts on its issue) or "board".
 async function unansweredOn(site, key, item) {
   const links = await readAskLinks(site);
-  const events = (await readLog(path.join(site, 'data', 'events.jsonl')))
+  const events = (await readEvents(site))
     .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));
   const said = (await readLog(threadFile(site, key))).filter((m) => (m.who || 'claude') === 'claude' && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
   const open = [];
@@ -453,7 +453,7 @@ export async function answerCard(site, key, md, title, { waitsOn } = {}) {
 export async function relateAsk(site, eventId, key, summary) {
   needSite(site);
   domId(eventId, 'the event id');
-  const known = (await readLog(path.join(site, 'data', 'events.jsonl'))).some((e) => e.id === eventId && e.kind === 'ask');
+  const known = (await readEvents(site)).some((e) => e.id === eventId && e.kind === 'ask');
   if (!known) fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   await refuseMoved(site, eventId);
   await loadItem(site, key);
@@ -511,7 +511,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   }
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement stages the task it asked for,
   // so its triage takes no phase but staging, and the orchestrator judges it from there as any staged task.
-  const implement = item.from_ask !== undefined && implementAsk(await readLog(path.join(site, 'data', 'events.jsonl')), item.from_ask);
+  const implement = item.from_ask !== undefined && implementAsk(await readEvents(site), item.from_ask);
   if (implement && ((phase ?? 'staging') !== 'staging' || title === undefined)) fail(IMPLEMENT_STAGES(key));
   if (!implement && (title === undefined || phase === undefined)) fail(`item triage needs --title "<type>(<scope>): <summary>" and --phase ${TRIAGE_PHASES.join('|')}, or --fold-into <task> for a duplicate`);
   if (!implement && !TRIAGE_PHASES.includes(phase)) fail(`item triage --phase takes ${TRIAGE_PHASES.join(', ')}; ready follows the investigation, with item set ${key} --phase ready`);
@@ -608,7 +608,7 @@ export async function moveAsk(site, eventId, route, { note, command = 'ask move'
   needSite(site);
   domId(eventId, 'the event id');
   const target = targetBoard(site, route, command);
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const state = await askNotNew(site, eventId, events);
   if (state?.why) fail(state.why);
@@ -642,7 +642,7 @@ export async function passAsk(site, eventId, reason, { boards = listBoards() } =
   const why = String(reason || '').replace(/\s+/g, ' ').trim();
   if (!why) fail('ask move --next needs "<why this board passes>"; the next board and the hub page show it');
   if (why.length > PASS_REASON_LIMIT) fail(`--next runs to ${why.length} characters, past ${PASS_REASON_LIMIT}`);
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const ask = events.find((e) => e.id === eventId && e.kind === 'ask') || fail(`no ask "${eventId}" in this site's data/events.jsonl`);
   const routed = ask.data?.routed;
   if (!routed?.id) fail(`ask "${eventId}" wasn't routed by the hub, so it has no next board; send it on with ask move ${eventId} --to <route>`);
@@ -722,7 +722,7 @@ export async function askBoard(site, route, question, { from } = {}) {
 export async function answerBoardAsk(site, id, answer) {
   needSite(site);
   const words = messageText(answer);
-  const ask = boardAsksOf(await readLog(path.join(site, 'data', 'events.jsonl'))).find((a) => a.id === id)
+  const ask = boardAsksOf(await readEvents(site)).find((a) => a.id === id)
     || fail(`no question "${id}" from another board on this board; the waits lines name each one`);
   if (ask.answer) fail(`question ${id} is already answered`);
   if (!ask.from.hub) {
@@ -759,7 +759,7 @@ export async function listBoardAsks(site, { wait = false, timeout = 9, every = 2
   for (;;) {
     const asks = await readLines(boardAsksFile(site));
     if (!asks.length) return { lines: ['no asks yet'] };
-    const answers = new Map((await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
+    const answers = new Map((await readEvents(site)).filter((e) => e.kind === 'board-answer').map((e) => [e.data?.id, e.data?.text]));
     const boards = listBoards();
     const otherHub = (a) => a.to.includes('/');
     const state = (a) => {
@@ -788,7 +788,7 @@ export async function handoff(site, ref, { to, note } = {}) {
   if (!String(ref).includes('/')) return moveAsk(site, ref, to, { note, command: 'handoff' });
   const target = targetBoard(site, to, 'handoff');
   const { item } = await loadItem(site, ref);
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   if (item.from_ask && (await askNotNew(site, item.from_ask, events))?.items?.includes(ref)) return moveAsk(site, item.from_ask, to, { note, command: 'handoff' });
   // Refused here, before anything is sent, when the other board has nowhere to file the task.
   await askFile(target.dir);
@@ -836,7 +836,7 @@ async function taskPR(site, ref, key, login) {
   const { source, itemFile, item } = await loadItem(site, key);
   const repo = parsed.repo || boardRepoOf(site, itemFile) || fail('review post needs a board on GitHub for a bare PR number; pass owner/repo#n');
   const asks = new Set([item.from_ask, ...Object.entries(await readAskLinks(site)).filter(([, k]) => k === key).map(([id]) => id)]);
-  const said = (await readLog(path.join(site, 'data', 'events.jsonl')))
+  const said = (await readEvents(site))
     .filter((e) => (e.kind === 'ask' && asks.has(e.id)) || (e.kind === 'ask-edited' && asks.has(e.data?.id)) || (e.kind === 'item-message' && e.data?.key === key))
     .map((e) => String(e.data?.text ?? ''));
   const words = [item.title, await itemNotes(source.dir, item), ...said].filter(Boolean).join('\n').toLowerCase();

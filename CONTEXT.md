@@ -679,7 +679,7 @@ A permission prompt or `AskUserQuestion` from a background board session, which 
 _Avoid_: permission request, approval, dialog
 
 **Event**:
-A signal that wakes the owning session: something the owner did on a page (an ask, an answer, a button), or a board change such as `card-unblocked {key}` when a waiting task’s last unfinished dependency finishes ([cards wait on explicit blocked-by links](docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md)).
+A signal that wakes the owning session: something the owner did on a page (an ask, an answer, a button), or a board change such as `card-unblocked {key}` when a waiting task’s last unfinished dependency finishes ([cards wait on explicit blocked-by links](docs/adr/2026-10-29-1639-cards-wait-on-explicit-blocked-by-links.md)). A board keeps its events one file per local day, `data/events-<day>.jsonl`, and its waits records in `data/waits-history-<day>.jsonl`, each 30 days ([a board's event log and waits records are day files](docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md)).
 _Avoid_: action, request
 
 **Rule**:

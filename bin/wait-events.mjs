@@ -2,8 +2,10 @@
 // Waits for the next viewer event on a site, then exits so the owning Claude
 // session wakes up. Run it as a background task; relaunch it after handling.
 //   wait-events.mjs <route> <session-id>
-// Watches the files in the site's manifest `watch` list (relative to its dir),
-// counting lines that match `filter` (a regex; every line when unset).
+// Watches the logs in the site's manifest `watch` list (relative to its dir), and on a board its waits records
+// (data/waits-history.jsonl), each the file of that name or its day files (../shared/retention.mjs logParts), counting lines
+// that match `filter` (a regex; every line when unset). Its cursor names, for each log, the day file and line it has
+// read to (../shared/retention.mjs unseen), so it reads a day's file to its end before the next day's.
 // Prints and exits on:
 //   event <file> <line>       new matching lines (several, batched for 2 s), each followed by one plain line saying
 //                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
@@ -54,25 +56,27 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
-import { boardAt, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
+import { boardAt, boardWatch, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
+import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
   try { return routeRecord(JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'kickflip', 'manifest.json'), 'utf8')).sites, route) || null; } catch { return undefined; }
 }
-function matching(s) {
+// The parts of each log the watcher reads (../shared/retention.mjs logParts): the manifest's watch list, and on a board
+// its waits records too (../hub/boards.mjs boardWatch). A log whose cursor (base) names a day is read from that day's
+// file on, since every day before it is read.
+function matching(s, base = {}) {
   const re = s.filter ? new RegExp(s.filter) : null;
   const res = Object.create(null);
-  for (const f of s.watch || ['data/events.jsonl']) {
-    let lines = [];
-    try { lines = fs.readFileSync(path.resolve(s.dir, f), 'utf8').split('\n').filter(Boolean); } catch {}
-    res[f] = re ? lines.filter((l) => re.test(l)) : lines;
-  }
+  for (const f of boardOf(s) ? boardWatch(s) : s.watch || ['data/events.jsonl']) res[f] = logParts(path.resolve(s.dir, f), re, { from: routeRecord(base, f)?.day });
   return res;
 }
+// Each log's cursor past every line it holds now.
+const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, cursorAt(parts)]));
 
 const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
 // What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
@@ -180,8 +184,11 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
   try {
     let base;
     try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
-    if (!base) {
-      base = Object.fromEntries(Object.entries(matching(s0)).map(([f, l]) => [f, l.length]));
+    // A log the cursor doesn't name yet, such as a board's waits records on the first watcher after they left the
+    // event log, starts past what it holds, so its history never wakes the session.
+    const start = cursorsAt(matching(s0));
+    if (!base || Object.keys(start).some((f) => routeRecord(base, f) === undefined)) {
+      base = { ...start, ...base };
       fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
       writeAtomic(cursorFile, JSON.stringify(base));
     }
@@ -195,19 +202,22 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (s === null) { log(REMOVED); return 0; }
       if (s.owner?.session && s.owner.session !== session) { log(`handed-over ${JSON.stringify(s.owner)}: another session owns the route now, so stop and don't relaunch the watcher`); return 0; }
       if ((goneBy = sessionGone())) return 0;
-      const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, lines]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...lines.slice(routeRecord(base, f) || 0)]]));
+      // The board's start, splitting an event log of one file by day, moves this watcher's cursor onto the day files
+      // (board/migrations.mjs splitEventDays), so each pass reads the cursor the file holds.
+      try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
+      const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...unseen(parts, routeRecord(base, f))]]));
       const eligible = (line, gate) => gate.state !== 'paused' || !heldUsageEvent(line);
       const wakes = (waiting, gate) => Object.values(waiting).some((lines) => lines.some((line) => eligible(line, gate) && !recordOnly(line)));
       const currentGate = readUsageGate({ dir: s.dir });
-      const now = matching(s);
+      const now = matching(s, base);
       if (!wakes(pending(now), currentGate)) {
         // Nothing to wake for: record-only lines are kept for the next wake, so the cursor can move past them.
-        const fresh = Object.fromEntries(Object.entries(now).map(([f, lines]) => [f, lines.slice(routeRecord(base, f) || 0).filter(recordOnly)]));
-        const rest = Object.fromEntries(Object.entries(now).map(([f, lines]) => [f, lines.slice(routeRecord(base, f) || 0).filter((l) => !recordOnly(l))]));
+        const fresh = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter(recordOnly)]));
+        const rest = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter((l) => !recordOnly(l))]));
         if (Object.values(fresh).some((l) => l.length)) {
           if (boardOf(s)) await ackPings(s.dir, Object.values(fresh).flat(), log);
           const append = (kept, add) => Object.fromEntries(Object.keys(now).map((f) => [f, [...(routeRecord(kept, f) || []), ...add[f]]]));
-          base = { ...Object.fromEntries(Object.entries(now).map(([f, l]) => [f, l.length])), $quietHeld: append(base.$quietHeld, fresh), $usageHeld: append(base.$usageHeld, rest) };
+          base = { ...cursorsAt(now), $quietHeld: append(base.$quietHeld, fresh), $usageHeld: append(base.$usageHeld, rest) };
           if (!Object.values(base.$usageHeld).some((l) => l.length)) delete base.$usageHeld;
           writeAtomic(cursorFile, JSON.stringify(base));
         }
@@ -217,7 +227,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       }
       await sleep(2000);
       if ((goneBy = sessionGone())) return 0;
-      const seen = matching(s);
+      const seen = matching(s, base);
       const gate = readUsageGate({ dir: s.dir });
       const waiting = pending(seen);
       if (!wakes(waiting, gate)) continue;
@@ -271,7 +281,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (board) {
         try { for (const line of links(s.dir)) log(`${line}: ${LINK_FIX}`); } catch (e) { log(`link registry could not check the links (${e.message})`); }
       }
-      const next = Object.fromEntries(Object.entries(seen).map(([f, l]) => [f, l.length]));
+      const next = cursorsAt(seen);
       if (Object.values(held).some((lines) => lines.length)) next.$usageHeld = held;
       writeAtomic(cursorFile, JSON.stringify(next));
       return 0;

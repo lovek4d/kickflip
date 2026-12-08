@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { boardConfig, itemSources, readJSON, readLog } from './files.mjs';
+import { boardConfig, itemSources, readEvents, readJSON, readLog } from './files.mjs';
 import { askedCard, buildBoard, cardWords } from './domain.mjs';
 import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
@@ -67,7 +67,7 @@ export async function tryLogTail(site, name) {
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).
 export async function shownEvents(site) {
   const hidden = await readHidden(site);
-  return (await readLog(path.join(dataOf(site), 'events.jsonl'))).filter((e) => !hidden.has(e.id));
+  return (await readEvents(site)).filter((e) => !hidden.has(e.id));
 }
 
 // e with its replies oldest first, and reply, the newest ({md|html|json, at}), or null.

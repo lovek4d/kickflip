@@ -1,5 +1,5 @@
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: each wait on the
-// orchestrator logs its open and its clear in events.jsonl, waits history audits them, and once a day is over the board
+// orchestrator logs its open and its clear in waits-history.jsonl, waits history audits them, and once a day is over the board
 // names that day's waits that sat over 15 minutes unpicked to the orchestrator.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -81,7 +81,7 @@ test("the day's long-waits line names each wait that sat over 15 minutes unpicke
 });
 
 test('board waits history prints the audit from the board\'s events, and refuses a --since it cannot read', async () => {
-  write(site('orch', 'data', 'events.jsonl'), LOG.slice(0, 7).map((e) => JSON.stringify(e) + '\n').join(''));
+  write(site('orch', 'data', 'waits-history.jsonl'), LOG.slice(0, 7).map((e) => JSON.stringify(e) + '\n').join(''));
   const r = await board('--site', 'orch', 'waits', 'history', '--kind', 'intake');
   assert.equal(r.code, 0, r.err);
   assert.equal(r.out, `intake: 2 waits · picked up in 11m median, 20m longest · cleared in 17m median, 30m longest\nover 15m unpicked, worst first:\nintake T5 20m unpicked, since ${at(0)}: Title w/T5\n`);

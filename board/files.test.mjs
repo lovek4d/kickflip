@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { appendEvent as hubAppendEvent } from '../hub/boards.mjs';
-import { appendEvent, appendEvents, editJSON, readJSON, tellOnWrite, writeJSON } from './files.mjs';
+import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
+import { dayFile } from '../shared/retention.mjs';
+import { boardAudit, readAudit } from '../shared/audit.mjs';
 import { restartLander } from './runs.mjs';
 
 // docs/adr/2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md
@@ -46,21 +48,39 @@ test('every event append has one id scheme and tells the board it was written, b
   const site = siteOf('events');
   const told = [];
   const untell = tellOnWrite(site, (file) => told.push(file));
+  const at = new Date(2026, 10, 17, 12);
   try {
-    const id = await appendEvent(site, 'ping', { title: 'x' });
+    const id = await appendEvent(site, 'ping', { title: 'x' }, at);
     assert.match(id, EVENT_ID);
-    assert.deepEqual(told, [path.join(site, 'data', 'events.jsonl')], 'told by the time the append returns');
-    const ids = await appendEvents(site, [['a', {}], ['b', {}, 'e-preset']], new Date('2026-11-17T12:00:00Z'));
+    assert.deepEqual(told, [dayFile(eventsLog(site), at)], 'told by the time the append returns');
+    const ids = await appendEvents(site, [['a', {}], ['b', {}, 'e-preset']], at);
     assert.equal(ids[1], 'e-preset');
     assert.match(ids[0], EVENT_ID);
     // The hub's append to a board with no port is the same append.
     const hubId = await hubAppendEvent({ route: 'events', dir: site }, 'rules', { scope: 'hub' });
     assert.match(hubId, EVENT_ID);
     assert.equal(told.length, 3);
-    const lines = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(lines.map((e) => e.kind), ['ping', 'a', 'b', 'rules']);
-    assert.equal(lines[1].ts, '2026-11-17T12:00:00.000Z');
+    const lines = (await readEvents(site)).filter((e) => e.ts.startsWith('2026-11-17'));
+    assert.deepEqual(lines.map((e) => e.kind), ['ping', 'a', 'b']);
+    assert.equal(lines[1].ts, at.toISOString());
   } finally { untell(); }
+});
+
+// docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
+test("an event goes to its day's file, the waits records to their own, and a no-task one to the audit as well", async () => {
+  const site = siteOf('event-days');
+  const day1 = new Date(2026, 11, 6, 23, 59);
+  const day2 = new Date(2026, 11, 7, 0, 1);
+  // The log of one file a board kept before is read first, until its server splits it.
+  fs.writeFileSync(eventsLog(site), JSON.stringify({ id: 'old', ts: '2026-12-01T10:00:00Z', kind: 'ask', data: {} }) + '\n');
+  await appendEvents(site, [['ask', { text: 'late' }], ['orchestrator-waits', { opened: [] }]], day1);
+  await appendEvents(site, [['settings', { auto_merge: 'on' }], ['waits-history', { cleared: [] }], ['item-message', { key: 't/a' }]], day2);
+  const names = fs.readdirSync(path.join(site, 'data')).filter((n) => n.endsWith('.jsonl') && !n.startsWith('audit')).sort();
+  assert.deepEqual(names, ['events-2026-12-06.jsonl', 'events-2026-12-07.jsonl', 'events.jsonl', 'waits-history-2026-12-06.jsonl', 'waits-history-2026-12-07.jsonl']);
+  assert.deepEqual((await readEvents(site)).map((e) => e.kind), ['ask', 'ask', 'settings', 'item-message']);
+  assert.deepEqual((await readWaitsRecords(site)).map((e) => e.kind), ['orchestrator-waits', 'waits-history']);
+  const audited = readAudit(boardAudit(site), { now: day2 });
+  assert.deepEqual(audited.map((e) => [e.call, e.result, e.inputs.auto_merge]), [['event', 'settings', 'on']]);
 });
 
 test('restartLander drops its card from landers.json under the lock, keeping an entry written meanwhile', async () => {

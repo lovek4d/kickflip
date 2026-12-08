@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeMerge, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
-import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { fakeLinear, linearWorld, eventLog, eventLogText } from '../shared/test-helpers.mjs';
+import { dayFile } from '../shared/retention.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -92,10 +93,7 @@ test('the poll remembers head changes without waking either kind of board until 
   const claude = (...parts) => path.join(home, '.claude', ...parts);
   const waveDir = path.join(home, 'waves-board');
   const fileDir = path.join(home, 'file-board');
-  const events = (dir) => {
-    const file = path.join(dir, 'data/events.jsonl');
-    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : [];
-  };
+  const events = (dir) => eventLog(dir);
   const cmd = [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname];
   const manifest = { sites: { waves: { dir: waveDir, port: 1, cmd }, file: { dir: fileDir, port: 1, cmd } } };
   write(path.join(waveDir, 'board.json'), { items: 'waves' });
@@ -145,14 +143,13 @@ test('the poll retries a failed CI delivery without repeating it on another boar
   const stateFile = claude('kickflip', 'github-state.json');
   write(stateFile, { prs: { 'o/r#7': sum() } });
   writePR(home, 7, prView({ head: 'new' }));
-  const blocked = path.join(installDir, 'data/events.jsonl');
+  const blocked = dayFile(path.join(installDir, 'data/events.jsonl'));
   fs.mkdirSync(blocked);
   const poll = () => checkGitHub({ every: 15, manifest });
   const first = await poll();
   assert.equal(first.failed.length, 1);
   assert.deepEqual(first.events.map((e) => e.route), ['other']);
-  const otherEvents = path.join(otherDir, 'data/events.jsonl');
-  const delivered = fs.readFileSync(otherEvents, 'utf8');
+  const delivered = eventLogText(otherDir);
   assert.deepEqual(JSON.parse(delivered).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'abc1234567');
   fs.rmdirSync(blocked);
@@ -160,7 +157,7 @@ test('the poll retries a failed CI delivery without repeating it on another boar
   assert.deepEqual(retried.failed, []);
   assert.deepEqual(retried.events.map((e) => e.route), ['install']);
   assert.deepEqual(JSON.parse(fs.readFileSync(blocked, 'utf8')).data.prs, [{ file: 'w', id: 'A1', pr: 7, repo: 'o/r', changes: ['ci'] }]);
-  assert.equal(fs.readFileSync(otherEvents, 'utf8'), delivered);
+  assert.equal(eventLogText(otherDir), delivered);
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).prs['o/r#7'].head, 'new');
   assert.deepEqual((await poll()).events, []);
 });
@@ -179,7 +176,7 @@ function fileBoard(route, cfg, items) {
     // A card's lines, and apart from them the records of the calls that named a card (board/cards.mjs appendRecord),
     // every card's, oldest first, each with its card's key.
     thread: (key) => stored(key).filter((m) => m.kind !== 'audit'),
-    events: () => lines(path.join(dir, 'data/events.jsonl')),
+    events: () => eventLog(dir),
     wave: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')),
     records: () => (fs.existsSync(threads) ? fs.readdirSync(threads) : []).map((f) => f.replace('__', '/').replace(/\.jsonl$/, ''))
       .flatMap((key) => stored(key).filter((m) => m.kind === 'audit').map((m) => ({ ...m, key })))

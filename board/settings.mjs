@@ -9,7 +9,7 @@ import { pauseEnd } from '../shared/usage-gate.mjs';
 import { settingsFile as hubSettingsFile, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_BUILT_INS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault, read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
-import { itemSources, readJSON, readLog, writeJSON } from './files.mjs';
+import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { readPermissions } from './permissions.mjs';
 import { validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
@@ -31,7 +31,7 @@ export async function readHandshake(site) {
 export async function ackPing(site, eventId) {
   needSite(site);
   domId(eventId, 'the event id');
-  const event = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === eventId);
+  const event = (await readEvents(site)).find((e) => e.id === eventId);
   if (event?.kind !== 'ping' && event?.kind !== 'hello') fail(`no ping event "${eventId}" in this site's data/events.jsonl`);
   const h = (await readHandshake(site)) || {};
   if (h.ping?.id && h.ping.id !== eventId) fail(`"${eventId}" is an older ping; ack the newest, "${h.ping.id}"`);

@@ -28,7 +28,8 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
-import { resumeStateFile, carryCursor, hubBoard, isListening, listBoards, listenState, oldestUnheard, readManifest, readJSON, saveJSON, watchedCounts, watchedLines, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { cursorPast, unseen } from '../shared/retention.mjs';
+import { resumeStateFile, carryCursor, hubBoard, isListening, listBoards, listenState, oldestUnheard, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { deliver } from './push.mjs';
@@ -639,14 +640,14 @@ async function resumeRecordedSession(route, { manifest = readManifest(), run = r
   return { route, session, previous: rec.session, confirmed, repo: rec.repo, argv: [claudeBin(), ...argv], output: r.stdout.trim() };
 }
 
-// Whether a watched file holds more lines than mark counted: an event landed since.
-const landedSince = (mark, counts) => Boolean(mark && counts && Object.entries(counts).some(([f, n]) => n > (routeRecord(mark, f) ?? 0)));
+// Whether a watched log's cursor now is past mark's: an event landed since.
+const landedSince = (mark, cursors) => Boolean(mark && cursors && Object.entries(cursors).some(([f, c]) => cursorPast(c, routeRecord(mark, f))));
 
 // One board's next wake step. entry is its resume-state.json record {down_since, mark?, deaf_since?, deaf_mark?,
-// resumed_at?, restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is the watched line counts
-// when its session was first seen not running, deaf_since when it was first seen running and not listening (kept after
-// it stops while a wake waits to come back) and deaf_mark the watched line counts then, and restarted marks
-// a wake that was a restart. counts: the watched line counts now. waiting: an event its session hasn't heard
+// resumed_at?, restarted?, error?, pushed_at?}, kept while the board isn't listening; mark is the watched logs' cursors
+// (boards.mjs watchedCursors) when its session was first seen not running, deaf_since when it was first seen running
+// and not listening (kept after it stops while a wake waits to come back) and deaf_mark the cursors then, and restarted
+// marks a wake that was a restart. counts: the watched logs' cursors now. waiting: an event its session hasn't heard
 // (boards.mjs oldestUnheard). recorded: it has a session and folder to resume. asked: the owner tapped the board's page
 // (hub.mjs /_hub/wake), which wakes it at once like an event landing. idle: its running session's record says idle.
 // held(): whether something holds a restart (auto-restarts.mjs restartHeld), asked only once one is due.
@@ -715,7 +716,7 @@ export async function checkSessions({
     const logged = (call, result, reason, options = {}) => audit(boardAudit(board.dir), { call, result, reason, inputs }, { now, ...options });
     let { action, entry, landed } = await resumeStep(was, {
       listening: heard, live: isLive, recorded: Boolean(rec?.repo), now: now.getTime(), asked: asked.has(board.route),
-      counts: heard ? null : watchedCounts(board), waiting: !heard && !isLive && oldestUnheard(board) !== null,
+      counts: heard ? null : watchedCursors(board), waiting: !heard && !isLive && oldestUnheard(board) !== null,
       idle: record?.status === 'idle',
       held: async () => {
         const why = gateOf(board).state === 'paused' ? 'its usage is paused' : await held(board, record);
@@ -726,7 +727,7 @@ export async function checkSessions({
     if (heard && was?.restarted && !was.error && !was.pushed_at) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'back' }, { now });
     if (action === 'resume' && gateOf(board).state === 'paused') {
       const mark = routeRecord(state, board.route)?.mark || watcherCursor(board);
-      const pending = Object.entries(watchedLines(board)).flatMap(([file, lines]) => lines.slice(routeRecord(mark, file) || 0));
+      const pending = Object.entries(watchedParts(board)).flatMap(([file, parts]) => unseen(parts, routeRecord(mark, file)));
       if (!pending.some((line) => !heldUsageEvent(line))) { action = 'none'; delete entry.resumed_at; }
     }
     if (action === 'restart') {

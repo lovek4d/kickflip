@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readAudit } from '../shared/audit.mjs';
 import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
@@ -182,7 +183,7 @@ test('builder ask posts to the thread as the builder and wakes the orchestrator,
   assert.match((await orch('builder', 'ask', 'w/A1', 'two\nlines')).err, /one line/);
   const [line] = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind === 'builder-ask');
   assert.deepEqual([line.who, line.text, line.ask], ['Claude Opus builder', 'Should Implement stay orange?', 'ask1']);
-  const event = lines(site('orch', 'data', 'events.jsonl')).at(-1);
+  const event = eventLog(site('orch')).at(-1);
   assert.deepEqual([event.kind, event.data], ['builder-ask', { key: 'w/A1', ask: 'ask1', agent: 'main', text: 'Should Implement stay orange?' }]);
   assert.deepEqual((await orch('builder', 'asks', 'w/A1')).out, 'ask1. Should Implement stay orange?\n  waiting on the orchestrator\n');
 

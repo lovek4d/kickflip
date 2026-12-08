@@ -114,7 +114,7 @@
 //                                has them, which a page loads after a whole board, since that carries none
 //                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md)
 //   GET  /plan.html?…            redirects to notes.html with the same query, since pushes and threads link it
-//   POST /_claude/events         {kind, ...data} → one line in data/events.jsonl; wakes Claude. → {id, board}: the
+//   POST /_claude/events         {kind, ...data} → one line in the event log (files.mjs appendEvents); wakes Claude. → {id, board}: the
 //                                event's id and /api/board's answer as the tap left it, version included, so the page draws the tap from
 //                                the one round trip (docs/adr/2026-11-03-0500-every-owner-tap-the-server-can-apply-draws-at-once.md);
 //                                with since: <n>, which isn't recorded, that board is a patch since n as ?since= gives;
@@ -425,7 +425,7 @@ import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, re
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
-import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readJSON, readLog, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
+import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readLog, readWaitsRecords, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -517,7 +517,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const siteRoot = path.join(here, 'public');
   const roots = [path.join(template, 'public'), path.join(template, '..', 'starter', 'public'), path.join(template, '..', 'shared'), siteRoot];
   const data = path.join(here, 'data');
-  const events = path.join(data, 'events.jsonl');
   const replies = path.join(data, 'replies');
   // Each pass the server starts and doesn't await where it starts it (settled()).
   const running = new Set();
@@ -588,7 +587,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // → {id}, the recorded event's id or null for a thread line, or null when it holds nothing under it.
   async function recordedSend(sendId, key) {
     if (!sendId) return null;
-    const event = (await readLog(events)).find((e) => e.data?.sendId === sendId);
+    const event = (await readEvents(here)).find((e) => e.data?.sendId === sendId);
     if (event) return { id: event.id };
     return key && (await readLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
   }
@@ -749,7 +748,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (checkingPrototypes) return;
     checkingPrototypes = true;
     try {
-      const log = await readLog(events);
+      const log = await readEvents(here);
       const raised = new Set(log.filter((e) => e.kind === 'prototype-overdue').map((e) => e.data?.request));
       for (const wait of prototypeWaits(await sharedBoard(), log)) {
         if (raised.has(wait.request) || now().getTime() - Date.parse(wait.since) < PROTOTYPE_WAIT) continue;
@@ -1263,7 +1262,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // distinct send of the page's, which its sendId already guards, so it is not compared.
           if (kind === 'item-message' || kind === 'ask') {
             const text = String(body.text || '');
-            const repeat = text.trim() && !body.sendId && (await readLog(events)).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
+            const repeat = text.trim() && !body.sendId && (await readEvents(here)).reverse().find((e) => e.kind === kind && now().getTime() - Date.parse(e.ts) <= REPEAT_WINDOW_MS
               && String(e.data?.text || '') === text && String(e.data?.key || '') === String(body.key || ''));
             if (repeat) return json(res, 200, { id: repeat.id, board: await answerBoard(req, since) });
           }
@@ -1586,7 +1585,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const due = (await sharedBoard()).items
         .filter((it) => it.ownerBlock?.until && it.lane !== 'done' && Date.parse(it.ownerBlock.until) <= at);
       // The resumed item file stops a second pick-up; the event log covers a restart between the event and that write.
-      const sent = due.length ? await readLog(events) : [];
+      const sent = due.length ? await readEvents(here) : [];
       for (const { key, ownerBlock: { until } } of due) {
         await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
         if (await copy()) continue;
@@ -1650,7 +1649,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here), home))) await noteLoggedOut(here, key);
-    const log = await readLog(events);
+    const log = await readEvents(here);
     const { items, reviews } = await sharedBoard();
     const hold = await triageHold(log);
     const pulled = await sentOf(PULL);
@@ -1745,7 +1744,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // Once a minute: a tapped script run whose runner died (a reboot, a kill) is recorded failed, with the log's tail as its
   // output so far (scripts.mjs diedRuns).
   async function failDeadScriptRuns() {
-    for (const { key, id, ms } of diedRuns(await readLog(events), { pidOf: readRunnerPid, alive: pidAlive, now: now().getTime() })) {
+    for (const { key, id, ms } of diedRuns(await readEvents(here), { pidOf: readRunnerPid, alive: pidAlive, now: now().getTime() })) {
       await appendEvent(SCRIPT_EVENTS.result, { key, id, exit: null, died: true, timedOut: false, output: logTail(path.join(logsDir(), scriptLogName(id))), ms, log: scriptLogName(id) });
       dataVersion++;
     }
@@ -1831,7 +1830,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function triageDue() {
     if (!(await triageOn())) return false;
     const date = await triageNight();
-    return Boolean(date) && (await readLog(events)).filter((e) => e.kind === 'overnight-triage').at(-1)?.data?.date !== date;
+    return Boolean(date) && (await readEvents(here)).filter((e) => e.kind === 'overnight-triage').at(-1)?.data?.date !== date;
   }
 
   // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
@@ -1963,7 +1962,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const file = path.join(data, 'orchestrator-waits.json');
     const stored = await readJSON(file, null);
     const previous = stored?.waits || [];
-    const log = await readLog(events);
+    const log = await readEvents(here);
     const triage = await unansweredTriage(log);
     const working = await readWorking(here);
     // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: each question another board
@@ -1987,7 +1986,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const day = stored?.day ?? today;
     if (day !== today) {
       const start = (d) => new Date(`${d}T00:00`).getTime();
-      const { over } = waitsHistory(log, { from: start(day), to: start(today), open: previous, now: now() });
+      const { over } = waitsHistory(await readWaitsRecords(here), { from: start(day), to: start(today), open: previous, now: now() });
       if (over.length) await appendEvent('long-waits', { day, waits: over.map(({ key, ref, kind, since, unpicked }) => ({ key, ref, kind, since, unpicked })) });
     }
     if (!stored || JSON.stringify(step.waits) !== JSON.stringify(previous) || step.againAt !== (stored.againAt ?? null) || stored.day !== today) {

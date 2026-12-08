@@ -1,4 +1,5 @@
 import { home, bin } from './hub-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { MAX_SERVES, setServes } from '../shared/hub-settings.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -600,7 +601,7 @@ test('a board whose site holds its own build-<target> runs it for cards and main
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 test('a tick that sees main lose its build script, here by a fetch with no land, files its chore(kickflip) task again, once', async () => {
-  const asks = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse) : [])
+  const asks = () => eventLog(site)
     .filter((e) => e.kind === 'ask').map((e) => e.data.text);
   setScript('echo port 1', repo);
   git(repo, 'update-ref', 'refs/remotes/origin/main', commit(repo, 'build script'));

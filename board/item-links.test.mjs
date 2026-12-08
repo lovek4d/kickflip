@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { site, home, lines, read, write, board, run } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const items = () => read(site('audit', 'data', 'items.json')).items;
 const item = (id) => items().find((it) => it.id === id);
 const thread = (id) => (fs.existsSync(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) ? lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)) : []);
 const named = (id, command, other) => thread(id).some((m) => m.command === command && m.card === other);
-const asks = () => (fs.existsSync(site('audit', 'data', 'events.jsonl')) ? lines(site('audit', 'data', 'events.jsonl')).filter((e) => e.kind === 'ask') : []);
+const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const ask = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--ask', ...args);
 const own = (...args) => board('item', 'add', 'audit', '--site', 'audit', '--title', 'feat: mine', '--phase', 'grilling', ...args);
 const card = (id, extra = {}) => {

@@ -451,3 +451,29 @@ test('a watcher whose session reads gone once, then alive, keeps running; two re
   assert.equal(watcherRecord().gone_by, 'one bad read');
   assert.equal(w.out(), '');
 });
+
+// docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
+test("a board's watcher reads a day's file to its end, then the next day's, and wakes on the waits records' own day files", async (t) => {
+  const { home, dir } = shop(t);
+  fs.rmSync(path.join(dir, 'data', 'events.jsonl'));
+  write(path.join(dir, 'board.json'), { title: 'Shop' });
+  const day = (base, d) => path.join(dir, 'data', `${base}-2026-12-0${d}.jsonl`);
+  const add = (file, e) => fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), data: {}, ...e }) + '\n');
+  const cursor = path.join(dir, 'data', '.watch-cursor-s1.json');
+  // History in the waits records before this watcher's cursor named them never wakes it.
+  add(day('waits-history', 6), { id: 'w0', kind: 'orchestrator-waits', data: { opened: [{ key: 'w/A0' }] } });
+  add(day('events', 6), { id: 'e0', kind: 'check-github' });
+  write(cursor, { 'data/events.jsonl': { day: '2026-12-06', line: 1 } });
+  const w = inProcess(t, home, { pid: 900001 });
+  await w.pass();
+  assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-06', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-06', line: 1 } });
+  // A line written to the old day's file across midnight is read before the new day's.
+  add(day('events', 7), { id: 'e2', kind: 'github-change', data: { prs: [] } });
+  add(day('events', 6), { id: 'e1', kind: 'check-github' });
+  add(day('waits-history', 7), { id: 'w1', kind: 'orchestrator-waits', data: { opened: [{ key: 'w/A1' }] } });
+  assert.equal(await w.run(), 0);
+  const events = w.out().split('\n').filter((l) => l.startsWith('event ')).map((l) => [l.split(' ')[1], JSON.parse(l.slice(l.indexOf('{'))).id]);
+  assert.deepEqual(events, [['data/events.jsonl', 'e1'], ['data/events.jsonl', 'e2'], ['data/waits-history.jsonl', 'w1']]);
+  assert.match(w.out(), /waiting on you now: w\/A1/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-07', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-07', line: 1 } });
+});

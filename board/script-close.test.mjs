@@ -4,12 +4,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boardWith, closeCard, onHome, at, site, write, wave, lines, threadOf } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
 import { readScriptOffer } from './cards.mjs';
 
 const onOrch = (...args) => boardWith(['--site', 'orch', ...args]);
 const waveFile = () => at('waves', 'w', 'wave.json');
-const events = () => lines(site('orch', 'data', 'events.jsonl'));
+const events = () => eventLog(site('orch'));
 
 test('closing a card declines the waiting script with a grey line, and a later offer waits again', async (t) => {
   onHome(t);

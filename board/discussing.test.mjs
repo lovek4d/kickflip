@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, PHASES } from './domain.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Rethink the footer' } };
 function built({ item = {}, events = [], threads = {}, working = {} } = {}) {
@@ -215,7 +216,7 @@ test('item brief appends a brief-written event and posts "<Kind> started" for a 
   const draft = path.join(home, 'brief.md');
   fs.writeFileSync(draft, 'Settled: a phone layout.');
   const thread = () => lines(audit('data', 'threads', 'audit__T-1.jsonl')).filter((l) => l.command);
-  const events = () => lines(audit('data', 'events.jsonl')).filter((e) => e.kind === 'brief-written');
+  const events = () => eventLog(audit()).filter((e) => e.kind === 'brief-written');
   assert.equal((await board('item', 'brief', 'audit/T-1', '--kind', 'prototype', '--file', draft, '--site', 'audit')).code, 0);
   assert.deepEqual(events().map((e) => e.data), [{ key: 'audit/T-1', kind: 'prototype' }]);
   assert.deepEqual(thread().filter((l) => l.command === 'prototype-started').map((l) => [l.who, l.text]), [['claude', 'Prototype started']]);

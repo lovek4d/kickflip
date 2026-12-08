@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { EventEmitter } from 'node:events';
 import { MISSES } from '../hub/answering.mjs';
-import { freePorts } from '../shared/test-helpers.mjs';
+import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import * as tailnet from '../shared/fake-tailnet.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -273,7 +273,7 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
     ['T-3', 'chore(kickflip): release script for My app', 'todo', 'grilling', ['grill']],
     ['T-4', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
   ]);
-  assert.equal(fs.existsSync(path.join(state, 'sites', 'my-app', 'data', 'events.jsonl')), false, 'no ask waits on triage');
+  assert.deepEqual(eventLog(path.join(state, 'sites', 'my-app')), [], 'no ask waits on triage');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
   assert.equal(r.stdout, `Made My app at https://mac.tail.ts.net/my-app/, working in ${repo} (owner/my-app).\nIts session is starting in the background, and joins the board shortly.\n`);
 

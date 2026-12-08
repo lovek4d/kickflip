@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, closeCard } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, orchestratorWaits } from './domain.mjs';
 import { stageBlockedReady } from './migrations.mjs';
@@ -64,7 +65,7 @@ test("the one block check reads the owner's block beside tasks and a condition, 
 
 // ---- The holds and the block's end, through the CLI and the board's taps ----
 const waveFile = () => at('waves', 'w', 'wave.json');
-const events = () => lines(site('orch', 'data', 'events.jsonl'));
+const events = () => eventLog(site('orch'));
 const onOrch = (...args) => boardWith(['--site', 'orch', ...args]);
 const notes = () => write(at('waves', 'w', 'a1-notes.md'), 'Build it.\n');
 const items = (a1, b1 = { lane: 'progress' }) => write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', size: 'small', plan: 'a1-notes.md', ...a1 }, { id: 'B1', title: 'feat: blocker', ...b1 }] });

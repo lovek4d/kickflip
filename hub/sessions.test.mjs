@@ -401,7 +401,7 @@ test("the hub wakes a board's session as soon as an event lands while it isn't r
   }
   const t0 = Date.parse('2026-10-29T12:00:00Z');
   const event = (route, min) => fs.appendFileSync(events(route), JSON.stringify({ id: crypto.randomUUID(), ts: new Date(t0 + min * 60_000).toISOString(), kind: 'ask' }) + '\n');
-  const lines = (route) => ({ 'data/events.jsonl': fs.readFileSync(events(route), 'utf8').split('\n').filter(Boolean).length });
+  const lines = (route) => ({ 'data/events.jsonl': fs.readFileSync(events(route), 'utf8').split('\n').filter(Boolean).length, 'data/waits-history.jsonl': 0 });
   event('old', -1);
   const m = { sites: boards };
   const listeningNow = new Set();
@@ -420,7 +420,7 @@ test("the hub wakes a board's session as soon as an event lands while it isn't r
   assert.deepEqual(resumed, []);
   for (const route of ['quiet', 'busy', 'bare', 'lost']) event(route, 0.2);
   assert.deepEqual(await check(0.25), { resumed: ['quiet'], restarted: [], pushed: [], failed: ['lost: could not resume its session (no such session)'] });
-  assert.deepEqual(resumed, [[0.25, 'quiet', { 'data/events.jsonl': 0 }], [0.25, 'lost', { 'data/events.jsonl': 0 }]]);
+  assert.deepEqual(resumed, [[0.25, 'quiet', { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 }], [0.25, 'lost', { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 }]]);
   await check(0.5);
   assert.deepEqual(pushed.map((p) => p.slice(0, 3)), [[0.5, "Lost's session didn't come back", 'resume-lost']]);
   assert.match(pushed[0][3], /couldn't resume it: no such session/);
@@ -430,7 +430,7 @@ test("the hub wakes a board's session as soon as an event lands while it isn't r
   await check(resumeMin - 0.25);
   assert.equal(resumed.length, 2);
   await check(resumeMin);
-  assert.deepEqual(resumed.at(-1), [resumeMin, 'old', { 'data/events.jsonl': 1 }]);
+  assert.deepEqual(resumed.at(-1), [resumeMin, 'old', { 'data/events.jsonl': 1, 'data/waits-history.jsonl': 0 }]);
   await check(0.25 + comeback - 0.25);
   assert.equal(pushed.length, 1);
   await check(0.25 + comeback);
@@ -470,7 +470,7 @@ test('the wake resumes the session in place with a prompt naming its id, and win
   const [call] = calls().slice(before);
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg']);
   assert.match(call.argv.at(-1), new RegExp(`^/kickflip board 'Wake'\\n[^]*as session ${id} `));
-  assert.deepEqual([read(cursor), manifest().sites.wake.owner.session], [{ 'data/events.jsonl': 1 }, id]);
+  assert.deepEqual([read(cursor), manifest().sites.wake.owner.session], [{ 'data/events.jsonl': 1, 'data/waits-history.jsonl': 0 }, id]);
   assert.deepEqual((await check()).resumed, []);
   // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
   const logged = readAudit(path.join(dir, 'data', 'audit.jsonl'));
@@ -495,7 +495,7 @@ test('the wake gives a session with no watcher cursor the mark as its cursor, fo
   await check();
   fs.appendFileSync(file, line(2));
   assert.ok((await check()).resumed.includes('proto-watch'));
-  assert.deepEqual(Object.entries(read(cursor)), [['__proto__', 1]]);
+  assert.deepEqual(Object.entries(read(cursor)), [['__proto__', 1], ['data/waits-history.jsonl', 0]]);
 });
 
 

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeCard } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -14,7 +15,7 @@ const now = () => new Date().toISOString();
 const waveFile = () => at('waves', 'w', 'wave.json');
 const setA1 = (fields) => { const w = read(waveFile()); Object.assign(w.items.find((i) => i.id === 'A1'), fields); write(waveFile(), w); };
 const recordFile = () => at('waves', 'w', 'agents', 'A1.json');
-const events = () => lines(site('orch', 'data', 'events.jsonl'));
+const events = () => eventLog(site('orch'));
 const onOrch = (...args) => boardWith(['--site', 'orch', ...args]);
 
 test('blocking a handed-back card, with nothing running, leaves it In Progress with its hand-back', async () => {

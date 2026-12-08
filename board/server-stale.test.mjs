@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { until, untilTestEnds } from '../shared/test-helpers.mjs';
+import { eventLog, eventLogText, until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
@@ -95,7 +95,7 @@ test('a silent builder wakes the session once per silent spell through the orche
   const started = iso(clock.at - 14 * 60000);
   fs.writeFileSync(agentFile, JSON.stringify({ kind: 'codex', started }));
   const waits = () => JSON.parse(fs.readFileSync(waitsFile, 'utf8')).waits;
-  const wakes = () => lines(path.join(dataDir, 'events.jsonl')).filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
+  const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const board = server(t, siteDir);
   await board.start();
   assert.equal(wakes().length, 0);
@@ -114,7 +114,7 @@ test('a silent builder wakes the session once per silent spell through the orche
   await board.changed(thread);
   assert.equal(waits().length, 0, 'progress ends the wait');
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: its clear is logged.
-  assert.deepEqual(lines(path.join(dataDir, 'events.jsonl')).filter((e) => e.kind === 'waits-history').at(-1).data,
+  assert.deepEqual(eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'waits-history').at(-1).data,
     { opened: [], cleared: [{ key: 't/A1', ref: 'A1', title: 'One', kind: 'stale', since: started, picked: null, cleared: progress }] });
   clock.advance(31);
   await board.minute();
@@ -148,7 +148,7 @@ test('a held card resumes itself within a minute of its pick-up time, once per t
     { id: 'e1', ts: iso(clock.at - 30000), kind: 'card-hold', data: { key: 't/A3', hold: true, until: at } },
   ].map((e) => JSON.stringify(e) + '\n').join(''));
   const items = () => Object.fromEntries(JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.map((it) => [it.id, it]));
-  const unblocked = () => lines(eventsFile).filter((e) => e.kind === 'card-unblocked').map((e) => e.data);
+  const unblocked = () => eventLog(siteDir).filter((e) => e.kind === 'card-unblocked').map((e) => e.data);
   // A card's lines, its records of the pick-up's calls (cards.mjs appendRecord) left out.
   const threadLines = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).filter((l) => l.kind !== 'audit').length;
   const board = server(t, siteDir);
@@ -227,7 +227,7 @@ test('with auto implement on the board starts and launches the build of the top 
   assert.deepEqual(pulls(), ['t/A5']);
   assert.deepEqual(thread('A5').slice(0, 2).map((t) => t.replace(/ in .*/, '')), ['Moved to In Progress: slot available']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'agents', 'A5.json'), 'utf8')).dispatched, 'hub');
-  assert.ok(!fs.readFileSync(eventsFile, 'utf8').includes('card-pull'), 'no event wakes the session');
+  assert.ok(!eventLogText(siteDir).includes('card-pull'), 'no event wakes the session');
   // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: the pull and the pick it started
   // on are records on the card's thread, with what each read and who acted.
   const logged = records('A5');
@@ -336,7 +336,7 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   const ask = (id, key) => { const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8')); owner.items.push(question(id, key)); put(ownerFile, JSON.stringify(owner)); };
   fs.writeFileSync(ownerFile, JSON.stringify({ topics: [], items: [question('q1', 't/A2')] }));
   fs.writeFileSync(eventsFile, '');
-  const triages = () => lines(eventsFile).filter((e) => e.kind === 'overnight-triage');
+  const triages = () => eventLog(siteDir).filter((e) => e.kind === 'overnight-triage');
   const { claude, launched } = launchingBoard(dir, siteDir);
   Object.assign(process.env, { KICKFLIP_CODEX: 'true', KICKFLIP_CLAUDE: claude });
   const pulls = () => launched('build');
@@ -443,7 +443,7 @@ test('a board with no description, or none checked in 7 days, sends the overnigh
     put(manifestFile, JSON.stringify({ sites: { t: { ...entry, ...fields } } }));
   };
   describe({});
-  const triages = () => lines(eventsFile).filter((e) => e.kind === 'overnight-triage');
+  const triages = () => eventLog(siteDir).filter((e) => e.kind === 'overnight-triage');
   // A server started without describeNightly, as every other test's is, never sends one.
   const unopted = server(t, siteDir);
   await unopted.start();
@@ -498,7 +498,7 @@ test('an idle board with auto review on sends pr-review for one incoming PR at a
   fs.writeFileSync(eventsFile, '');
   const paused = () => put(usageFile, JSON.stringify({ claude: { at: iso(now), five_hour: { used_percentage: 95, resets_at: iso(now + 3600000) }, seven_day: { used_percentage: 40, resets_at: iso(now + 86400000) } } }));
   paused();
-  const sent = () => lines(eventsFile).filter((e) => e.kind === 'pr-review').map((e) => e.data);
+  const sent = () => eventLog(siteDir).filter((e) => e.kind === 'pr-review').map((e) => e.data);
   const board = server(t, siteDir);
   await board.start();
   fs.rmSync(usageFile);
@@ -538,7 +538,7 @@ test("a question's prototype request still waiting 30 minutes on with no prototy
   fs.writeFileSync(path.join(dataDir, 'owner.json'), JSON.stringify({ items: [{ id: 'q0', topic: 'item:t/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }] }] }));
   const since = iso(clock.at - 20 * 60000);
   fs.writeFileSync(eventsFile, JSON.stringify({ id: 'r1', ts: since, kind: 'prototype-request', data: { key: 't/A1', question: 'q0', note: '' } }) + '\n');
-  const overdue = () => lines(eventsFile).filter((e) => e.kind === 'prototype-overdue').map((e) => e.data);
+  const overdue = () => eventLog(siteDir).filter((e) => e.kind === 'prototype-overdue').map((e) => e.data);
   const board = server(t, siteDir);
   await board.start();
   await board.minute();
@@ -573,7 +573,7 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
   fs.writeFileSync(eventsFile, '');
   fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
   Object.assign(process.env, { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
-  const wakes = () => lines(eventsFile).filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
+  const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const pushes = () => lines(calls);
   const flag = (call, name) => call[call.indexOf(`--${name}`) + 1];
   const waits = () => { try { return JSON.parse(fs.readFileSync(waitsFile, 'utf8')).waits; } catch { return null; } };
@@ -635,7 +635,7 @@ test('once a day is over the board names the waits that sat over 15 minutes unpi
   const day = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();
   const { dir, siteDir, dataDir, clock } = scratch(t, 'long-waits', day(14, 10));
   idleOff();
-  const eventsFile = path.join(dataDir, 'events.jsonl');
+  const waitsLog = path.join(dataDir, 'waits-history.jsonl');
   const calls = path.join(dir, 'push-calls.jsonl');
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
@@ -644,13 +644,13 @@ test('once a day is over the board names the waits that sat over 15 minutes unpi
   Object.assign(process.env, { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
   const rec = (key, kind, since, picked, cleared) => ({ key, ref: key.slice(2), title: key, kind, since: iso(since), picked: picked && iso(picked), cleared: iso(cleared) });
   const history = (...cleared) => cleared.map((c) => JSON.stringify({ ts: c.cleared, kind: 'waits-history', data: { opened: [], cleared: [c] } }) + '\n').join('');
-  fs.writeFileSync(eventsFile, history(rec('t/A1', 'calls', day(14, 9), day(14, 9, 3), day(14, 9, 10))));
-  const named = () => lines(eventsFile).filter((e) => e.kind === 'long-waits').map((e) => e.data);
+  fs.writeFileSync(waitsLog, history(rec('t/A1', 'calls', day(14, 9), day(14, 9, 3), day(14, 9, 10))));
+  const named = () => eventLog(siteDir).filter((e) => e.kind === 'long-waits').map((e) => e.data);
   const board = server(t, siteDir);
   await board.start();
   await board.minute();
   assert.deepEqual(named(), [], 'the first day starts the count, naming nothing');
-  fs.appendFileSync(eventsFile, history(rec('t/T5', 'intake', day(14, 11), day(14, 11, 40), day(14, 12)), rec('t/A2', 'calls', day(14, 13), null, day(14, 13, 20))));
+  fs.appendFileSync(waitsLog, history(rec('t/T5', 'intake', day(14, 11), day(14, 11, 40), day(14, 12)), rec('t/A2', 'calls', day(14, 13), null, day(14, 13, 20))));
   clock.set(day(14, 23, 59));
   await board.minute();
   assert.deepEqual(named(), [], 'not before the day is over');
@@ -688,7 +688,7 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   fs.writeFileSync(eventsFile, '');
   fs.writeFileSync(path.join(dir, 'push-stub.mjs'), "import fs from 'node:fs'; fs.appendFileSync(process.env.STUB_CALLS, JSON.stringify(process.argv.slice(3)) + '\\n'); console.log('sent');");
   Object.assign(process.env, { KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
-  const wakes = () => lines(eventsFile).filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
+  const wakes = () => eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'orchestrator-waits').map((e) => e.data);
   const pushes = () => lines(calls);
   const flag = (call, name) => call[call.indexOf(`--${name}`) + 1];
   const ids = new Set(['p1', 'r1', 'a1', 's1']);

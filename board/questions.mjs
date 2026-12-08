@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs';
+import { boardConfig, itemSources, readEvents, readJSON, readLog, replace, writeJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
@@ -1193,7 +1193,7 @@ function roundSettled(owner, q, answers) {
 // The owner's answers, each with whether it has a reply, and prototype requests, from the event log: what
 // domain.mjs ownerQuestion reads a question's state from. → {answers, requests}
 async function ownerEvents(site) {
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const replies = await readReplyIndex(path.join(site, 'data', 'replies'));
   const answers = events.filter((e) => e.kind === 'owner-answer').map((e) => ({ ...e, reply: e.reply || replies.has(e.id) }));
   return { answers, requests: events.filter((e) => e.kind === 'prototype-request' || e.kind === 'grill-more') };
@@ -1322,7 +1322,7 @@ const OWNER_WORDS = { ask: 'text', 'ask-edited': 'text', 'item-message': 'text',
 // → words, once they quote what the owner wrote on this board; else it refuses, naming flag.
 export async function ownerQuote(site, words, flag) {
   const quoted = text(words, flag).replace(/\s+/g, ' ');
-  const said = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => !e.data?.asked).map((e) => String(e.data?.[OWNER_WORDS[e.kind]] ?? '').replace(/\s+/g, ' ').toLowerCase());
+  const said = (await readEvents(site)).filter((e) => !e.data?.asked).map((e) => String(e.data?.[OWNER_WORDS[e.kind]] ?? '').replace(/\s+/g, ' ').toLowerCase());
   if (!said.some((t) => t.includes(quoted.toLowerCase()))) fail(`${flag} must quote the owner's words in an ask, task message or answer note on this board`);
   return quoted;
 }

@@ -10,6 +10,8 @@ import crypto from 'node:crypto';
 import { isBoardSite, readManifest } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { merge3 } from './merge3.mjs';
+import { dayFile, dayFiles } from '../shared/retention.mjs';
+import { audit, boardAudit } from '../shared/audit.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
 export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
@@ -41,7 +43,7 @@ export async function itemSources(site) {
 }
 
 // docs/adr/2026-11-16-0205-the-event-log-and-threads-are-parsed-once-and-archived-cards-agent-files-go-unread.md
-// The lines of an append-only JSON-lines file (data/events.jsonl, a thread), each parsed once in this process: a read
+// The lines of an append-only JSON-lines file (a day of the event log, a thread), each parsed once in this process: a read
 // stats the file and parses only the bytes appended since the last, read from the start of the last whole line it
 // kept, so a file rewritten under it shows in bytes that no longer match and is read whole again, as is one replaced
 // (another inode) or rewritten to the same length. A last line with no newline counts once it parses, and is left out
@@ -162,17 +164,42 @@ export async function appendLine(file, value, { told = true } = {}) {
   if (told) wrote(file);
 }
 
+// docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
 // The board's event log, which its orchestrator's watcher reads: every process appends to it here, with one id scheme,
-// e, the time in base 36, then five random base-36 characters.
-const eventsFile = (site) => path.join(site, 'data', 'events.jsonl');
+// e, the time in base 36, then five random base-36 characters. The log is one file per local day beside
+// data/events.jsonl (data/events-2026-12-07.jsonl, shared/retention.mjs), kept RETENTION.events days; the waits records
+// (WAITS_KINDS) go to their own day files beside data/waits-history.jsonl, kept RETENTION['waits-history'] days. A line
+// is in the file of the day it was appended at, so an id made from that time (eventId) names its day; an ask filed
+// from the page keeps its send id, so a lookup by id reads every day kept.
+export const eventsLog = (site) => path.join(site, 'data', 'events.jsonl');
+export const waitsLog = (site) => path.join(site, 'data', 'waits-history.jsonl');
+export const WAITS_KINDS = ['orchestrator-waits', 'waits-history'];
+// The events tied to no task the board's audit keeps as well (shared/audit.mjs): settings, a lifted pause, the overnight
+// triage, the GitHub wakes and the day's long waits.
+export const AUDITED_KINDS = ['settings', 'usage-resumed', 'overnight-triage', 'check-github', 'github-change', 'long-waits'];
 export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Array.from(crypto.randomBytes(5), (b) => (b % 36).toString(36)).join('');
-// [[kind, data, id?]] → their ids, every line in one append at `at`, which tells the board as each write does.
+// The lines of a log kept by day, each file through readLog: the single file base, which a board's log is until its
+// server's start splits it by day (migrations.mjs splitEventDays), then base's day files, oldest first.
+const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await fs.readdir(path.dirname(base)).catch(() => [])).map((f) => f.file)].map(readLog))).flat();
+// The board's events, every day kept, oldest first.
+export const readEvents = (site) => readDays(eventsLog(site));
+// The board's orchestrator-waits and waits-history records, every day kept, oldest first.
+export const readWaitsRecords = (site) => readDays(waitsLog(site));
+// [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file, which tells the board as each
+// write does; an AUDITED_KINDS one is written to the board's audit too.
 export async function appendEvents(site, list, at = new Date()) {
-  const file = eventsFile(site);
   const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data }));
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.appendFile(file, lines.map((e) => JSON.stringify(e) + '\n').join(''));
-  wrote(file);
+  await fs.mkdir(path.join(site, 'data'), { recursive: true });
+  for (const base of [eventsLog(site), waitsLog(site)]) {
+    const mine = lines.filter((e) => WAITS_KINDS.includes(e.kind) === (base === waitsLog(site)));
+    if (!mine.length) continue;
+    const file = dayFile(base, at);
+    await fs.appendFile(file, mine.map((e) => JSON.stringify(e) + '\n').join(''));
+    wrote(file);
+  }
+  for (const e of lines.filter((x) => AUDITED_KINDS.includes(x.kind))) {
+    audit(boardAudit(site), { call: 'event', result: e.kind, reason: 'recorded in the event log', inputs: { id: e.id, ...e.data } }, { now: at });
+  }
   return lines.map((e) => e.id);
 }
 export const appendEvent = async (site, kind, data, at) => (await appendEvents(site, [[kind, data]], at))[0];

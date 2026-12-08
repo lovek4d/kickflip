@@ -42,7 +42,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
-import { editJSON, itemSources, readJSON, readLog, remove, writeJSON } from './files.mjs';
+import { editJSON, itemSources, readEvents, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
@@ -1658,7 +1658,7 @@ export async function clearStall(site, key) {
 // board reads a bump (domain.mjs workItem), else null.
 export async function landFirst(site, key) {
   const { item } = await loadItem(site, key);
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const latest = (kind) => events.filter((e) => e.kind === kind && e.data?.key === key).map((e) => String(e.ts)).sort().pop() || '';
   const bump = latest('card-bump');
   if (!bump || latest('card-unbump') > bump) return null;
@@ -1669,7 +1669,7 @@ export async function landFirst(site, key) {
 export async function bumpCard(site, key, on) {
   if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is done; there is nothing to bump`);
   const id = await appendEvent({ dir: site }, on ? 'card-bump' : 'card-unbump', { key });
-  return (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === id).ts;
+  return (await readEvents(site)).find((e) => e.id === id).ts;
 }
 
 // Whether the card's latest status line is the finish step's landing line.

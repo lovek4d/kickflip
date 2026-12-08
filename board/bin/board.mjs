@@ -371,8 +371,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
   waits [<file>/<id>…]   prints each wait open on the orchestrator in full, as the watcher's waits line, with its next
       step, or those of the named tasks alone (a key or a ref): the watcher prints an unchanged wait in full once, so
       this is how a session that has compacted reads it again
-  waits history [--since <date>] [--kind <k>]   audits the waits on the orchestrator events.jsonl records (each wait's
-      open and clear): per kind, its count and the median and longest wait to pickup and to clear, then each wait 15m
+  waits history [--since <date>] [--kind <k>]   audits the waits on the orchestrator the waits records keep (each
+      wait's open and clear, 30 days): per kind, its count and the median and longest wait to pickup and to clear, then each wait 15m
       or more unpicked, worst first, intake (a task stuck in New) first. --since keeps the waits from a date (local
       midnight) or ISO time, --kind one kind
   report timing [<file>/<id>] [--since <date>]   who each task waited on, from the thread lines and events already

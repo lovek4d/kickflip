@@ -7,7 +7,8 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { PHASES, builds, HELPER, movesCard } from './domain.mjs';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
-import { itemSources, readJSON, readLog, replace, writeJSON } from './files.mjs';
+import { eventsLog, itemSources, readJSON, readLog, remove, replace, waitsLog, WAITS_KINDS, writeJSON } from './files.mjs';
+import { dayFile, localDay } from '../shared/retention.mjs';
 import { hasPR, storedPRs } from '../shared/card-prs.mjs';
 import { BoardError } from './checks.mjs';
 import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey, readArchive, threadFile, ticketWrite, writeArchive } from './cards.mjs';
@@ -530,6 +531,50 @@ async function stampHomes(manifest) {
   return routes;
 }
 
+// docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
+// The board's event log of one file, data/events.jsonl, split into its day files (files.mjs appendEvents), each line
+// into the file of its time's local day, a line with no time into its last neighbour's, and the waits records
+// (WAITS_KINDS) into theirs. A day file already there, from a write since the upgrade, keeps its lines after the split
+// ones. Each watcher's cursor (bin/wait-events.mjs) then moves from its count of the file's lines to the day file and
+// line it had read to, on the event log and on the waits records, before the file goes. Run by the board server as it
+// starts. → one line, or none with no such file.
+export async function splitEventDays(site) {
+  const base = eventsLog(site);
+  let text;
+  try { text = await fs.readFile(base, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const data = path.dirname(base);
+  let day = localDay((await fs.stat(base)).mtime);
+  const placed = text.split('\n').filter(Boolean).map((line) => {
+    let e = null;
+    try { e = JSON.parse(line); } catch {}
+    if (e && !Number.isNaN(Date.parse(e.ts))) day = localDay(new Date(e.ts));
+    return { line, day, log: WAITS_KINDS.includes(e?.kind) ? waitsLog(site) : base };
+  });
+  const groups = new Map();
+  for (const p of placed) {
+    const file = dayFile(p.log, new Date(`${p.day}T12:00`));
+    groups.set(file, [...(groups.get(file) || []), p.line]);
+  }
+  for (const [file, lines] of groups) {
+    const there = await fs.readFile(file, 'utf8').catch(() => '');
+    await replace(file, lines.join('\n') + '\n' + there);
+  }
+  // The cursor past the first n lines on log: the day and line of the last of them it holds, else 0 for none.
+  const cursorOn = (log, n) => {
+    const read = placed.slice(0, n).filter((p) => p.log === log);
+    const last = read.at(-1);
+    return last ? { day: last.day, line: read.filter((p) => p.day === last.day).length } : 0;
+  };
+  const watched = 'data/events.jsonl';
+  for (const name of (await fs.readdir(data)).filter((n) => /^\.watch-cursor-.+\.json$/.test(n))) {
+    const cursor = await readPlain(path.join(data, name)).catch(() => null);
+    if (!Number.isInteger(cursor?.[watched])) continue;
+    await writePlain(path.join(data, name), { ...cursor, [watched]: cursorOn(base, cursor[watched]), 'data/waits-history.jsonl': cursorOn(waitsLog(site), cursor[watched]) }, { told: false });
+  }
+  await remove(base);
+  return [`data/events.jsonl: ${placed.length} lines split into ${groups.size} day files`];
+}
+
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
@@ -561,6 +606,7 @@ export const MIGRATIONS = [
   { id: 'grill-briefs', scope: 'board', run: ({ site }) => oweGrillBriefs(site) },
   { id: 'final-visual-briefs', scope: 'board', run: ({ site }) => dropFinalVisualBriefs(site) },
   { id: 'drop-board-idle-notification', scope: 'board', run: ({ site }) => dropBoardIdleNotification(site) },
+  { id: 'event-days', scope: 'board', run: ({ site }) => splitEventDays(site) },
 ];
 
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);

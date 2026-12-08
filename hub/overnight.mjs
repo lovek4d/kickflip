@@ -7,6 +7,7 @@ import { read as readSettingsFile, update as updateSettings } from '../shared/hu
 import fs from 'node:fs';
 import path from 'node:path';
 import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mjs';
+import { logParts } from '../shared/retention.mjs';
 
 // Each job: id; title; icon, a ui-hub.js tile; does({middle, end}), its line, given the start and end of the window as
 // words; and last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
@@ -45,9 +46,7 @@ const JOBS = [
 
 // When the board's newest overnight-triage event went out, as its ISO time, else null.
 function lastTriage(board) {
-  let log = '';
-  try { log = fs.readFileSync(path.join(board.dir, 'data', 'events.jsonl'), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const line = log.split('\n').findLast((l) => l.includes('"kind":"overnight-triage"'));
+  const line = logParts(path.join(board.dir, 'data', 'events.jsonl')).flatMap((p) => p.lines).findLast((l) => l.includes('"kind":"overnight-triage"'));
   return line ? JSON.parse(line).ts : null;
 }
 

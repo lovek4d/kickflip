@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { site, lines, read, board } from './board-fixture.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 import { parseCadence, nextDue, fireSchedules } from './schedules.mjs';
 import { threadOf, implementAsk } from './domain.mjs';
 import { plainLine } from '../bin/event-lines.mjs';
@@ -11,7 +12,7 @@ import { plainLine } from '../bin/event-lines.mjs';
 const audit = () => site('audit');
 const schedules = () => read(site('audit', 'board.json')).schedules;
 const items = () => read(site('audit', 'data', 'items.json')).items;
-const asks = () => (fs.existsSync(site('audit', 'data', 'events.jsonl')) ? lines(site('audit', 'data', 'events.jsonl')).filter((e) => e.kind === 'ask') : []);
+const asks = () => eventLog(site('audit')).filter((e) => e.kind === 'ask');
 const schedule = (...args) => board('schedule', ...args, '--site', 'audit');
 const at = (d, hh, mm) => new Date(2026, 10, d, hh, mm);
 
@@ -112,7 +113,7 @@ test('a due fire files a staged-to-build ask from the schedule, skips while its 
   assert.deepEqual((await fireSchedules(audit(),done, woke)).lines, []);
 
   // Its thread opens with who asked, linking the last fire's task.
-  const events = lines(site('audit', 'data', 'events.jsonl'));
+  const events = eventLog(site('audit'));
   const from = threadOf(`audit/${next.id}`, { events, fromAsk: next.from_ask }).find((m) => m.line === 'asked-from');
   assert.match(from.text, /From schedule news/);
   assert.equal(from.link, `#selectedCard=${encodeURIComponent(key)}`);

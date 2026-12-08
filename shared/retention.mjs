@@ -1,6 +1,6 @@
 // docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
 // How many days each log kickflip writes keeps, and the day files its line logs are kept in. A line log (the audit
-// logs, auto-restarts, limbo-waits) is one file per local day beside its name, audit.jsonl's lines in
+// logs, auto-restarts, limbo-waits, a board's event log and waits records) is one file per local day beside its name, audit.jsonl's lines in
 // audit-2026-12-07.jsonl: a write appends to today's file, a read reads the files of the days it asks for, and the hub's
 // daily sweep (hub/leftovers.mjs) deletes each file past its log's days. Nothing is rewritten.
 import fs from 'node:fs';
@@ -23,6 +23,9 @@ export const RETENTION = {
   'auto-restarts': 30,
   // A board's data/limbo-waits.jsonl (board/server.mjs).
   'limbo-waits': 30,
+  // A board's data/events.jsonl and data/waits-history.jsonl (board/files.mjs appendEvents).
+  events: 30,
+  'waits-history': 30,
   // ~/.claude/kickflip/hub.log, which launchd or systemd opens to append, so the sweep trims it in place.
   'hub.log': 30,
 };
@@ -35,8 +38,8 @@ const firstKept = (days, now) => localDay(new Date(now.getTime() - days * DAY));
 // base's file for now's local day: <dir>/audit.jsonl → <dir>/audit-2026-12-07.jsonl.
 export const dayFile = (base, now = new Date()) => base.replace(/\.jsonl$/, `-${localDay(now)}.jsonl`);
 
-// base's day files in its folder, [{day, file}], oldest first.
-function dayFiles(base, names) {
+// base's day files among names, the files in its folder: [{day, file}], oldest first.
+export function dayFiles(base, names) {
   const pattern = new RegExp(`^${path.basename(base, '.jsonl')}-(\\d{4}-\\d{2}-\\d{2})\\.jsonl$`);
   return names.flatMap((name) => { const day = name.match(pattern)?.[1]; return day ? [{ day, file: path.join(path.dirname(base), name) }] : []; })
     .sort((a, b) => (a.day < b.day ? -1 : 1));
@@ -57,11 +60,47 @@ export function readDayLines(base, { days, now = new Date() }) {
     .flatMap((f) => fs.readFileSync(f.file, 'utf8').split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }));
 }
 
+// base's day files in its folder now, as dayFiles.
+export const dayFilesOf = (base) => {
+  try { return dayFiles(base, fs.readdirSync(path.dirname(base))); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+};
+
+// A line log as its parts, [{day, file, lines}] with the raw lines re matches (every line when null): the single file
+// base, day null, when it is there, then base's day files oldest first, from day from on when given.
+export function logParts(base, re = null, { from = '' } = {}) {
+  const read = (file) => { try { return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean); } catch { return null; } };
+  const single = read(base);
+  return [...(single ? [{ day: null, file: base, lines: single }] : []), ...dayFilesOf(base).filter(({ day }) => day >= from).map(({ day, file }) => ({ day, file, lines: read(file) || [] }))]
+    .map((p) => ({ ...p, lines: re ? p.lines.filter((l) => re.test(l)) : p.lines }));
+}
+
+// A watcher's cursor on a log's parts (bin/wait-events.mjs) is {day, line}: every line of the days before day read,
+// and line lines of day's file. A number is the cursor on a log of one file, the lines of it read, or, with no such
+// file, of its day files in turn. The lines of parts past cursor c:
+export function unseen(parts, c = 0) {
+  if (typeof c === 'number') {
+    const single = parts.find((p) => p.day === null);
+    return (single ? single.lines : parts.flatMap((p) => p.lines)).slice(c);
+  }
+  return parts.flatMap((p) => (p.day === null || p.day < c.day ? [] : p.day === c.day ? p.lines.slice(c.line) : p.lines));
+}
+// The cursor past every line of parts: on the newest day file, else on the single file.
+export function cursorAt(parts) {
+  const last = parts.filter((p) => p.day !== null).at(-1);
+  return last ? { day: last.day, line: last.lines.length } : (parts.find((p) => p.day === null)?.lines.length ?? 0);
+}
+// Whether cursor a is past cursor b on one log. A cursor on day files is past any count, which the log of one file it
+// was split from had.
+export function cursorPast(a = 0, b = 0) {
+  if (typeof a === 'number' || typeof b === 'number') return typeof a === typeof b ? a > b : typeof b === 'number';
+  return a.day > b.day || (a.day === b.day && a.line > b.line);
+}
+
 // The daily sweep of base's day files: each past days at now is deleted. base itself, the single file the log was before
-// it kept days, becomes the day file of its last write, which the reads then see and a later sweep deletes. → the names
-// deleted.
-export async function sweepDays(base, days, now = new Date()) {
-  const last = await fsp.stat(base).then((s) => s.mtime, () => null);
+// it kept days, becomes the day file of its last write, which the reads then see and a later sweep deletes; adopt false
+// leaves it to the log's own migration (a board's event log, split by day as its server starts). → the names deleted.
+export async function sweepDays(base, days, now = new Date(), { adopt = true } = {}) {
+  const last = adopt ? await fsp.stat(base).then((s) => s.mtime, () => null) : null;
   if (last) {
     const into = dayFile(base, last);
     const there = await fsp.readFile(into).catch(() => null);

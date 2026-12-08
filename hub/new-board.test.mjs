@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 const home = fs.realpathSync(tempDir('new-board-'));
 process.env.HOME = home;
@@ -40,7 +41,7 @@ const board = { dir, port: 0, cmd: [process.execPath, fileURLToPath(new URL('../
 const decoyDir = path.join(home, 'decoy-board');
 const sites = { 'hub-orchestrator': { ...board, dir: decoyDir }, 'dev-hub': { ...board, hub: true } };
 const noEvents = () => {
-  for (const d of [dir, decoyDir]) assert.equal(fs.existsSync(path.join(d, 'data', 'events.jsonl')), false);
+  for (const d of [dir, decoyDir]) assert.deepEqual(eventLog(d), []);
 };
 const live = () => new Map();
 const input = (name, github = 'owner/project', branch = 'main') => ({ name, github, branch, purpose: 'Routes requests' });
@@ -114,7 +115,7 @@ test('new repo requests clone before starting a session and store the board bran
   assert.ok(fs.existsSync(path.join(repo, '.git')));
   const items = JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'), 'utf8')).items;
   assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'grilling'), 'its onboarding tasks are filed in Todo');
-  assert.equal(fs.existsSync(path.join(siteDir, 'data', 'events.jsonl')), false, 'and wait on no triage');
+  assert.deepEqual(eventLog(siteDir), [], 'and wait on no triage');
   noEvents();
   await assert.rejects(dismissBoard(request.route), { status: 400 });
 });

@@ -260,13 +260,14 @@ test('reopen rewinds to the cursor saved before stopping even if the old watcher
   let running = new Map([[id, { sessionId: id, kind: 'bg', pid: 123 }]]);
   await closeBoard('shop', 'The Shop', { live: () => running, stop: async () => { write(cursor, { 'data/events.jsonl': 1 }); running = new Map(); } });
   write(cursor, { 'data/events.jsonl': 1 });
-  assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0 });
+  // The waits records' cursor is saved and rewound with the event log's (hub/boards.mjs boardWatch).
+  assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
   await reopenBoard('shop', { live, run: async (argv) => {
     if (argv[0] === 'agents') return { status: 0, stdout: JSON.stringify([{ sessionId: id, kind: 'background' }]) };
-    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0 });
+    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
     return { status: 0, stdout: 'backgrounded · 12345678 · Shop' };
   } });
-  assert.deepEqual(read(cursor), { 'data/events.jsonl': 0 });
+  assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
   // The reopened board's watcher, in this process on a sleep that returns at once and its session alive, wakes on the
   // line the rewound cursor puts back in front of it.
   const { watch } = await import('../bin/wait-events.mjs');
@@ -284,18 +285,18 @@ test('a resumed copy inherits the saved cursor and a missing cursor replays ever
   manifest.sites.shop.watch.push('data/other.jsonl');
   saveJSON(web('manifest.json'), manifest);
   await closeBoard('shop', 'The Shop', { live });
-  assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0, 'data/other.jsonl': 0 });
+  assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
   write(cursor, { 'data/events.jsonl': 5, 'data/other.jsonl': 2 });
   const copy = 'abcdef01-1234-1234-1234-123456789abc';
   write(path.join(home, '.claude', 'sessions', 'copy.json'), { pid: 1, sessionId: copy, jobId: copy.slice(0, 8) });
   const reopened = await reopenBoard('shop', { live, run: async (argv) => {
     if (argv[0] === 'agents') return { status: 0, stdout: '[]' };
-    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/other.jsonl': 0 });
+    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
     return { status: 0, stdout: 'backgrounded · abcdef01 · Shop' };
   } });
   assert.equal(reopened.session, copy);
   assert.equal(readManifest().sites.shop.owner.session, copy);
-  assert.deepEqual(read(path.join(dir, 'data', `.watch-cursor-${copy}.json`)), { 'data/events.jsonl': 0, 'data/other.jsonl': 0 });
+  assert.deepEqual(read(path.join(dir, 'data', `.watch-cursor-${copy}.json`)), { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
 });
 
 // A git repo at dir with one commit on main.

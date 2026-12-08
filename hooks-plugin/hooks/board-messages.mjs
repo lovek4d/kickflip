@@ -18,11 +18,11 @@ const parsed = (line) => { try { return JSON.parse(line); } catch { return null;
 
 async function shownOn(board, session) {
   const { ownerWords, shownFile, signalLine, wasRead } = await import('../../bin/event-lines.mjs');
+  const { logParts, unseen } = await import('../../shared/retention.mjs');
   const { readDelivered } = await import('../../board/store.mjs');
   const cursor = readJSON(path.join(board.dir, 'data', `.watch-cursor-${session}.json`));
-  if (!Number.isInteger(cursor?.[EVENTS])) return [];
-  let lines = [];
-  try { lines = fs.readFileSync(path.join(board.dir, EVENTS), 'utf8').split('\n').filter(Boolean).slice(cursor[EVENTS]); } catch {}
+  if (cursor?.[EVENTS] === undefined) return [];
+  const lines = unseen(logParts(path.join(board.dir, EVENTS), null, { from: cursor[EVENTS].day }), cursor[EVENTS]);
   const pending = lines.map(parsed).filter((e) => ownerWords(e) && typeof e.id === 'string');
   const file = shownFile(board.dir, session);
   // Ids the watcher has since woken past drop out.

@@ -9,10 +9,11 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
+import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief } from './store.mjs';
+import { appendEvents } from './files.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
 import { readInbox } from '../bin/event-lines.mjs';
@@ -61,7 +62,7 @@ test("a held card's Merge records the tap on the card and runs board.mjs merge d
     await putWave(JSON.stringify(wave));
     const card = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/M1');
     assert.deepEqual(await card().then((c) => [c.lane, c.waitsOn, c.action?.label]), ['review', 'merge', 'Merge']);
-    const events = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8') : '');
+    const events = () => eventLogText(site);
     const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-merge', key: 't/M1' }) });
     const answer = await r.json();
     assert.equal(r.status, 200, JSON.stringify(answer));
@@ -80,9 +81,8 @@ test("a held card's Merge records the tap on the card and runs board.mjs merge d
 // Each test's asks are withdrawn when it ends: an open ask becomes a T-<n> card on every board change (store.mjs
 // fileAsks), so one left open races a later test's board reads.
 afterEach(async () => {
-  const file = path.join(site, 'data', 'events.jsonl');
-  if (!board || !fs.existsSync(file)) return;
-  const events = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  if (!board) return;
+  const events = eventLog(site);
   const withdrawn = new Set(events.filter((e) => e.kind === 'ask-withdrawn').map((e) => e.data?.id));
   // An ask a test sorted into a card of its own (from_ask on a non-T-<n> id) stays: later tests use that card.
   const itemsFile = path.join(site, 'data', 'items.json');
@@ -92,7 +92,7 @@ afterEach(async () => {
     const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'ask-withdrawn', id }) });
     // The board refuses deleting an ask whose card a test moved past Todo; its ask is withdrawn in the log all the same,
     // so a later test that rewrites the item file never files it again.
-    if (r.status === 400) fs.appendFileSync(file, JSON.stringify({ id: `ecleanup${id}`, ts: new Date().toISOString(), kind: 'ask-withdrawn', data: { id } }) + '\n');
+    if (r.status === 400) fs.appendFileSync(path.join(site, 'data', 'events.jsonl'),JSON.stringify({ id: `ecleanup${id}`, ts: new Date().toISOString(), kind: 'ask-withdrawn', data: { id } }) + '\n');
   }
 });
 after(async () => { await board?.close(); });
@@ -138,7 +138,7 @@ test("the owner's last answer on a grilling card leaves it discussing, held or b
   const ownerFile = path.join(site, 'data', 'owner.json');
   const ask = (id, key) => ({ id, topic: `item:${key}`, question: 'Which?', options: [{ id: 'A', label: 'This' }] });
   const answer = (id) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice: 'A' }) });
-  const unblocked = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key);
+  const unblocked = () => eventLogText(site).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-unblocked').map((e) => e.data.key);
   // The board's settle pass writes a card's phase new once it has seen the item file, so a card with none reads new.
   const states = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.map((i) => i.phase ?? 'new');
   await putWave(JSON.stringify({ items: [{ id: 'S1', title: 'Two questions', phase: 'grilling' }, { id: 'S2', title: 'Blocked', deps: ['S3'], phase: 'grilling' }, { id: 'S3', title: 'Dep' }, { id: 'S4', title: 'Held', held: true, phase: 'grilling' }] }));
@@ -187,14 +187,12 @@ test("an owner answer opens no confirm: a pick settles its round, with a note or
 // docs/adr/2026-11-03-1646-a-prototype-answer-with-no-pick-prototypes-again.md
 test("an owner answer that picks no take on a card's prototype says so in its event, and the card prototypes again", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   await putWave(JSON.stringify({ items: [{ id: 'P1', title: 'Moon', phase: 'prototyping' }] }));
   const takes ={ id: 'moon', topic: 'item:t/P1', question: 'Which?', url: 'prototype-moon.html?q=moon', options: [{ id: 'A', label: 'Light' }, { id: 'B', label: 'Dark' }] };
   const plain = { id: 'keep', topic: 'item:t/P1', question: 'Keep?', options: [{ id: 'A', label: 'Keep' }] };
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [takes, plain] }));
   const answer = (id, choice, note) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answer', id, choice, note }) });
-  // The server's own orchestrator-waits pass appends meanwhile; the answers' lines are what this reads.
-  const last = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits').at(-1);
+  const last = () => eventLog(site).at(-1);
   try {
     await ok200(answer('keep', null, 'Rename it'));
     assert.equal(last().data.prototype_again, undefined);
@@ -242,13 +240,11 @@ test("one Send with no take picked on two of a card's prototypes owes one brief 
 // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
 test("a prototype request on a question keeps its note and pick on the event and leaves owner.json alone: the question reads requested, the topic's round reads making and the card prototypes", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   await putWave(JSON.stringify({ items: [{ id: 'R1', title: 'Search' }] }));
   const plain = { id: 'where', topic: 'item:t/R1', question: 'Where does search sit?', options: [{ id: 'A', label: 'Above' }, { id: 'B', label: 'Icon' }] };
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [plain] }));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  // The server's own orchestrator-waits pass appends meanwhile; the request's line is what this reads.
-  const last = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits').at(-1);
+  const last = () => eventLog(site).at(-1);
   try {
     const untouched = fs.readFileSync(ownerFile, 'utf8');
     await ok200(send({ kind: 'prototype-request', key: 't/R1' }));
@@ -318,12 +314,11 @@ test("a task that has only had a Grill more request from a question reads no Pro
 // docs/adr/2026-11-15-1100-grill-more-hands-its-question-to-the-grill.md
 test("a Grill more or prototype request hands its question over:a Send on it is refused, in one answer or a batch, and a grilling card stays grilling", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   await putWave(JSON.stringify({ items: [{ id: 'GM1', title: 'Search', phase: 'grilling' }] }));
   const ask = (id) => ({ id, topic: 'item:t/GM1', question: `${id}?`, options: [{ id: 'A', label: 'This' }] });
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('deeper'), ask('proto')] }));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const log = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const log = () => eventLog(site);
   try {
     const grill = await send({ kind: 'grill-more', key: 't/GM1', question: 'deeper', note: 'More', choice: 'A' });
     await ok200(grill);
@@ -345,13 +340,11 @@ test("a Grill more or prototype request hands its question over:a Send on it is 
 
 test("a re-ask request on a resolved question is recorded, marks it pending in the topic's resolved questions and reads 're-ask requested' in the card's thread; one on a question that isn't resolved records nothing", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   await putWave(JSON.stringify({ items: [{ id: 'K1', title: 'Again' }] }));
   const ask = (id, extra = {}) => ({ id, topic: 'item:t/K1', question: `${id}?`, options: [{ id: 'A', label: 'This' }], ...extra });
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('done', { resolved: 'Picked A', resolved_at: '2026-10-23T10:00:00Z' }), ask('live')] }));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  // The server's own orchestrator-waits pass appends meanwhile; the request's writes are what this compares.
-  const lines = () => (fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits');
+  const lines = () => eventLog(site);
   try {
     const before = lines().length;
     for (const question of ['live', 'gone']) {
@@ -373,11 +366,9 @@ test("a re-ask request on a resolved question is recorded, marks it pending in t
 
 test("one owner-answers request records every answer as one-by-one answers would, in one write, returning the board once, or on any it can't record records none and says why", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   const ask = (id, key) => ({ id, topic: `item:${key}`, question: `${id}?`, options: [{ id: 'A', label: 'This' }] });
   const batch = (answers) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'owner-answers', answers }) });
-  // The server's own orchestrator-waits pass appends meanwhile; the request's writes are what this compares.
-  const lines = () => (fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits');
+  const lines = () => eventLog(site);
   await putWave(JSON.stringify({ items: [{ id: 'B1', title: 'Two questions', phase: 'grilling' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [ask('b1a', 't/B1'), ask('b1b', 't/B1')] }));
   try {
@@ -429,8 +420,7 @@ test("Send answers once the answers are written and their questions resolved: th
 
 test('a Send of answers already recorded adds nothing and answers as sent', async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
-  const lines = () => (fs.existsSync(eventsFile) ? fs.readFileSync(eventsFile, 'utf8') : '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'owner-answer' && e.data.id === 'once');
+  const lines = () => eventLog(site).filter((e) => e.kind === 'owner-answer' && e.data.id === 'once');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   await putWave(JSON.stringify({ items: [{ id: 'ONCE1', title: 'Once' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'once', topic: 'item:t/ONCE1', question: 'once?', options: [{ id: 'A', label: 'This' }] }] }));
@@ -446,9 +436,7 @@ test('a Send of answers already recorded adds nothing and answers as sent', asyn
 });
 
 test('board writes refuse cross-site requests and non-JSON bodies before their handlers run', async () => {
-  const file = path.join(site, 'data', 'events.jsonl');
-  // The server's own orchestrator-waits pass appends meanwhile; the refused writes are what this compares.
-  const writes = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter((l) => !l.includes('"kind":"orchestrator-waits"')).join('\n') : null);
+  const writes = () => eventLogText(site);
   const before = writes();
   // Each guard once here; hub/cross-site.test.mjs checks every header case.
   for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://other.example' }]) {
@@ -581,7 +569,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
   ] }));
   const wave = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8'));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const log = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const log = () => eventLog(site);
   const card = async (id) => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.id === id);
   const thread = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).filter((m) => m.kind !== 'audit');
   const worktree = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B1');
@@ -592,8 +580,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.deepEqual([record.kind, record.label, record.dispatched, record.worktree], ['claude', 'Builder', 'tap', { path: worktree, branch: 'me/t/b1', repo: clone }]);
     assert.equal(git(worktree, 'rev-parse', 'HEAD'), git(origin, 'rev-parse', 'HEAD'));
     assert.equal(wave().items.find((i) => i.id === 'B1').next, undefined);
-    // orchestrator-waits and waits-history are the waits check's own record of a change, not an event the tap sent.
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history'].includes(k)), []);
+    assert.deepEqual(log().slice(before).map((e) => e.kind), []);
     const started = await card('B1');
     assert.deepEqual([started.lane, started.storedLane, started.buildable, started.builder.progress, started.refusal], ['progress', 'progress', false, null, null]);
 
@@ -604,7 +591,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.deepEqual([unheld.ownerBlock, unheld.lane, unheld.storedLane, unheld.builder.progress, unheld.refusal], [null, 'progress', 'progress', null, null]);
     assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items[1].pick_up_at, undefined);
     assert.deepEqual(thread('B2').map((m) => [m.who, m.text.replace(/ in .*/, '')]), [['love', 'Unblocked'], ['claude', 'Moved to In Progress: a build started']]);
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history'].includes(k)), []);
+    assert.deepEqual(log().slice(before).map((e) => e.kind), []);
     // docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md: a held card that has an unstarted status is unheld by Implement too.
     for (const id of ['B8', 'B9']) {
       await ok200(post({ kind: 'card-build', key: `t/${id}` }));
@@ -629,7 +616,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     assert.deepEqual([unheldBumped.ownerBlock, unheldBumped.blocked, unheldBumped.lane, Boolean(unheldBumped.bumpedAt)], [null, true, 'todo', true]);
     assert.deepEqual(thread('B5').map((m) => m.text), ['Unblocked', 'Bumped to top of lane']);
     assert.deepEqual(log().slice(before).filter((e) => e.kind === 'card-bump').map((e) => e.data.key), ['t/B3', 't/B5']);
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history', 'grill-more', 'card-bump'].includes(k)), []);
+    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
 
     const taken = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B4');
     fs.mkdirSync(taken, { recursive: true });
@@ -637,7 +624,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
     const leftover = await card('B4');
     // A status line holds 100 characters, so a long path reads by its last part (board/hub-lines.mjs fit).
     assert.deepEqual([leftover.lane, leftover.storedLane, leftover.refusal], ['todo', 'todo', "Couldn't start implementing: --worktree: …/B4 already exists; land or remove it first"]);
-    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['orchestrator-waits', 'waits-history', 'grill-more', 'card-bump'].includes(k)), []);
+    assert.deepEqual(log().slice(before).map((e) => e.kind).filter((k) => !['grill-more', 'card-bump'].includes(k)), []);
 
     // A leftover worktree holding no work is remade from the board's fetched main; one holding work still refuses.
     git(clone, 'fetch', '--quiet', 'origin');
@@ -691,7 +678,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
       // A pull refused on it posts its refusal once; the tap's own line is what this reads.
       assert.deepEqual(thread(id).filter((m) => m.line !== 'build-refused').map((m) => [m.who, m.command, m.text]), [['claude', 'staged', 'Marked as staged']], id);
     }
-    assert.deepEqual(log().slice(events).map((e) => e.kind).filter((k) => k !== 'orchestrator-waits'), []);
+    assert.deepEqual(log().slice(events).map((e) => e.kind), []);
   } finally {
     fs.rmSync(manifest);
     fs.rmSync(hubSettings);
@@ -707,7 +694,7 @@ test("an Implement message stages a Todo card where it is, its words left out of
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'impq1', topic: 'item:t/IMP1', question: 'Which?', options: [{ id: 'A', label: 'This' }] }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const item = (id) => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === id);
-  const log = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const log = () => eventLog(site);
   const footer = async (key) => (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).filter((m) => m.eventId).map((m) => [m.text, m.status]);
   try {
     const sent = await post({ kind: 'item-message', key: 't/IMP1', text: 'Use the blue', intent: 'build' });
@@ -807,7 +794,7 @@ test("a Prototype, Grill or Visual tap ends the orchestrator's Implement or Clos
 test("a thread message sent again with the same send id records once: the resend answers with the first event's id, and an Implement resent stages once", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID1', title: 'Resent' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const log = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'item-message' && e.data.key === 't/SID1');
+  const log = () => eventLog(site).filter((e) => e.kind === 'item-message' && e.data.key === 't/SID1');
   const item = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'SID1');
   const first = await post({ kind: 'item-message', key: 't/SID1', text: 'Use the blue', intent: 'build', sendId: 's-1' });
   const again = await post({ kind: 'item-message', key: 't/SID1', text: 'Use the blue', intent: 'build', sendId: 's-1' });
@@ -825,7 +812,7 @@ test("a thread message sent again with the same send id records once: the resend
 test("two copies of one send arriving together record once, whatever the kind: a message, a New task and a set of answers", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID3', title: 'Doubled' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const events = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const events = () => eventLog(site);
   const ownerFile = path.join(site, 'data', 'owner.json');
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'dblq', topic: 'item:t/SID3', question: 'which?', options: [{ id: 'A', label: 'This' }] }] }));
   const bodies = [
@@ -848,7 +835,7 @@ test("two copies of one send arriving together record once, whatever the kind: a
 test("a reply-box tap sent again with the same send id records once, whatever its kind: a request and a Hold answer with the first event's id", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'SID2', title: 'Tapped' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const log = (kind) => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === kind && e.data.key === 't/SID2');
+  const log = (kind) => eventLog(site).filter((e) => e.kind === kind && e.data.key === 't/SID2');
   for (const body of [{ kind: 'prototype-request', key: 't/SID2', sendId: 'p-1' }, { kind: 'card-hold', key: 't/SID2', hold: true, for: 'forever', sendId: 'h-1' }]) {
     const first = await post(body);
     const again = await post(body);
@@ -862,8 +849,7 @@ test("a reply-box tap sent again with the same send id records once, whatever it
 test("an exact repeat of a message within 30 seconds is skipped, and one later or on another card is kept", async () => {
   await putWave(JSON.stringify({ items: [{ id: 'RP1', title: 'One' }, { id: 'RP2', title: 'Two' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
-  const log = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'item-message' && /^t\/RP/.test(e.data.key));
+  const log = () => eventLog(site).filter((e) => e.kind === 'item-message' && /^t\/RP/.test(e.data.key));
   clockSkewMs = -31_000;
   const first = await post({ kind: 'item-message', key: 't/RP1', text: 'Bump' });
   const again = await post({ kind: 'item-message', key: 't/RP1', text: 'Bump' });
@@ -884,7 +870,7 @@ test("an owner tap carries the card version it was drawn from: one whose card ha
   await putWave(JSON.stringify({ items: [{ id: 'VT1', title: 'Readied', phase: 'ready', held: true }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const item = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'VT1');
-  const tapEvents = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.data?.key === 't/VT1');
+  const tapEvents = () => eventLog(site).filter((e) => e.data?.key === 't/VT1');
   const card = async () => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/VT1');
   assert.equal((await card()).version, 'todo/ready');
   for (const body of [{ kind: 'item-message', key: 't/VT1', text: '', intent: 'build', version: 'todo/discussing', sendId: 'v-1' }, { kind: 'card-done', key: 't/VT1', version: 'todo/discussing' }, { kind: 'card-build', key: 't/VT1', version: 'todo/staging' }]) {
@@ -923,11 +909,10 @@ test("a bare Implement on a staged card answers 409, already staged, and writes 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
 test("a resend of anything the board recorded under its sendId answers 200 and writes nothing, and /api/sent says whether it holds a sendId", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   const threadFile = path.join(site, 'data', 'threads', 't__VT4.jsonl');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const sent = async (id, key) => (await (await fetch(`${base}/api/sent?id=${id}${key ? `&key=${encodeURIComponent(key)}` : ''}`)).json()).recorded;
-  const events = () => fs.readFileSync(eventsFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind !== 'orchestrator-waits');
+  const events = () => eventLog(site);
   const staged = () => fs.readFileSync(threadFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.command === 'staged');
   await putWave(JSON.stringify({ items: [{ id: 'VT4', title: 'Talked', phase: 'discussing' }] }));
   fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'vt4q', topic: 'item:t/VT4', question: 'which?', options: [{ id: 'A', label: 'This' }] }] }));
@@ -1009,7 +994,7 @@ test("a new task is a New T-<n> card from the moment it arrives, whose thread ho
 test("a Quick build ask carries quick: true to the session, and its thread holds only the ask; a card's Grill and Prototype taps read as request entries", async () => {
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const { id } = await post('/_claude/events', { kind: 'ask', text: 'Add a badge', quick: true });
-  const logged = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).find((e) => e.id === id);
+  const logged = eventLog(site).find((e) => e.id === id);
   assert.deepEqual(logged.data, { text: 'Add a badge', quick: true });
   const thread = async (key) => (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).map((m) => [m.text, Boolean(m.request)]);
   const arrived = (await (await fetch(`${base}/api/board`)).json()).moved[`ask:${id}`];
@@ -1072,7 +1057,7 @@ test("a work card's Hold, Resume and Done apply at once from their events, a Hol
   assert.deepEqual((await work()).ownerBlock, { until: null });
   const refuse = (choice) => fetch(base + '/_claude/events', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-hold', key: 't/AK2', hold: true, for: choice }) });
   for (const choice of [new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() + 31 * 86_400_000).toISOString(), 'soon']) assert.equal((await refuse(choice)).status, 400, choice);
-  const sent = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.kind === 'card-hold').slice(-3).map((e) => e.data);
+  const sent = eventLog(site).filter((e) => e.kind === 'card-hold').slice(-3).map((e) => e.data);
   assert.deepEqual(sent, [{ key: 't/AK2', hold: true, until: timed.ownerBlock.until }, { key: 't/AK2', hold: true, until: at }, { key: 't/AK2', hold: true }]);
   await post('/_claude/events', { kind: 'card-hold', key: 't/AK2', hold: false });
   await post('/_claude/events', { kind: 'card-done', key: 't/AK2' });
@@ -1116,7 +1101,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
   const wave = path.join(site, 'data', 'items.json');
   await putWave(JSON.stringify({ items: [{ id: 'HD1', title: 'One' }] }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  const logged = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).length : 0);
+  const logged = () => eventLog(site).length;
   const before = logged();
   // The item file as the server's own passes on the new card left it.
   const written = fs.readFileSync(wave, 'utf8');
@@ -1151,7 +1136,7 @@ test("a Hold or Done whose item file couldn't be written is refused with why and
 test("a Reopen moves a Done card back to In Review with its line, records card-reopen and wakes nobody; one on a card not in Done is refused and records nothing", async () => {
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  const logged = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean) : []);
+  const logged = () => eventLogText(site).split('\n').filter(Boolean);
   await putWave(JSON.stringify({ items: [
     { id: 'RO1', title: 'One', lane: 'done', phase: 'merged', lane_at: '2026-11-01T00:00:00.000Z', closed_at: '2026-11-01T00:00:00.000Z' },
     { id: 'RO2', title: 'Two', lane: 'progress', lane_at: '2026-11-01T00:00:00.000Z' },
@@ -1174,7 +1159,7 @@ test("a Reopen moves a Done card back to In Review with its line, records card-r
 test("a Cancel on a staged or ready Todo card moves it back to discussing with its line, records card-cancel; one on any other card is refused and records nothing", async () => {
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  const logged = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean) : []);
+  const logged = () => eventLogText(site).split('\n').filter(Boolean);
   const cancelled = () => logged().map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-cancel');
   await putWave(JSON.stringify({ items: [
     { id: 'CA1', title: 'One', lane: 'todo', phase: 'staging', staged_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
@@ -1204,7 +1189,7 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
 test("a tag pick is one events POST that writes the tag to the card's item file, a Done card's included, with its line and no event; a pick that changes nothing is refused", async () => {
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
-  const logged = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean) : []);
+  const logged = () => eventLogText(site).split('\n').filter(Boolean);
   await putWave(JSON.stringify({ items: [
     { id: 'TG1', title: 'One', lane: 'done', closed_at: '2026-11-01T00:00:00.000Z', lane_at: '2026-11-01T00:00:00.000Z' },
   ] }));
@@ -1228,7 +1213,7 @@ test("a link's pick or × is one events POST that links or unlinks both cards, w
   const wave = path.join(site, 'data', 'items.json');
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
   // Only the kind a link could write: the board's own waits lines, written on its own clock, don't count.
-  const logged = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'card-relate') : []);
+  const logged = () => eventLog(site).filter((e) => e.kind === 'card-relate');
   const thread = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const stored = (id) => JSON.parse(fs.readFileSync(wave, 'utf8')).items.find((i) => i.id === id);
   await putWave(JSON.stringify({ items: [
@@ -1284,7 +1269,7 @@ test("deleting a New card is one events POST that records ask-withdrawn and hide
   const { id } = await post({ kind: 'ask', text: 'Never mind' });
   const out = await post({ kind: 'ask-withdrawn', id });
   assert.equal(out.board.items.some((i) => i.key === `ask:${id}`), false);
-  const log = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  const log = eventLog(site);
   assert.deepEqual(log.find((e) => e.id === out.id).data, { id });
   assert.ok(JSON.parse(fs.readFileSync(path.join(site, 'data', 'hidden.json'), 'utf8')).events.includes(id));
 });
@@ -1307,7 +1292,7 @@ test("an ask from the page is stored under its send id, which its card's from_as
   fs.mkdirSync(path.join(site, 'data', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(site, 'data', 'agents', `${card.id}.json`), JSON.stringify({ kind: 'claude', started: new Date().toISOString() }));
   // Only the kind a withdrawal writes: the board's own waits lines, written on its own clock, don't count.
-  const withdrawn = () => fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).filter((l) => JSON.parse(l).kind === 'ask-withdrawn');
+  const withdrawn = () => eventLogText(site).split('\n').filter(Boolean).filter((l) => JSON.parse(l).kind === 'ask-withdrawn');
   const before = withdrawn();
   assert.deepEqual(await post({ kind: 'ask-withdrawn', id: built.id }), [400, { error: `A build has already started on ${card.id}. Block it to stop the build.` }]);
   assert.deepEqual(withdrawn(), before);
@@ -1428,12 +1413,11 @@ test('hiding and unhiding many events at once keeps every change', async () => {
 
 // docs/adr/2026-11-16-2000-the-server-applies-the-owners-post-or-skip-on-a-held-review.md
 test("a review-answer on a held review is applied by the server: Skip records it posted, a Post that fails leaves a review-failed, and an answer with no held review is refused", async () => {
-  const eventsFile = path.join(site, 'data', 'events.jsonl');
   const reviewsFile = path.join(site, 'data', 'reviews.json');
   const pr = { number: 437, title: 'One endpoint', author: 'quinn', url: 'https://github.com/o/r/pull/437', head: 'abc', touches: [], asked: false };
   const held = { ...pr, state: 'needs', text: 'Clashes with #47.', at: '2026-11-05T09:00:00.000Z' };
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  const kinds = () => fs.readFileSync(eventsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const kinds = () => eventLog(site);
   try {
     fs.writeFileSync(path.join(site, 'data', 'incoming.json'), JSON.stringify({ at: 'x', repo: null, prs: [pr] }));
     fs.writeFileSync(reviewsFile, JSON.stringify({ 437: held }));
@@ -1934,7 +1918,7 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md: the owner's message
     // is signalled, and inbox read hands it over and marks it working.
     assert.equal(lines[0], 'new reply on A1: inbox read t/A1');
-    const asked = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((e) => e.kind === 'item-message').id;
+    const asked = eventLog(site).findLast((e) => e.kind === 'item-message').id;
     const read = await readInbox(site, 't/A1');
     assert.ok(read.lines.some((l) => l.startsWith(`event data/events.jsonl {"id":"${asked}"`)), read.lines.join('\n'));
     assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'working.json'), 'utf8')).events[asked]));
@@ -1947,11 +1931,11 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, auto_merge: true }));
     fs.rmSync(path.join(web, 'settings.json'));
     assert.deepEqual((await watch('rules2')).slice(-9, -1), ['setting auto-merge on', 'setting auto-build off', 'setting auto-review off', 'setting stage-splits on', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on']);
-    const ping = () => fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: 'ping1', ts: new Date().toISOString(), kind: 'ping', data: { title: 'T' } }) + '\n');
+    const ping = () => appendEvents(site, [['ping', { title: 'T' }, 'ping1']]);
     // A ping is record-only: the watcher acks it on its next pass and keeps running, and its line prints ahead of the
     // next event's lines.
     const pingThenAsk = async (watcher) => {
-      ping();
+      await ping();
       await watcher.pass();
       assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'handshake.json'), 'utf8')).ack.id, 'ping1', 'the watcher acks the ping');
       await ask();
@@ -1961,7 +1945,7 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     assert.equal(pinged[1], 'ping ping1 from the hub answered');
     assert.equal(pinged[2], 'new reply on A1: inbox read t/A1');
     // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
-    const triage = () => fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: 'tt1', ts: new Date().toISOString(), kind: 'overnight-triage', data: { date: '2026-11-03', topic: 'overnight-triage-2026-11-03', cards: ['w/A1', 'w/A2'] } }) + '\n');
+    const triage = () => appendEvents(site, [['overnight-triage', { date: '2026-11-03', topic: 'overnight-triage-2026-11-03', cards: ['w/A1', 'w/A2'] }, 'tt1']]);
     assert.equal((await watch('triage', triage))[1], 'Overnight triage 2026-11-03 asks Claude to reply: 2 tasks wait on open questions; run the triage, then board.mjs reply tt1');
     assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'working.json'), 'utf8')).events.tt1));
   } finally {
@@ -2315,7 +2299,7 @@ test("a reload naming the number it holds as since gets a patch of the cards cha
   const posted = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-bump', key: 't/F2', since: whole.version }) })).json();
   assert.equal(posted.board.since, whole.version);
   assert.deepEqual(posted.board.lists.items.set.map((c) => c.key), ['t/F2']);
-  const event = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((e) => e.kind === 'card-bump');
+  const event = eventLog(site).findLast((e) => e.kind === 'card-bump');
   assert.equal('since' in event.data, false);
   assert.deepEqual(content(applyPatch(whole, posted.board)), content(await get()));
 
@@ -2400,7 +2384,7 @@ test('an event posted with board=0, as the hub posts, is answered with its id al
   const r = await fetch(`${base}/_claude/events?board=0`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'ping', title: 'Hub' }) });
   const answer = await r.json();
   assert.deepEqual(Object.keys(answer), ['id']);
-  const event = fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((e) => e.kind === 'ping');
+  const event = eventLog(site).findLast((e) => e.kind === 'ping');
   assert.deepEqual([event.id, event.data], [answer.id, { title: 'Hub' }]);
 });
 

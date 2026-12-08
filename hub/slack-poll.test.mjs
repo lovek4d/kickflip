@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fakeConnector } from '../shared/test-helpers.mjs';
+import { eventLog, fakeConnector } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
@@ -19,7 +19,6 @@ const { queuedSlack } = await import('./slack-queue.mjs');
 const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const jsonLines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const site = kf('sites', 'orch');
 const boards = [{ route: 'orch', dir: site, title: 'Orch' }];
 const waveFile = path.join(home, '.claude', 'waves', 'w', 'wave.json');
@@ -93,7 +92,7 @@ test("a reviewer's message in the day thread wakes the board with its words; sla
   const opener = p.world.messages[0];
   p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: 'Is the limit per key?', thread_ts: opener.ts });
   await p.tick();
-  const [q] = jsonLines(eventsFile).filter((e) => e.kind === 'slack-question');
+  const [q] = eventLog(site).filter((e) => e.kind === 'slack-question');
   assert.deepEqual([q.data.reviewer, q.data.from, q.data.answer, q.data.name, q.data.text], ['Ann', 'reviewer', true, 'Ann', 'Is the limit per key?']);
   assert.deepEqual((await slackThread(site, q.id)).lines, ['→ Ann: Is the limit per key?']);
   assert.deepEqual((await slackAnswer(site, q.id, 'Yes, **per key**.')).lines, ["queued the answer for Ann's day thread; the hub posts it within a minute"]);
@@ -101,7 +100,7 @@ test("a reviewer's message in the day thread wakes the board with its words; sla
   assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Yes, *per key*.${SIGN}`, opener.ts]);
   // The hub's own answer, signed off, wakes nobody.
   await p.tick();
-  assert.equal(jsonLines(eventsFile).filter((e) => e.kind === 'slack-question').length, 1);
+  assert.equal(eventLog(site).filter((e) => e.kind === 'slack-question').length, 1);
   const filed = await slackTask(site, q.id, 'waves', { title: 'per-key limits', notes: 'From Ann.' }).catch((e) => e);
   assert.ok(!(filed instanceof Error) || !/kept its words/.test(filed.message));
 });
@@ -198,7 +197,7 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   await p.tick();
   await p.tick();
   assert.deepEqual(inThread().length, 2, 'posted once, and our own post is not copied back');
-  const copied = jsonLines(eventsFile).filter((e) => e.kind === 'item-message');
+  const copied = eventLog(site).filter((e) => e.kind === 'item-message');
   assert.deepEqual(copied.map((e) => [e.data.key, e.data.text, e.data.slack.by]), [['items/T-1', 'Still 500s', 'Bob']]);
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });

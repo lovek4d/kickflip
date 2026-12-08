@@ -30,6 +30,7 @@ import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { appendEvent as appendBoardEvent } from '../board/files.mjs';
+import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Paths under $HOME are read on each call, so a process that changes HOME (the in-process CLI tests) sees its own.
@@ -187,9 +188,14 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, reviewers: names(cfg.reviewers), reviewerLogins: reviewerLogins(cfg.reviewers), owner: s.owner || null, watch: Array.isArray(s.watch) && s.watch.length ? s.watch : ['data/events.jsonl'], filter: s.filter || null,
+    tickets: cfg.tickets, reviewers: names(cfg.reviewers), reviewerLogins: reviewerLogins(cfg.reviewers), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
   };
 }
+
+// docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
+// The logs a board's watcher (bin/wait-events.mjs) reads, relative to its folder: the manifest's `watch` list, its event
+// log when that has none, then its waits records, whose orchestrator-waits lines wake the session too.
+export const boardWatch = (s) => [...(Array.isArray(s.watch) && s.watch.length ? s.watch : ['data/events.jsonl']), 'data/waits-history.jsonl'];
 
 // Every board site in the manifest (a site whose cmd runs board/server.mjs), in manifest order.
 export function listBoards(manifest = readManifest()) {
@@ -330,37 +336,35 @@ export function sessionBusy(board, { records = sessionRecords } = {}) {
 
 const cursorPath = (board, session) => path.join(board.dir, 'data', `.watch-cursor-${session}.json`);
 const cursorFile = (board) => cursorPath(board, board.owner.session);
+// The owning session's watcher cursor on each watched log (../shared/retention.mjs unseen), 0 for none.
 export function watcherCursor(board) {
   const cursor = board.owner?.session ? readJSON(cursorFile(board), {}) : {};
   return Object.fromEntries(board.watch.map((file) => {
-    const count = routeRecord(cursor, file);
-    return [file, Number.isSafeInteger(count) && count >= 0 ? count : 0];
+    const c = routeRecord(cursor, file);
+    return [file, (Number.isSafeInteger(c) && c >= 0) || typeof c?.day === 'string' ? c : 0];
   }));
 }
-// How many watched lines each of the board's watched files holds: {<file>: count}, as a watcher cursor counts them.
-export const watchedCounts = (board) => Object.fromEntries(Object.entries(watchedLines(board)).map(([f, l]) => [f, l.length]));
+// The cursor past every line of each of the board's watched logs: {<file>: cursor}, as a watcher's cursor names it.
+export const watchedCursors = (board) => Object.fromEntries(Object.entries(watchedParts(board)).map(([f, parts]) => [f, cursorAt(parts)]));
 
-// Gives session `to` the watcher cursor of session `from`, wound back to mark ({<file>: count}) where it is past it, so
+// Gives session `to` the watcher cursor of session `from`, wound back to mark ({<file>: cursor}) where it is past it, so
 // to's first watcher prints every line since mark: a watcher left running after its session stopped may have printed
 // those to nobody. With no cursor for from, mark is the cursor.
 export function carryCursor(board, { from, to = from, mark = null }) {
   const cursor = readJSON(cursorPath(board, from), null);
   if (!cursor && !mark) return;
   const next = Object.assign(Object.create(null), cursor);
-  for (const [f, n] of Object.entries(mark || {})) next[f] = Math.min(routeRecord(next, f) ?? n, n);
+  for (const [f, c] of Object.entries(mark || {})) next[f] = routeRecord(next, f) === undefined || cursorPast(next[f], c) ? c : next[f];
   saveJSON(cursorPath(board, to), next);
 }
-// The board's watched lines, per file, as bin/wait-events.mjs counts them: its manifest `watch` files, `filter` applied.
-export function watchedLines(board) {
+// The board's watched logs as their parts, as bin/wait-events.mjs reads them: its manifest `watch` logs, each the file
+// of that name or its day files (../shared/retention.mjs logParts), `filter` applied.
+export function watchedParts(board) {
   const re = board.filter ? new RegExp(board.filter) : null;
-  return Object.fromEntries(board.watch.map((f) => {
-    let lines = [];
-    try { lines = fs.readFileSync(path.resolve(board.dir, f), 'utf8').split('\n').filter(Boolean); } catch {}
-    return [f, re ? lines.filter((l) => re.test(l)) : lines];
-  }));
+  return Object.fromEntries(board.watch.map((f) => [f, logParts(path.resolve(board.dir, f), re)]));
 }
 
-// The time of the oldest line the owning session's watcher hasn't printed: past the counts in its cursor,
+// The time of the oldest line the owning session's watcher hasn't printed: past its cursor,
 // data/.watch-cursor-<session>.json. With no cursor the session never ran a watcher, so every line since it took the
 // site waits. → ISO time, or null when nothing waits or the board has no owner.
 export function oldestUnheard(board) {
@@ -368,8 +372,8 @@ export function oldestUnheard(board) {
   const cursor = readJSON(cursorFile(board), null);
   const from = cursor ? 0 : Date.parse(board.owner.since || '') || 0;
   let oldest = null;
-  for (const [f, lines] of Object.entries(watchedLines(board))) {
-    for (const line of cursor ? lines.slice(routeRecord(cursor, f) || 0) : lines) {
+  for (const [f, parts] of Object.entries(watchedParts(board))) {
+    for (const line of cursor ? unseen(parts, routeRecord(cursor, f)) : parts.flatMap((p) => p.lines)) {
       let ts = null;
       try { ts = JSON.parse(line).ts; } catch {}
       const t = Date.parse(ts);
@@ -430,7 +434,7 @@ export async function handshake(route, manifest = readManifest()) {
   const board = listBoards(manifest).find((b) => b.route === route);
   if (!board) throw new Error(`/${route} is not a board site in the manifest`);
   if (board.owner?.session && !fs.existsSync(cursorFile(board))) {
-    saveJSON(cursorFile(board), Object.fromEntries(Object.entries(watchedLines(board)).map(([f, l]) => [f, l.length])));
+    saveJSON(cursorFile(board), watchedCursors(board));
   }
   const ping = { id: await appendEvent(board, 'ping', { title: board.title }), at: new Date().toISOString(), session: board.owner?.session || null };
   saveJSON(handshakeFile(board.dir), { ping, ack: null });

@@ -20,7 +20,7 @@ import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTi
 import { citeFault, renderCites } from './cites.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, itemSources, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
@@ -240,7 +240,7 @@ export async function refuseUnreadEdit(site, ref) {
   needSite(site);
   const id = ref.includes('/') ? (await loadItem(site, ref)).item.from_ask : ref;
   if (!id) return;
-  const edit = (await readLog(path.join(site, 'data', 'events.jsonl')))
+  const edit = (await readEvents(site))
     .filter((e) => e.kind === 'ask-edited' && e.data?.id === id && typeof e.data?.text === 'string')
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   if (!edit) return;
@@ -506,7 +506,7 @@ export const readRecords = async (site, key) => (await readLog(threadFile(site, 
 // lander's, the board's). Resumes in a row, or right after the builder, post none.
 export async function appendBuilderResumed(site, key) {
   const lines = await readLog(threadFile(site, key));
-  const events = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.data?.key === key && ITEM_EVENTS.includes(e.kind));
+  const events = (await readEvents(site)).filter((e) => e.data?.key === key && ITEM_EVENTS.includes(e.kind));
   const section = lines.filter((m) => m.kind === 'status' || m.kind === HUB).map((m) => String(m.ts)).sort().pop() ?? '';
   const other = [...lines.filter((m) => !m.kind && !m.command), ...events].map((m) => String(m.ts));
   if (other.some((ts) => ts > section)) await appendStatus(site, key, 'builder-resumed');
@@ -565,7 +565,7 @@ export async function readScriptOffer(site, key, id) {
   const offers = (await readLog(threadFile(site, key))).filter((m) => m.script);
   const offer = offers.find((m) => m.script.id === id)?.script;
   if (!offer) fail(`${key} has no script ${id}`);
-  const events = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.data?.key === key && e.data?.id === id);
+  const events = (await readEvents(site)).filter((e) => e.data?.key === key && e.data?.id === id);
   return { offer, state: scriptStateOf(offer, events, offers.at(-1).script.id).state };
 }
 // Closing card key declines the offer still waiting on its Run (the card's newest, never run or declined), so a Done
@@ -697,7 +697,7 @@ export async function cardName(site, key) {
 
 // The card an event in data/events.jsonl belongs to (cardName), or "the <kind> event" for one about no card.
 export async function eventCard(site, eventId) {
-  const e = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((x) => x.id === eventId);
+  const e = (await readEvents(site)).find((x) => x.id === eventId);
   if (e?.kind === 'ask') return cardName(site, `ask:${eventId}`);
   if (typeof e?.data?.key === 'string') return cardName(site, e.data.key);
   return `the ${e?.kind} event`;
@@ -731,7 +731,7 @@ export async function askedGate(site, key, asked) {
 
 export async function checkAsk(site, eventId, name = '--from-ask') {
   domId(eventId, name);
-  const known = (await readLog(path.join(needSite(site), 'data', 'events.jsonl'))).some((e) => e.id === eventId && e.kind === 'ask');
+  const known = (await readEvents(needSite(site))).some((e) => e.id === eventId && e.kind === 'ask');
   return known ? eventId : fail(`no ask "${eventId}" in this site's data/events.jsonl`);
 }
 
@@ -1043,7 +1043,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
-  if (ask && implementAsk(await readLog(path.join(site, 'data', 'events.jsonl')), ask)) fail(IMPLEMENT_NOT_FILED(ask));
+  if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   const { source, itemFile, item } = await loadItem(site, key);
   // The card as the board draws it before this write: the guards read its lane, blockedBy and finished.
   const shown = await shownCard(site, key);
@@ -2007,7 +2007,7 @@ async function awaitsReply(site, key) {
   if (!wait) return false;
   const since = String(wait.since);
   if ((await readLog(threadFile(site, key))).some((m) => (m.who || 'claude') === 'claude' && !m.kind && !m.command && String(m.ts) > since)) return false;
-  const said = (await readLog(path.join(site, 'data', 'events.jsonl'))).filter((e) => e.kind === 'item-message' && e.data?.key === key && String(e.ts) >= since);
+  const said = (await readEvents(site)).filter((e) => e.kind === 'item-message' && e.data?.key === key && String(e.ts) >= since);
   for (const e of said) if ((await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) return false;
   return true;
 }
@@ -2032,7 +2032,7 @@ export async function replyFirst(site, keys, replyOn) {
 // from (domain.mjs filedFromOf), else Related to.
 async function postHeldLinks(site, key) {
   const { item } = await loadItem(site, key);
-  const ask = item.from_ask && (await readLog(path.join(site, 'data', 'events.jsonl'))).find((e) => e.id === item.from_ask && e.kind === 'ask');
+  const ask = item.from_ask && (await readEvents(site)).find((e) => e.id === item.from_ask && e.kind === 'ask');
   const filed = ask?.data?.asked?.by === 'orchestrator' ? filedFromOf(ask.data.asked, ask.data.links) : undefined;
   for (const other of (await linksOf(site, key)).related) {
     const command = other === filed ? 'filed' : 'related';
@@ -2049,14 +2049,14 @@ export async function refuseUnlinked(site, what, words, links) {
 }
 // The latest text of ask eventId: its last edit's, else its own.
 export async function askWordsOf(site, eventId) {
-  const events = await readLog(path.join(site, 'data', 'events.jsonl'));
+  const events = await readEvents(site);
   const edit = events.filter((e) => e.kind === 'ask-edited' && e.data?.id === eventId && typeof e.data?.text === 'string')
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   return edit ? edit.data.text : events.find((e) => e.id === eventId && e.kind === 'ask')?.data?.text || '';
 }
 // Who asked ask eventId and when, with its words, as its task's Original task holds them; undefined with no such ask.
 export async function originalAsk(site, eventId) {
-  const e = (await readLog(path.join(site, 'data', 'events.jsonl'))).find((x) => x.id === eventId && x.kind === 'ask');
+  const e = (await readEvents(site)).find((x) => x.id === eventId && x.kind === 'ask');
   if (!e) return undefined;
   const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slackSourced(e) ? `Asked on Slack${e.data.routed.by ? ` by ${e.data.routed.by}` : ''}` : 'Asked by the owner';
   return { asked: `${asker}, ${noteStamp(new Date(e.ts))}`, words: await askWordsOf(site, eventId) };
@@ -2562,7 +2562,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask);
   const hold = holdOf({ block, pickUpAt });
-  if (ask && implementAsk(await readLog(path.join(site, 'data', 'events.jsonl')), ask)) fail(IMPLEMENT_NOT_FILED(ask));
+  if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   if (ask && phase === undefined && !hold) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
   if (phase === 'ready') fail(`item add files a task discussing, grilling, prototyping or researching; ${NOT_STAGED}`);

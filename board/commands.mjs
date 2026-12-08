@@ -25,6 +25,7 @@ import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { checkArtifactReads, checkTakesRender } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
+import { readEvents, readWaitsRecords } from './files.mjs';
 import { briefLines, memoryFile } from './brief.mjs';
 import { prototypeBase } from './prototype-base.mjs';
 import { detachedIn } from './detached.mjs';
@@ -367,7 +368,7 @@ export const COMMANDS = {
     const repo = boardAt(dir)?.owner?.repo;
     const file = repo ? memoryFile(repo) : null;
     return { lines: briefLines({
-      route: path.basename(dir), cards: [...(await builtCards(dir)).values()], events: await store.readLog(path.join(dir, 'data', 'events.jsonl')),
+      route: path.basename(dir), cards: [...(await builtCards(dir)).values()], events: await readEvents(dir),
       memory: file ? { file, exists: fs.existsSync(file) } : { file: 'none, since the board session has no folder recorded', exists: true }, now: new Date(),
     }) };
   }],
@@ -378,8 +379,9 @@ export const COMMANDS = {
     // A bare date is the host's local midnight.
     const from = f.since === undefined ? null : Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(f.since) ? `${f.since}T00:00` : f.since);
     if (Number.isNaN(from)) throw new UsageError(`waits history --since takes a date or an ISO time, not "${f.since}"`);
-    const data = path.join(needSite(site, 'waits history'), 'data');
-    const log = await store.readLog(path.join(data, 'events.jsonl'));
+    const dir = needSite(site, 'waits history');
+    const log = await readWaitsRecords(dir);
+    const data = path.join(dir, 'data');
     const open = (await store.readJSON(path.join(data, 'orchestrator-waits.json'), {})).waits || [];
     return { lines: waitsHistoryLines(waitsHistory(log, { from, kind: f.kind ?? null, open, now: new Date() })) };
   }],
@@ -396,7 +398,7 @@ export const COMMANDS = {
       .filter((c) => !keys.length || c.key === keys[0]);
     if (keys.length && !cards.length) throw new store.BoardError(`report timing: this board has no task ${keys[0]}`);
     const questions = [...((await store.readJSON(path.join(data, 'owner.json'), {})).items || []), ...archive.flatMap((a) => a.questions || [])];
-    const events = await store.readLog(path.join(data, 'events.jsonl'));
+    const events = [...await readEvents(dir), ...await readWaitsRecords(dir)];
     const now = new Date();
     const refs = await store.refsOf(dir, cards.map((c) => c.key));
     const timings = await Promise.all(cards.map(async ({ key, item }) => cardTiming({

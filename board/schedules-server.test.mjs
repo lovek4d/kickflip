@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
 
 // docs/adr/2026-11-21-2300-a-schedule-files-a-quick-build-on-a-cadence.md
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const asks = (dataDir) => (fs.existsSync(path.join(dataDir, 'events.jsonl')) ? fs.readFileSync(path.join(dataDir, 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.kind === 'ask') : []);
+const asks = (dataDir) => eventLog(path.dirname(dataDir)).filter((e) => e.kind === 'ask');
 
 test('the board minute fires a due schedule, holds it while the board is paused, and Board Settings edits and removes it', async (t) => {
   const siteDir = fs.mkdtempSync(path.join(home, 'schedules-'));

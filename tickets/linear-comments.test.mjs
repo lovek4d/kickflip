@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, writeUser } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
-import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 
 const home = tempDir('linear-comments-');
 process.env.HOME = home;
@@ -49,7 +49,7 @@ async function linearBoards(t, boards) {
     poll: async () => { const failed = []; await pollLinearComments(listBoards(manifest), failed); return { failed }; },
     open: (id, over = {}) => { world.issues[id] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null, ...over }; },
     thread: (key) => lines(path.join(home, key.split('/')[0], 'data/threads', `${key.replace('/', '__')}.jsonl`)),
-    woken: (route) => lines(path.join(home, route, 'data/events.jsonl')).filter((e) => e.kind === 'item-message'),
+    woken: (route) => eventLog(path.join(home, route)).filter((e) => e.kind === 'item-message'),
   };
 }
 

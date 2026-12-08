@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 
 const home = tempDir('router-');
 process.env.HOME = home;
@@ -13,7 +14,7 @@ const { listBoards } = await import('./boards.mjs');
 
 const SLACK_QUEUE = path.join(home, '.claude', 'kickflip', 'slack-queue.json');
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-const events = (dir) => fs.readFileSync(path.join(dir, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const events = (dir) => eventLog(dir);
 
 // A file board at ~/<route> with items, served on a port nothing listens on, so appendEvent writes its events file.
 function board(route, { description, items = [], title } = {}) {
@@ -88,7 +89,7 @@ test('a request is filed as an ask on the board Haiku picks, carrying the reason
   assert.equal(e.data.text, 'the checkout 500s');
   assert.deepEqual(e.data.routed, { reason: 'checkout is the shop', via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1', at: e.data.routed.at, id: out.routed[0].id, next: [{ route: 'hub', reason: 'the hub next' }] });
   assert.ok(Date.parse(e.data.routed.at) <= Date.parse(e.ts), 'the routed line sorts above the ask');
-  assert.equal(fs.existsSync(path.join(hub[1].dir, 'data', 'events.jsonl')), false);
+  assert.equal(eventLogText(hub[1].dir), '');
   const [logged] = read(ROUTED_LOG).routed;
   assert.deepEqual({ ...logged, id: 'x', at: 'x' }, { id: 'x', at: 'x', text: 'the checkout 500s', via: 'slack', by: 'Maya', link: 'https://slack.com/archives/D1/p1', route: 'shop', eventId: e.id, reason: 'checkout is the shop' });
   assert.deepEqual(read(ROUTE_QUEUE).queue, []);
@@ -255,7 +256,7 @@ test("a board passes a routed ask on to the next board in Haiku's ranking; past 
   assert.deepEqual([logged.route, logged.eventId, logged.passed, logged.unplaced], ['b', second.id, [{ route: 'a', reason: 'not this repo' }], undefined]);
   await assert.rejects(passAsk(a[1].dir, first.id, 'again', { boards }), /moved/);
   await passAsk(b[1].dir, second.id, 'a macOS question', { boards });
-  assert.equal(fs.existsSync(path.join(c[1].dir, 'data', 'events.jsonl')), false, 'a board Haiku left out of the ranking never sees it');
+  assert.equal(eventLogText(c[1].dir), '', 'a board Haiku left out of the ranking never sees it');
   assert.deepEqual(thread(b[1].dir, second.id).map((m) => [m.line, m.text]), [['ask-moved', 'Moved to the hub']]);
   [logged] = read(ROUTED_LOG).routed;
   assert.deepEqual([logged.route, logged.unplaced, logged.passed], ['b', true, [{ route: 'a', reason: 'not this repo' }, { route: 'b', reason: 'a macOS question' }]]);
