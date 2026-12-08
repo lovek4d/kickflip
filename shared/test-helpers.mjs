@@ -149,7 +149,7 @@ export function fakeLinear(world) {
       const nodes = Object.entries(world.issues)
         .filter(([, i]) => i.team === variables.team && i.project === variables.project && open(i))
         .sort(([, a], [, b]) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' } }));
+        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt || '2026-11-20T10:00:00Z', state: { name: stateOf(teamOf((t) => t.key === i.team), i.state).name }, assignee: i.assignee ? { id: i.assignee } : null, creator: { name: i.creator || 'Reporter' } }));
       return ok({ issues: { nodes: nodes.slice(0, 100), pageInfo: { hasNextPage: nodes.length > 100 } } });
     }
     const shape = (t) => ({ id: t.id, key: t.key, name: t.name, states: { nodes: t.states }, projects: { nodes: t.projects } });

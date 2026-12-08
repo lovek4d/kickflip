@@ -1,9 +1,11 @@
 // docs/adr/2026-11-19-1700-one-ticket-layer-arbitrates-every-ticket-action.md
+// [One tickets module owns every Linear and GitHub issue read and write](../docs/adr/2026-12-07-1852-one-tickets-module-owns-every-linear-and-github-issue-read-and-write.md)
 // The ticket layer: a board's ticket source, its ids, and every ticket action (link or create, move, the hub's PR
-// poll) through one provider per source behind one assignee policy. Nothing else reaches GitHub or Linear for a ticket.
+// poll) through one provider per source behind one assignee policy. Its folder, tickets/, holds the rest of the ticket
+// code (linear.mjs, issue-pull.mjs, linear-comments.mjs); nothing outside it reaches GitHub or Linear for a ticket.
 import { runRepo, validateGithub } from '../hub/repos.mjs';
 import { signed } from '../hub/pr-report.mjs';
-import { savedClient } from '../hub/linear.mjs';
+import { savedClient } from './linear.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 // A board's ticket source: GitHub issues, Linear, or none, which returns null; with none every card is a task
@@ -59,11 +61,11 @@ export function ticketBadge(source, id, { repo } = {}) {
   return { id: ref, url: `https://linear.app/${source.workspace}/issue/${ref}`, source: 'linear' };
 }
 
-// What a ticket line (hub-lines.mjs ticket-*) is written from: the ticket, the source it is in and the url of its issue,
+// What a ticket line (board/hub-lines.mjs ticket-*) is written from: the ticket, the source it is in and the url of its issue,
 // null where the source can't name one (a GitHub board with no repo).
 export const ticketInputs = (source, ticket, repo) => ({ ticket, source: source.source, url: ticketBadge(source, ticket, { repo })?.url ?? null });
 
-// A card's ticket as its branch names it (worktree.mjs boardBranch): the issue's number, or TEAM-n; else null.
+// A card's ticket as its branch names it (board/worktree.mjs boardBranch): the issue's number, or TEAM-n; else null.
 export function ticketSlug(source, id) {
   const n = ticketIn(source, id);
   if (!n) return null;
@@ -186,7 +188,7 @@ const PROVIDERS = {
 // A card's legacy Linear links are read on any board, their source from the id's team.
 const linkedSource = (id) => ({ source: 'linear', team: String(id).split('-')[0] });
 
-// → {ticket, created}: links ticket, or makes one when it is undefined, assigned to the owner (cards.mjs keeps created
+// → {ticket, created}: links ticket, or makes one when it is undefined, assigned to the owner (board/cards.mjs keeps created
 // as ticket_created, which moveTicket counts as the owner's). A source that can't be reached is refused, so a card
 // never goes with a ticket it couldn't make
 // (docs/adr/2026-11-04-0227-every-new-card-gets-a-ticket-in-the-boards-current-source.md).
@@ -220,7 +222,7 @@ export function ticketTarget({ start, done, handover, wontdo }) {
 const TARGET_WORDS = { started: 'In Progress', review: 'In Review', done: 'Done' };
 
 // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md
-// Moves a card's ticket toward target, one way. → {kind, inputs} of the status line (hub-lines.mjs ticket-*) the move
+// Moves a card's ticket toward target, one way. → {kind, inputs} of the status line (board/hub-lines.mjs ticket-*) the move
 // writes in the card's thread, or null when there is nothing to say. Never throws.
 export async function moveTicket(source, item, target, ctx = {}) {
   if (!source || !target || !item.ticket || !ticketIn(source, item.ticket)) return null;
@@ -237,7 +239,7 @@ export async function moveTicket(source, item, target, ctx = {}) {
 
 // A card's PR, or its commit landed on main, is announced once on its ticket, whoever the ticket is assigned to: a
 // comment of one line, "<lead>: [<title>](<url>)" (docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md). → {kind, inputs} of the status line
-// (hub-lines.mjs ticket-commented or ticket-failed), or null when the card has no ticket in the source. Never throws.
+// (board/hub-lines.mjs ticket-commented or ticket-failed), or null when the card has no ticket in the source. Never throws.
 export async function commentTicket(source, item, { lead, title, url }, { repo, run = runRepo, linearFetch } = {}) {
   const ticket = item.ticket;
   if (!source || !ticket || !ticketIn(source, ticket)) return null;
@@ -286,8 +288,8 @@ const POLL_REASONS = { done: 'Every task on it has merged.', review: 'Every task
 // (docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md).
 // → {moved: [{id, state}], failed: [message]}
 export async function followPRs(cards, ctx = {}) {
-  // cards.mjs imports this module, so its writer is read once this runs, not as the modules load.
-  const { appendRecord } = await import('./cards.mjs');
+  // board/cards.mjs imports this module, so its writer is read once this runs, not as the modules load.
+  const { appendRecord } = await import('../board/cards.mjs');
   const result = { moved: [], failed: [] };
   const tickets = new Map();
   for (const { source, item, key, card, thread, ...carrying } of cards) {

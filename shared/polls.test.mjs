@@ -7,13 +7,13 @@ import { POLLS, GROUPS, CLOCKS, cadenceOf, spanWords, dueOn } from './polls.mjs'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isCode = (f) => /\.(mjs|js|html)$/.test(f) && !/\.test\.mjs$/.test(f) && !f.includes('node_modules');
-// hub/ and board/ with every folder under them, board/public/ and board/bin/ among them.
-const files = () => ['hub', 'board'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter(isCode).map((f) => path.join(dir, f)));
+// hub/, board/ and tickets/ with every folder under them, board/public/ and board/bin/ among them.
+const files = () => ['hub', 'board', 'tickets'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).filter(isCode).map((f) => path.join(dir, f)));
 const TAG = /poll: ([\w-]+)/;
 // A repeating timer: setInterval, or B.every, a board page's own (board/public/app.js).
 const TIMER = /\bsetInterval\(|\bB\.every\(/;
 
-test('every setInterval and B.every in hub/ and board/ names its registry entry', () => {
+test('every setInterval and B.every in hub/, board/ and tickets/ names its registry entry', () => {
   const ids = new Set(POLLS.map((p) => p.id));
   const untagged = [];
   for (const file of files()) {

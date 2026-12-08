@@ -30,7 +30,7 @@ import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
-import { commentTicket } from './tickets.mjs';
+import { commentTicket } from '../tickets/tickets.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };

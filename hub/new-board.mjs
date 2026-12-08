@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { ticketSource } from '../board/tickets.mjs';
+import { ticketSource } from '../tickets/tickets.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
@@ -8,7 +8,7 @@ import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
 import { startHealth, startSession, startSignals, withSessionLock } from './sessions.mjs';
 import { liveSessions } from './live.mjs';
-import { LINEAR_NEEDS_KEY, linearWorks, savedClient } from './linear.mjs';
+import { LINEAR_NEEDS_KEY, linearWorks, savedClient } from '../tickets/linear.mjs';
 import { boardOnFolder, folderInfo, makeRepo } from './folders.mjs';
 
 const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
@@ -184,7 +184,7 @@ async function onFolder({ route, folder, gitInit, branch, tickets }) {
 // (start; docs/adr/2026-10-31-0137-the-hub-starts-a-new-boards-session.md). run and live go to sessions.mjs
 // startSession; changed is called as the clone moves and once the board opens, and opened once it is in the manifest,
 // for the hub to serve it at once. Tickets with new_project create that Linear project first, through linear
-// (linear.mjs savedClient by default). Linear tickets need Hub's working key, or the linear passed in.
+// (tickets/linear.mjs savedClient by default). Linear tickets need Hub's working key, or the linear passed in.
 // → {route, started}: started settles once the start's outcome is recorded, as {session} or {error}, and never rejects.
 export async function requestBoard(input, { run, live, repos = repoService(), changed = () => {}, opened = () => {}, linear } = {}) {
   const board = details(input);

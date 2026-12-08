@@ -123,7 +123,7 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 
 // The hub page's hub settings: the on/off, snooze and weekend controls (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md),
 // quiet hours, hub rules and the Linear key, of which only whether it is set, whether Linear refused it and
-// its workspace are shown (linear.mjs linearStatus; docs/adr/2026-11-01-1436-kickflip-reaches-linear-with-a-key-on-the-mac.md),
+// its workspace are shown (tickets/linear.mjs linearStatus; docs/adr/2026-11-01-1436-kickflip-reaches-linear-with-a-key-on-the-mac.md),
 // Snooze's choices are null while notifications are off. Keep awake's toggle (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md) is hubView's awake.
 // overnight is overnight.mjs overnightJobs, the Quiet hours modal's Overnight work rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off

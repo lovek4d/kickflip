@@ -1,7 +1,7 @@
 // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
 // A board whose tickets are in Linear hears the comments on its own issues: the hub's Linear comment poll reads, in one
 // query for every board, the comments on their Linear projects' issues since the oldest mark heard, and each on an issue
-// an open task of a board holds lands on that task's thread. One naming kickflip (codeword.mjs), by anyone, the owner
+// an open task of a board holds lands on that task's thread. One naming kickflip (hub/codeword.mjs), by anyone, the owner
 // included, is an item-message event, which wakes the orchestrator as the owner's own message does; any other is a
 // thread line via Linear under its writer's name, which wakes no one. The orchestrator's reply to a woken comment posts
 // back on its issue, signed as its GitHub posts are; its other lines stay on the board.
@@ -9,10 +9,10 @@
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
 // lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted by the ids
 // it recorded.
-import { appendEvent } from './boards.mjs';
+import { appendEvent } from '../hub/boards.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
-import { githubSignOffLine } from './slack.mjs';
-import { namesKickflip } from './codeword.mjs';
+import { githubSignOffLine } from '../hub/slack.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';

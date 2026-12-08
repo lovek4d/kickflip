@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { githubStateFile, appendEvent } from '../hub/boards.mjs';
 import { routeRecord } from '../hub/routes.mjs';
-import { ticketBadge } from './tickets.mjs';
+import { ticketBadge } from '../tickets/tickets.mjs';
 import { boardConfig, editJSON, itemSources, readJSON, readLog } from './files.mjs';
 import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';

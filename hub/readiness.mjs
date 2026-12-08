@@ -5,7 +5,7 @@ import { githubLogin } from './pr-report.mjs';
 import { clock } from './schedule.mjs';
 import { gateFile, limitedUntil } from '../shared/gh.mjs';
 import { codexStatusReader } from '../shared/codex.mjs';
-import { linearStatus } from './linear.mjs';
+import { linearStatus } from '../tickets/linear.mjs';
 import { slackStatus } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { readSettings, subscriptions } from './push.mjs';

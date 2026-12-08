@@ -924,7 +924,7 @@ test("script set replaces the board's kickflip-held script from a file or stdin,
 // docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md
 test("a PR's comment goes on a Linear ticket whoever it is assigned to, and a failed comment is a fault line, not a throw", async (t) => {
   const { world, linear } = await ticketCli(t);
-  const { commentTicket } = await import('./tickets.mjs');
+  const { commentTicket } = await import('../tickets/tickets.mjs');
   const source = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p' };
   world.issues['ENG-9'] = { team: 'ENG', assignee: 'someone', state: 's-todo' };
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
@@ -936,7 +936,7 @@ test("a PR's comment goes on a Linear ticket whoever it is assigned to, and a fa
 });
 
 test("a GitHub ticket's comment goes through the ticket layer's gh calls, and a board with no repo is a fault line", async () => {
-  const { commentTicket } = await import('./tickets.mjs');
+  const { commentTicket } = await import('../tickets/tickets.mjs');
   const source = { source: 'github' };
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
   const calls = [];

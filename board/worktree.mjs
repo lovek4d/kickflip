@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError, nothingToLand } from './checks.mjs';
 import { opensPRs, settingsOf, storedTickets } from './settings.mjs';
-import { ticketSlug } from './tickets.mjs';
+import { ticketSlug } from '../tickets/tickets.mjs';
 import { readLandTests, readTestMinutes, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { inTurns, turnAfter } from '../shared/turns.mjs';
 import { boardAt, readJSON, readManifest, samePath } from '../hub/boards.mjs';

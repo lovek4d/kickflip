@@ -62,7 +62,7 @@ const KIND = 'prototype', PR = 'owner/a-long-repo-name#10000', AT = 'Wed, 11/30,
 const TICKET = 'ABCDEFGHIJ-1000000';
 // The most of a PR comment's writer a line names.
 const WHO_ROOM = 40;
-// The place a ticket line says its ticket is, by the ticket source (tickets.mjs).
+// The place a ticket line says its ticket is, by the ticket source (tickets/tickets.mjs).
 const SOURCES = { github: 'GitHub', linear: 'Linear' };
 
 // A line's tone, by the colour rule (AGENTS.md): red a fault, orange build work, blue for the owner to read or a planner,
@@ -131,18 +131,18 @@ export const HUB_LINES = {
   'discussing-start': { tone: 'blue', mark: 'Marked as discussing', text: ({ from }) => (from ? fit('Filed from ', from, ': it starts discussing') : 'Filed with no phase: it starts discussing') },
   'ticket-made': { tone: 'blue', mark: 'Created ticket', text: ({ ticket, source }) => fit('Created ticket ', ticket, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md: what a card's move did to its
-  // ticket (tickets.mjs moveTicket), state being the Linear state it moved to. A ticket id is #n or TEAM-n, source the place it is: each of these
+  // ticket (tickets/tickets.mjs moveTicket), state being the Linear state it moved to. A ticket id is #n or TEAM-n, source the place it is: each of these
   // lines links the ticket to its issue (cards.mjs appendStatus), as no other mention of a ref does.
   'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Assigned ${ticket} to you on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', assigned: true } },
   'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Left ${ticket} as it is on ${SOURCES[source]}: assigned to someone else`, longest: { ticket: TICKET, source: 'linear' } },
   'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Commented on ${ticket} on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: the first line of a task the hub's
-  // poll filed from an open issue (hub/issue-pull.mjs).
+  // poll filed from an open issue (tickets/issue-pull.mjs).
   'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub' }) => `Pulled in from ${from} issue ${ticket}`, longest: { ticket: TICKET, from: 'Linear' } },
   'ticket-closed': { tone: 'green', mark: DONE, text: ({ ticket, source, state, notPlanned }) => (state ? fit(`Closed ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Closed ${ticket}${notPlanned ? ' as not planned' : ''} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', notPlanned: true } },
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: the
-  // hub's poll found a task's issue closed or gone upstream (hub/issue-pull.mjs closeGone).
+  // hub's poll found a task's issue closed or gone upstream (tickets/issue-pull.mjs closeGone).
   'issue-closed': { tone: 'grey', mark: DONE, text: ({ ticket }) => `Issue ${ticket} closed upstream, so this task closed`, longest: { ticket: TICKET } },
   'issue-closed-started': { tone: 'blue', mark: MOVE, text: ({ ticket }) => `Issue ${ticket} closed upstream; this task was already started`, longest: { ticket: TICKET } },
   // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md: one per batch published on a

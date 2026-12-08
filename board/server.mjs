@@ -326,7 +326,7 @@
 //                                overrides: the Board defaults board.json sets, {key: value} (settings.mjs overridesOf), defaults: Hub settings' Board defaults,
 //                                paused_until: Pause board's end (an ISO time or forever) or null, pause_choices: holdChoices}
 //   GET  /api/issue-backlog?mode=assigned|all  {backlog: {count, more} | null}: the open issues turning Pull in issues on in
-//                                mode would file now (hub/issue-pull.mjs issueBacklog), null for a board that can't pull; 502 {error} when
+//                                mode would file now (tickets/issue-pull.mjs issueBacklog), null for a board that can't pull; 502 {error} when
 //                                GitHub can't be read (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)
 //   GET  /api/build-targets      {targets}: each executable build-<target> at the board's main tip's .kickflip/ (build-script.mjs listBuildTargets) or in its site's scripts/ (listKickflipTargets), sorted
 //   GET  /api/scripts            {repo: [name], scripts: [{name, text}]}: the executable .kickflip/ scripts at its main tip
@@ -428,7 +428,7 @@ import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './sch
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readJSON, readLog, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
-import { issueBacklog } from '../hub/issue-pull.mjs';
+import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
 import { nodeBin } from '../bin/install.mjs';

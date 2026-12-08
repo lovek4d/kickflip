@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAudit } from '../shared/audit.mjs';
+import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
@@ -488,7 +489,7 @@ test("a rework on a task In Review re-attaches the worktree still on its branch,
 test("builder start stores the installed link for the kickflip fallback repo, and the hub board builds from its own folder's local main like any local board", async () => {
   const clone = scratchRepo();
   const source = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  for (const dir of ['bin', 'board', 'hub', 'shared', 'hooks-plugin']) fs.cpSync(path.join(source, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
+  for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(source, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   git(clone, 'add', '-A');
   git(clone, 'commit', '--quiet', '-m', 'kickflip fixture');
   const { installLinks } = await import('../bin/install.mjs');

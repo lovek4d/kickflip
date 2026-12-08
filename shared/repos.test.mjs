@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { cloneRoot, reposDir } from './repos.mjs';
 import { skillRepo } from '../board/worktree.mjs';
 import { tempDir } from './temp-dir.mjs';
+import { PACKAGE_DIRS } from './package-dirs.mjs';
 
 test('reposDir is the home state folder whether kickflip runs from a clone or an installed package', () => {
   assert.equal(reposDir(), path.join(os.homedir(), '.claude', 'kickflip', 'repos'));
@@ -25,7 +26,7 @@ test('the clone paths and default builder repo work directly and through install
   };
   try {
     fs.mkdirSync(root, { recursive: true });
-    for (const dir of ['bin', 'board', 'hub', 'shared', 'hooks-plugin']) {
+    for (const dir of PACKAGE_DIRS) {
       fs.cpSync(path.join(cloneRoot(), dir), path.join(root, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
     }
     run('git', ['-C', root, 'init', '--quiet', '-b', 'main']);

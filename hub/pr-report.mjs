@@ -207,7 +207,7 @@ function checksOf(rollup) {
 const OPEN_QUERY_FIELDS = 'pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number headRefName isCrossRepository } }';
 
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: a repo a board pulls issues from also lists
-// its newest 100 open issues, for hub/issue-pull.mjs, with how many are open in all.
+// its newest 100 open issues, for tickets/issue-pull.mjs, with how many are open in all.
 export const ISSUES_LISTED = 100;
 // Every open issue of repo, paged: the tickets "#n" of its open issues, pull requests left out. Throws with gh's reason.
 export async function openIssueNumbers(repo) {

@@ -1,4 +1,4 @@
-import { web, write, inProcessHub } from './hub-fixture.mjs';
+import { web, write, inProcessHub } from '../hub/hub-fixture.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -15,11 +15,11 @@
 // at the end of quiet hours, to every board, changed or not. The same query lists each board repo's open PRs, and one
 // opened by hand on a card's branch is linked to the card (linkHandPRs,
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md). A board that pulls in issues also lists its
-// repo's open issues there, and each that no task names is filed on it (issue-pull.mjs,
+// repo's open issues there, and each that no task names is filed on it (tickets/issue-pull.mjs,
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md). The query also reads each PR a card is
 // blocked by, and one that merged or closed unblocks it (endDepPRs,
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md). A Linear board's issue comments are the
-// hub's Linear comment poll's (linear-comments.mjs).
+// hub's Linear comment poll's (tickets/linear-comments.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -30,7 +30,7 @@ import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKe
 import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { boardBranch } from '../board/worktree.mjs';
-import { followPRs } from '../board/tickets.mjs';
+import { followPRs } from '../tickets/tickets.mjs';
 import { storedTickets } from '../board/settings.mjs';
 import { allLanded, cardPRs, leastReady, prNames } from '../shared/card-prs.mjs';
 
@@ -38,7 +38,7 @@ const PR_ENDED = ['MERGED', 'CLOSED'];
 import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
-import { closeGone, listedRepo, pullIssues } from './issue-pull.mjs';
+import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 
 const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
 
@@ -102,7 +102,7 @@ function writeChecked(dir, every) {
 
 // One check. every: the most minutes until the next check, for checked.json. manifest: the hub's manifest.
 // → {at, watched, failed: [message], changes: [{repo, pr, changes}], events: [{route, id}], checked: [route], merged: [route],
-// tickets: {moved, failed} of the ticket layer's PR poll (board/tickets.mjs followPRs), rate: GitHub's {remaining, resetAt} after the query, null when no PR made one}. merged names each board where this check recorded a card merged, for the hub to refresh its Main
+// tickets: {moved, failed} of the ticket layer's PR poll (tickets/tickets.mjs followPRs), rate: GitHub's {remaining, resetAt} after the query, null when no PR made one}. merged names each board where this check recorded a card merged, for the hub to refresh its Main
 // (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // watched counts distinct PRs; github-state.json's lastCheck also names the boards the check reached, for
 // boards.mjs linksOf.
@@ -373,7 +373,7 @@ async function mergeApproved(board, { p }, view, tried, failed) {
   }
 }
 
-// Every card on every board with its PRs as this check read them, for the ticket layer's PR poll (board/tickets.mjs
+// Every card on every board with its PRs as this check read them, for the ticket layer's PR poll (tickets/tickets.mjs
 // followPRs). key names a waves card once however many boards show it; the card's least-ready PR stands for it, as on
 // the board (shared/card-prs.mjs leastReady).
 function ticketCards(boards, fetched, fetchKey) {

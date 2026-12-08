@@ -12,10 +12,10 @@ process.env.HOME = home;
 process.env.PATH = `${fakeGh(home)}:${process.env.PATH}`;
 writeUser(home, { login: 'owner' });
 const { pollLinearComments } = await import('./linear-comments.mjs');
-const { listBoards } = await import('./boards.mjs');
+const { listBoards } = await import('../hub/boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
-const { githubSignOffLine } = await import('./slack.mjs');
-const { namesKickflip } = await import('./codeword.mjs');
+const { githubSignOffLine } = await import('../hub/slack.mjs');
+const { namesKickflip } = await import('../hub/codeword.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);

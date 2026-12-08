@@ -276,7 +276,7 @@ test('once Hub has no Linear key, every board on Linear falls back to no ticket 
 
 // The guard: every write that adds a card to a wave file is listed here with how it gets its key. A new one fails this
 // test until it is listed; a ticket is made or linked only through assignTicket, the one caller of resolveTicket.
-const SOURCE_DIRS = ['board', 'hub', 'bin', 'shared', 'scripts'];
+const SOURCE_DIRS = ['board', 'hub', 'tickets', 'bin', 'shared', 'scripts'];
 const ADDS = [
   /\bitems\.(push|unshift|splice)\(/, /\bitems:\s*\[\s*\.\.\./, /\.items\s*=\s*\[/, /\bitems\.concat\(/,
 ];
@@ -380,10 +380,15 @@ test('a card going ready with no ticket gets one, with the board-made line; one 
 });
 
 // docs/adr/2026-11-19-1700-one-ticket-layer-arbitrates-every-ticket-action.md
-test('only the ticket layer reaches GitHub or Linear for a ticket: no other module runs gh issue or calls a Linear issue', () => {
+// [One tickets module owns every Linear and GitHub issue read and write](../docs/adr/2026-12-07-1852-one-tickets-module-owns-every-linear-and-github-issue-read-and-write.md)
+test('only the tickets module reaches GitHub or Linear for a ticket, and board/ and hub/ reach its code only in tickets/', () => {
   const sources = fs.readdirSync(root, { recursive: true }).filter((f) => /\.mjs$/.test(f) && !/(^|\/)node_modules\//.test(f) && !/\.test\.mjs$/.test(f));
-  const reaching = sources.filter((f) => !['board/tickets.mjs', 'hub/linear.mjs'].includes(f) && !f.startsWith('shared/fake-'))
-    .filter((f) => /\['issue', '|\b(?:createIssue|moveIssue|assignIssue)\(|\.issue\(/.test(fs.readFileSync(path.join(root, f), 'utf8')));
+  const text = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+  const reaching = sources.filter((f) => !f.startsWith('tickets/') && !f.startsWith('shared/fake-'))
+    .filter((f) => /\['issue', '|\b(?:createIssue|moveIssue|assignIssue|commentIssue|issueWords|issueClosed|issueComments)\(|\.(?:issue|openIssues)\(/.test(text(f)));
   assert.deepEqual(reaching, []);
-  assert.ok(!/linear\.mjs/.test(fs.readFileSync(path.join(root, 'hub/github.mjs'), 'utf8')), 'the hub poll moves tickets only through board/tickets.mjs');
+  const crossing = sources.filter((f) => /^(board|hub)\//.test(f))
+    .flatMap((f) => [...text(f).matchAll(/from '\.\.\/(board|hub)\/([^']+)'/g)].filter((m) => /ticket|issue|linear/i.test(m[2])).map((m) => `${f} → ${m[1]}/${m[2]}`));
+  assert.deepEqual(crossing, [], 'board/ and hub/ import ticket code from tickets/, never from each other');
+  assert.ok(!/linear\.mjs/.test(text('hub/github.mjs')), 'the hub poll moves tickets only through tickets/tickets.mjs');
 });

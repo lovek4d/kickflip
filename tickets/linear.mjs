@@ -1,10 +1,10 @@
 // Linear through the owner's personal API key (docs/adr/2026-11-01-1436-kickflip-reaches-linear-with-a-key-on-the-mac.md).
-// The key lives in secrets.json's `linear` (secrets.mjs): {key, workspace, url_key, viewer, saved_at}, plus
+// The key lives in secrets.json's `linear` (hub/secrets.mjs): {key, workspace, url_key, viewer, saved_at}, plus
 // refused_at once Linear refused it (docs/adr/2026-11-02-1712-a-board-picks-linear-only-while-hubs-key-works.md). Only
 // linearStatus's {set, refused, workspace, url_key} ever leaves this module for a page.
 // Every request goes to KICKFLIP_LINEAR_URL when it is set, else Linear's GraphQL API, through the fetch passed in.
 import { aToZ } from '../shared/a-to-z.mjs';
-import { readSecret, writeSecret } from './secrets.mjs';
+import { readSecret, writeSecret } from '../hub/secrets.mjs';
 
 export class LinearError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
@@ -96,11 +96,11 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return d.issueCreate.issue;
     },
     // The open issues (not completed or canceled) of the source's project, newest first, up to 100. project is by id or name.
-    // → {issues: [{identifier, title, url, createdAt, assignee: id or null, creator: name or null}], more: whether the project holds more}
+    // → {issues: [{identifier, title, url, createdAt, state: its state's name, assignee: id or null, creator: name or null}], more: whether the project holds more}
     async openIssues({ team: teamKey, project }) {
       const p = projectOf(await team(teamKey), project);
-      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
-      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
+      const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
+      return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
     },
     // → {identifier, team, assignee, state: {id, name, type}} or null when Linear has no such issue.
     async issue(identifier) {

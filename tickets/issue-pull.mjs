@@ -1,14 +1,14 @@
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
 // Pull in issues: on a board whose Pull in issues is assigned or all (board/settings.mjs settingsOf pull_issues), the hub's
 // GitHub poll files each open issue on the board's repo that no task names as a discussing GH-<n> task, and wakes the
-// orchestrator to sort it. The issues ride the poll's one GraphQL query (pr-report.mjs fetchPRs), its newest
+// orchestrator to sort it. The issues ride the poll's one GraphQL query (hub/pr-report.mjs fetchPRs), its newest
 // ISSUES_LISTED per repo. A board on Linear pulls the open issues of its Linear project the same way, read by the same
 // poll through Hub's Linear key (linear.mjs openIssues), filed as a discussing task keyed by the issue's identifier
 // (docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md).
-import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from './pr-report.mjs';
-import { appendEvent, listBoards } from './boards.mjs';
+import { fetchPRs, ISSUES_LISTED, openIssueNumbers } from '../hub/pr-report.mjs';
+import { appendEvent, listBoards } from '../hub/boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream, namedTickets } from '../board/cards.mjs';
-import { ticketIn } from '../board/tickets.mjs';
+import { cardIdOf, ticketIn } from './tickets.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { overridesOf, readBoardJSON, storedTickets } from '../board/settings.mjs';
 
@@ -55,7 +55,7 @@ async function goneTasks(board, listed) {
 
 // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md
 // One poll's closing on board: each open task whose issue is no longer open is closed Done when no build has started it,
-// else gets a thread line (cards.mjs issueClosedUpstream)
+// else gets a thread line (board/cards.mjs issueClosedUpstream)
 // (docs/adr/2026-11-28-0600-an-issue-closed-on-linear-closes-its-task-and-github-s-open-issues-are-paged.md).
 // → the keys closed
 export async function closeGone(board, listed, failed) {
@@ -77,18 +77,24 @@ export function linearProject(board) {
 }
 
 // The owner, whose issues Assigned only keeps: the ticket source's gh account, else the board's GitHub login, else
-// login, the account the poll's query ran as; the ticket layer's assignee rule reads the same one (board/tickets.mjs).
+// login, the account the poll's query ran as; the ticket layer's assignee rule reads the same one (tickets.mjs).
 const ownerOf = (board, login) => storedTickets(board.tickets)?.account || board.githubLogin || login || null;
 
-// An issue as the pull files it, whichever source it came from: {id: the task's id, ticket, title, url, createdAt, author, mine: assigned to the owner}
+// The one ticket shape, whichever source a ticket is in: {id: TEAM-n, or owner/repo#n for a GitHub issue, title, state:
+// its Linear state's name, or open on GitHub, assignee: mine, other or none, by whether the owner is among its assignees
+// (the ticket layer's assignee policy reads the same three, tickets.mjs arbitrate), url}. An open issue as the pull reads
+// it adds ticket, the id as a task stores it (TEAM-n, or #n), createdAt and author.
+const assigneeOf = (assignees, isOwner) => (!assignees.length ? 'none' : assignees.some(isOwner) ? 'mine' : 'other');
+// issue: a node of fetchPRs's issues; me: the owner's GitHub login, or null
 export const githubIssue = (issue, me) => ({
-  id: `GH-${issue.number}`, ticket: `#${issue.number}`, title: issue.title, url: issue.url, createdAt: issue.createdAt, author: issue.author?.login,
-  mine: Boolean(me) && (issue.assignees?.nodes || []).some((a) => a.login?.toLowerCase() === me.toLowerCase()),
+  id: `${/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\//.exec(issue.url)[1]}#${issue.number}`, title: issue.title, state: 'open',
+  assignee: assigneeOf(issue.assignees?.nodes || [], (a) => Boolean(me) && a.login?.toLowerCase() === me.toLowerCase()), url: issue.url,
+  ticket: `#${issue.number}`, createdAt: issue.createdAt, author: issue.author?.login,
 });
-// me: the id of Linear's viewer, the owner of the Linear key
-const linearIssue = (issue, me) => ({
-  id: issue.identifier, ticket: issue.identifier, title: issue.title, url: issue.url, createdAt: issue.createdAt, author: issue.creator,
-  mine: Boolean(me) && issue.assignee === me,
+// issue: one of linear.mjs openIssues'; me: the id of Linear's viewer, the owner of the Linear key
+export const linearIssue = (issue, me) => ({
+  id: issue.identifier, title: issue.title, state: issue.state, assignee: assigneeOf(issue.assignee ? [issue.assignee] : [], (a) => Boolean(me) && a === me), url: issue.url,
+  ticket: issue.identifier, createdAt: issue.createdAt, author: issue.creator,
 });
 
 // The open issues of board's source, newest first, as githubIssue and linearIssue make them, for a board that can pull
@@ -114,7 +120,7 @@ async function openIssues(board, listed, login) {
 // assigned, assigned to the owner.
 export function issuesToPull(issues, { mode, since, named }) {
   if (mode === 'off') return [];
-  return issues.filter((issue) => !named.has(issue.ticket) && (!since || issue.createdAt > since) && (mode === 'all' || issue.mine)).reverse();
+  return issues.filter((issue) => !named.has(issue.ticket) && (!since || issue.createdAt > since) && (mode === 'all' || issue.assignee === 'mine')).reverse();
 }
 
 const SOURCE_WORDS = { github: 'GitHub', linear: 'Linear' };
@@ -128,7 +134,7 @@ export async function pullIssues(board, listed, login, failed) {
   if (!open) return [];
   const { filed, failed: refused } = await fileIssues(board.dir, board.files[0].slug, (named) => issuesToPull(open.issues, { mode: board.pullIssues, since: board.pullSince, named }).map((issue) => {
     const opened = [issue.author && `by ${issue.author}`, issue.createdAt && `on ${issue.createdAt.slice(0, 10)}`].filter(Boolean).join(' ');
-    return { id: issue.id, ticket: issue.ticket, title: issue.title, url: issue.url, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
+    return { id: cardIdOf(issue.ticket), ticket: issue.ticket, title: issue.title, url: issue.url, notes: `Pulled in from ${SOURCE_WORDS[source]} issue ${issue.ticket}${opened ? `, opened ${opened}` : ''}: ${issue.url}` };
   }));
   for (const why of refused) failed.push(`${board.route}: ${why}`);
   for (const { key, entry } of filed) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run, read, at, launched } from './board-fixture.mjs';
-import { ticketSource } from './tickets.mjs';
+import { ticketSource } from '../tickets/tickets.mjs';
 
 // The board-*.test.mjs files run board.mjs's main in-process (board-fixture.mjs boardWith); these run it as its own
 // node process, once per command group, for what only a process shows: --help, and the exit code of a success, a

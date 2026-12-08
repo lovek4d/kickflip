@@ -12,9 +12,9 @@ process.env.HOME = home;
 const priorPath = process.env.PATH;
 process.env.PATH = `${fakeGh(home)}:${priorPath}`;
 writeUser(home, { login: 'owner' });
-const { checkGitHub } = await import('./github.mjs');
-const { issuesToPull, githubIssue, issueBacklog, defaultBacklog } = await import('./issue-pull.mjs');
-const { listBoards } = await import('./boards.mjs');
+const { checkGitHub } = await import('../hub/github.mjs');
+const { issuesToPull, githubIssue, linearIssue, issueBacklog, defaultBacklog } = await import('./issue-pull.mjs');
+const { listBoards } = await import('../hub/boards.mjs');
 const { setBoardDefault } = await import('../shared/hub-settings.mjs');
 after(() => { process.env.PATH = priorPath; });
 
@@ -47,6 +47,16 @@ test('issuesToPull keeps the open issues no task names, by the mode, after the s
   assert.deepEqual(pick({ since: '2026-11-10T00:00:00Z' }), [2, 5], 'only new: created after the mark');
   assert.deepEqual(pick({ mode: 'off' }), []);
   assert.deepEqual(issuesToPull(issues.map((i) => githubIssue({ ...i, number: 1, assignees: { nodes: [] } }, null)), { mode: 'assigned', since: null, named }), [], 'with no owner login, none is the owner\'s');
+});
+
+test('an open issue from either source reads as the one ticket shape: id, title, state, assignee and url', () => {
+  const shape = ({ id, title, state, assignee, url }) => ({ id, title, state, assignee, url });
+  assert.deepEqual(shape(githubIssue(issue(5, { assignees: ['ann', 'Owner'] }), 'owner')), { id: 'o/r#5', title: 'Issue 5', state: 'open', assignee: 'mine', url: 'https://github.com/o/r/issues/5' });
+  assert.deepEqual([githubIssue(issue(6, { assignees: ['ann'] }), 'owner').assignee, githubIssue(issue(7), 'owner').assignee, githubIssue(issue(8, { assignees: ['owner'] }), null).assignee], ['other', 'none', 'other']);
+  const node = { identifier: 'ENG-3', title: 'Crash', url: 'https://linear.app/acme/issue/ENG-3', state: 'Todo', createdAt: '2026-11-20T10:00:00Z', assignee: 'u-me', creator: 'Ann' };
+  assert.deepEqual(shape(linearIssue(node, 'u-me')), { id: 'ENG-3', title: 'Crash', state: 'Todo', assignee: 'mine', url: 'https://linear.app/acme/issue/ENG-3' });
+  assert.deepEqual([linearIssue(node, 'u-other').assignee, linearIssue({ ...node, assignee: null }, 'u-me').assignee], ['other', 'none']);
+  assert.deepEqual([githubIssue(issue(5), 'owner').ticket, linearIssue(node, 'u-me').ticket], ['#5', 'ENG-3'], 'the pull stores a GitHub ticket as #n');
 });
 
 test('the poll files an unnamed open issue once as a discussing GH-<n> task and wakes the orchestrator; a named one, open or Done, is skipped', async () => {

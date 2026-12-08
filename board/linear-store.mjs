@@ -1,6 +1,6 @@
 // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
 // Linear comments, from the board's side. data/linear-comments.json {heard, replies, posted, mirror}: heard, the
-// createdAt of the newest comment the hub has read on the board's Linear issues (hub/linear-comments.mjs
+// createdAt of the newest comment the hub has read on the board's Linear issues (tickets/linear-comments.mjs
 // hearIssueComments); replies {"<reply file name>": {key, issue, posted_at?}}, each orchestrator reply to a woken Linear
 // comment, in the order written, for the hub to post on its issue, with posted_at once it has; posted, the ids of the
 // comments the hub posted and hasn't yet read back, which the hearing passes over; and mirror {since, at: {<task key>:

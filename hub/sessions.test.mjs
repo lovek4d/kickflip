@@ -12,6 +12,7 @@ import { hubService } from '../shared/service.mjs';
 import { REVIEW_SKILLS } from '../shared/skills.mjs';
 import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 
 // Removes the auto-restarts day files beside file (shared/retention.mjs dayFile).
 const clearRestarts = (file) => {
@@ -130,7 +131,7 @@ let doctorRoot;
 function doctorClone() {
   if (!doctorRoot) {
     doctorRoot = path.join(home, 'doctor-clone');
-    for (const dir of ['bin', 'board', 'hub', 'shared', 'hooks-plugin']) fs.cpSync(path.join(SKILL, dir), path.join(doctorRoot, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
+    for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(SKILL, dir), path.join(doctorRoot, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   }
   return doctorRoot;
 }
@@ -313,7 +314,7 @@ test('start on a route with no site waits in starting until that session joins',
 
 test("start trusts a clone the hub made under its realpath before claude --bg, so a board that didn't start starts on a retry, and trusts no other folder", async (t) => {
   const copy = path.join(home, 'installed kickflip');
-  for (const dir of ['bin', 'board', 'hub', 'shared', 'hooks-plugin']) fs.cpSync(path.join(SKILL, dir), path.join(copy, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
+  for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(SKILL, dir), path.join(copy, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   const clone = web('repos', 'ever-cars', 'dev-setup');
   fs.mkdirSync(path.join(clone, '.git'), { recursive: true });
   const link = path.join(home, 'dev-setup link');
@@ -1095,7 +1096,7 @@ test("the hub board's wake resumes its session in its tmux session, keeping its 
 
 test('join, start and resume keep clone paths under the installed link across a clone move', async () => {
   const clone = path.join(home, 'dev', 'kickflip clone');
-  for (const dir of ['bin', 'board', 'hub', 'shared', 'hooks-plugin']) fs.cpSync(path.join(SKILL, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
+  for (const dir of PACKAGE_DIRS) fs.cpSync(path.join(SKILL, dir), path.join(clone, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   const { installLinks } = await import('../bin/install.mjs');
   const [{ link }] = installLinks({ home, cloneRoot: clone });
   const dir = path.join(clone, 'test-board');

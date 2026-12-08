@@ -342,7 +342,7 @@ test('a message runs to at most 2000 characters, and a longer one is refused wit
 
 test('the board writes a thread only through appendThreadLine, which stamps its actor: no code appends a plain line to a thread file', async () => {
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-  const sources = ['board', 'board/bin', 'hub', 'shared', 'bin'].flatMap((dir) => fs.readdirSync(path.join(root, dir))
+  const sources = ['board', 'board/bin', 'hub', 'tickets', 'shared', 'bin'].flatMap((dir) => fs.readdirSync(path.join(root, dir))
     .filter((f) => /\.m?js$/.test(f) && !f.includes('.test.')).map((f) => path.join(root, dir, f)));
   const data = ['cards', 'questions', 'asks', 'settings', 'runs'].map((m) => path.join('board', `${m}.mjs`));
   let raw = 0;

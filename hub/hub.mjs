@@ -115,7 +115,7 @@
 //                     ask's answer when it turned on (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/api/issue-backlog GET ?mode=assigned|all → {backlog: {count, more, boards} | null}, the open issues the boards
-//                     taking Pull in issues' default would file (issue-pull.mjs defaultBacklog), or 502 {error}
+//                     taking Pull in issues' default would file (tickets/issue-pull.mjs defaultBacklog), or 502 {error}
 //   /_hub/settings/orchestrator-model POST value=opus|sonnet, Orchestrators (sessions.mjs changeOrchestratorModel)
 //                     → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/tasks-in-progress POST value=1..99, Maximum tasks in progress (hub-settings.mjs setTasksInProgress)
@@ -133,7 +133,7 @@
 //   /_hub/settings/keep-going POST value=on|off → /_hub/api/hub's JSON, or 400 {error}; on without a pause → 409 {error}
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
-//                     or 400 {error}, 502 {error} when Linear can't be reached (linear.mjs)
+//                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
 //   /_hub/api/slack-emoji GET Hub › Slack's emoji for each PR state's reaction and for the signature (views.mjs
 //                     prEmojiView)
 //   /_hub/settings/slack-emoji POST state=approved|merged|closed|signature, emoji=<name>, empty for the default
@@ -274,7 +274,7 @@ import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { checkGitHub, sendWakes } from './github.mjs';
-import { pollLinearComments } from './linear-comments.mjs';
+import { pollLinearComments } from '../tickets/linear-comments.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
@@ -313,7 +313,7 @@ import { saveUpload, sendUpload } from '../board/cards.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
-import { defaultBacklog } from './issue-pull.mjs';
+import { defaultBacklog } from '../tickets/issue-pull.mjs';
 import { runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
 import { noteDenial } from '../board/denials.mjs';
@@ -326,7 +326,7 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
-import { LinearError, linearStatus, removeLinearKey, saveLinearKey, savedClient } from './linear.mjs';
+import { LinearError, linearStatus, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
 import { slackStatus, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
@@ -869,7 +869,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
-  // the Linear comment poll (linear-comments.mjs), each 15 s tick while the owner is present and every other one while
+  // the Linear comment poll (tickets/linear-comments.mjs), each 15 s tick while the owner is present and every other one while
   // away, one beat at a time, apart from the GitHub poll.
   let commenting = null, commentTicks = 0, commentErrorLoggedAt = 0;
   function runLinearComments() {

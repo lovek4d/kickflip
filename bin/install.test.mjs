@@ -10,6 +10,7 @@ import { hubService } from '../shared/service.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 import { doctorReport, doctorLines, runDoctor } from './doctor.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 import { DARWIN_SOCKET } from '../shared/tailscale.mjs';
 
 const CLI = { kind: 'cli', cli: 'tailscale' };
@@ -364,7 +365,7 @@ test('the update command installs the latest package into the prefix that owns t
   const prefix = path.join(home, 'prefix');
   const root = path.join(prefix, 'lib', 'node_modules', '@lovek4d', 'kickflip');
   fs.mkdirSync(root, { recursive: true });
-  for (const dir of ['bin', 'board', 'hub', 'shared', 'starter', 'hooks-plugin']) {
+  for (const dir of PACKAGE_DIRS) {
     fs.cpSync(path.join(cloneRoot(), dir), path.join(root, dir), { recursive: true, filter: (file) => !file.endsWith('.test.mjs') });
   }
   const tools = path.join(home, 'tools');

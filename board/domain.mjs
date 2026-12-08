@@ -13,7 +13,7 @@
 import { isHoldReason } from '../shared/usage-gate.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
-import { linkedTickets, ticketBadge, ticketIn } from './tickets.mjs';
+import { linkedTickets, ticketBadge, ticketIn } from '../tickets/tickets.mjs';
 import { prLinks, reviewLinks, reviewTime, reviewersOf } from './review.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
@@ -1370,7 +1370,7 @@ const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});
 // from a task's Slack thread as a message (hub/slack-intake.mjs followSlackAsks), its slack {by?, link}: under its
 // sender's name (the owner's own without one), via Slack, linking to the reply.
 // The routed ask a Slack @kickflip filed reads the same: its routed.by and routed.link; and so, via Linear, does a
-// woken Linear comment (hub/linear-comments.mjs), its linear {by?, link}
+// woken Linear comment (tickets/linear-comments.mjs), its linear {by?, link}
 // (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
 const slackOf = (e) => (e.data?.slack ? { via: 'slack', link: e.data.slack.link, ...(e.data.slack.by ? { by: e.data.slack.by } : {}) }
   : linearSourced(e) ? { via: 'linear', link: e.data.linear.link, ...(e.data.linear.by ? { by: e.data.linear.by } : {}) }
@@ -3205,6 +3205,6 @@ export function idleSummary(items, since) {
 export const slackSourced = (event) => (event.kind === 'ask' && event.data?.routed?.via === 'slack' && Boolean(event.data.routed.slack))
   || (event.kind === 'item-message' && Boolean(event.data?.slack));
 // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-// Whether event is a Linear comment naming kickflip that the hub woke the orchestrator with (hub/linear-comments.mjs).
+// Whether event is a Linear comment naming kickflip that the hub woke the orchestrator with (tickets/linear-comments.mjs).
 // The orchestrator's reply to it posts on its issue.
 export const linearSourced = (event) => event.kind === 'item-message' && Boolean(event.data?.linear);

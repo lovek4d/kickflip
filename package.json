@@ -21,6 +21,7 @@
     "hub/",
     "shared/",
     "starter/",
+    "tickets/",
     "hooks-plugin/",
     "docs/hub-session.md",
     "docs/reference.md",
@@ -32,7 +33,8 @@
     "!board/board-fixture.mjs",
     "!hub/fake-device.mjs",
     "!shared/test-helpers.mjs",
-    "!shared/scratch-home.mjs"
+    "!shared/scratch-home.mjs",
+    "!shared/package-dirs.mjs"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

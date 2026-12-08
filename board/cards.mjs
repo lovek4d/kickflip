@@ -16,7 +16,7 @@ import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from './tickets.mjs';
+import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
 import { citeFault, renderCites } from './cites.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
@@ -639,7 +639,7 @@ export async function readThread(site, key) {
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
 // The card's thread in order as readThread reads it, {ts, who, via, text} each, handing nothing over: what the hub's
-// Linear mirror copies (hub/linear-comments.mjs).
+// Linear mirror copies (tickets/linear-comments.mjs).
 export const threadEntries = async (site, key) => entriesOf(await cardThread(site, key));
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md
@@ -1708,7 +1708,7 @@ export async function markRelease(site, key, version, { state, url, failure, tar
 }
 
 // docs/adr/2026-11-21-2349-a-failed-ticket-move-is-retried-on-the-hubs-poll-and-an-untagged-release-offers-its-tag.md
-// A card's ticket move that failed (tickets.mjs moveTicket's ticket-failed) is kept on the item as ticket_retry, the
+// A card's ticket move that failed (tickets/tickets.mjs moveTicket's ticket-failed) is kept on the item as ticket_retry, the
 // target it asked for, for the hub's poll to try again (hub/ticket-retry.mjs); a later move of the card's ticket that
 // went through, or needed nothing, clears it.
 async function keepTicketRetry(site, key, target) {
@@ -2428,7 +2428,7 @@ export async function namedTickets(site) {
   for (const entry of await readArchive(site)) add(entry.item);
   return named;
 }
-// The hub's issue pull (hub/issue-pull.mjs): under the tickets lock, so an issue the board is creating at ready is named
+// The hub's issue pull (tickets/issue-pull.mjs): under the tickets lock, so an issue the board is creating at ready is named
 // by its task before it is read, files each entry pick(named) returns, [{id, ticket, title, notes}], as a discussing task
 // <id> in item file slug, its ticket linked. → {filed: [{key, entry}], failed: [message]}
 export const fileIssues = (site, slug, pick) => ticketWrite(site, async () => {
@@ -2468,7 +2468,7 @@ export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite
 });
 
 // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md
-// The hub's poll found the issue ticket of task key closed or gone upstream (hub/issue-pull.mjs closeGone). A task no
+// The hub's poll found the issue ticket of task key closed or gone upstream (tickets/issue-pull.mjs closeGone). A task no
 // build has started closes Done, its ticket left alone; a started one gets a thread line, once. → 'closed', 'noted', or
 // null when there was nothing to do.
 export async function issueClosedUpstream(site, key, ticket) {
