@@ -16,6 +16,7 @@ import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyK
 import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
+import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { ownerFile, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
@@ -229,7 +230,10 @@ async function checkPrototype(site, q, name) {
 // then runs for each recorded prototype the questions link, and throws to refuse them
 // (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
 export async function addQuestions(site, input, renderCheck = async () => {}) {
-  const { questions, owner, items, staged } = await checkQuestions(site, input, renderCheck);
+  const checked = await checkQuestions(site, input, renderCheck);
+  const { owner, items, staged } = checked;
+  // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON (checkQuestions refuses one).
+  const questions = checked.questions.map((q) => ({ ...q, asked_by: actorNow() }));
   const lines = [];
   const held = [];
   for (const q of questions) {
@@ -378,11 +382,12 @@ export async function settleQuestion(site, id, note, answeredBy) {
   if (q.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's; question publish ${key} passes it on`);
   const at = new Date().toISOString();
   const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
-  await writeJSON(ownerFile(site), { ...owner, topics: owner.topics || [], items: [...(owner.items || []), { ...q, asked_at: at, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at }] });
+  await writeJSON(ownerFile(site), { ...owner, topics: owner.topics || [], items: [...(owner.items || []), { ...q, asked_at: at, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at, resolved_by: actorNow() }] });
   const left = staged[key].filter((x) => x.id !== id);
   await writeJSON(stagedFile(site), left.length ? { ...staged, [key]: left } : withoutKey(staged, key));
   if (!left.length) await writeJSON(screeningFile(site), withoutKey(screening, key));
   await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
+  await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   return ownerFile(site);
 }
 
@@ -396,8 +401,9 @@ async function settleStale(site, id, said, where) {
   const key = q.topic.slice('item:'.length);
   if ((await loadItem(site, key)).item.phase !== 'staging') fail(`${key} isn't staged, so its question ${id} stays answered as it is`);
   const at = new Date().toISOString();
-  await writeJSON(ownerFile(site), { ...owner, items: owner.items.map((x) => x === q ? { ...x, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at } : x) });
+  await writeJSON(ownerFile(site), { ...owner, items: owner.items.map((x) => x === q ? { ...x, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at, resolved_by: actorNow() } : x) });
   await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
+  await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   return ownerFile(site);
 }
 
@@ -1081,7 +1087,7 @@ function answeredOnClaude(views) {
 }
 
 function setResolved(owner, ids, note, at = new Date().toISOString()) {
-  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_at: at });
+  for (const q of owner.items || []) if (ids.includes(q.id)) Object.assign(q, { resolved: note, resolved_at: at, resolved_by: actorNow() });
 }
 
 async function markResolved(site, owner, ids, note) {
@@ -1093,7 +1099,7 @@ async function markResolved(site, owner, ids, note) {
 // waitsOn (close | implement) also puts the note in the question's card's thread and marks that card waiting on the owner's
 // Done or Implement, the card marked first so no state between shows Implement
 // (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md).
-export async function resolveQuestion(site, id, note, { waitsOn, overAnswered } = {}) {
+export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown } = {}) {
   needSite(site);
   const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
   const q = (owner.items || []).find((x) => x.id === id);
@@ -1114,6 +1120,8 @@ export async function resolveQuestion(site, id, note, { waitsOn, overAnswered } 
   if (waitsOn) await markWaiting(site, key, waitsOn);
   const file = await markResolved(site, owner, [id], said);
   if (waitsOn) await appendMessage(site, key, { text: said });
+  // A line shows the resolve already when its note went into the thread (waitsOn) or the owner's request has its own (shown).
+  else if (key && !shown) await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   await clearWaitedNext(site, q.topic);
   // docs/adr/2026-11-07-1213-a-grill-waits-for-every-answer-before-it-changes-phase.md: a question the orchestrator
   // closes counts as answered, so the grilling card it leaves with nothing open moves on, as does the prototyping card
@@ -1135,7 +1143,7 @@ export async function settleRequested(site, kind, { question, note, choice }) {
   const q = asked.find((x) => x.id === String(question));
   if (!q || q.state === 'requested') return;
   const picked = q.options.find((o) => o.id === choice);
-  await resolveQuestion(site, q.id, [ACTION_LABELS[kind], picked && `${picked.id}. ${picked.label}`, String(note || '').trim()].filter(Boolean).join(' · '));
+  await resolveQuestion(site, q.id, [ACTION_LABELS[kind], picked && `${picked.id}. ${picked.label}`, String(note || '').trim()].filter(Boolean).join(' · '), { shown: true });
 }
 
 // docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md

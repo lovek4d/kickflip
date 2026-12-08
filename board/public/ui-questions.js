@@ -223,6 +223,9 @@
   // (docs/adr/2026-11-16-0500-each-answered-question-shows-at-once-as-sending.md).
   // A question the owner sent to a prototype or the grill (requested) reads the request, with its pick and note, in
   // place of an answer's.
+  // docs/adr/2026-12-08-0800-each-question-records-who-asked-it-and-who-resolved-it.md: who asked or resolved a question
+  // (domain.mjs ownerQuestion's askedBy, resolvedBy), in small grey type; a question from before the fields shows nothing.
+  const byWords = (verb, who) => (who ? ` <span class="muted small">${verb} by ${esc(who)}</span>` : '');
   function resolvedCard(q, links, n, sending = null) {
     const request = q.state === 'requested' ? q.request : null;
     const last = lastSent(q);
@@ -230,11 +233,11 @@
       : last ? '<div class="sent-line">Sent.</div>' : '';
     const resolution = request ? globalThis.BoardUI.requestBy('event', request.kind).words : q.resolved;
     const outcome = resolution ? `${esc(resolution)}${/[.!?]$/.test(resolution) ? '' : '.'}` : '';
-    const acted = q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '';
+    const acted = (q.resolved_at ? ` <span class="acted" title="${esc(time(q.resolved_at))}">acted on ${esc(ago(q.resolved_at))}</span>.` : '') + byWords('resolved', q.resolvedBy);
     const said = last && (last.note || last.reply || last.files?.length || last.uploads) ? `<div class="ans"><div class="muted small">You · ${esc(time(last.ts))}</div>${last.note ? `<div>${linkText(last.note, links)}</div>` : ''}${sentFiles(last.files, last.uploads)}</div>
       ${repliesOf(last, links)}` : '';
     return `<section class="q resolved" id="${esc(q.id)}" data-q="${esc(q.id)}">
-      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${esc(q.source || '')}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
+      <div class="row" style="margin:0"><span class="muted small">${n ? n + '. ' : ''}${esc(q.source || '')}${byWords('asked', q.askedBy)}</span>${sending ? '' : badge('ready', '✓ Resolved')}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${sentLine}
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
@@ -258,7 +261,7 @@
     const chosen = choiceOf(q, draft);
     const stateBadge = settled ? badge('ready', '✓ Resolved') : badge('normal', 'open');
     return `<section class="q${q.urgent ? ' urgent' : ''}${settled ? ' resolved' : ''}${fresh ? ' q-new' : ''}" id="${esc(q.id)}" data-q="${esc(q.id)}"${settled ? ' inert' : ''}>
-      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${esc(q.source || '')}</span>${stateBadge}</div>
+      <div class="row" style="margin:0"><span class="muted small">${fresh ? '<span class="qs-new-chip">new</span>' : ''}${n ? n + '. ' : ''}${esc(q.source || '')}${byWords('asked', q.askedBy)}</span>${stateBadge}</div>
       <h3>${linkText(q.question, links)}</h3>
       ${q.context ? `<div class="ctx">${markdown(q.context, links)}</div>` : ''}
       ${questionLink(q.confirm_of && isPrototype(q.url) ? withParam(q.url, 'variant', q.options[0].id) : q.url)}

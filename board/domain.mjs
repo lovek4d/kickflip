@@ -1161,7 +1161,9 @@ export function ownerQuestion(q, answerEvents, requestEvents = [], reaskEvents =
   const resolved = q.resolved && !answeredAgain;
   const reask = resolved ? reaskEvents.filter((e) => e.data?.question === q.id && String(e.ts) > String(q.resolved_at || '')).at(-1) : null;
   const state = resolved ? 'resolved' : req ? 'requested' : !last ? 'open' : last.reply ? 'replied' : 'answered';
-  return { ...q, state, request: req ? { id: req.id, kind: req.kind, ts: req.ts, note: req.data.note || '', choice: req.data.choice || null } : null, reask: reask ? { id: reask.id, ts: reask.ts } : null,
+  const key = q.topic?.startsWith('item:') ? q.topic.slice(5) : undefined;
+  const by = (actor) => (actor ? actorWord(actor, key) : undefined);
+  return { ...q, askedBy: by(q.asked_by), resolvedBy: by(q.resolved_by), state, request: req ? { id: req.id, kind: req.kind, ts: req.ts, note: req.data.note || '', choice: req.data.choice || null } : null, reask: reask ? { id: reask.id, ts: reask.ts } : null,
     answers: answers.map((e) => ({ ts: e.ts, choice: e.data.choice || null, note: e.data.note || '', files: e.data.files || [], reply: e.reply, replies: e.replies, acted: resolvedSince(q, e.ts) })) };
 }
 

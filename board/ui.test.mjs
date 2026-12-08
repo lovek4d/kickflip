@@ -4211,3 +4211,13 @@ test('a reply to answers draws every note as its own quote, each with its answer
   assert.match(quote, /padding: [^;]*8px/);
   assert.match(quote, /color: var\(--muted\)/);
 });
+
+test('a question shows who asked it, and a resolved one who resolved it, in small grey type; one with neither shows nothing', () => {
+  const at = new Date(NOW - 3 * 3600_000).toISOString();
+  const open = ui.questionCard({ ...question, askedBy: 'grill planner' });
+  assert.match(open, /<span class="muted small">asked by grill planner<\/span>/);
+  const resolved = ui.questionCard({ ...question, state: 'resolved', resolved: 'Kept it', resolved_at: at, answers: [], reask: null, askedBy: 'grill planner', resolvedBy: 'orchestrator' });
+  assert.match(text(resolved), /asked by grill planner/);
+  assert.match(text(resolved), /resolved by orchestrator/);
+  assert.doesNotMatch(ui.questionCard(question), /asked by|resolved by/);
+});

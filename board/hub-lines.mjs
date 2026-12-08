@@ -152,6 +152,8 @@ export const HUB_LINES = {
   // card, holding its question ids; orange while any of them is open (domain.mjs threadOf), grey once none is.
   'questions-added': { tone: 'grey', mark: QUESTIONS, text: ({ count }) => `${count} question${count === 1 ? '' : 's'} added`, longest: { count: 1000 } },
   'new-question': { tone: 'blue', mark: QUESTIONS, text: () => 'A new question on it, so it is grilling until you answer' },
+  // The orchestrator's resolve or settle of a card's question, where no other line shows it (questions.mjs resolveQuestion); the line's actor says who.
+  'question-resolved': { tone: 'grey', mark: QUESTIONS, text: ({ question }) => fit('Resolved: ', question) },
   'screen-timeout': { tone: 'blue', mark: QUESTIONS, text: () => 'Questions passed to you unscreened: the orchestrator didn’t screen them in 15 minutes' },
   'ask-moved': { tone: 'grey', mark: MOVE, text: ({ board }) => fit('Moved to ', board) },
   // docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md: on a handed ticket's
