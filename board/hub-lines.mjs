@@ -136,6 +136,9 @@ export const HUB_LINES = {
   'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Assigned ${ticket} to you on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', assigned: true } },
   'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Left ${ticket} as it is on ${SOURCES[source]}: assigned to someone else`, longest: { ticket: TICKET, source: 'linear' } },
+  // docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md: on the filing task's thread,
+  // the ticket it filed in another board's project or repo (asks.mjs fileTicketFor); ticket is owner/repo#n on GitHub.
+  'ticket-filed': { tone: 'blue', mark: MOVE, text: ({ ticket, source, route }) => fit('Filed ', ticket, ` on ${SOURCES[source]} for /${route}`), longest: { ticket: 'an-owner/a-long-repo-name#1000000', source: 'linear', route: 'a-long-board-route-name' } },
   'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Commented on ${ticket} on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: the first line of a task the hub's
   // poll filed from an open issue (tickets/issue-pull.mjs).

@@ -199,6 +199,13 @@ export async function resolveTicket(source, { ticket, title, body = '', repo }, 
   return { ticket: await calls.link(ticket), created: false };
 }
 
+// Files a new ticket in the source's project or repo, assigned to the owner, for a board other than the one filing it.
+// → {ticket, ref, url}: the stored id, the id in full (owner/repo#n on GitHub, TEAM-n on Linear) and its issue's url.
+export async function fileTicket(source, { title, body = '', repo }, ctx) {
+  const { ticket } = await resolveTicket(source, { title, body, repo }, ctx);
+  return { ticket, ref: source.source === 'github' ? `${repo}${ticket}` : ticket, url: ticketBadge(source, ticket, { repo }).url };
+}
+
 // → {title, body, url} of a ticket already linked, its body's line ends as \n.
 export async function ticketWords(source, ticket, { repo }, { run, linearFetch } = {}) {
   const provider = PROVIDERS[source.source];

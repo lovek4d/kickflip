@@ -356,6 +356,12 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
       does. Any other task becomes a New task there: its title and a link to its notes here, "From /<this board> ·
       <ref>" linking back, and --note quoted under it, its thread opening "Handed from". Here it gets a grey "Handed
       to /<route> · <ref>" line linking that task and stays open as a pointer. Prints "handed to <link>"
+  ticket file <file>/<id> --to <route> --title <t> [--text <body> | --file <body.md>]
+      files a ticket in another board's ticket project (Linear) or repo (GitHub), through that board's ticket source,
+      assigned to you: for work this board can't take on, where handoff files a task on another board. The other
+      board takes the ticket in as its Pull in issues setting says. The task's thread gets a "Filed <ticket> on
+      <source> for /<route>" line linking it; the ticket is named in full, owner/repo#n on GitHub and TEAM-n on
+      Linear. Prints "filed <ticket> <url>". Refuses a board with no ticket source, and this board
   ask <route> <question> [--from <file>/<id>]   asks another board in the hub's manifest a one-line question, when
       this repo doesn't explain why something is the way it is and that board owns it. There it shows in the New strip
       and waits on its orchestrator, which answers with answer; while none listens it stays queued. --from names the

@@ -409,6 +409,11 @@ export const COMMANDS = {
   }],
   answer: [['askId'], ['text'], (site, [id], f) => store.answerBoardAsk(needSite(site, 'answer'), id, f.text)],
   handoff: [['file/id|eventId'], ['to', 'note'], (site, [ref], f) => store.handoff(site, ref, { to: f.to, note: f.note })],
+  'ticket file': [['file/id'], ['to', 'title', 'text', 'file'], (site, [key], f, options) => {
+    if (f.title === undefined) throw new UsageError('ticket file needs --title <t>');
+    if (f.text !== undefined && f.file !== undefined) throw new UsageError('ticket file takes --text or --file, not both');
+    return store.fileTicketFor(site, key, { to: f.to, title: f.title, body: f.file === undefined ? f.text : readInput(f.file) }, options);
+  }],
   slack: [[], [], () => ({ lines: [JSON.stringify(readSlack())] })],
   'slack signature': [[], [], () => ({ lines: [signOffLine()] })],
   'slack set': [[], ['self-dm', 'user', 'domain', 'timezone'], async (site, _, f) => {

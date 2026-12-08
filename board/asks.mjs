@@ -17,7 +17,8 @@ import { refsIn } from './cites.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
-import { appendThreadLine, readThreadLog, threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
+import { fileTicket } from '../tickets/tickets.mjs';
+import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -803,6 +804,21 @@ export async function handoff(site, ref, { to, note } = {}) {
   const link = `/${to}/#selectedCard=${encodeURIComponent(made.key)}`;
   await appendStatus(site, ref, 'handed-to', handed, { link });
   return { file: path.join(target.dir, 'data', 'events.jsonl'), lines: [`handed to ${link}`] };
+}
+
+// docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md
+// Files a ticket in the ticket project or repo of the board at route, through its ticket source, for the work on task
+// key to need; the task's thread names the ticket, and the other board takes it in as its Pull in issues setting says.
+// → {lines: ["filed <ref> <url>"]}
+export async function fileTicketFor(site, key, { to, title, body }, options = {}) {
+  needSite(site);
+  const target = targetBoard(site, to, 'ticket file');
+  await loadItem(site, key);
+  const words = text(title, 'ticket file --title');
+  const source = await boardSource(target.dir) || fail(`/${to} has no ticket source, so there is nowhere to file a ticket; hand it a task with handoff instead`);
+  const filed = await fileTicket(source, { title: words, body, repo: target.github }, options).catch((e) => fail(e.message));
+  await appendStatus(site, key, 'ticket-filed', { ticket: filed.ref, source: source.source, route: to, url: filed.url });
+  return { lines: [`filed ${filed.ref} ${filed.url}`] };
 }
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md
