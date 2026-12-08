@@ -27,7 +27,9 @@ The rule covers LLM-written text only: "strictly respond with LLM text only if t
 - **Codex's PR comments** get a thread line each, as everyone's do, and feed the fix round; nothing posts back to them.
 - **Exempt.** With Mirror Linear issues on, every thread line, a reply included, copies to the issue as before, so a
   reply to a Linear comment isn't refused there. Board posts that aren't replies (a Slack-filed task's end and "Waiting
-  on owner" lines, digests, links, reactions, asked-for reviews) keep going out. A board question asked from a message
+  on owner" lines, digests, links, reactions, asked-for reviews) keep going out, as templates, and a pushed fix answers
+  its PR comment with a fixed line:
+  [a board post to the outside is a template](2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md). A board question asked from a message
   is a clarification for the owner; its answer stays on the board.
 
 Supersedes in part [Every Slack message on a task waits on a reply](2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md)

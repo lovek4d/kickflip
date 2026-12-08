@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { buildBoard, orchestratorWaits, shownWait } from './domain.mjs';
-import { fakeGh, writeAccounts, tokens } from '../shared/fake-gh.mjs';
+import { fakeGh, writeAccounts, tokens, writePRCommits, writePR, writeReviews, prView } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines } from './board-fixture.mjs';
 
 const t = (minute) => `2026-11-28T10:${String(minute).padStart(2, '0')}:00Z`;
@@ -23,14 +23,14 @@ test('each queued PR comment is its own orchestrator wait, from when it was writ
   const waits = orchestratorWaits(built([card()])).filter((w) => w.kind === 'pr-comment');
   assert.deepEqual(waits.map(({ key, since, who, words, url: link, next }) => ({ key, since, who, words, url: link, next })), [
     { key: 'w/A1', since: t(3), who: 'Ann', words: 'Why this name?', url: url('issuecomment-5'),
-      next: 'Handle Ann\'s comment on PR #53: act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 5 --why "<what you did>"; it names no kickflip, so nothing posts back to it' },
+      next: 'Handle Ann\'s comment on PR #53: act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 5 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 5 --verb removed|fixed|added --commit <sha>; it names no kickflip, so nothing posts back to it' },
     { key: 'w/A1', since: t(7), who: 'bea', words: '@kickflip split the file.', url: url('pullrequestreview-23'),
-      next: 'Handle bea\'s review on PR #53, which names kickflip: answer it where it was written with pr comment 53 --answers 23 --body "<answer>", or act on it and pr skip w/A1 23 --why "<what you did>"' },
+      next: 'Handle bea\'s review on PR #53, which names kickflip: answer it where it was written with pr comment 53 --answers 23 --body "<answer>", or act on it and pr skip w/A1 23 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 23 --verb removed|fixed|added --commit <sha>' },
     // A reply in an inline thread is answered in that thread, which GitHub names by its first comment.
     { key: 'w/A1', since: t(9), who: 'Ann', words: 'Agreed, kickflip.', url: url('discussion_r31'),
-      next: 'Handle Ann\'s inline comment on PR #53, which names kickflip: answer it where it was written with pr reply 53 30 --body "<answer>", or act on it and pr skip w/A1 31 --why "<what you did>"' },
+      next: 'Handle Ann\'s inline comment on PR #53, which names kickflip: answer it where it was written with pr reply 53 30 --body "<answer>", or act on it and pr skip w/A1 31 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 31 --verb removed|fixed|added --commit <sha>' },
     { key: 'w/A1', since: t(10), who: 'love', words: 'kickflip, link this.', url: 'https://github.com/o/site/pull/2#issuecomment-2',
-      next: 'Handle love\'s comment on PR o/site#2, which names kickflip: answer it where it was written with pr comment o/site#2 --answers 2 --body "<answer>", or act on it and pr skip w/A1 2 --why "<what you did>"' },
+      next: 'Handle love\'s comment on PR o/site#2, which names kickflip: answer it where it was written with pr comment o/site#2 --answers 2 --body "<answer>", or act on it and pr skip w/A1 2 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 2 --verb removed|fixed|added --commit <sha>' },
   ]);
 });
 
@@ -58,8 +58,9 @@ function cqBoard() {
   const cli = (...args) => boardWith(['--site', 'cq', ...args], env);
   const posts = () => tokens(dir).filter((c) => c.args[0] === 'api').map(({ args }) => args[1]);
   const waiting = () => (read(site('cq', 'data', 'items.json')).items[0].pr_comments || []).map((c) => c.id);
-  const thread = () => lines(site('cq', 'data', 'threads', 'cq__A1.jsonl')).map((l) => [l.line, l.text, l.link]);
-  return { cli, posts, waiting, thread };
+  const thread = (id = 'A1') => lines(site('cq', 'data', 'threads', `cq__${id}.jsonl`)).map((l) => [l.line, l.text, l.link]);
+  const bodies = () => tokens(dir).filter((c) => c.args[0] === 'api' && c.args[2] === '-f').map(({ args }) => [args[1], args[3]]);
+  return { dir, cli, posts, waiting, thread, bodies };
 }
 
 test('pr reply clears the inline comment it answers and the replies in its thread; pr comment --answers clears the ones it names', async () => {
@@ -131,4 +132,90 @@ test('item set --gh-since refuses a time past a comment still waiting, and takes
   assert.equal((await cli('item', 'set', 'cq/A1', '--gh-since', t(2))).code, 0);
   assert.equal(read(site('cq', 'data', 'items.json')).items[0].gh_since, t(2));
   assert.equal((await cli('item', 'set', 'cq/A2', '--gh-since', t(50))).code, 0, 'a card with nothing waiting takes any time');
+});
+
+const SHA = 'abc1234def5678abc1234def5678abc1234def56';
+test('pr fixed posts only "🛹 <verb> in <commit>" where the comment was written, whoever wrote it, and clears its wait with a green line', async () => {
+  const { dir, cli, waiting, thread, bodies } = cqBoard();
+  writePRCommits(dir, 53, [{ sha: '0000000aaaa' }, { sha: SHA }]);
+  const link = `[abc1234](https://github.com/o/r/pull/53/commits/${SHA})`;
+  // An inline comment's line goes in its thread, which GitHub names by its first comment.
+  const inline = await cli('pr', 'fixed', 'cq/A1', '31', '--verb', 'fixed', '--commit', 'abc1234');
+  assert.equal(inline.code, 0, inline.err);
+  assert.equal(inline.out, "posted on PR #53: https://github.com/o/r/pulls/53/comments/30/replies\nfixed Ann's PR comment 31 on cq/A1\n");
+  // A comment naming no kickflip takes the fixed line too, in the PR's conversation.
+  assert.equal((await cli('pr', 'fixed', 'cq/A1', '5', '--verb', 'removed', '--commit', SHA)).code, 0);
+  assert.deepEqual(bodies(), [
+    ['repos/o/r/pulls/53/comments/30/replies', `body=🛹 fixed in ${link}\n\n<!-- claude-bridge -->`],
+    ['repos/o/r/issues/53/comments', `body=🛹 removed in ${link}\n\n<!-- claude-bridge -->`],
+  ]);
+  assert.deepEqual(waiting(), [23, 2]);
+  assert.deepEqual(thread(), [
+    ['pr-comment-fixed', 'Fixed the PR comment from Ann: fixed in abc1234', 'https://github.com/o/r/pulls/53/comments/30/replies'],
+    ['pr-comment-fixed', 'Fixed the PR comment from Ann: removed in abc1234', 'https://github.com/o/r/issues/53/comments'],
+  ]);
+});
+
+test('pr fixed refuses a verb past removed, fixed and added, a commit not on the PR\'s branch and a comment not waiting, before posting', async () => {
+  const { dir, cli, waiting, bodies } = cqBoard();
+  writePRCommits(dir, 53, [{ sha: SHA }]);
+  const verb = await cli('pr', 'fixed', 'cq/A1', '23', '--verb', 'split', '--commit', SHA);
+  assert.equal(verb.code, 1);
+  assert.match(verb.err, /--verb is removed, fixed or added, not "split"/);
+  const off = await cli('pr', 'fixed', 'cq/A1', '23', '--verb', 'fixed', '--commit', 'fedcba9');
+  assert.equal(off.code, 1);
+  assert.match(off.err, /commit fedcba9 is not on PR #53's branch/);
+  assert.match((await cli('pr', 'fixed', 'cq/A1', '23', '--verb', 'fixed', '--commit', 'not a sha')).err, /--commit takes a commit's sha/);
+  assert.match((await cli('pr', 'fixed', 'cq/A1', '99', '--verb', 'fixed', '--commit', SHA)).err, /no PR comment 99 waits on cq\/A1/);
+  assert.equal((await cli('pr', 'fixed', 'cq/A1', '23', '--commit', SHA)).code, 2);
+  assert.equal((await cli('pr', 'fixed', 'cq/A1', '23', '--verb', 'fixed')).code, 2);
+  assert.deepEqual([bodies(), waiting()], [[], [5, 23, 31, 2]]);
+});
+
+test('pr rereview asks the newest approver of each PR that changed after its approval to look again, in a fixed line, and refuses when none did', async () => {
+  const { dir, cli, thread, bodies } = cqBoard();
+  const head = 'bbb2222ccc3333ddd4444eee5555fff6666aaa77';
+  writePR(dir, 'o/r#53', prView({ head, reviewDecision: 'APPROVED' }));
+  writeReviews(dir, 'o/r#53', [
+    { id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: t(1), commit_id: 'aaa' },
+    { id: 2, user: { login: 'bea' }, state: 'APPROVED', submitted_at: t(2), commit_id: 'aaa' },
+  ]);
+  // o/site#2 is approved at its head, so nothing changed after.
+  writePR(dir, 'o/site#2', prView({ head: 'ccc' }));
+  writeReviews(dir, 'o/site#2', [{ id: 3, user: { login: 'cy' }, state: 'APPROVED', submitted_at: t(2), commit_id: 'ccc' }]);
+  const r = await cli('pr', 'rereview', 'cq/A1');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'asked bea to look again at PR #53: https://github.com/o/r/issues/53/comments\n');
+  assert.deepEqual(bodies(), [['repos/o/r/issues/53/comments', `body=🛹 @bea, changed after your approval in [bbb2222](https://github.com/o/r/pull/53/commits/${head}): please look again\n\n<!-- claude-bridge -->`]]);
+  assert.deepEqual(thread(), [['rereview-asked', 'Asked bea to look again at PR {ref1} at bbb2222', 'https://github.com/o/r/issues/53/comments']]);
+  // A2's PR has no approval to look again at.
+  writePR(dir, 'o/r#54', prView({ head }));
+  const none = await cli('pr', 'rereview', 'cq/A2');
+  assert.equal(none.code, 1);
+  assert.match(none.err, /no PR on cq\/A2 changed after its approval/);
+  assert.equal(bodies().length, 1);
+});
+
+test('pr rereview asks once per head: a PR already asked at its head is skipped, and a new head asks again', async () => {
+  const { dir, cli, thread, bodies } = cqBoard();
+  const approved = (n) => writeReviews(dir, `o/r#${n}`, [{ id: n, user: { login: 'bea' }, state: 'APPROVED', submitted_at: t(2), commit_id: 'aaa' }]);
+  writePR(dir, 'o/r#53', prView({ head: 'bbb2222' }));
+  approved(53);
+  writePR(dir, 'o/site#2', prView({ head: 'ccc' }));
+  assert.equal((await cli('pr', 'rereview', 'cq/A1')).code, 0);
+  // Every PR already asked at its head: refused, saying so, with nothing posted.
+  const again = await cli('pr', 'rereview', 'cq/A1');
+  assert.equal(again.code, 1);
+  assert.match(again.err, /every PR on cq\/A1 that changed after its approval was already asked to be looked at again at its head \(PR #53 at bbb2222\)/);
+  // One PR asked at its head is skipped while another, new to it, is asked.
+  writePR(dir, 'o/site#2', prView({ head: 'ddd4444' }));
+  writeReviews(dir, 'o/site#2', [{ id: 3, user: { login: 'cy' }, state: 'APPROVED', submitted_at: t(2), commit_id: 'ccc' }]);
+  const one = await cli('pr', 'rereview', 'cq/A1');
+  assert.equal(one.code, 0, one.err);
+  assert.equal(one.out, 'asked cy to look again at PR o/site#2: https://github.com/o/site/issues/2/comments\nskipped PR #53: already asked at bbb2222\n');
+  // A push past the asked head asks again.
+  writePR(dir, 'o/r#53', prView({ head: 'eee5555' }));
+  assert.equal((await cli('pr', 'rereview', 'cq/A1')).code, 0);
+  assert.deepEqual(bodies().map(([endpoint]) => endpoint), ['repos/o/r/issues/53/comments', 'repos/o/site/issues/2/comments', 'repos/o/r/issues/53/comments']);
+  assert.deepEqual(thread().map(([, text]) => text), ['Asked bea to look again at PR {ref1} at bbb2222', 'Asked cy to look again at PR {ref1} at ddd4444', 'Asked bea to look again at PR {ref1} at eee5555']);
 });

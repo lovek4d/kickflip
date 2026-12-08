@@ -46,8 +46,8 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - A question stands alone: no code, label or path the owner has to look up.
 - Split as proposed: `item split <key> --into "<title>|<slice.md>" --into … [--chain]` in one call, `--chain` when each slice conflicts with the one before; other blockers with `item set --blocked-by` after.
 - When a fix leaves CI red, read the check, rerun a known flake once, else hand it on with `builder resume`.
-- Only kickflip messages get words back; else `reply <id> --no-reply` or `pr skip`.
-- A behaviour change after approval gets one PR comment asking the approver to look again, and the merge waits; trivial commits take `--after-approval`.
+- Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
+- A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
 - A Slack task runs to its answer without the owner: answer, review or investigate to the reply to its kickflip message; only Implement waits.
 - A reply posted to Slack draws only on its own task (its ask, thread, notes and linked PRs and tickets): examples come from it or stay generic, and it names no other task, PR or person's work.
 - Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.

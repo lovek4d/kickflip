@@ -183,8 +183,14 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       reviews it names, refusing one not waiting before anything posts. Words go back only to a comment naming
       kickflip: a reply needs one waiting in its thread, --answers every one it names, and a comment with no
       --answers one waiting on that PR
-  pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment once handled with no words back (a fix,
-      a question for the owner, or nothing), with a thread line giving what was done
+  pr fixed <file>/<id> <comment id> --verb removed|fixed|added --commit <sha>   posts on a waiting PR comment, anyone's,
+      that a pushed commit fixed, where it was written, only "🛹 <verb> in <commit>", the commit linked, and clears its
+      wait. Refuses any other verb and a commit not on the PR's branch
+  pr rereview <file>/<id>   on each PR of the task that changed after its newest approval, asks that approver to look
+      again in a fixed line naming the head commit, once per head: a PR already asked at its head is skipped. Refused
+      when none is left to ask
+  pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment once handled with no words back (a
+      question for the owner, or nothing; a pushed fix takes pr fixed), with a thread line giving what was done
   item set <file>/<id>   edits the item in its item file. A task has no status: it stores its lane, which a build's
       start, a handover and a block move, and the board server moves the rest, each with a thread line; --status is
       refused. No flag closes a task: Done is the owner's tap alone, and reply --close waits for it

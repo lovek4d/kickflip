@@ -30,3 +30,6 @@ Issue #1210: on a Slack-filed task, two things reached the requester's Slack thr
   thread readers read a message's `text`; a converter keeps one plain-text shape for every post.
 - **Escaping `&`, `<` and `>`.** Left out: the orchestrator's words may carry mrkdwn on purpose, such as a mention, and
   Slack shows a lone `<` or `&` as written.
+
+Superseded in part by [a board post to the outside is a template](2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
+the wait line posts fixed words, not the question's.

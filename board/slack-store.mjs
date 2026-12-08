@@ -15,8 +15,7 @@ import { readSlack, slackDay, slackMrkdwn } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
-import { addItem, appendMessage, askTaskOf, refsOf } from './cards.mjs';
-import { cardWords, refsIn } from './domain.mjs';
+import { addItem, appendMessage, askTaskOf } from './cards.mjs';
 import { builtBoard, builtCards } from './snapshot.mjs';
 import { boardRepoOf, boardTarget, sameName, settingsOf, storedTickets } from './settings.mjs';
 
@@ -310,22 +309,18 @@ export const queueSlackReply = (site, key, name, thread) => editJSON(slackThread
 // only while it has an open question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall)
 // stay on the board.
 const waitsOnOwner = (card) => card.questions?.open > 0;
-// What a card waits on the owner for, in words, or null: its open question's text, the cards it names read by their
-// refs (domain.mjs refsIn), else, for a question owner.json doesn't hold, its Answer step.
-async function ownerWaitWords(site, card) {
-  if (!waitsOnOwner(card)) return null;
-  const asked = ((await readJSON(path.join(site, 'data', 'owner.json'), { items: [] })).items || []).find((q) => q.id === card.questions.first);
-  const file = card.key.slice(0, card.key.indexOf('/'));
-  if (asked?.question) return refsIn(asked.question, await refsOf(site, cardWords(asked.question, file).map((w) => w.key)), file);
-  return card.action?.label || card.next;
-}
+// [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
+// the wait line is the board's fixed words; the question it waits on stays on the board.
+export const WAIT_LINE = 'Waiting on owner to answer a question';
+// The open question a card waits on the owner for, by its id, or null.
+const ownerWaitOf = (card) => (waitsOnOwner(card) ? card.questions.first : null);
 // slack-threads.json's waits {"<channel>:<thread_ts>": {words, ts}}: the wait line posted for the wait a thread's task
-// has now, dropped once the task waits on nobody, so its next wait posts again.
+// has now, words its question's id, dropped once the task waits on nobody, so its next wait posts again.
 // What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text, failed?}],
-// end: {text, failed?} | null, wait: words | null}], its replies not yet posted, then, once the task is Done, its end
-// line, "Closed: <title>" or "Built and landed: <title>", and while it is open, wait: what it waits on the owner for,
-// when no wait line was posted for that wait. Records each thread whose task is open, so a task Done before its thread
-// was first read posts no end line.
+// end: {text, failed?} | null, wait: question id | null}], its replies not yet posted, then, once the task is Done, its
+// end line, "Closed: <title>" or "Built and landed: <title>", and while it is open, wait: the id of the question it waits
+// on the owner for, when no wait line was posted for that wait. Records each thread whose task is open, so a task Done
+// before its thread was first read posts no end line.
 export async function slackOutbox(site) {
   const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
@@ -348,7 +343,7 @@ export async function slackOutbox(site) {
     let wait = null;
     if (!done && !card.folded) {
       cards ??= await builtCards(site);
-      const words = await ownerWaitWords(site, cards.get(card.key));
+      const words = ownerWaitOf(cards.get(card.key));
       if (!words) { if (waits[id]) cleared.push(id); } else if (waits[id]?.words !== words) wait = words;
     }
     if (owed.length || end || wait) out.push({ key: card.key, channel, thread_ts, replies: owed, end, wait });

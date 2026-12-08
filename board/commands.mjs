@@ -270,6 +270,11 @@ export const COMMANDS = {
     if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
     return store.skipPRComment(site, key, id, f.why);
   }],
+  'pr fixed': [['file/id', 'comment-id'], ['verb', 'commit'], (site, [key, id], f) => {
+    if (f.verb === undefined || f.commit === undefined) throw new UsageError('pr fixed needs --verb removed|fixed|added and --commit <sha>');
+    return store.fixPRComment(site, key, id, { verb: f.verb, commit: f.commit });
+  }],
+  'pr rereview': [['file/id'], [], (site, [key]) => store.askRereview(site, key)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
       if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');

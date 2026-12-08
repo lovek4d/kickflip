@@ -186,7 +186,17 @@ export const TOOLS = {
     },
     required: ['pr', 'comment', 'body'],
   }),
-  pr_skip: tool('pr skip', 'Clears a waiting PR comment handled with no words back (a fix, a question for the owner, or nothing), with a thread line saying what was done.', {
+  pr_fixed: tool('pr fixed', 'Posts "🛹 <verb> in <commit>" on a waiting PR comment, anyone\'s, that a pushed commit fixed, where it was written, and clears its wait. No other words. Refuses a verb other than removed, fixed or added and a commit not on the PR\'s branch.', {
+    args: ['key', 'comment'],
+    properties: { key: KEY, comment: TEXT('the comment\'s id'), verb: { type: 'string', enum: ['removed', 'fixed', 'added'], description: 'what the commit did for the comment' }, commit: TEXT('the commit\'s sha, on the PR\'s branch') },
+    required: ['key', 'comment', 'verb', 'commit'],
+  }),
+  pr_rereview: tool('pr rereview', 'Asks the newest approver of each PR on the task that changed after its approval to look again, in a fixed line naming the head commit, once per head: a PR already asked at its head is skipped. Refused when none is left to ask.', {
+    args: ['key'],
+    properties: { key: KEY },
+    required: ['key'],
+  }),
+  pr_skip: tool('pr skip', 'Clears a waiting PR comment handled with no words back (a question for the owner, or nothing; a pushed fix is pr_fixed), with a thread line saying what was done.', {
     args: ['key', 'comment'],
     properties: { key: KEY, comment: TEXT('the comment\'s id'), why: TEXT('what you did, or why it needs nothing') },
     required: ['key', 'comment', 'why'],

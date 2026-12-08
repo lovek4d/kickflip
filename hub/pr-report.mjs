@@ -45,13 +45,29 @@ export async function prSize({ repo, pr, login }) {
   } catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
 }
 
-// Posts Claude's words on PR pr of repo: a comment, or with replyTo a reply in that review comment's thread, as login.
-// → the post's url
-export async function postToPR({ repo, pr, replyTo, words, login }) {
+// Posts body on PR pr of repo: a comment, or with replyTo a reply in that review comment's thread, as login. Claude's
+// own words go as signed(words), a board template as marked(line). → the post's url
+export async function postToPR({ repo, pr, replyTo, body, login }) {
   const as = await asLogin(login);
   const endpoint = replyTo === undefined ? `repos/${repo}/issues/${pr}/comments` : `repos/${repo}/pulls/${pr}/comments/${replyTo}/replies`;
-  try { return (await gh(['api', endpoint, '-f', `body=${signed(words)}`], as)).html_url; }
+  try { return (await gh(['api', endpoint, '-f', `body=${body}`], as)).html_url; }
   catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
+}
+
+// [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
+// a line the board fills in carries no signature, only the marker that keeps the PR poll from reading it as the owner's.
+export const marked = (line) => `${line}\n\n${CLAUDE_MARK}`;
+// A commit on PR pr of repo, as a markdown link to it in the PR's commits under its short sha.
+export const commitLink = ({ repo, pr, sha }) => `[${sha.slice(0, 7)}](https://github.com/${repo}/pull/${pr}/commits/${sha})`;
+
+// The full sha of the commit on PR pr of repo's branch that sha (full or a prefix) names, as login, or null when no
+// commit there does. GitHub lists at most 250 of a PR's commits.
+export async function commitOnPR({ repo, pr, sha, login }) {
+  const as = await asLogin(login);
+  try {
+    const commits = (await gh(['api', '--paginate', '--slurp', `repos/${repo}/pulls/${pr}/commits`], as)).flat();
+    return commits.map((c) => c.sha).find((full) => full.startsWith(sha.toLowerCase())) ?? null;
+  } catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
 }
 
 // Posts body as one Comment review (never an approval or a request for changes) on PR pr of repo at commit head, as

@@ -14,6 +14,8 @@ export const writeReviewComments = (dir, n, value) => write(dir, 'review-comment
 export const writeReviews = (dir, n, value) => write(dir, 'reviews', n, value);
 // [{filename, previous_filename?}]: the files PR n changes, as gh api repos/<repo>/pulls/<n>/files lists them.
 export const writePRFiles = (dir, n, value) => write(dir, 'pr-files', n, value);
+// [{sha}]: the commits on PR n's branch, as gh api repos/<repo>/pulls/<n>/commits lists them.
+export const writePRCommits = (dir, n, value) => write(dir, 'pr-commits', n, value);
 // {sha}: the merge base gh api repos/<repo>/compare/<base>...<head> answers for PR n's head (keyed by n).
 export const writeMergeBase = (dir, n, sha) => write(dir, 'merge-base', n, { sha });
 // {error}: gh pr merge <n> fails, printing error.
@@ -245,9 +247,9 @@ else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && a
   list = true;
 }
 else if (args.length === 4 && args[0] === 'api' && args[1] === '--paginate' && args[2] === '--slurp') {
-  const match = /^repos\\/([^/]+\\/[^/]+)\\/(issues|pulls)\\/(\\d+)\\/(comments(?:\\?since=.+)?|reviews|files)$/.exec(args[3]);
-  if (!match || (match[2] === 'issues' && ['reviews', 'files'].includes(match[4]))) process.exit(1);
-  file = fixture(match[4] === 'reviews' ? 'reviews' : match[4] === 'files' ? 'pr-files' : match[2] === 'issues' ? 'issue-comments' : 'review-comments', match[1], match[3]);
+  const match = /^repos\\/([^/]+\\/[^/]+)\\/(issues|pulls)\\/(\\d+)\\/(comments(?:\\?since=.+)?|reviews|files|commits)$/.exec(args[3]);
+  if (!match || (match[2] === 'issues' && ['reviews', 'files', 'commits'].includes(match[4]))) process.exit(1);
+  file = fixture({ reviews: 'reviews', files: 'pr-files', commits: 'pr-commits' }[match[4]] || (match[2] === 'issues' ? 'issue-comments' : 'review-comments'), match[1], match[3]);
   list = true;
 } else process.exit(1);
 let value;
