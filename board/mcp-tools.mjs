@@ -383,9 +383,6 @@ export const TOOLS = {
       next: TEXT('why it doesn\'t fit this board, 76 characters at most'),
     },
   }),
-  kfb: tool('kfb', "Posts a statement (never a question or instruction) as a comment on the board's Linear project, for every board on it to hear. Only a board whose tickets are in Linear posts; prints the comment's url.", {
-    args: ['text'], properties: { text: TEXT('the statement') },
-  }),
   inbox_read: tool('inbox read', "Prints the owner's unread words, on the task or on every task, each with its sent time, age and event line, and stamps each picked up, so it reads thinking.", {
     args: ['key'], properties: { key: KEY }, required: [],
   }),

@@ -22,7 +22,6 @@ import { finishCard, landHeld } from './finish.mjs';
 import { bump, queueLines, stallCard, stopLand } from './stop.mjs';
 import * as runs from './runs.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { postKfb } from '../hub/kfb.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { checkArtifactReads, checkTakesRender } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -357,12 +356,6 @@ export const COMMANDS = {
   asks: [[], ['wait', 'timeout'], (site, _, f) => store.listBoardAsks(needSite(site, 'asks'), f)],
   // docs/adr/2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md
   boards: [[], [], () => store.listAllBoards()],
-  // docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md
-  kfb: [['...text'], [], (site, words) => {
-    const board = boardAt(needSite(site, 'kfb'));
-    if (!board) throw new UsageError('kfb needs a board in the hub\'s manifest');
-    return postKfb(board, words.join(' '));
-  }],
   // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md
   'inbox read': [['...file/id?'], [], (site, keys) => {
     if (keys.length > 1) throw new UsageError('inbox read takes one <file>/<id>, or none for every task');
@@ -672,7 +665,6 @@ const SAID = {
   'ask unfold': (site, [id]) => `ask ${id} back on a task of its own`,
   'ask move': (site, [id], f) => (f.next !== undefined ? `task ${id} passed on` : `task ${id} moved to /${f.to}`),
   ask: (site, [route], f, { id }) => `asked ${route.includes('/') ? route : `/${route}`}: ${id}`,
-  kfb: (site, words, f, { url }) => `posted on the Linear project: ${url}`,
   answer: (site, [id], f, { route }) => `answered ${route.includes('/') ? route : `/${route}`}'s question ${id}`,
   'review record': (site, [pr], f) => `review of PR #${pr} recorded: ${f.state === 'needs' ? 'needs you' : 'posted'}`,
   'reviewers set': () => 'reviewers replaced',

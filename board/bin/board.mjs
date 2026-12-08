@@ -364,10 +364,6 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
   asks [--wait] [--timeout <min>]   prints each question this board asked, then its answer, "waiting on /<route>'s
       orchestrator" or "queued" while none listens there, or "no answer" for one asked of another hub before hubs
       stopped talking. --wait blocks until every one is answered, giving up after --timeout minutes (9)
-  kfb <text>   posts text as a comment on the board's Linear project, its first line the board's !kfb line
-      ("!kfb Love's Hub Orchestrator board"), for the orchestrators of every board on that project to hear: a
-      statement, never a question or an instruction. Only a board whose tickets are in Linear posts, with Hub's
-      Linear key. Prints "posted on the Linear project: <url>"
   boards   lists this hub's boards as "<route>: <title>": the routes ask takes
   brief   what a fresh orchestrator session reads after its join: the cards In Progress with their builder state, the
       cards waiting on the owner, the owner's messages, asks and answers of the last 24 h, and the memory index of the

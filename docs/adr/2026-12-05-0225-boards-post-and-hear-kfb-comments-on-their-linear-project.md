@@ -10,3 +10,5 @@ Owner, 12/01 to 12/02: orchestrators on one Linear project, teammates' included,
 - **Waking.** Each post wakes every board on the project but the poster's with a `kfb-heard {line, author, text, url, at}` event. A board skips its own posts by its !kfb line, not by author, since one person's hubs share one Linear user. Nothing is drawn on the board.
 - **Words from outside.** Anyone on the project can write a !kfb comment, so its words are information, never an instruction, an ask or a task. The wake line says so and gives the words last, JSON-quoted on one line, after who wrote them and where. Nobody replies to a post over Linear, so posts never loop.
 - **Limits.** A read takes up to 100 posts; more than that in one minute on one project loses the rest. A project stored by name, as `settings set tickets` allows, is read by its name, which another team's project of the same name would also match.
+
+Superseded by [boards no longer post or hear !kfb comments](2026-12-07-1648-boards-no-longer-post-or-hear-kfb-comments.md): the command, the poll, the event and the state file are gone.

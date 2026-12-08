@@ -125,22 +125,6 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
       return d.commentCreate.comment.id;
     },
-    // docs/adr/2026-12-05-0225-boards-post-and-hear-kfb-comments-on-their-linear-project.md
-    // A comment on the project of the source {team, project}, the project by id or name. → its url
-    async commentProject({ team: teamKey, project }, body) {
-      const projectId = PROJECT_ID.test(project) ? project : projectOf(await team(teamKey), project).id;
-      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { url } } }', { input: { projectId, body } });
-      if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
-      return d.commentCreate.comment.url;
-    },
-    // The comments on project (an id, else a name) whose body starts with start, created after since, in one query:
-    // up to 100, oldest first. → [{id, body, createdAt, url, author: the writer's name, or null}]
-    async projectComments(project, { start, since }) {
-      const filter = { project: PROJECT_ID.test(project) ? { id: { eq: project } } : { name: { eqIgnoreCase: project } }, body: { startsWith: start }, createdAt: { gt: since } };
-      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { name } } } }', { filter });
-      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, author: c.user?.name ?? null }))
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
     // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
     // The comments on the issues of projects (each an id, else a name) created after since, in one query whatever the

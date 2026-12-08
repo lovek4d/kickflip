@@ -150,8 +150,7 @@ test("defaultBacklog sums the boards that take the Hub default and can pull, for
   assert.equal(await defaultBacklog('all', boards.slice(1)), null);
 });
 
-// The Linear calls a poll made other than its read of the project's !kfb posts (kfb.mjs hearKfb), which every Linear
-// board's project gets, pulling or not.
+// The Linear calls a poll made other than a comment read.
 const issueCalls = (linear) => linear.calls.filter((c) => !c.query.includes('comments(first')).length;
 
 // docs/adr/2026-11-28-0330-a-linear-board-pulls-in-open-issues-of-its-project.md

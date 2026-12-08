@@ -38,7 +38,7 @@ const QUIET_END = 'quiet hours’ end';
 
 export const POLLS = Object.freeze([
   // GitHub and PRs
-  { id: 'github-poll', group: 'github', name: 'GitHub poll and checks', what: 'Looks at PRs, checks and merges, fetches each board’s branches and pulls Main, and files open issues no task names on a board that pulls in issues; the same poll reads Linear, with each Linear board’s project’s new !kfb posts in one query per project, and sends queued pushes.',
+  { id: 'github-poll', group: 'github', name: 'GitHub poll and checks', what: 'Looks at PRs, checks and merges, fetches each board’s branches and pulls Main, and files open issues no task names on a board that pulls in issues; sends queued pushes.',
     every: MINUTE, cadence: PRESENCE, runs: 'Hub', where: 'hub/hub.mjs' },
   // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
   { id: 'linear-comments', group: 'github', name: 'Linear comments', what: 'Reads the new comments on every Linear board’s open tasks’ issues in one query, whatever the board count, onto their tasks; then posts the orchestrator’s replies to Linear comments, and each mirrored task’s new thread lines as one comment on its issue.',
