@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,11 @@ import { REVIEW_SKILLS } from '../shared/skills.mjs';
 import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
+// Removes the auto-restarts day files beside file (shared/retention.mjs dayFile).
+const clearRestarts = (file) => {
+  const dir = path.dirname(file);
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (name.startsWith('auto-restarts-')) fs.rmSync(path.join(dir, name));
+};
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = fs.realpathSync(tempDir('sessions-'));
 process.env.HOME = home;
@@ -466,7 +472,7 @@ test('the wake resumes the session in place with a prompt naming its id, and win
   assert.deepEqual([read(cursor), manifest().sites.wake.owner.session], [{ 'data/events.jsonl': 1 }, id]);
   assert.deepEqual((await check()).resumed, []);
   // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
-  const logged = fs.readFileSync(path.join(dir, 'data', 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const logged = readAudit(path.join(dir, 'data', 'audit.jsonl'));
   assert.deepEqual(logged.map((e) => [e.call, e.result, e.reason, e.inputs.listening, e.inputs.live, e.inputs.asked]), [
     ['session-resume', 'resumed', "An event waited while the board's session wasn't listening.", false, false, false],
   ]);
@@ -758,7 +764,7 @@ test("the hub restarts a running session that has idled without listening for 2 
     sites[route] = { dir, port: 1, cmd: boardCmd(dir), owner: { session: `s-${route}`, repo } };
   }
   fs.rmSync(web('resume-state.json'), { force: true });
-  fs.rmSync(autoRestartsFile(), { force: true });
+  clearRestarts(autoRestartsFile());
   const t0 = Date.parse('2026-11-15T12:00:00Z');
   const status = { deaf: 'busy', held: 'idle', broken: 'idle' };
   const listeningNow = new Set();
@@ -782,9 +788,9 @@ test("the hub restarts a running session that has idled without listening for 2 
   const first = await check(after);
   assert.deepEqual(restarted, [[after, 'broken']], 'a busy session waits, and a held one waits');
   assert.deepEqual([first.restarted, first.failed], [[], ['broken: could not restart its session (claude stop failed)']]);
-  assert.deepEqual(readAudit(boardAudit(sites.held.dir)).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'held', "Its session isn't listening, but a builder is open."]]);
+  assert.deepEqual(readAudit(boardAudit(sites.held.dir), { now: new Date(t0) }).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'held', "Its session isn't listening, but a builder is open."]]);
   await check(after + 0.25);
-  assert.equal(readAudit(boardAudit(sites.held.dir)).length, 1, 'a hold is logged once while its reason stays');
+  assert.equal(readAudit(boardAudit(sites.held.dir), { now: new Date(t0) }).length, 1, 'a hold is logged once while its reason stays');
   assert.deepEqual(pushed, [[after + 0.25, "Broken's session didn't come back", "The hub couldn't restart it: claude stop failed"]], 'a failed restart pushes at once');
 
   status.deaf = 'idle';
@@ -796,7 +802,7 @@ test("the hub restarts a running session that has idled without listening for 2 
   await check(after + 1.25);
   await check(after + 0.5 + COMEBACK_WAIT / 60_000);
   assert.deepEqual(pushed.slice(1), [[after + 0.5 + COMEBACK_WAIT / 60_000, "Held's session didn't come back", "The hub restarted it because it wasn't listening, and it still isn't."]]);
-  assert.deepEqual(readRestarts().map((e) => [e.board, e.what, e.why, e.outcome, e.error]), [
+  assert.deepEqual(readRestarts({ now: new Date(t0) }).map((e) => [e.board, e.what, e.why, e.outcome, e.error]), [
     ['broken', 'session', 'not listening', 'failed', 'claude stop failed'],
     ['deaf', 'session', 'not listening', 'restarted', undefined],
     ['held', 'session', 'not listening', 'restarted', undefined],
@@ -850,7 +856,7 @@ test('the hub restarts an idle session that isn\'t listening on the check after 
   write(events, '');
   const m = { sites: { asked: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner: { session: 's-asked', repo } } } };
   fs.rmSync(web('resume-state.json'), { force: true });
-  fs.rmSync(autoRestartsFile(), { force: true });
+  clearRestarts(autoRestartsFile());
   const t0 = Date.parse('2026-12-04T12:00:00Z');
   const restarted = [];
   const check = (secs) => checkSessions({
@@ -863,7 +869,7 @@ test('the hub restarts an idle session that isn\'t listening on the check after 
   write(events, JSON.stringify({ id: 'e1', ts: new Date(t0 + 5000).toISOString(), kind: 'ask' }) + '\n');
   await check(15);
   assert.deepEqual(restarted, ['asked']);
-  assert.deepEqual(readAudit(boardAudit(dir)).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'restarted', "An event landed while its session sat idle without listening."]]);
+  assert.deepEqual(readAudit(boardAudit(dir), { now: new Date(t0) }).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'restarted', "An event landed while its session sat idle without listening."]]);
   fs.rmSync(web('resume-state.json'), { force: true });
 });
 
@@ -878,7 +884,7 @@ test('a session seen stopped after its failed restart pushed is wakeable again: 
   const owner = { session: 's-stopped', repo };
   const m = { sites: { stopped: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner } } };
   fs.rmSync(web('resume-state.json'), { force: true });
-  fs.rmSync(autoRestartsFile(), { force: true });
+  clearRestarts(autoRestartsFile());
   const t0 = Date.parse('2026-12-03T06:00:00Z');
   let running = new Map([['s-stopped', { pid: 1, kind: 'bg', status: 'idle' }]]);
   const resumed = [];
@@ -912,7 +918,7 @@ test('a wake still waiting to come back keeps its record when its session stops,
   write(path.join(dir, 'board.json'), { title: 'Died' });
   const m = { sites: { died: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-died', repo } } } };
   fs.rmSync(web('resume-state.json'), { force: true });
-  fs.rmSync(autoRestartsFile(), { force: true });
+  clearRestarts(autoRestartsFile());
   const t0 = Date.parse('2026-12-03T06:00:00Z');
   let running = new Map([['s-died', { pid: 1, kind: 'bg', status: 'idle' }]]);
   const asked = [];

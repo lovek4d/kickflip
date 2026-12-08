@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
@@ -940,7 +941,7 @@ test("the server's minute check relaunches a tracked headless builder whose proc
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'R1.json'), 'utf8')).session.id, runs[0].sessionId);
   assert.match(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'R1.json'), 'utf8')).session.log, /^builder-R1-.*\.log$/);
   // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
-  const logged = fs.readFileSync(path.join(data, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((e) => e.call === 'relaunch');
+  const logged = readAudit(path.join(data, 'audit.jsonl')).find((e) => e.call === 'relaunch');
   assert.deepEqual({ ...logged, at: undefined }, { at: undefined, call: 'relaunch', key: 't/R1', result: 'relaunched', reason: 'Its builder exited with its record open, for the first time.', inputs: { model: 'opus', pid: dead.pid, relaunched: false } });
 });
 
@@ -1025,7 +1026,7 @@ test("a restarted server restarts in place a card In Progress with nothing build
     const thread = fs.readFileSync(path.join(data, 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(thread.some((m) => m.line === 'builder-restarted'), `${id}'s thread says it restarted`);
   }
-  const audit = fs.readFileSync(path.join(data, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const audit = readAudit(path.join(data, 'audit.jsonl'));
   assert.deepEqual(audit.filter((e) => e.call === 'restart').map((e) => [e.key, e.result]).sort(), [['t/L1', 'restarted'], ['t/L5', 'restarted']]);
 });
 
@@ -1055,7 +1056,7 @@ test('of two board servers started on one site at once, one launches each cut-of
   assert.deepEqual([won.length, lost], [1, ['EADDRINUSE']]);
   await won[0].settled();
   assert.equal(runs.length, 1, 'one builder launches');
-  const audit = fs.readFileSync(path.join(data, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const audit = readAudit(path.join(data, 'audit.jsonl'));
   assert.equal(audit.filter((e) => e.call === 'launch-cut-off').length, 1, 'one launch-cut-off line');
 });
 

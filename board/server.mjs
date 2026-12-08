@@ -440,6 +440,7 @@ import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords
 import { readTasksInProgress, readBoardDefaults, readIdleNotification, readPushMinutes } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
+import { dayFile } from '../shared/retention.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { collator } from '../shared/a-to-z.mjs';
@@ -1926,7 +1927,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // too: the waits that joined already picked up, and each that left, with when it was picked up and cleared, which
   // board.mjs waits history audits. The re-wake is the orchestrator's reminder; a card stalled on it pushes the owner
   // (pushStalled). Each owner's-last-word wait that ends appends a line to
-  // data/limbo-waits.jsonl (domain.mjs ownerWordEnds). Checked on every board change and each minute; a check asked for while one runs runs again after it.
+  // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one file per local day (shared/retention.mjs). Checked on every board change and each minute; a check asked for while one runs runs again after it.
   let checkingWaits = null;
   let waitsAgain = false;
   function checkWaits() {
@@ -1959,7 +1960,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.
     const ended = ownerWordEnds(previous, current, built, now());
-    for (const e of ended) await appendLine(path.join(data, 'limbo-waits.jsonl'), e, { told: false });
+    for (const e of ended) await appendLine(dayFile(path.join(data, 'limbo-waits.jsonl'), now()), e, { told: false });
     // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the first check of a
     // new local day names to the orchestrator the waits WAIT_AUDIT_AFTER or more unpicked that opened from the stored
     // day up to today, in a record-only long-waits event its next wake prints.

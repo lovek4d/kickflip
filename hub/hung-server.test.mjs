@@ -6,6 +6,7 @@ import path from 'node:path';
 import { freePorts } from '../shared/test-helpers.mjs';
 
 const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
+const { dayFile } = await import('../shared/retention.mjs');
 
 // A stand-in board server at <pkg>/board/server.mjs that listens and answers; whether the hub reads it as answering
 // HTTP is the test's answers flag. A fresh kickflip folder whose manifest runs it as the board /shop. → {dir}
@@ -55,13 +56,13 @@ test("a board server that is up but hasn't answered for a minute restarts once n
   clock.ms += 1000;
   await pass();
   assert.ok(hub.lines.includes("shop hasn't answered for a minute; its restart waits, since a builder is open"));
-  assert.deepEqual(readRestarts(), [], 'a held restart is no restart');
+  assert.deepEqual(readRestarts({ now: new Date(clock.ms) }), [], 'a held restart is no restart');
 
   write(builder, { started: new Date(clock.ms).toISOString(), done: new Date(clock.ms).toISOString(), label: 'Builder' });
   await pass();
   assert.ok(hub.lines.includes("shop hasn't answered for a minute; restarting it"));
   assert.notEqual(await restarted(1), first);
-  assert.deepEqual(readRestarts().map((e) => [e.board, e.what, e.why, e.outcome]), [['shop', 'server', 'not answering', 'restarted']]);
+  assert.deepEqual(readRestarts({ now: new Date(clock.ms) }).map((e) => [e.board, e.what, e.why, e.outcome]), [['shop', 'server', 'not answering', 'restarted']]);
 
   // The new server doesn't answer either: one restart per outage, then one push once it hasn't come back.
   await pass();
@@ -70,7 +71,7 @@ test("a board server that is up but hasn't answered for a minute restarts once n
   clock.ms += 60_000;
   await pass();
   assert.equal(count('started shop'), 2, 'one restart per outage');
-  assert.deepEqual(readRestarts().map((e) => e.outcome), ['restarted', 'not back']);
+  assert.deepEqual(readRestarts({ now: new Date(clock.ms) }).map((e) => e.outcome), ['restarted', 'not back']);
   assert.equal(count("shop still doesn't answer after the hub restarted it"), 1);
 
   // It answers again, which ends the outage; the next one restarts it again, and coming back is logged.
@@ -83,6 +84,6 @@ test("a board server that is up but hasn't answered for a minute restarts once n
   await restarted(2);
   answering = true;
   await pass();
-  assert.deepEqual(readRestarts().map((e) => e.outcome), ['restarted', 'not back', 'restarted', 'back']);
-  fs.rmSync(autoRestartsFile(), { force: true });
+  assert.deepEqual(readRestarts({ now: new Date(clock.ms) }).map((e) => e.outcome), ['restarted', 'not back', 'restarted', 'back']);
+  fs.rmSync(dayFile(autoRestartsFile(), new Date(clock.ms)));
 });

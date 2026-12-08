@@ -826,7 +826,7 @@ test("the relay needs the owner's sign-in cookie, and the app never gets it", as
   assert.equal(await upgrade('kickflip_owner=good; b=2'), 'b=2');
 });
 
-test('a stopping hub leaves its try ports mapped, and each tick serves a gone or changed mapping again', async (t) => {
+test('a stopping hub leaves its try ports mapped, and each tick serves a gone or changed mapping again, logged once per change', async (t) => {
   const relays = fakeRelays(t);
   const logs = [];
   setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => logs.push(line) }));
@@ -839,14 +839,24 @@ test('a stopping hub leaves its try ports mapped, and each tick serves a gone or
   assert.equal(served(), 1);
   await tick();
   assert.equal(served(), 1, 'a mapping that is the relay stays');
+  const gone = 'try port 8500: its serve mapping was gone; serving it again';
+  const said = (line) => logs.filter((l) => l === line).length;
   tailnet.serve({});
   await tick();
   assert.equal(served(), 2);
-  assert.ok(logs.includes('try port 8500: its serve mapping was gone; serving it again'));
+  assert.equal(said(gone), 1);
+  tailnet.serve({});
+  await tick();
+  assert.equal(served(), 3, 'a mapping gone again is served again');
+  assert.equal(said(gone), 1, 'and its line, the same, is not logged again');
   tailnet.serve({ 8500: 'http://127.0.0.1:32123' });
   await tick();
-  assert.equal(served(), 3);
-  assert.ok(logs.includes('try port 8500: its serve mapping was changed; serving it again'));
+  assert.equal(served(), 4);
+  assert.equal(said('try port 8500: its serve mapping was changed; serving it again'), 1);
+  await tick();
+  tailnet.serve({});
+  await tick();
+  assert.equal(said(gone), 2, 'once a tick found the mapping right, a gone one is logged again');
   await manager.stop();
   assert.ok(!calls().includes('unserve 8500'));
   assert.deepEqual(await tailnet.servedPorts(), { 8500: relay });

@@ -60,22 +60,25 @@ test("the sweep removes an archived task's worktree, a folder git no longer list
   assert.ok(fs.existsSync(tree('orch-prototypes')));
 });
 
-test("the sweep deletes agent logs and land logs and taps untouched for 7 days, and leaves newer ones, a live run's and every other log", async (t) => {
+test("the sweep deletes agent logs and land logs and taps untouched for 7 days, script logs and pids and the update's log for 30, and leaves newer ones, a live run's and every other log", async (t) => {
   onHome(t);
   const logs = at('kickflip', 'logs');
   boardsManifest();
   const names = {
     old: ['builder-A1-2026-11-01T10-00-00-000Z.log', 'planner-A2-2026-11-01T10-00-00-000Z.log', 'visual-A1-x.log', 'reviewer-A1-x.log', 'lander-A1-x.log', 'helper-A1-x.log', 'rebase-A1-x.log', 'land-0f8fad5b-d9cb-469f-a165-70867728950e.tap', 'land-7c9e6679-7425-40de-944b-e07fc1f90ae7.log'],
-    kept: ['builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'script-x.log', 'hub.log', 'host-load-2026-11-01.jsonl'],
+    month: ['script-a1.log', 'script-a1.pid', 'kickflip-update.log'],
+    kept: ['builder-A1-new.log', 'builder-A1-edge.log', 'land-6fa459ea-ee8a-3ca4-894e-db77e160355e.tap', 'builder-A9-live.log', 'script-x.log', 'script-x.pid', 'orch.log', 'host-load-2026-11-01.jsonl'],
   };
-  for (const name of [...names.old, ...names.kept]) write(path.join(logs, name), 'x');
+  for (const name of [...names.old, ...names.month, ...names.kept]) write(path.join(logs, name), 'x');
   for (const name of names.old) age(path.join(logs, name), 7.01);
+  for (const name of names.month) age(path.join(logs, name), 30.01);
   age(path.join(logs, 'builder-A1-edge.log'), 6.99);
-  for (const name of ['builder-A9-live.log', 'script-x.log', 'hub.log', 'host-load-2026-11-01.jsonl']) age(path.join(logs, name), 30);
+  for (const name of ['script-x.log', 'script-x.pid']) age(path.join(logs, name), 29.99);
+  for (const name of ['builder-A9-live.log', 'orch.log', 'host-load-2026-11-01.jsonl']) age(path.join(logs, name), 30.01);
   write(site('orch', 'data', 'headless-builders.json'), { 'w/A9': { pid: process.pid, log: path.join(logs, 'builder-A9-live.log') } });
 
   const swept = await sweepLeftovers();
-  assert.deepEqual(swept.logs.sort(), names.old.sort());
+  assert.deepEqual(swept.logs.sort(), [...names.old, ...names.month].sort());
   assert.deepEqual(fs.readdirSync(logs).sort(), names.kept.sort());
 });
 
@@ -96,4 +99,31 @@ test('the sweep removes the peer outbox the asks between hubs left', async (t) =
   write(outbox, [{ id: 'o1', hub: 'macb', what: 'ask', body: {}, at: '2026-11-20T10:00:00.000Z', queued: 'macb is offline' }]);
   await sweepLeftovers();
   assert.equal(fs.existsSync(outbox), false);
+});
+
+// docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
+test("the sweep deletes the hub's and each board's line log days past 30, and trims hub.log to 30 days", async (t) => {
+  onHome(t);
+  boardsManifest();
+  const { appendDayLine, localDay } = await import('../shared/retention.mjs');
+  const { audit, hubAudit, boardAudit } = await import('../shared/audit.mjs');
+  const { logRestart } = await import('./auto-restarts.mjs');
+  const ago = (days) => new Date(NOW - days * DAY);
+  const limbo = site('orch', 'data', 'limbo-waits.jsonl');
+  for (const days of [31, 29]) {
+    audit(hubAudit(), { call: 'usage-pause', result: 'paused', reason: `${days}`, inputs: {} }, { now: ago(days) });
+    audit(boardAudit(site('orch')), { call: 'pull', result: 'started', reason: `${days}`, inputs: {} }, { now: ago(days) });
+    logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: ago(days) });
+    appendDayLine(limbo, { endedAt: ago(days).toISOString() }, { now: ago(days) });
+  }
+  const hubLog = at('kickflip', 'hub.log');
+  write(hubLog, `${ago(31).toISOString()} hub on\nbuild /orch main: started\n${ago(29).toISOString()} hub on\n`);
+
+  const swept = await sweepLeftovers({ now: NOW });
+  const old = localDay(ago(31));
+  assert.deepEqual(swept.logs.filter((name) => name.endsWith('.jsonl')).sort(), [`audit-${old}.jsonl`, `audit-${old}.jsonl`, `auto-restarts-${old}.jsonl`, `limbo-waits-${old}.jsonl`]);
+  for (const base of [hubAudit(), boardAudit(site('orch')), limbo, at('kickflip', 'auto-restarts.jsonl')]) {
+    assert.deepEqual(fs.readdirSync(path.dirname(base)).filter((n) => n.startsWith(path.basename(base, '.jsonl') + '-')), [`${path.basename(base, '.jsonl')}-${localDay(ago(29))}.jsonl`]);
+  }
+  assert.equal(fs.readFileSync(hubLog, 'utf8'), `${ago(29).toISOString()} hub on\n`);
 });

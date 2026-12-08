@@ -213,10 +213,10 @@
 //               pause-at saves the line in steps of 5 (default 90, 100 Off); keep-going lifts the current Claude pause
 //               until its window resets; stop restores it. Codex hands work to Opus past the same line.
 //   kickflip audit
-//               prints the hub's audit log of the last 30 days (~/.claude/kickflip/audit.jsonl): each call the hub's code
+//               prints the hub's audit log of the last 30 days (~/.claude/kickflip/audit-<day>.jsonl): each call the hub's code
 //               made on its own for no one board (usage-pause, usage-resume, linear-move) as
 //               "<at> <call> [<ticket>]: <result>. <reason>" and the inputs it read. A board's own calls are in its
-//               data/audit.jsonl: board.mjs --site <route> audit (docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md)
+//               data/audit-<day>.jsonl: board.mjs --site <route> audit (docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md)
 //   kickflip migrations
 //               prints each data migration (../board/migrations.mjs MIGRATIONS) as "<id> (hub|board): ..." with the
 //               ledgers that don't list it yet, "the hub" for the manifest or each board's data/migrated.json by route, or

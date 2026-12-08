@@ -246,7 +246,7 @@
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
 // State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json, wake-state.json,
-// deaf-state.json, link-faults.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts.jsonl, prompts.json, secrets.json,
+// deaf-state.json, link-faults.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, prompts.json, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
@@ -304,7 +304,7 @@ import { checkMachine, readMachine as readMac } from '../shared/machine-gate.mjs
 import { logHostLoad } from './host-load-log.mjs';
 import { machineLoad, stopOrphan, boardBuilders, claudeSessions } from './machine-load.mjs';
 import { readiness, readCodex } from './readiness.mjs';
-import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, fetchTryBranches, pullNow, pullMains } from './try.mjs';
+import { BuildError, startBuild, killBuild, stopTries, tryTick, initializeTries, fetchTryBranches, pullNow, pullMains, setTryLog } from './try.mjs';
 import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
@@ -450,6 +450,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const LOGS = path.join(HOME, 'logs');
   const RUN = path.join(HOME, 'run');
   for (const d of [HOME, LOGS, RUN]) fs.mkdirSync(d, { recursive: true });
+  setTryLog(log);
   // The port the hub listens on, once it does; sites it starts get it as KICKFLIP_HUB_PORT.
   let PORT = askedPort;
 

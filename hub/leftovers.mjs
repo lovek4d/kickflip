@@ -1,8 +1,9 @@
 // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
 // The hub's sweep of what kickflip leaves on disk, run as the hub starts and once a day: the worktrees under
 // ~/.claude/kickflip/worktrees a task's close left (board/runs.mjs removeCardWorktrees keeps one holding work that never
-// landed, and one a running build still works in), folders there git no longer lists, the agent and land logs past 7
-// days, and the peer outbox the asks between hubs left. It runs in the hub's process, so every git call and file read, removal and stat is async: the
+// landed, and one a running build still works in), folders there git no longer lists, the logs past their days in the
+// retention table (shared/retention.mjs), and the peer outbox the asks between hubs left. It runs in the hub's process,
+// so every git call and file read, removal and stat is async but hub.log's trim (shared/retention.mjs trimTimedLog): the
 // biggest sweep, the first, never holds the hub's event loop.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -14,11 +15,13 @@ import { readArchive } from '../board/cards.mjs';
 import { AGENT_LOG, launchLives } from '../board/headless.mjs';
 import { LAND_LOG, gitAsync, removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
+import { hubAudit, boardAudit } from '../shared/audit.mjs';
+import { autoRestartsFile } from './auto-restarts.mjs';
+import { RETENTION, sweepDays, trimTimedLog } from '../shared/retention.mjs';
 
 const DAY = 86400_000;
 const KEEP_DAYS = 14;
 const KEEP = KEEP_DAYS * DAY;
-const LOG_KEEP = 7 * DAY;
 const list = (dir) => fs.readdir(dir).catch(() => []);
 
 // Each worktree path a board's builder records name → the records naming it, [{key, item, tree, base, started, live}]:
@@ -55,20 +58,40 @@ async function listed(dir) {
   } catch (e) { return e.code === 'EISDIR'; }
 }
 
-// The agent logs (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) in logs last written
-// over 7 days ago, deleted, but for one a board's tracked live run writes (board/runs.mjs liveLogs). → their names
+// The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
+// (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) but for one a board's tracked live
+// run writes (board/runs.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
+// the last kickflip update's log. → their names
+const SCRIPT_LOG = /^script-.+\.(?:log|pid)$/;
+const runLogDays = (name) => (AGENT_LOG.test(name) || LAND_LOG.test(name) ? RETENTION['run-logs']
+  : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : name === 'kickflip-update.log' ? RETENTION['kickflip-update'] : null);
 async function expireLogs(logs, now, manifest) {
   const live = new Set();
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) for (const name of await liveLogs(site.dir)) live.add(name);
   const expired = [];
   for (const name of await list(logs)) {
-    if (!AGENT_LOG.test(name) && !LAND_LOG.test(name)) continue;
+    const days = runLogDays(name);
+    if (!days || live.has(name)) continue;
     const file = path.join(logs, name);
-    if (live.has(name) || now - (await fs.stat(file)).mtimeMs <= LOG_KEEP) continue;
+    if (now - (await fs.stat(file)).mtimeMs <= days * DAY) continue;
     await fs.rm(file, { force: true });
     expired.push(name);
   }
   return expired;
+}
+
+// The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit
+// and limbo-waits, their days past the table's deleted; then hub.log trimmed to its days. → the day files' names deleted
+async function expireDays(home, now, manifest) {
+  const at = new Date(now);
+  const logs = [[hubAudit(home), RETENTION.audit], [autoRestartsFile(), RETENTION['auto-restarts']]];
+  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
+    logs.push([boardAudit(site.dir), RETENTION.audit], [path.join(site.dir, 'data', 'limbo-waits.jsonl'), RETENTION['limbo-waits']]);
+  }
+  const deleted = [];
+  for (const [base, days] of logs) deleted.push(...await sweepDays(base, days, at));
+  trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
+  return deleted;
 }
 
 // The folders the sweep looks at: each under the worktrees folder, and each under a board's route folder
@@ -116,5 +139,7 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   for (const repo of repos) await gitAsync(repo, 'worktree', 'prune');
   // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
   await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
-  return { worktrees, logs: await expireLogs(path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now, manifest), failed };
+  const home = os.homedir();
+  const logs = [...await expireLogs(path.join(home, '.claude', 'kickflip', 'logs'), now, manifest), ...await expireDays(home, now, manifest)];
+  return { worktrees, logs, failed };
 }

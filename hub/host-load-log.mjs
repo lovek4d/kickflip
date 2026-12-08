@@ -5,10 +5,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { RETENTION, localDay } from '../shared/retention.mjs';
 
-export const KEEP_DAYS = 7;
+export const KEEP_DAYS = RETENTION['host-load'];
 const ROTATED = /^host-load-(\d{4}-\d{2}-\d{2})\.jsonl$/;
-const localDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 // data: machineLoad's {load, cores, busy (load | memory | both, or null), groups}; a null groups (ps gave no answer) writes empty ones.
 export function logHostLoad(data, { dir = path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now = new Date() } = {}) {

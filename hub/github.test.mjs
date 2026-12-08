@@ -178,7 +178,7 @@ function fileBoard(route, cfg, items) {
     thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
     events: () => lines(path.join(dir, 'data/events.jsonl')),
     wave: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')),
-    audit: () => lines(path.join(dir, 'data/audit.jsonl')),
+    audit: () => readAudit(path.join(dir, 'data/audit.jsonl')),
   };
 }
 

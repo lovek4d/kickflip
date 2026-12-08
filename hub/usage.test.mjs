@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { usageReader, checkUsagePause, contextReading, runLimit, runHeld, toneOf } from './usage.mjs';
@@ -232,7 +233,7 @@ test("each pause that starts, and each that lifts and wakes the boards, goes in 
   await check('normal');
   await check('paused', 'seven_day');
   await check('normal');
-  const log = fs.readFileSync(f.file('.claude', 'kickflip', 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const log = readAudit(f.file('.claude', 'kickflip', 'audit.jsonl'));
   assert.deepEqual(log.map((e) => [e.call, e.result, e.reason]), [
     ['usage-pause', 'paused', "Claude's 5-hour usage reached the 90% line."],
     ['usage-pause', 'paused', "Claude's weekly usage reached the 90% line."],
@@ -252,7 +253,7 @@ test('Pause hub starts and lifts as the usage pause does, waking every board, an
   const check = (state, manual = null) => checkUsagePause({ home: f.home, gate: { state, manual, window: null, pause_at: 90, used: null, resets_at: '2026-11-06T12:00:00.000Z' }, resume: async (window) => woke.push(window) });
   await check('paused', 'hub');
   await check('normal');
-  const log = fs.readFileSync(f.file('.claude', 'kickflip', 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const log = readAudit(f.file('.claude', 'kickflip', 'audit.jsonl'));
   assert.deepEqual(log.map((e) => [e.call, e.result, e.reason]), [
     ['usage-pause', 'paused', 'The owner paused the hub until 2026-11-06T12:00:00.000Z.'],
     ['usage-resume', 'resumed', "The owner's pause of the hub ended, so every board was told."],

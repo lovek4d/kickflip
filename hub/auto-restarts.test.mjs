@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 process.env.HOME = fs.realpathSync(tempDir('auto-restarts-'));
 const { logRestart, readRestarts, restartLines, restartHeld, codeRestartHeld, autoRestartsFile, ROW_FOR } = await import('./auto-restarts.mjs');
 const { hubView } = await import('./views.mjs');
+const { dayFile } = await import('../shared/retention.mjs');
 
 test("each automatic restart is one line of the hub's log, and a board's Hub row says its newest one for a day", () => {
   const t0 = Date.parse('2026-11-15T12:00:00Z');
@@ -14,8 +16,9 @@ test("each automatic restart is one line of the hub's log, and a board's Hub row
   logRestart({ board: 'shop', what: 'server', why: 'not answering', outcome: 'back' }, { now: at(0.5) });
   logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'restarted' }, { now: at(3) });
   logRestart({ board: 'orch', what: 'session', why: 'not listening', outcome: 'failed', error: 'claude stop failed' }, { now: at(4) });
-  fs.appendFileSync(autoRestartsFile(), '{"cut short');
-  assert.deepEqual(readRestarts().map((e) => [e.at, e.board, e.what, e.why, e.outcome, e.error]), [
+  fs.appendFileSync(dayFile(autoRestartsFile(), at(4)), '{"cut short');
+  assert.deepEqual(fs.readdirSync(path.dirname(autoRestartsFile())), [path.basename(dayFile(autoRestartsFile(), at(0)))], "one file for the day's restarts");
+  assert.deepEqual(readRestarts({ now: at(5) }).map((e) => [e.at, e.board, e.what, e.why, e.outcome, e.error]), [
     [at(0).toISOString(), 'shop', 'server', 'not answering', 'restarted', undefined],
     [at(0.5).toISOString(), 'shop', 'server', 'not answering', 'back', undefined],
     [at(3).toISOString(), 'orch', 'session', 'not listening', 'restarted', undefined],

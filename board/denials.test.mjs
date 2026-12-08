@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { deniedCard, noteDenial, recordDenial, denialHookSettings } from './denials.mjs';
@@ -102,6 +103,6 @@ test("the orchestrator's denial goes on the card its call named, else the card i
   assert.deepEqual([line.kind, line.line, line.text, line.detail], ['hub', 'tool-denied', 'Auto mode denied item set --done: Destructive or Unwanted Actions', 'mcp__kickflip__item_set {"key":"w/A2","done":true}']);
   assert.equal(threadOf('w/A2', { lines: thread('w/A2') }).at(-1).tone, 'red');
   assert.equal(await noteDenial(orch, denied('Bash', { command: 'git status' })), null);
-  const logged = lines(site('orch', 'data', 'audit.jsonl')).filter((e) => e.call === 'permission-denied');
+  const logged = readAudit(site('orch', 'data', 'audit.jsonl')).filter((e) => e.call === 'permission-denied');
   assert.deepEqual(logged.map((e) => [e.key ?? null, e.inputs.tool, e.reason]), [['w/A2', 'mcp__kickflip__item_set', 'Destructive or Unwanted Actions'], [null, 'Bash', 'Undermining Oversight: rewrites a test file']], 'every denial is logged, a card or none');
 });

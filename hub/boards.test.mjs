@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { reposDir } from '../shared/repos.mjs';
@@ -981,7 +982,7 @@ test("a board session's denial goes on the card it named as a red line and in th
   const jsonLines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const since = new Date().toISOString();
   const denials = () => jsonLines(shopThread).filter((m) => m.line === 'tool-denied');
-  const logged = () => jsonLines(shopAudit).filter((e) => e.call === 'permission-denied' && e.at >= since);
+  const logged = () => readAudit(shopAudit).filter((e) => e.call === 'permission-denied' && e.at >= since);
   try {
     await writeManifestFile(changed);
     assert.deepEqual(await denied('mcp__kickflip__item_set', { key: 'shop/S1', done: true }, 's-nobody'), { status: 0, out: '' });

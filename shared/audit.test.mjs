@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { audit, readAudit, auditLines, boardAudit, hubAudit, AUDIT_DAYS } from './audit.mjs';
+import { dayFile } from './retention.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const DAY = 86400_000;
@@ -14,9 +15,10 @@ function fixture(t) {
   const dir = tempDir('audit-');
   return { dir, file: path.join(dir, 'data', 'audit.jsonl') };
 }
-const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+// The log's lines for now's day.
+const lines = (file) => fs.readFileSync(dayFile(file, now), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
-test('a board keeps its audit in data/audit.jsonl and the hub in ~/.claude/kickflip/audit.jsonl', () => {
+test('a board keeps its audit beside data/audit.jsonl and the hub beside ~/.claude/kickflip/audit.jsonl', () => {
   assert.equal(boardAudit('/sites/b'), '/sites/b/data/audit.jsonl');
   assert.equal(hubAudit('/home/me'), '/home/me/.claude/kickflip/audit.jsonl');
 });
@@ -31,15 +33,16 @@ test('each call is one line with its time, call, card, result, reason and the in
   ]);
 });
 
-test(`an append drops the entries older than ${AUDIT_DAYS} days, and a read never shows them`, (t) => {
+test(`each day's calls go in that day's file, never rewritten, and a read shows the last ${AUDIT_DAYS} days`, (t) => {
   const { file } = fixture(t);
   const entry = (call) => ({ call, result: 'r', reason: 'why', inputs: {} });
   audit(file, entry('old'), { now: ago(AUDIT_DAYS + 1) });
   audit(file, entry('recent'), { now: ago(AUDIT_DAYS - 1) });
-  assert.deepEqual(readAudit(file, { now }).map((e) => e.call), ['recent']);
-  assert.deepEqual(readAudit(file, { now: ago(AUDIT_DAYS - 1) }).map((e) => e.call), ['old', 'recent']);
   audit(file, entry('new'), { now });
-  assert.deepEqual(lines(file).map((e) => e.call), ['recent', 'new']);
+  assert.equal(fs.readdirSync(path.dirname(file)).length, 3, 'one file a day');
+  assert.deepEqual(lines(file).map((e) => e.call), ['new']);
+  assert.deepEqual(readAudit(file, { now }).map((e) => e.call), ['recent', 'new']);
+  assert.deepEqual(readAudit(file, { now: ago(AUDIT_DAYS - 1) }).map((e) => e.call), ['old', 'recent', 'new']);
 });
 
 test('a call logged once is skipped while its newest entry for that card says the same', (t) => {
@@ -58,8 +61,8 @@ test('a read takes one card, skips a line a crash cut short, and a missing log r
   const { file } = fixture(t);
   assert.deepEqual(readAudit(file, { now }), []);
   audit(file, { call: 'pull', key: 'w/A1', result: 'started', reason: 'a', inputs: {} }, { now });
-  fs.appendFileSync(file, '{"at":"2026-11-05T12:00:00.000Z","call":"pu');
-  fs.appendFileSync(file, '\n');
+  fs.appendFileSync(dayFile(file, now), '{"at":"2026-11-05T12:00:00.000Z","call":"pu');
+  fs.appendFileSync(dayFile(file, now), '\n');
   audit(file, { call: 'pull', key: 'w/A2', result: 'started', reason: 'b', inputs: {} }, { now });
   assert.deepEqual(readAudit(file, { key: 'w/A2', now }).map((e) => e.reason), ['b']);
   assert.deepEqual(readAudit(file, { now }).map((e) => e.key), ['w/A1', 'w/A2']);

@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
@@ -227,7 +228,7 @@ test('with auto implement on the board starts and launches the build of the top 
   assert.ok(!fs.readFileSync(eventsFile, 'utf8').includes('card-pull'), 'no event wakes the session');
   // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: the pull and
   // the pick it started on are in the board's audit log, with what each read.
-  const logged = lines(path.join(dataDir, 'audit.jsonl'));
+  const logged = readAudit(path.join(dataDir, 'audit.jsonl'));
   const pull = logged.find((e) => e.call === 'pull' && e.key === 't/A5');
   assert.deepEqual([pull.key, pull.result, pull.reason, pull.inputs.cap, pull.inputs.pullable.includes('t/A5')], ['t/A5', 'started', 'A hub build slot was free and the turn fell to this board\'s top ready task.', 2, true]);
   const pick = logged.find((e) => e.call === 'builder-pick');

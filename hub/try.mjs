@@ -213,6 +213,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   const starting = new Set();
   const interrupted = new Set();
   const cardPorts = new Map();
+  // Each try port's last line, so a line the port repeats on every tick, such as a mapping found gone each time, is
+  // logged once per change: port → the line.
+  const portLines = new Map();
+  const portLog = (port, line) => { if (portLines.get(Number(port)) !== line) log(line); portLines.set(Number(port), line); };
   const mainPorts = new Map();
   const lastHeads = new Map();
   // When each card's serve last started again after an exit: runKey → [ms]
@@ -366,7 +370,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   async function removePort(port) {
     try { await adapter.unservePort(port); }
-    catch (e) { log(`try port ${port}: could not close port: ${(e.stderr || e.message).trim()}`); }
+    catch (e) { portLog(port, `try port ${port}: could not close port: ${(e.stderr || e.message).trim()}`); }
   }
   async function openPort(run) {
     run.https = publicPort(run);
@@ -445,10 +449,10 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       if (run.stopped) continue;
       const relay = `http://127.0.0.1:${run.relay.address().port}`;
       const target = served[run.https];
-      if (target === relay) continue;
-      log(`try port ${run.https}: its serve mapping was ${target ? 'changed' : 'gone'}; serving it again`);
+      if (target === relay) { portLines.delete(run.https); continue; }
+      portLog(run.https, `try port ${run.https}: its serve mapping was ${target ? 'changed' : 'gone'}; serving it again`);
       try { await adapter.servePort(run.https, relay); run.exposed = true; }
-      catch (e) { log(`try port ${run.https}: could not serve it again: ${(e.stderr || e.message).trim()}`); }
+      catch (e) { portLog(run.https, `try port ${run.https}: could not serve it again: ${(e.stderr || e.message).trim()}`); }
     }
   }
   function initialize(manifest = readManifest()) {
@@ -1174,7 +1178,10 @@ async function settlePushed(board, repo, branch, log, run) {
 // test listens on the host's real 8500–8599 range.
 let relayPortOf = (port) => port;
 export const setRelayPort = (replacement = (port) => port) => { relayPortOf = replacement; };
-const manager = createTryManager({ waiting: () => readiness.waiting('tailscale'), relayPort: (port) => relayPortOf(port) });
+// The log the hub's try lines go to: the hub's own, which stamps each line with its time (hub.mjs startHub).
+let logTo = console.log;
+export const setTryLog = (log) => { logTo = log; };
+const manager = createTryManager({ waiting: () => readiness.waiting('tailscale'), relayPort: (port) => relayPortOf(port), log: (...a) => logTo(...a) });
 export const startBuild = (...args) => manager.start(...args);
 export const killBuild = (...args) => manager.kill(...args);
 export const tryTick = (...args) => manager.tick(...args);

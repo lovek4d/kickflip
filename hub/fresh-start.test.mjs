@@ -3,6 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAudit } from '../shared/audit.mjs';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -62,7 +63,7 @@ test('the check starts each due board fresh once, audits it, and starts it again
   });
   assert.deepEqual(await run(NOW), { started: ['orch'], failed: [] });
   assert.deepEqual(read(web('fresh-state.json')), { orch: { session: 'fresh-1', at: NOW.toISOString() } });
-  const audit = fs.readFileSync(path.join(manifest.sites.orch.dir, 'data', 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
+  const audit = readAudit(path.join(manifest.sites.orch.dir, 'data', 'audit.jsonl'), { now: NOW }).at(-1);
   assert.equal(audit.call, 'fresh');
   assert.equal(audit.result, 'started fresh');
   assert.match(audit.reason, /idle 120 minutes, its prompt cache lapsed/i);
