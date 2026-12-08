@@ -824,7 +824,7 @@ test("a New strip row draws its text as markdown, sent, unsent, another board's 
   // A word in an entity's text is marked as the reader sees it; a tag's own name or attribute never is.
   assert.equal(ui.markHtml('<p class="strong">a &amp; b <strong>strong</strong></p>', ['& b', 'strong']), '<p class="strong">a <mark>&amp; b</mark> <strong><mark>strong</mark></strong></p>');
   const style = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
-  assert.match(style, /:is\(\.msg \.body, \.reader-row, \.new-msg\)\.md \{ white-space: normal; \}/);
+  assert.match(style, /:is\(\.msg \.body, \.new-msg\)\.md \{ white-space: normal; \}/);
 });
 
 test("a markdown reply draws as compact markdown in the thread and under an answered question, and an older HTML reply as written", () => {
@@ -911,9 +911,6 @@ test('a thread names who wrote each message and where', () => {
     { ts: ago(1), who: 'love', via: 'site', text: 'Ship it', eventId: 'e1', reply: null },
   ]);
   assert.match(text(html), /^Jamie Looks good \S.* · GitHub You Ship it \S.* · waiting…$/);
-  const log = ui.threadMessages([{ ts: ago(1), who: 'claude', text: 'done', log: 'b.log' }]);
-  assert.match(log, /<a href="log\.html\?file=b\.log">View transcript<\/a>/);
-  assert.doesNotMatch(log, /link-arrow|→/);
   assert.equal(text(ui.threadMessages([])), 'No messages here yet.');
 });
 
@@ -2444,30 +2441,26 @@ test("a stored Questions added line, as threadOf gives it, draws the button that
   assert.doesNotMatch(html, /<a href="questions\.html/);
 });
 
-// docs/adr/2026-11-07-0700-one-agents-status-lines-fold-into-one-line.md
-test("one agent run folds into one closed line with a caret holding its started line, status lines and finished line; running shows its newest status, finished says so, each with its newest line's time, neither counts lines; an orchestrator or owner message never folds", () => {
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+test("one agent run is one line, \"<agent> · <state> · notes · <time>\", at its first line's place, its newest line's time, its lines drawn only in its notes; an orchestrator or owner message is never a run's", () => {
   const ln = (n, extra = {}) => ({ ts: ago(10 - n), who: 'claude', kind: 'status', text: `Step ${n}`, ...extra });
   const run = (name, running, planner) => ({ agent: `Claude ${name}`, run: name, ...(planner ? { planner: true } : {}), running });
   const agentLine = (n, finished, r) => ({ ts: ago(10 - n), who: 'claude', kind: 'agent', text: `${r.agent} ${finished ? 'finished' : 'started'}`, finished, ...r });
   const live = run('main', true);
   const html = ui.threadMessages([ln(0), agentLine(1, false, live), ln(2, live), { ts: ago(7.5), who: 'claude', text: 'Between' }, ln(3, live), { ts: ago(6), who: 'love', text: 'Owner says' }]);
-  assert.equal(html.match(/<details/g).length, 1);
-  assert.match(html, /<details class="msg status-line calls status-fold"><summary><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-chevron" aria-hidden="true"><svg/);
-  assert.match(text(html), /^Step 0 · \S.* Claude main · thinking… \(\S+\) · \S.* Claude main started/);
-  assert.match(text(html), /Claude main started · \S.* Step 2 · \S.* Step 3 · \S.* Between .*Owner says/);
-  assert.doesNotMatch(html, /<details[^>]* open/);
-  assert.equal(html.match(/it-pulse/g).length, 1, 'only the line outside the run draws a dot, none inside the fold');
+  assert.doesNotMatch(html, /<details/);
+  assert.match(html, /<div class="msg status-line run-row running"><span class="mark" aria-hidden="true"><span class="it it-current"><span class="it-i it-pulse"/);
+  assert.match(text(html), new RegExp(`^Step 0 · \\S.* Claude main · running \\(9h\\) · notes · ${ui.time(ago(7))} Orchestrator Between .*Owner says`));
+  assert.doesNotMatch(text(html), /Step 2|Step 3|Claude main started/, "the run's lines are not in the thread");
   assert.match(ui.threadMessages([ln(0)]), /it-pulse/, 'a lone status line keeps its dot');
   const p = run('grill', false, true);
   const done = ui.threadMessages([agentLine(1, false, p), ln(2, p), ln(3, p), agentLine(4, true, p)]);
-  assert.match(done, /<details class="msg status-line calls status-fold planner"><summary class="finished">/);
-  assert.doesNotMatch(html, /finished/);
-  assert.match(html, /<details class="msg status-line calls status-fold"><summary>/);
-  assert.ok(text(done).startsWith(`Claude grill · finished · ${ui.time(ago(6))} `));
-  assert.ok(text(ui.threadMessages([agentLine(1, false, live)])).startsWith(`Claude main · thinking… (9h) · ${ui.time(ago(9))} `));
-  assert.ok(text(ui.threadMessages([agentLine(1, false, p), agentLine(2, true, p)])).startsWith(`Claude grill · finished · ${ui.time(ago(8))} `));
+  assert.match(done, /<div class="msg status-line run-row finished planner">/);
+  assert.doesNotMatch(done, /it-pulse/, 'a finished run is still');
+  assert.equal(text(done), `Claude grill · finished · notes · ${ui.time(ago(6))}`);
+  assert.equal(text(ui.runLines([agentLine(1, false, p), ln(2, p)], {})), `Claude grill started · ${ui.time(ago(9))} Step 2 · ${ui.time(ago(8))}`, 'its lines, as its notes draw them');
+  assert.doesNotMatch(ui.runLines([ln(2, p)], {}), /it-pulse/, 'a line in the notes leaves its dot out');
 });
-
 test("a builder's judgment calls show collapsed under its lines, with their posted time, saying whether the session verified them, and count as no message", () => {
   const open = { ts: ago(1), who: 'claude', kind: 'calls', text: 'Claude Opus builder', calls: ['Kept <the> old name', 'Question: every agent?'], verified: null };
   const html = ui.threadMessages([open]);
@@ -2577,16 +2570,6 @@ test("only Claude's and GitHub's messages are unread: the owner's answers after 
   assert.deepEqual(waits(split), ['Q10', 'Q11', 'Q13', 'Q15']);
   const acted = ui.threadMessages([answer(10), { ...answer(11), state: 'answered' }], {},null);
   assert.deepEqual(waits(acted), ['Q10']);
-});
-
-test("a run's fold ends its summary at its status (thinking… or finished) and its newest line's time; its log is a link inside the open section, and a run with no log has none", () => {
-  const started = (extra = {}) => ({ ts: ago(3), who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Opus grill', text: 'Claude Opus grill started', finished: false, planner: true, ...extra });
-  const status = { ts: ago(2), who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Opus grill', planner: true, text: 'Reading' };
-  const done = { ts: ago(1), who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Opus grill', text: 'Claude Opus grill finished', finished: true, planner: true };
-  const running = ui.threadMessages([started({ log: 'planner-A1-2026.log' }), status]);
-  assert.match(running, /Claude Opus grill · <span class="thinking"[^>]*>.*thinking… \(3h\)<\/span> <span class="muted">· [^<]+<\/span><\/summary>.*<a href="log\.html\?file=planner-A1-2026\.log">View transcript<\/a><\/div><\/details>$/);
-  assert.match(ui.threadMessages([started({ log: 'planner-A1-2026.log' }), status, done]), /grill · finished <span class="muted">· [^<]+<\/span><\/summary>/);
-  assert.doesNotMatch(ui.threadMessages([started(), status]), /View transcript/);
 });
 
 test("an ask's link line opens the work it became, and a thread line opens a linked card on the board", () => {
@@ -3790,14 +3773,13 @@ test("a run's section reads finished or running by its newest line, so a finishe
   const r = { agent: 'Claude implementer', run: 'build' };
   const l = (n, extra) => ({ ts: ago(10 - n), who: 'claude', ...extra, ...r });
   const lines = [l(1, { kind: 'agent', text: 'started', finished: false }), l(2, { kind: 'status', text: 'Building: x' }), l(3, { kind: 'agent', text: 'finished', finished: true })];
-  assert.match(ui.threadMessages(lines), /<summary class="finished">/);
+  assert.match(ui.threadMessages(lines), /class="msg status-line run-row finished"/);
   const landing = ui.threadMessages([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })]);
-  assert.match(landing, /<summary><span/);
-  assert.doesNotMatch(landing, /<summary class="finished">/);
-  assert.match(text(landing), /^Claude implementer · thinking…/);
-  assert.match(text(landing), /finished · \S.* Landing: rebasing/);
+  assert.match(landing, /class="msg status-line run-row running"/);
+  assert.match(text(landing), /^Claude implementer · running/);
+  assert.match(text(ui.runLines([...lines, l(4, { kind: 'status', text: 'Landing: rebasing' })], {})), /finished · \S.* Landing: rebasing/, 'its finished line kept in place in its notes');
   const relanded = ui.threadMessages([...lines, l(4, { kind: 'agent', text: 'lander started', finished: false }), l(5, { kind: 'agent', text: 'lander finished', finished: true })]);
-  assert.match(relanded, /<summary class="finished">/);
+  assert.match(relanded, /class="msg status-line run-row finished"/);
 });
 
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md

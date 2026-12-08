@@ -50,7 +50,7 @@ test("a headless agent's denial is a red status line on its open run, which fold
   assert.equal(progress([building, ...thread('w/A1').filter((m) => m.fault)]), progress([building]));
 });
 
-test('the page draws a run holding a denial red, closed and open, with the denial its fault-marked red line', () => {
+test('the page draws a run holding a denial red in the thread, and the denial its fault-marked red line in its notes', () => {
   const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
   for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
     vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
@@ -59,9 +59,10 @@ test('the page draws a run holding a denial red, closed and open, with the denia
   const agents = { main: { kind: 'claude', model: 'opus', started } };
   const progress = { ts: '2026-12-07T02:01:00.000Z', who: 'claude', kind: 'status', run: started, phase: 'building', text: 'Building: tests' };
   const denial = { ts: '2026-12-07T02:02:00.000Z', who: 'claude', kind: 'status', run: started, fault: true, text: 'Auto mode denied python3 rewrite.py: Undermining Oversight' };
-  const html = context.BoardUI.threadMessages(threadOf('w/A1', { agents, lines: [progress, denial] }));
-  assert.match(html.slice(html.indexOf('<summary'), html.indexOf('</summary>')), /^<summary class="fault">/);
-  assert.match(html, /<div class="msg status-line builder-status fault">.*Auto mode denied python3 rewrite\.py: Undermining Oversight/);
+  const msgs = threadOf('w/A1', { agents, lines: [progress, denial] });
+  assert.match(context.BoardUI.threadMessages(msgs), /<div class="msg status-line run-row running fault">/);
+  const notes = context.BoardUI.runLines(context.BoardUI.runsOf(msgs)[0].lines, {});
+  assert.match(notes, /<div class="msg status-line builder-status fault">.*Auto mode denied python3 rewrite\.py: Undermining Oversight/);
   const plain = context.BoardUI.threadMessages(threadOf('w/A1', { agents, lines: [progress] }));
   assert.doesNotMatch(plain, /fault/);
 });

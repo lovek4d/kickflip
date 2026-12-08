@@ -544,22 +544,22 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.calls summary { cursor: pointer; color: var(--muted); list-style: none; }
 .msg.calls summary::-webkit-details-marker { display: none; }
 .msg.calls[open] summary .mark .it-i { transform: rotate(90deg); }
-.msg.calls.status-fold summary { color: var(--color-notice); overflow-wrap: anywhere; }
-.msg.calls.status-fold.planner summary { color: var(--accent); }
-/* Only a run's finished line is green: the fold's summary mirrors its last line, green once the run has finished, else the
-   started and status lines' orange or a planner's blue (docs/adr/2026-11-07-1600-only-a-runs-finished-line-is-green.md). */
-.msg.calls.status-fold summary.finished { color: var(--color-success); }
-/* A reviewer's run is grey from start to finish, on the card too (.sub.agent.reviewer), its pulse included. */
-.msg.calls.status-fold.reviewer summary { color: var(--muted); }
+/* docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: a run's line names its agent in
+   the line's own colour; its mark and state word take the colour priority (AGENTS.md): red when it failed or holds a
+   denial, orange while it runs or waits on the orchestrator, a planner's blue and a reviewer's grey while they run,
+   green once finished. Its notes link is a link. */
+.msg.run-row { overflow-wrap: anywhere; }
+.run-row :is(.mark, .run-state) { color: var(--color-notice); }
+.run-row.running.planner :is(.mark, .run-state) { color: var(--accent); }
+.run-row.running.reviewer :is(.mark, .run-state) { color: var(--muted); }
+.run-row.finished :is(.mark, .run-state) { color: var(--color-success); }
+.run-row:is(.failed, .fault) :is(.mark, .run-state) { color: var(--color-danger); }
+.run-row .run-state .run-count { color: inherit; }
+.run-row .run-notes { color: var(--accent); }
+/* A reviewer's pulse takes its line's grey, on the card too. */
 .reviewer .it-pulse { color: inherit; }
-/* docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a run's
-   thinking… and waiting on the orchestrator… take its row's colour and size; a run waiting on the orchestrator is orange,
-   whatever its agent, and its Notes link is a link. */
-.status-fold summary .thinking, .status-fold summary .pickup-wait { color: inherit; font-size: inherit; font-weight: inherit; }
-.msg.calls.status-fold summary.waiting { color: var(--color-notice); }
-/* A run's denial (denials.mjs recordDenial) is red, and so is its closed run (AGENTS.md's colour priority). */
-.msg.builder-status.fault, .msg.calls.status-fold summary.fault { color: var(--color-danger); }
-.status-fold summary .run-notes { color: var(--accent); }
+/* A run's denial (denials.mjs recordDenial) is red in its notes. */
+.msg.builder-status.fault { color: var(--color-danger); }
 .msg.fault-detail summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
 .msg.fault-detail summary::-webkit-details-marker { display: none; }
 .msg.fault-detail[open] summary .mark .it-i { transform: rotate(90deg); }
@@ -965,11 +965,10 @@ main > * { transition: opacity .25s ease; }
 .view-questions .opt .det { color: var(--muted); font-size: 13px; }
 /* A question's context and an option's detail take markdown at body size: headings drawn as bold lines, blocks tight
    (docs/adr/2026-11-09-1500-a-questions-descriptions-are-markdown-and-its-text-is-one-brief-line.md). So does any .md
-   box: every thread message, markdown replies, New strip rows and View transcript's text rows
-   (docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md,
-   docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md), whose blocks and <br>s break
+   box: every thread message, markdown replies and New strip rows
+   (docs/adr/2026-11-28-2200-every-thread-message-and-new-strip-row-draws-as-markdown.md), whose blocks and <br>s break
    the lines, not the text's own newlines. */
-:is(.msg .body, .reader-row, .new-msg).md { white-space: normal; }
+:is(.msg .body, .new-msg).md { white-space: normal; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) { overflow-wrap: anywhere; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(p, ul, ol, blockquote, pre, table) { margin: 0 0 6px; }
 :is(.view-questions .ctx, .view-questions .opt .det, .md) :is(h1, h2, h3, h4, h5, h6) { font-size: inherit; font-weight: 600; margin: 6px 0 2px; }
@@ -1212,10 +1211,9 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-tools:empty { display: none; }
 .reader-tools button { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
 .reader-tools button[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
-.reader-status { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
-.reader-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
-.reader-status.on { color: var(--accent); }
-.reader-status.on::before { background: var(--accent); animation: reader-pulse 1.4s ease-in-out infinite; }
+/* The dot right of the title while the run the sheet shows is live (app-reader.js). */
+.reader-live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: reader-pulse 1.4s ease-in-out infinite; }
+.reader-live[hidden] { display: none; }
 @keyframes reader-pulse { 50% { opacity: .35; } }
 .reader-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
 .reader-body > .muted { padding: 8px 14px; margin: 0; }
@@ -1270,16 +1268,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .qs-resolved { margin: 0 -12px; padding: 0 12px; }
   .qs-foot { padding-left: 12px; padding-right: 12px; }
 }
-.reader-row { padding: 5px 14px; font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.reader-row.text { padding-top: 9px; }
-.reader-row.end { margin: 6px 14px 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); }
-.reader-row.sys, .reader-row.out { color: var(--muted); font-size: 12.5px; }
-.reader-row.out { padding-left: 28px; font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.reader-row.tool { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.reader-row.call { cursor: pointer; }
-.reader-caret { display: inline-block; width: 10px; margin-right: 4px; color: var(--muted); }
-.reader-out { margin: 2px 14px 4px 28px; padding: 6px 8px; border-left: 2px solid var(--line); color: var(--muted); font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-.reader-tag { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 6px; background: var(--chip); color: var(--accent); font-size: 11px; }
 .reader-raw, .reader-text { margin: 0; padding: 2px 14px 8px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .reader-md { padding: 4px 16px 12px; overflow-wrap: anywhere; line-height: 1.5; }
 .reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
@@ -1288,6 +1276,10 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-md table { display: block; max-width: 100%; overflow-x: hidden; }
 .reader-new { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent); color: var(--on-accent); font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
 .reader-new[hidden] { display: none; }
+/* A run's own lines under its notes, and the line that closes them once it ended. */
+.reader-run { padding: 4px 16px 8px; border-top: 1px solid var(--line); }
+.reader-run .msg { margin: 6px 0; }
+.reader-end { margin: 4px 16px 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); text-align: center; }
 
 /* The Auto Review lane (ui-cards.js reviewLane): its cards read like the board's, and Posted earlier's lines like a fold's. */
 .rv-card, .rv-line { border-top: 1px solid var(--line); }

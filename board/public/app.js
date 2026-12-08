@@ -675,7 +675,7 @@ ${BoardNewTask.markup()}
   </div>
 </dialog>
 <dialog id="readerSheet" class="sheet reader-sheet" aria-labelledby="readerTitle">
-  <div class="reader-head"><h2 id="readerTitle"></h2><span class="reader-ref"></span><span class="reader-tools"></span><button type="button" class="ghost" data-reader="close" aria-label="Close">✕</button></div>
+  <div class="reader-head"><h2 id="readerTitle"></h2><span class="reader-live" title="live" hidden></span><span class="reader-ref"></span><span class="reader-tools"></span><button type="button" class="ghost" data-reader="close" aria-label="Close">✕</button></div>
   <div class="reader-body" tabindex="0"></div>
   <button type="button" class="reader-new" data-reader="end" hidden></button>
 </dialog>

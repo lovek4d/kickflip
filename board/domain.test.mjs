@@ -2427,15 +2427,6 @@ test("a thread's status line names the agent it belongs to: the newest started o
   assert.deepEqual([tagged.run, tagged.running], ['2026-10-23T10:00:00Z', false]);
 });
 
-test("a run's started line carries the log its launch recorded on the agent's session, and a record with none carries none", () => {
-  const agents = {
-    main: { kind: 'claude', model: 'opus', label: 'Builder', started: '2026-10-23T10:00:00Z', session: { id: 's1', pid: 1, log: 'builder-A1-x.log', at: '2026-10-23T10:00:01Z' } },
-    bare: { kind: 'claude', model: 'opus', label: 'Builder', started: '2026-10-23T10:05:00Z' },
-  };
-  const started = threadOf('w/A1', { agents }).filter((m) => m.kind === 'agent' && !m.finished).map((m) => [m.run, m.log ?? null]);
-  assert.deepEqual(started, [['2026-10-23T10:00:00Z', 'builder-A1-x.log'], ['2026-10-23T10:05:00Z', null]]);
-});
-
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
 // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md
 test("a card's bare Grill and Prototype taps are muted request entries in its thread carrying their command key, one with text is the owner's message with the request as its footer status, an answer's status is answers submitted, and a quick ask has no Implementation requested line", () => {
@@ -2743,14 +2734,13 @@ test("the hub's side added to a shared build gives the board built with it", () 
   assert.deepEqual(withHub(buildBoard(snapshot), {}), buildBoard(snapshot));
 });
 
-test('a thread line stores its log, and an old launch line naming a log under the logs folder gets the same log field', () => {
+test("a thread line carries no log, since the page links none, and an old launch line reads without the clause naming its log under the logs folder", () => {
   const at = (text, log) => threadOf('w/A1', { lines: [{ ts: '2026-11-04T19:10:00Z', text, ...(log ? { log } : {}) }] })[0];
   const kept = at('Builder launched headless on Claude Sonnet in /wt/GH-222.', 'builder-GH-222-x.log');
-  assert.deepEqual([kept.text, kept.log], ['Builder launched headless on Claude Sonnet in /wt/GH-222.', 'builder-GH-222-x.log']);
+  assert.deepEqual([kept.text, kept.log], ['Builder launched headless on Claude Sonnet in /wt/GH-222.', undefined]);
   const old = at('Lander launched headless on Claude Sonnet in /wt/GH-222; its log is /Users/lovek4d/.claude/kickflip/logs/lander-GH-222-2026-11-04T19-10-31-120Z.log.');
-  assert.deepEqual([old.text, old.log], ['Lander launched headless on Claude Sonnet in /wt/GH-222.', 'lander-GH-222-2026-11-04T19-10-31-120Z.log']);
+  assert.deepEqual([old.text, old.log], ['Lander launched headless on Claude Sonnet in /wt/GH-222.', undefined]);
   const elsewhere = at('Builder launched headless on Claude Sonnet in /wt/A; its log is /tmp/x.log.');
-  assert.equal(elsewhere.log, undefined);
   assert.match(elsewhere.text, /its log is \/tmp/);
 });
 

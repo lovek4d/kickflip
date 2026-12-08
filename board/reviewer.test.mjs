@@ -200,17 +200,19 @@ test('/review is a request word in every box', () => {
   assert.ok(ui.MARK_ICONS['Review requested']);
 });
 
-test('the thread draws a running reviewer as one grey Reviewer row with what it reviews and for how long, and its findings as one ranked message, the top three shown', () => {
+test('the thread draws a running reviewer as one grey Reviewer line reading running and for how long, and its notes draw its findings as one ranked message, the top three shown', () => {
   const agents = { 'reviewer-1': { kind: REVIEWER, model: 'opus', started: at(20), target: 'diff' } };
   const running = ui.threadMessages(threadOf('w/A1', { agents }));
   assert.match(running, /class="msg status-line [^"]*reviewer/);
   assert.doesNotMatch(running, /planner/);
-  assert.match(textOf(running), /Reviewer · Reviewing the diff \(10m\)/);
+  assert.match(textOf(running), /Reviewer · running \(10m\)/);
   const findings = ['high', 'high', 'medium', 'low', 'low'].map((severity, i) => ({ severity, at: `board/x.mjs:${i + 1}`, text: `Finding ${i + 1}.` }));
   const done = { ...agents, 'reviewer-1': { ...agents['reviewer-1'], done: at(25) } };
-  const html = ui.threadMessages(threadOf('w/A1', { agents: done, lines: [{ ts: at(25), who: 'reviewer', kind: REVIEWER, text: '5 findings on the diff, most severe first', findings }] }));
-  assert.match(textOf(html), /Reviewer · finished/);
-  const message = html.slice(html.indexOf('class="msg reviewer'));
+  const msgs = threadOf('w/A1', { agents: done, lines: [{ ts: at(25), who: 'reviewer', kind: REVIEWER, text: '5 findings on the diff, most severe first', findings }] });
+  assert.match(textOf(ui.threadMessages(msgs)), /Reviewer · (finished|waiting)/);
+  assert.doesNotMatch(ui.threadMessages(msgs), /class="msg reviewer/, 'the findings draw in the notes, not the thread');
+  const notes = ui.runLines(ui.runsOf(msgs)[0].lines, {});
+  const message = notes.slice(notes.indexOf('class="msg reviewer'));
   assert.match(message, /<div class="who">Reviewer<\/div>/);
   assert.match(textOf(message), /5 findings on the diff, most severe first high board\/x\.mjs:1 Finding 1\. high board\/x\.mjs:2 Finding 2\. medium board\/x\.mjs:3 Finding 3\. Show all 5/);
   assert.ok(message.indexOf('Finding 4.') > message.indexOf('<details'), 'the rest fold under Show all');

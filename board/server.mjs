@@ -352,12 +352,9 @@
 //                                the hub took writes the owner's line, "Serve started" or "Serve killed".
 //   POST /api/try/main/pull      {}: Main's refresh icon, forwarded to the hub's loopback /_hub/pull → {commits, error?}
 //   GET  /api/run-notes?file=<name>.md {markdown}: an agent run's notes log (runs.mjs builderNotes), by name only; the
-//                                reader sheet shows it and re-reads it while it shows
+//                                reader sheet shows it and re-reads it while its run works
 //   GET  /api/log?file=<name>.log {text, truncated, size}: the last 256 KiB of that file in ~/.claude/kickflip/logs, by name
-//                                only; log.html and the reader sheet's raw toggle (app-reader.js) show it and re-read it while it grows
-//   GET  /api/transcript?file=<name>.log&from=<byte> {rows, next, size, stream, finished}: that log, whole, as transcript
-//                                rows from byte `from` to its last whole line (transcript.mjs readRunTranscript); the reader
-//                                sheet's View transcript reads it on from `next` while it grows
+//                                only; log.html and the reader sheet (app-reader.js) show it and re-read it while it grows
 //   GET  /api/try/prototypes    {state, https, since, lines, step, stepAt, steps, last, error}: the hub's serve of the
 //                                board's base prototype worktree, which a served round's viewer frames, since when its
 //                                ready run started, and its log's last 40 lines and error once it failed
@@ -390,7 +387,6 @@ function lastLogLine(lines) {
 import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo, git, moveQueuedLand } from './worktree.mjs';
 import * as runs from './runs.mjs';
-import { readRunTranscript } from './transcript.mjs';
 import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
@@ -1432,17 +1428,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           const markdown = await runs.readRunNotes(here, url.searchParams.get('file') || '');
           return markdown === null ? json(res, 404, { error: 'No such notes log.' }) : json(res, 200, { markdown });
         } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-      }
-      if (p === '/api/transcript' && req.method === 'GET') {
-        const name = url.searchParams.get('file') || '';
-        if (!/^[\w.-]+\.log$/.test(name) || name.startsWith('.')) return json(res, 400, { error: 'file takes a log file’s name.' });
-        if (!/^\d+$/.test(url.searchParams.get('from') || '')) return json(res, 400, { error: 'from takes a byte offset.' });
-        try {
-          return json(res, 200, await readRunTranscript(path.join(home, '.claude', 'kickflip', 'logs', name), Number(url.searchParams.get('from'))));
-        } catch (e) {
-          if (e.code === 'ENOENT') return json(res, 404, { error: 'No such log.' });
-          throw e;
-        }
       }
       if (p === '/api/try/main/pull' && req.method === 'POST') {
         const body = await readBody(req);

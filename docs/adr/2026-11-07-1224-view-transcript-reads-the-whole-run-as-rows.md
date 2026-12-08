@@ -11,3 +11,5 @@ Decision:
 - The raw toggle and log.html stay the raw file, read through `GET /api/log` (its last 256 KiB).
 
 Supersedes the reading parts of [a builder's log and notes open in a sheet](2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md): the sheet no longer turns the stream into rows in the browser, and it no longer re-reads the whole tail every 3 seconds.
+
+Superseded by [a run is one line and its notes open in the reader sheet](2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md): the transcript viewer is gone, and a run's notes show what the page shows of it.

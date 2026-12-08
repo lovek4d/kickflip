@@ -1,16 +1,15 @@
-// The reader sheet (docs/adr/2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md): a thread's "View transcript"
-// (ui-threads.js) and a card's or a wave's Notes (app-cards.js, app-lanes.js) open over the board in one sheet in
-// place of log.html and notes.html, which still open on their own. It closes on its ✕, Escape, a tap on the dim area
-// (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
-// A link in it to a card page, a transcript or notes opens over what it shows, a page of its own (ui.js pushPage) with its
+// The reader sheet (docs/adr/2026-11-04-2345-a-builders-log-and-notes-open-in-a-sheet.md): a run's notes (ui-threads.js
+// runRow), a card's or a wave's Notes (app-cards.js, app-lanes.js) and a script's output log open over the board in one
+// sheet in place of notes.html and log.html, which still open on their own. It closes on its ✕, Escape, a tap on the dim
+// area (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
+// A link in it to a card page, a log or notes opens over what it shows, a page of its own (ui.js pushPage) with its
 // layer: its ✕, Escape, a swipe and a tap on the dim area show the page beneath again as it was, and
 // only the last closes the sheet. A question of the board opens the questions sheet stacked on it; any other link
 // closes it first, then opens through the shell.
-// A log written as a stream (headless.mjs: one stream-json event per line) reads as the run's transcript, the whole of
-// it as GET /api/transcript's rows: what Claude says, and each tool call as one line whose output opens on a tap, with a
-// raw toggle for the file as it is (docs/adr/2026-11-07-1224-view-transcript-reads-the-whole-run-as-rows.md); any other
-// log reads as its text. Every 3 seconds until the run's result arrives it reads on from where it left off, and follows
-// new lines while read at its end.
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: whatever it shows that grows
+// (a run's notes, a card's notes, a log) follows its end while read there; scrolled up it stays put and a pill counts
+// the lines that came, "↓ 3 new lines", whose tap returns to the end and follows again. A dot right of the title pulses
+// while the run it shows is live.
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: a card page, a prototype round's page or a
 // visual (router.js isCardPage), opens here too (openPage), whatever way it was reached: its body the page in a frame,
 // its header the kind, the card's ref and the page's title, the card's Round pill for a prototype, an artifact's Publish
@@ -26,7 +25,15 @@ BoardView.part((B) => {
   const more = sheet.querySelector('.reader-new');
   let opened = 0;
   let modal = true;
-  let log = null;
+  const dot = sheet.querySelector('.reader-live');
+  // The script log the sheet shows, its file's name, else null.
+  let logFile = null;
+  // The run whose notes the sheet shows, {key, run, markdown}, else null.
+  let runView = null;
+  // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
+  // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
+  // Source is on (undefined where there is no Source); else null.
+  let flow = null;
   let stopReading = null;
   // The card whose notes the sheet shows, else null.
   let notesKey = null;
@@ -34,115 +41,80 @@ BoardView.part((B) => {
   let autoNotes = false;
   // The card page the sheet shows, {url, q, rounds, title}, rounds whether the Round sheet is out, else null.
   let page = null;
-  // The pages under the one shown, bottom first, each {body, log, notesKey, page, title, ref, scroll}: its body kept,
-  // hidden, so a framed page keeps running where it was.
+  // The pages under the one shown, bottom first, each {body, logFile, runView, flow, notesKey, page, title, ref, scroll}:
+  // its body kept, hidden, so a framed page keeps running where it was.
   const under = [];
-
-  // A row of the transcript (transcript.mjs); a call with its output opens it on a tap of its line. What Claude says,
-  // its text rows and its result, is markdown in compact styles, linking the board's refs
-  // (docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md).
-  function rowHtml(r, i, links) {
-    const tag = r.label ? `<span class="reader-tag">${esc(r.label)}</span>` : '';
-    if (r.kind.split(' ')[0] === 'text') return `<div class="reader-row ${r.kind} md">${tag}${markdown(r.body, links)}</div>`;
-    if (r.out === undefined) return `<div class="reader-row ${r.kind}">${tag}${esc(r.body)}</div>`;
-    const on = log.opened.has(i);
-    return `<div class="reader-row tool call" data-call="${i}"><span class="reader-caret">${on ? '▾' : '▸'}</span>${tag}${esc(r.body)}</div>${on ? `<div class="reader-out">${esc(r.out)}</div>` : ''}`;
-  }
 
   const atEnd = () => body.scrollHeight - body.scrollTop - body.clientHeight < 40;
   const toEnd = () => { body.scrollTop = body.scrollHeight; };
-  function drawTools() {
-    if (!log?.stream) { tools.innerHTML = ''; return; }
-    const word = log.finished ? 'finished' : log.following ? 'following' : 'paused';
-    tools.innerHTML = `<span class="reader-status${word === 'following' ? ' on' : ''}">${word}</span><button type="button" data-reader="raw" aria-pressed="${log.raw}">raw</button>`;
+  const countLines = (text) => text.split('\n').filter((l) => l.trim()).length;
+  const newFlow = (more = {}) => ({ following: true, unseen: 0, lines: null, live: false, source: undefined, ...more });
+  // The pill, the dot and the Source toggle, as flow has them.
+  function drawFlowTools() {
+    const pill = Boolean(flow && !flow.following && flow.unseen);
+    more.hidden = !pill;
+    if (pill) more.textContent = `↓ ${flow.unseen} new ${flow.unseen === 1 ? 'line' : 'lines'}`;
+    dot.hidden = !flow?.live;
+    if (!page) tools.innerHTML = flow?.source === undefined ? '' : `<button type="button" data-reader="source" aria-pressed="${flow.source}">Source</button>`;
   }
-  function drawMore() {
-    more.hidden = !log?.unseen;
-    if (log?.unseen) more.textContent = `${log.unseen} new ${log.unseen === 1 ? 'line' : 'lines'} ↓`;
-  }
-  function drawLog() {
-    const { rows, stream, raw, text } = log;
-    const links = linkContext(state.board?.items || [], null);
-    body.innerHTML = !rows.length ? '<p class="muted reader-empty">The log is empty so far.</p>'
-      : !stream ? `<pre class="reader-text">${esc(rows.map((r) => `${r.body}\n`).join(''))}</pre>`
-      : raw ? (text === null ? '<p class="muted">Loading…</p>' : `<pre class="reader-raw">${esc(text)}</pre>`)
-      : rows.map((r, i) => rowHtml(r, i, links)).join('');
-    drawTools();
-    drawMore();
+  // html into the body, holding `lines` lines: at the end it follows, scrolled up it stays and counts what came. The
+  // same html again draws nothing, so a read that brought nothing new leaves the body as it is.
+  function drawFlow(html, lines) {
+    if (flow.html === html) return;
+    flow.html = html;
+    const top = body.scrollTop;
+    if (flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
+    flow.lines = lines;
+    body.innerHTML = html;
+    if (flow.following) toEnd(); else body.scrollTop = top;
+    drawFlowTools();
   }
   function follow() {
-    log.following = true;
-    log.unseen = 0;
+    flow.following = true;
+    flow.unseen = 0;
     toEnd();
-    drawTools();
-    drawMore();
+    drawFlowTools();
   }
 
-  // Reads the transcript on from where the last read ended; an output joins its call's line.
-  async function readLog(n) {
+  // A script's output log (GET /api/log, its last 256 KiB), read again every 3 seconds while it shows.
+  async function readLog(n, shown = null) {
     let answer;
     try {
-      const r = await fetch(B.site.url(`api/transcript?file=${encodeURIComponent(log.file)}&from=${log.next}`), { cache: 'no-store' });
+      const r = await fetch(B.site.url(`api/log?file=${encodeURIComponent(logFile)}`), { cache: 'no-store' });
       answer = { ok: r.ok, ...(await r.json()) };
     } catch { answer = null; }
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this log.')}</p>`; return; }
-    if (answer && (!log.read || answer.next !== log.next)) {
-      let added = 0;
-      for (const row of answer.rows) {
-        if (row.for) { log.calls.get(row.for).out = row.body; continue; }
-        if (row.id) log.calls.set(row.id, row);
-        log.rows.push(row);
-        added++;
-      }
-      Object.assign(log, { read: true, next: answer.next, stream: log.stream || answer.stream, finished: log.finished || answer.finished });
-      if (!log.following) log.unseen += added;
-      drawLog();
-      if (log.following) toEnd();
-      if (log.raw) readRaw(n);
-    }
-    if (!log.finished) stopReading = B.later(3000, () => readLog(n)); // poll: run-log
-  }
-  // The raw toggle's file as it is: GET /api/log, its last 256 KiB.
-  async function readRaw(n) {
-    let text;
-    try {
-      const r = await fetch(B.site.url(`api/log?file=${encodeURIComponent(log.file)}`), { cache: 'no-store' });
-      const answer = await r.json();
-      text = r.ok ? answer.text : answer.error;
-    } catch { text = 'Could not load this log.'; }
-    if (n !== opened || !log.raw) return;
-    log.text = text;
-    drawLog();
-    if (log.following) toEnd();
+    if (answer && answer.text !== shown) drawFlow(answer.text ? `<pre class="reader-text">${esc(answer.text)}</pre>` : '<p class="muted reader-empty">The log is empty so far.</p>', countLines(answer.text));
+    stopReading = B.later(3000, () => readLog(n, answer ? answer.text : shown)); // poll: run-log
   }
 
   // What the sheet shows, kept under a fresh body for the page opening over it.
   function stackView() {
-    under.push({ body, log, notesKey, page, title: sheet.querySelector('#readerTitle').textContent, ref: sheet.querySelector('.reader-ref').textContent, scroll: body.scrollTop });
+    under.push({ body, logFile, runView, flow, notesKey, page, title: sheet.querySelector('#readerTitle').textContent, ref: sheet.querySelector('.reader-ref').textContent, scroll: body.scrollTop });
     sheet.querySelector('.ps-sheet')?.remove();
     body.hidden = true;
     body.insertAdjacentHTML('beforebegin', '<div class="reader-body" tabindex="0"></div>');
     body = body.previousElementSibling;
     B.on(body, 'scroll', scrolled);
   }
-  // The page beneath, shown again as it was; a transcript reads on.
+  // The page beneath, shown again as it was; a log or a live run's notes read on.
   function unstackView() {
     const view = under.pop();
     opened++;
     stopReading?.();
     body.remove();
     sheet.querySelector('.ps-sheet')?.remove();
-    ({ body, log, notesKey, page } = view);
+    ({ body, logFile, runView, flow, notesKey, page } = view);
     body.hidden = false;
     body.scrollTop = view.scroll;
     sheet.querySelector('#readerTitle').textContent = view.title;
     sheet.querySelector('.reader-ref').textContent = view.ref;
     sheet.classList.toggle('reader-page', Boolean(page));
-    drawTools();
-    drawMore();
+    drawFlowTools();
     if (page) paintPage();
-    if (log && !log.finished) readLog(opened);
+    if (logFile) readLog(opened);
+    if (runView && flow.live) readRunNotes(opened);
   }
   function dropUnder() {
     for (const view of under.splice(0)) view.body.remove();
@@ -155,7 +127,9 @@ BoardView.part((B) => {
     opened++;
     stopReading?.();
     if (over) stackView(); else dropUnder();
-    log = null;
+    logFile = null;
+    runView = null;
+    flow = null;
     notesKey = null;
     autoNotes = false;
     page = null;
@@ -164,6 +138,7 @@ BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = ref;
     tools.innerHTML = '';
     more.hidden = true;
+    dot.hidden = true;
     body.innerHTML = '<p class="muted">Loading…</p>';
     if (!sheet.open) modal = !BoardUI.paneShows();
     // Opened from another sheet it stacks on it; a page over the first stacks on the sheet.
@@ -171,40 +146,69 @@ BoardView.part((B) => {
     return opened;
   }
   function openLog(file) {
-    const n = show(`${file.split('-')[0]} transcript`, file);
-    log = { file, read: false, next: 0, rows: [], calls: new Map(), opened: new Set(), stream: false, finished: false, raw: false, text: null, following: true, unseen: 0 };
+    const n = show('log', file);
+    logFile = file;
+    flow = newFlow();
     readLog(n);
   }
   // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-  // An agent run's notes log (GET /api/run-notes), opened from its row in the thread (ui-threads.js foldedRun) and read
-  // again while it shows, since the agent sends it whole each time it grows. who: the run's agent, for the header.
-  function openRunNotes(file, who) {
-    readRunNotes(show('notes', `${who || 'Run'} notes`), file, null);
+  // One run's notes, opened from its line in the card's thread: the notes log its agent keeps (GET /api/run-notes), sent
+  // whole each time it grows, then the run's own lines from the card's thread (ui-threads.js runsOf), and once it ended
+  // its closing line. Read again every 3 seconds while the run works, and once more as it ends. key: the card; run: the
+  // run's start, threadOf's `run`.
+  function openRunNotes(key, run) {
+    const n = show('notes', '');
+    runView = { key, run, markdown: null };
+    flow = newFlow({ source: false });
+    readRunNotes(n);
   }
-  async function readRunNotes(n, file, shown) {
-    let answer;
-    try {
-      const r = await fetch(B.site.url(`api/run-notes?file=${encodeURIComponent(file)}`), { cache: 'no-store' });
-      answer = { ok: r.ok, ...(await r.json()) };
-    } catch { answer = null; }
+  const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run);
+  async function readRunNotes(n) {
+    const run = runOf();
+    let answer = null;
+    if (run?.notes) {
+      try {
+        const r = await fetch(B.site.url(`api/run-notes?file=${encodeURIComponent(run.notes)}`), { cache: 'no-store' });
+        answer = { ok: r.ok, status: r.status, ...(await r.json()) };
+      } catch {}
+    }
     if (n !== opened) return;
-    if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this notes log.')}</p>`; return; }
-    if (answer && answer.markdown !== shown) body.innerHTML = `<article class="plan reader-md">${markdown(answer.markdown, linkContext(state.board?.items || [], null))}</article>`;
-    stopReading = B.later(3000, () => readRunNotes(n, file, answer ? answer.markdown : shown)); // poll: run-notes
+    if (answer && !answer.ok && answer.status !== 404) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this notes log.')}</p>`; return; }
+    if (answer?.ok) runView.markdown = answer.markdown;
+    // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
+    if (run) {
+      flow.live = run.state === 'running';
+      paintRun(run);
+    }
+    if (!run || flow.live) stopReading = B.later(3000, () => readRunNotes(n)); // poll: run-notes
+  }
+  function paintRun(run) {
+    sheet.querySelector('.reader-ref').textContent = `${run.agent} notes`;
+    const links = linkContext(state.board?.items || [], runView.key);
+    const md = runView.markdown;
+    const notes = md === null ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
+      : flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : `<article class="plan reader-md">${markdown(md, links)}</article>`;
+    const end = run.state === 'running' ? '' : `<p class="reader-end">Run ${run.state === 'failed' ? 'failed' : 'finished'} · notes are complete</p>`;
+    drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines(md || '') + run.lines.length + (end ? 1 : 0));
   }
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
   // drawn: the cards the open notes' rings name and their lanes then, so refreshNotes knows when one has moved.
-  let drawn = { keys: [], lanes: '' };
+  let drawn = { keys: [], lanes: '', md: '' };
+  // They open at their top and follow once read to their end; the dot pulses while one of the card's runs works.
   function paintNotes(key, md, ref) {
     sheet.querySelector('.reader-ref').textContent = `${ref} notes`;
     const links = linkContext(state.board?.items || [], key);
     const html = `<article class="plan reader-md">${markdown(md, links)}</article>`;
     const keys = BoardUI.ringKeys(html);
-    drawn = { keys, lanes: BoardUI.ringLanes(keys, links) };
-    body.innerHTML = html;
+    drawn = { keys, lanes: BoardUI.ringLanes(keys, links), md };
+    const first = flow.lines === null;
+    flow.live = cardWorks(key);
+    drawFlow(flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : html, countLines(md));
+    if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
   }
+  const cardWorks = (key) => BoardUI.runsOf(state.threadCache.get(key) || []).some((r) => r.state === 'running');
   const refOf = (key) => state.board?.items.find((i) => i.key === key)?.ref ?? key;
   // search: ?item=<key>. auto: the notes follow the opened card, and followCardNotes may swap them in place; otherwise the
   // owner opened them, and they stay.
@@ -222,6 +226,7 @@ BoardView.part((B) => {
       notesKey = key;
       autoNotes = auto;
     }
+    flow = newFlow({ source: false });
     if (state.notesCache.has(key)) { paintNotes(key, state.notesCache.get(key), refOf(key)); return; }
     let answer;
     try {
@@ -252,9 +257,13 @@ BoardView.part((B) => {
     if (sheet.open && notesKey !== null && keys.includes(notesKey) && state.notesCache.has(notesKey)) paintNotes(notesKey, state.notesCache.get(notesKey), refOf(notesKey));
   }
 
-  // After a board lands: the open notes again when a lane their rings draw has changed.
+  // After a board lands: the open notes again when a lane their rings draw has changed, and their dot as the card's runs
+  // are.
   function refreshNotes() {
-    if (sheet.open && notesKey !== null && state.notesCache.has(notesKey) && BoardUI.ringLanes(drawn.keys, linkContext(state.board?.items || [], notesKey)) !== drawn.lanes) repaintNotes([notesKey]);
+    if (!sheet.open || notesKey === null || !flow) return;
+    if (state.notesCache.has(notesKey) && BoardUI.ringLanes(drawn.keys, linkContext(state.board?.items || [], notesKey)) !== drawn.lanes) repaintNotes([notesKey]);
+    flow.live = cardWorks(notesKey);
+    drawFlowTools();
   }
 
   // A card page: the board's route, whose card pages open here (router.js isCardPage); the card a page belongs to, a
@@ -343,7 +352,7 @@ BoardView.part((B) => {
     closeAll();
     if (!AppShell.open(to)) location.assign(to);
   }
-  // A link tapped in the sheet: a card page, a transcript or notes opens over the page shown; a question of this board
+  // A link tapped in the sheet: a card page, a log or notes opens over the page shown; a question of this board
   // opens the questions sheet stacked on this one (ui.js openSheet), which closing returns to; any other link leaves.
   function takeLink(href) {
     if (isCardPage(href)) { openPage(href); return; }
@@ -403,12 +412,13 @@ BoardView.part((B) => {
     stopReading?.();
   }
 
-  // The views the open sheet shows, bottom first: each a card page's URL, a transcript's file or a card's notes.
+  // The views the open sheet shows, bottom first: each a card page's URL, a log's file, a run's or a card's notes.
   function save() {
     if (!sheet.open || sheet.classList.contains('closing')) return null;
-    const views = [...under, { log, notesKey, page }].map((v, i, all) => {
+    const views = [...under, { logFile, runView, notesKey, page }].map((v, i, all) => {
       if (v.page) return { page: v.page.url };
-      if (v.log) return { log: v.log.file };
+      if (v.logFile) return { log: v.logFile };
+      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run } };
       return v.notesKey ? { notes: v.notesKey, auto: autoNotes && i === all.length - 1 } : null;
     }).filter(Boolean);
     return views.length ? views : null;
@@ -418,6 +428,7 @@ BoardView.part((B) => {
     for (const v of views) {
       if (v.page) openPage(v.page);
       else if (v.log) openLog(v.log);
+      else if (v.run) openRunNotes(v.run.key, v.run.run);
       else if (state.board?.items.some((i) => i.key === v.notes)) openNotes(`?item=${encodeURIComponent(v.notes)}`, { auto: v.auto });
     }
   }
@@ -434,7 +445,7 @@ BoardView.part((B) => {
     const href = a.getAttribute('href');
     const search = new URLSearchParams(href.slice(href.indexOf('?')));
     if (href.startsWith('log.html')) openLog(search.get('file'));
-    else if (search.has('run')) openRunNotes(search.get('run'), a.dataset.who);
+    else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'));
     else openNotes(href.slice(href.indexOf('?')));
   });
   // Publish: the board puts the artifact shown up as a private Claude artifact, and its link comes in the card's thread.
@@ -460,14 +471,8 @@ BoardView.part((B) => {
     const act = ev.target.closest('[data-reader]')?.dataset.reader;
     if (act === 'close') close();
     else if (act === 'publish') publishShown();
-    else if (act === 'raw') { log.raw = !log.raw; log.text = null; drawLog(); follow(); if (log.raw) readRaw(opened); }
+    else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey)); }
     else if (act === 'end') follow();
-    const call = ev.target.closest('[data-call]');
-    if (call) {
-      const i = Number(call.dataset.call);
-      if (!log.opened.delete(i)) log.opened.add(i);
-      drawLog();
-    }
     // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place.
     const round = ev.target.closest('[data-ps-round]')?.dataset.psRound;
     if (round) { openPage(B.site.url(round)); return; }
@@ -486,11 +491,10 @@ BoardView.part((B) => {
   B.atUnmount(() => sheet.close());
   B.on(sheet, 'cancel', (ev) => { ev.preventDefault(); close(); });
   function scrolled() {
-    if (!log?.stream) return;
-    log.following = atEnd();
-    if (log.following) log.unseen = 0;
-    drawTools();
-    drawMore();
+    if (!flow || flow.lines === null) return;
+    flow.following = atEnd();
+    if (flow.following) flow.unseen = 0;
+    drawFlowTools();
   }
   B.on(body, 'scroll', scrolled);
 });

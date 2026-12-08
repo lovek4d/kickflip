@@ -1,7 +1,8 @@
 // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-// Every agent run a card launches is one collapsed row in its thread: its words (thinking… while it works, waiting on the
-// orchestrator… once a planner's run is handed back and unanswered, finished once answered), its Notes log, and inside
-// it the run's lines and a reviewer's findings. A finished planner run waits on the orchestrator until it answers.
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+// Every agent run a card launches is one line in its thread: where it is (running while it works, waiting once a
+// planner's run is handed back and unanswered, failed when it died, finished), and a notes link to its notes log and its
+// lines. A finished planner run waits on the orchestrator until it answers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -75,53 +76,58 @@ for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'u
 }
 const ui = context.BoardUI;
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-const summaryOf = (html) => html.slice(html.indexOf('<summary'), html.indexOf('</summary>'));
+const rowOf = (html) => /<div class="msg status-line run-row[^"]*">.*?<\/div>/.exec(html)?.[0] ?? '';
+const classOf = (html) => /class="msg status-line ([^"]*)"/.exec(rowOf(html))[1];
 
-test('a waiting run is one orange row reading waiting on the orchestrator…, its Notes link on the summary and its findings inside', () => {
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+test('a waiting run is one line reading waiting, counted from its end, with its notes link; its findings draw only in its notes', () => {
   const agents = { 'reviewer-1': reviewer({ notes: 'w__A1-1.md' }) };
   const findings = { ts: at(7), who: 'reviewer', kind: REVIEWER, text: '1 finding on the diff', findings: [{ severity: 'high', at: 'a.mjs:1', text: 'Breaks.' }] };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [findings] }));
-  assert.equal(html.match(/<details class="msg status-line calls status-fold/g).length, 1);
-  const summary = summaryOf(html);
-  assert.match(summary, /class="waiting"/);
-  assert.match(textOf(summary), /^Reviewer · waiting on the orchestrator… \(2m\) · \d+:\d\d [ap]m · Notes$/);
-  assert.match(summary, /<a class="run-notes" href="notes\.html\?run=w__A1-1\.md" data-who="Reviewer">Notes<\/a>/);
-  assert.ok(html.indexOf('class="msg reviewer"') > html.indexOf('</summary>') && html.indexOf('class="msg reviewer"') < html.indexOf('</details>'), 'the findings sit inside the row');
+  assert.equal(html.match(/run-row/g).length, 1);
+  assert.doesNotMatch(html, /<details|class="msg reviewer"/, 'no fold, and the findings are not in the thread');
+  assert.equal(classOf(html), 'run-row waiting reviewer');
+  assert.match(textOf(rowOf(html)), /^Reviewer · waiting \(2m\) · notes · \d+:\d\d [ap]m$/);
+  assert.ok(rowOf(html).includes('<a class="run-notes" href="notes.html?run=2026-12-07T02%3A04%3A00.000Z">notes</a>'), 'notes opens the run by its start');
   const answered = ui.threadMessages(threadOf('w/A1', { agents, lines: [findings, { ts: at(9), who: 'claude', text: 'Sent it back.' }] }));
-  assert.match(textOf(summaryOf(answered)), /^Reviewer · finished · /);
-  assert.match(summaryOf(answered), /class="finished"/);
+  assert.match(textOf(rowOf(answered)), /^Reviewer · finished · notes · /);
+  assert.equal(classOf(answered), 'run-row finished reviewer');
 });
 
-test('a working run reads thinking…, counted from its start, and a run with no notes log has no Notes link', () => {
+test('a working run reads running, counted from its start, and every run has its notes link, with a notes log or not', () => {
   const agents = { main: { kind: 'research', model: 'opus', started: at(4) } };
   const html = ui.threadMessages(threadOf('w/A1', { agents }));
-  assert.match(textOf(summaryOf(html)), /^Claude Opus research · thinking… \(6m\) · \d+:\d\d [ap]m$/);
-  assert.doesNotMatch(html, /run-notes/);
+  assert.match(textOf(rowOf(html)), /^Claude Opus research · running \(6m\) · notes · \d+:\d\d [ap]m$/);
+  assert.match(rowOf(html), /class="run-notes"/);
+  assert.match(rowOf(html), /it-pulse/, 'a running run pulses');
   const live = ui.threadMessages(threadOf('w/A1', { agents: { 'reviewer-1': reviewer({ done: null }) } }));
-  assert.match(textOf(summaryOf(live)), /^Reviewer · Reviewing the diff \(6m\)/, 'a reviewer keeps what it reviews');
+  assert.match(textOf(rowOf(live)), /^Reviewer · running \(6m\) · notes/);
 });
 
-test('a run that died reads failed in its own row, waiting on the orchestrator… from its end until answered, red either way', () => {
+test('a run that died reads failed in red in its own line, whether or not the orchestrator has answered it yet', () => {
   const agents = { 'research-1': research({ started: at(4), done: at(8) }) };
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Research ended after 4 m: its process crashed' };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended] }));
-  assert.equal(html.match(/<details class="msg status-line calls status-fold/g).length, 1, 'the failed line folds into its run');
-  assert.match(textOf(summaryOf(html)), /^Claude Opus research · failed · waiting on the orchestrator… \(2m\) · /);
-  assert.match(summaryOf(html), /class="waiting fault"/);
+  assert.equal(html.match(/run-row/g).length, 1, 'the failed line joins its run');
+  assert.doesNotMatch(html, /ended after/, 'the ended line draws only in the notes');
+  assert.match(textOf(rowOf(html)), /^Claude Opus research · failed · notes · /);
+  assert.match(classOf(html), /^run-row failed fault/);
   const answered = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended, { ts: at(9), who: 'claude', text: 'Saw it.' }] }));
-  assert.match(textOf(summaryOf(answered)), /^Claude Opus research · failed · /);
-  assert.doesNotMatch(summaryOf(answered), /waiting on the orchestrator/);
-  assert.match(summaryOf(answered), /class="finished fault"/);
+  assert.match(textOf(rowOf(answered)), /^Claude Opus research · failed · notes · /);
 });
 
-test("a builder that died with its record open reads failed in its row, waiting on the orchestrator… until it answers", () => {
+test("a builder that died with its record open reads failed in its line", () => {
   const agents = { main: { kind: 'claude', model: 'opus', started: at(4) } };
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Builder ended after 4 m: its process ended without a result' };
   const html = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended] }));
-  assert.equal(html.match(/<details class="msg status-line calls status-fold/g).length, 1);
-  assert.match(textOf(summaryOf(html)), /^Claude Opus implementer · failed · waiting on the orchestrator… \(2m\) · /);
-  const answered = ui.threadMessages(threadOf('w/A1', { agents, lines: [ended, { ts: at(9), who: 'claude', text: 'On it.' }] }));
-  assert.match(textOf(summaryOf(answered)), /^Claude Opus implementer · failed · \d/);
+  assert.equal(html.match(/run-row/g).length, 1);
+  assert.match(textOf(rowOf(html)), /^Claude Opus implementer · failed · notes · \d/);
+});
+
+test('runsOf gives each run of a thread its lines, state and notes file, oldest first', () => {
+  const agents = { 'research-1': research({ started: at(2), done: at(3), notes: 'w__A1-2.md' }), main: { kind: 'claude', model: 'opus', started: at(4) } };
+  const runs = ui.runsOf(threadOf('w/A1', { agents, lines: [{ ts: at(5), who: 'claude', kind: 'status', text: 'Testing' }] }));
+  assert.deepEqual(JSON.parse(JSON.stringify(runs.map((r) => [r.run, r.agent, r.state, r.notes]))), [[at(2), 'Claude Opus research', 'finished', 'w__A1-2.md'], [at(4), 'Claude Opus implementer', 'running', null]]);
 });
 
 test('builder notes keeps the open run its notes log, named for the card and run, and refuses a run that is not open', async () => {

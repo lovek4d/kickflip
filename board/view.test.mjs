@@ -9,7 +9,6 @@ import { fixedDate } from '../shared/fixed-clock.mjs';
 import { miniDom } from './mini-dom.mjs';
 import { footerOf, buildBoard, slimDone, BUTTON, ACTION_KIND, resolvedByOf } from './domain.mjs';
 import { freshSync, stamp, patchSince } from './sync.mjs';
-import { transcriptChunk } from './transcript.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 
 // The patch the server sends a page holding from once the board reads to, as board/sync.mjs makes it, between the
@@ -6341,8 +6340,8 @@ test("the topmost card on screen keeps its place through a filter change, a card
 
 test("a lane or card opening or shutting by a tap leaves its title where it was, even when it hides the top card, and a fold opening in a thread keeps its summary in place through the resize that follows", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
-  const run = (n) => ({ ts: at(n), who: 'claude', kind: 'status', run: 'r1', agent: 'Builder', text: `Step ${n}` });
-  const msgs = [{ ts: at(0), who: 'claude', text: 'One' }, run(1), run(2), run(3), { ts: at(4), who: 'claude', text: 'Two' }];
+  const calls = { ts: at(2), who: 'claude', kind: 'calls', text: 'Builder', calls: ['Step 1', 'Step 2', 'Step 3'], verified: null };
+  const msgs = [{ ts: at(0), who: 'claude', text: 'One' }, calls, { ts: at(4), who: 'claude', text: 'Two' }];
   const b = boardOnDom({ open: ['w/p1'], board: boardOf([askCard('r1', 'review'), askCard('r2', 'review'), askCard('p1', 'progress')]), threads: { 'w/p1': msgs } });
   await b.settle();
   const view = flowOut(b);
@@ -6367,7 +6366,7 @@ test("a lane or card opening or shutting by a tap leaves its title where it was,
   assert.equal(top(r2), r2At);
 
   // The fold's summary stays where it was tapped through the resize that follows.
-  const fold = b.root.querySelector('[data-thread="w/p1"] details.status-fold');
+  const fold = b.root.querySelector('[data-thread="w/p1"] details.calls');
   const summaryAt = top(fold.querySelector('summary'));
   b.page.fire(b.root, 'click', { target: fold.querySelector('summary') });
   assert.equal(fold.open, true);
@@ -7689,29 +7688,32 @@ function stackHistory(page, start, moves = []) {
   return { history, moves, land, ownerBack: () => { history.at--; land(); } };
 }
 
+// A card with a running script, whose Live output links its log, and a run whose notes log the page reads.
 function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
-  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Claude Sonnet implementer started', finished: false, log: 'builder-A1-1.log' };
+  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Claude Sonnet implementer started', finished: false, notes: 'w__A1-1.md' };
+  const script = { ts: '2026-10-30T09:01:00.000Z', who: 'claude', text: 'Run this.', script: { id: 's1', state: 'running', host: 'mac', user: 'love', body: 'npm test', sha: 'x', log: 'builder-A1-1.log' } };
   const card = workCard('A1', { lane: 'progress', hasNotes: true });
-  const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch] }, notes });
+  const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch, script] }, notes });
   const log = { text: logText };
+  const runNotes = { markdown: '# Run notes\n\n- Read the code\n' };
   const moves = [];
   const { land, ownerBack } = stackHistory(b.page, { idx: 3 }, moves);
   const boardFetch = b.page.win.fetch;
   b.page.win.fetch = async (url, opts) => {
     const u = new URL(url, 'https://mac.ts.net/');
-    if (u.pathname.endsWith('/api/transcript')) {
-      b.gets.push(`${u.pathname}?${u.searchParams}`);
-      const bytes = Buffer.from(log.text);
-      const from = Number(u.searchParams.get('from'));
-      return { ok: true, status: 200, json: async () => ({ ...transcriptChunk(bytes.subarray(from), from), size: bytes.length }) };
-    }
     if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ text: log.text, truncated: false, size: log.text.length }) }; }
+    if (u.pathname.endsWith('/api/run-notes')) {
+      b.gets.push(`${u.pathname}?${u.searchParams}`);
+      return runNotes.markdown === null ? { ok: false, status: 404, json: async () => ({ error: 'No such notes log.' }) } : { ok: true, status: 200, json: async () => ({ markdown: runNotes.markdown }) };
+    }
     if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
   };
   const tap = (el) => b.page.fire(b.root, 'click', { target: el, button: 0 });
   const sheet = () => b.root.querySelector('#readerSheet');
-  return { ...b, log, moves, land, ownerBack, tap, sheet, inSheet: (sel) => sheet().querySelector(sel) };
+  // The card's thread as the board's sync brings it changed.
+  const threadIs = (msgs) => { b.view.B.state.threadCache.set('w/A1', msgs); b.view.B.repaintThread('w/A1'); };
+  return { ...b, log, runNotes, launch, script, threadIs, moves, land, ownerBack, tap, sheet, inSheet: (sel) => sheet().querySelector(sel) };
 }
 test('on desktop the reader sheet opens non-modal over the right pane: a click on the left pane leaves it open, and its ✕ and Escape close it; a phone keeps the modal sheet', async () => {
   const r = readerOnDom('plain log text');
@@ -7737,114 +7739,103 @@ test('on desktop the reader sheet opens non-modal over the right pane: a click o
   assert.deepEqual([r.sheet().open, r.sheet().modal], [true, true], 'narrow: modal as before');
 });
 
-const streamLine = (e) => `${JSON.stringify(e)}\n`;
-const said = (text) => streamLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-const called = (name, input, id = 't1') => streamLine({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
-const answered = (content, id = 't1') => streamLine({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } });
-
-test("a run's View transcript opens its transcript in a sheet over the board: Claude's words, each call one line with its output on tap, read on from where it left off, following new lines while read at the end, a raw toggle, and Escape or a tap outside closes it", async () => {
-  const r = readerOnDom(streamLine({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', cwd: '/wt/A1' }) + said('Reading the notes first.')
-    + called('Bash', { command: 'node --test board/view.test.mjs', description: 'Run the tests' }) + answered([{ type: 'text', text: 'ℹ pass 6' }]));
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+test("a run's notes link opens its notes in the reader sheet: its notes log, then its own lines, following the end while it runs with a dot right of the title; scrolled up it stays and a pill counts the new lines, whose tap returns to the end; a Source toggle; and once it ends a closing line and no more reads", async () => {
+  const r = readerOnDom('');
   await r.settle();
-  const link = r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]');
-  assert.equal(link.textContent, 'View transcript');
-  assert.equal(r.tap(link).defaultPrevented, true, 'the link opens the sheet in place of the log page');
+  const link = r.root.querySelector('[data-thread="w/A1"] a.run-notes');
+  assert.equal(link.getAttribute('href'), 'notes.html?run=r1');
+  assert.equal(link.textContent, 'notes');
+  assert.equal(r.root.querySelector('[data-thread="w/A1"] a[href^="log.html"]').textContent, 'Live output', 'only the script links a log');
+  assert.equal(r.tap(link).defaultPrevented, true, 'the link opens the sheet in place of the notes page');
   await r.settle();
   assert.equal(r.sheet().open, true);
   assert.deepEqual(JSON.parse(JSON.stringify(r.moves)), [], 'the sheet makes no history entry');
-  assert.deepEqual(r.gets.filter((g) => /api\/(log|transcript)/.test(g)), ['/board-a/api/transcript?file=builder-A1-1.log&from=0']);
-  assert.equal(r.inSheet('#readerTitle').textContent, 'builder transcript');
-  assert.equal(r.inSheet('.reader-ref').textContent, 'builder-A1-1.log');
-  const rows = () => r.sheet().querySelectorAll('.reader-row').map((row) => [row.getAttribute('class').replace('reader-row ', ''), row.textContent]);
-  assert.deepEqual(rows(), [['sys', 'startclaude-sonnet-5-5 in /wt/A1'], ['text md', 'Reading the notes first.'], ['tool call', '▸bashnode --test board/view.test.mjs']]);
-  assert.equal(r.inSheet('.reader-out'), null, "a call's output is shut");
-  r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-row.call .reader-tag') });
-  assert.deepEqual([rows()[2][1], r.inSheet('.reader-out').textContent], ['▾bashnode --test board/view.test.mjs', 'ℹ pass 6'], 'a tap on the call opens its output');
-  r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-row.call') });
-  assert.equal(r.inSheet('.reader-out'), null, 'and a second tap shuts it');
-  assert.equal(r.inSheet('.reader-status').textContent, 'following');
+  assert.deepEqual(r.gets.filter((g) => /api\/run-notes/.test(g)), ['/board-a/api/run-notes?file=w__A1-1.md']);
+  assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'Claude Sonnet implementer notes']);
+  assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
+  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/, "the run's own lines follow its notes");
+  assert.equal(r.inSheet('.reader-live').hidden, false, 'the dot pulses while the run works');
+  assert.equal(r.inSheet('.reader-end'), null);
+  assert.equal(r.inSheet('.reader-new').hidden, true);
 
-  // Read at the end, a new line scrolls into view; scrolled up, the sheet stays put and counts what came.
+  // Read at the end, the notes follow what comes.
   const body = r.inSheet('.reader-body');
   Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
-  const read = Buffer.byteLength(r.log.text);
-  r.log.text += said('Committing.');
+  r.runNotes.markdown += '- Wrote the test\n';
   r.page.runTimers(3000);
   await r.settle();
-  assert.equal(rows().at(-1)[1], 'Committing.');
-  assert.equal(r.gets.at(-1), `/board-a/api/transcript?file=builder-A1-1.log&from=${read}`, 'each read starts where the last one ended');
+  assert.match(r.inSheet('.reader-md').textContent, /Wrote the test/);
   assert.equal(body.scrollTop, body.scrollHeight);
+
+  // Scrolled up, the sheet stays put and counts each new line, a status line of the run's as one.
   body.scrollTop = 0;
   r.page.fire(body, 'scroll', { target: body });
-  assert.equal(r.inSheet('.reader-status').textContent, 'paused');
-  r.log.text += called('Read', { file_path: '/wt/A1/board/public/app.js' }, 't2');
+  r.runNotes.markdown += '- Ran it\n\n## Next\n';
+  r.threadIs([r.launch, { ts: '2026-10-30T09:02:00.000Z', who: 'claude', kind: 'status', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Testing' }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
-  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden, r.inSheet('.reader-new').textContent], [0, false, '1 new line ↓']);
-  assert.equal(rows().at(-1)[0], 'tool', 'a call with no output yet has nothing to open');
-  r.log.text += answered('const app = 1;', 't2');
-  r.page.runTimers(3000);
-  await r.settle();
-  assert.equal(r.inSheet('.reader-new').textContent, '1 new line ↓', "an output joins its call's line, not a line of its own");
-  r.page.fire(r.sheet(), 'click', { target: r.sheet().querySelectorAll('.reader-row.call').at(-1) });
-  assert.equal(r.inSheet('.reader-out').textContent, 'const app = 1;', "the output that came later opens on the call's line");
+  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden, r.inSheet('.reader-new').textContent], [0, false, '↓ 3 new lines']);
+  assert.match(r.inSheet('.reader-run').textContent, /Testing/);
+  assert.doesNotMatch(r.root.querySelector('[data-thread="w/A1"] .msgs').textContent, /Testing/, 'the status line is not in the thread');
   r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-new') });
-  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden, r.inSheet('.reader-status').textContent], [1000, true, 'following']);
+  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true], 'the pill returns to the end and follows again');
 
-  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="raw"]') });
-  await r.settle();
-  assert.equal(r.inSheet('[data-reader="raw"]').getAttribute('aria-pressed'), 'true');
-  assert.equal(r.gets.at(-1), '/board-a/api/log?file=builder-A1-1.log', 'raw reads the file as it is');
-  assert.equal(r.inSheet('.reader-raw').textContent, r.log.text);
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="source"]') });
+  assert.equal(r.inSheet('[data-reader="source"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(r.inSheet('.reader-raw').textContent, r.runNotes.markdown, 'Source shows the notes as written');
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="source"]') });
+  assert.equal(r.inSheet('.reader-raw'), null);
 
-  // The run's result ends the following.
-  r.log.text += streamLine({ type: 'result', subtype: 'success', is_error: false, result: 'Built #254 and committed it.' });
+  // The run's end closes its notes, and they are read no more.
+  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet implementer finished', finished: true, notes: undefined }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
-  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="raw"]') });
-  assert.deepEqual(rows().at(-1), ['text end md', 'doneBuilt #254 and committed it.']);
-  assert.equal(r.inSheet('.reader-status').textContent, 'finished');
+  assert.equal(r.inSheet('.reader-end').textContent, 'Run finished · notes are complete');
+  assert.equal(r.inSheet('.reader-live').hidden, true, 'the dot stops');
   const gets = r.gets.length;
   r.page.runTimers(3000);
   await r.settle();
-  assert.equal(r.gets.length, gets, 'a finished log is read no more');
+  assert.equal(r.gets.length, gets, 'an ended run is read no more');
 
   r.page.fire(r.sheet(), 'cancel', { target: r.sheet() });
   r.page.runTimers();
-  assert.equal(r.sheet().open, false);
-  assert.deepEqual(r.moves, [], 'Escape spends no history entry');
-
-  r.tap(link);
-  await r.settle();
-  r.page.fire(r.sheet(), 'click', { target: r.sheet() });
-  r.page.runTimers();
-  assert.deepEqual([r.sheet().open, r.moves], [false, []], 'a tap on the dim area closes it, spending no history entry');
+  assert.deepEqual([r.sheet().open, r.moves], [false, []], 'Escape closes it, spending no history entry');
   r.view.unmount();
 });
 
-// docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md
-test("View transcript draws Claude's text rows and its final result as compact markdown, and calls and outputs as written", async () => {
-  const r = readerOnDom(said('Plan:\n\n- **read** the notes\n- run `tests`') + called('Bash', { command: 'echo **x**' }) + answered([{ type: 'text', text: '**out**' }])
-    + streamLine({ type: 'result', subtype: 'success', is_error: false, result: '## Done\n\nAll *green*.' }));
+test("a run with no notes log yet opens its notes sheet saying so, with its lines, and reads the log once its agent sends it", async () => {
+  const r = readerOnDom('');
+  r.runNotes.markdown = null;
   await r.settle();
-  r.tap(r.root.querySelector('a[href^="log.html"]'));
+  r.threadIs([{ ...r.launch, notes: undefined }, r.script]);
+  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
   await r.settle();
-  const said1 = r.inSheet('.reader-row.text');
-  assert.match(said1.innerHTML, /^<p>Plan:<\/p>\s*<ul><li><strong>read<\/strong> the notes<\/li><li>run <code>tests<\/code><\/li><\/ul>$/);
-  assert.match(r.inSheet('.reader-row.end').innerHTML, /<span class="reader-tag">done<\/span><h2>Done<\/h2>\s*<p>All <em>green<\/em>\.<\/p>/);
-  assert.equal(r.inSheet('.reader-row.call').textContent, '▸bashecho **x**');
-  r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-row.call') });
-  assert.equal(r.inSheet('.reader-out').textContent, '**out**');
+  assert.equal(r.inSheet('.reader-empty').textContent, 'Nothing in its notes yet.');
+  assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/);
+  assert.ok(!r.gets.some((g) => /run-notes/.test(g)), 'nothing to read before the record names a notes log');
+  r.runNotes.markdown = '# Run notes\n';
+  r.threadIs([r.launch, r.script]);
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
   r.view.unmount();
 });
 
-test("an older log of a run's final text reads as text, with no raw toggle", async () => {
-  const r = readerOnDom('I built #214 and committed it.\nThe full suite passed.\n');
+test("a script's output log opens in the sheet as its text, read again while it shows, following its end and pausing scrolled up", async () => {
+  const r = readerOnDom('one\n');
   await r.settle();
-  r.tap(r.root.querySelector('a[href^="log.html"]'));
+  r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
   await r.settle();
-  assert.equal(r.inSheet('.reader-text').textContent, 'I built #214 and committed it.\nThe full suite passed.\n');
-  assert.equal(r.inSheet('[data-reader="raw"]'), null);
+  assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent, r.inSheet('.reader-text').textContent], ['log', 'builder-A1-1.log', 'one\n']);
+  assert.equal(r.inSheet('[data-reader="source"]'), null, 'a log has no Source');
+  const body = r.inSheet('.reader-body');
+  Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 0 });
+  r.page.fire(body, 'scroll', { target: body });
+  r.log.text += 'two\nthree\n';
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.deepEqual([r.inSheet('.reader-text').textContent, body.scrollTop, r.inSheet('.reader-new').textContent], ['one\ntwo\nthree\n', 0, '↓ 2 new lines']);
   r.view.unmount();
 });
 
@@ -7887,7 +7878,7 @@ test("a question link tapped in the reader, in a card's notes or a page it frame
 });
 
 // docs/adr/2026-11-24-0300-a-sheet-stacks-only-from-a-tap-inside-another.md
-test("notes or a transcript opened from the board while the reader is open replace what it shows; a question link on the board replaces the reader, and a push's stacks over it", async () => {
+test("notes or a log opened from the board while the reader is open replace what it shows; a question link on the board replaces the reader, and a push's stacks over it", async () => {
   for (const width of [390, 1280]) {
     const r = readerOnDom('plain log text', { width, topics: [openQuestion('q1', 'item:w/A1')], notes: { 'w/A1': '# The plan\n\nBuild it.' } });
     await drain(() => r.view.B.state.notesCache.size === 1, "the card's notes load");
@@ -7897,7 +7888,7 @@ test("notes or a transcript opened from the board while the reader is open repla
     await r.settle();
     r.tap(r.root.querySelector('a[href="log.html?file=builder-A1-1.log"]'));
     await r.settle();
-    assert.deepEqual([r.inSheet('#readerTitle').textContent, r.sheet().querySelectorAll('.reader-body').length, BoardUI.openSheets().length], ['builder transcript', 1, 1], `${width}: the transcript took the notes' place, with no page beneath`);
+    assert.deepEqual([r.inSheet('#readerTitle').textContent, r.sheet().querySelectorAll('.reader-body').length, BoardUI.openSheets().length], ['log', 1, 1], `${width}: the log took the notes' place, with no page beneath`);
     r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="close"]') });
     r.page.runTimers();
     assert.equal(r.sheet().open, false, 'its ✕ closes the sheet: nothing was beneath');
@@ -7949,7 +7940,7 @@ test("a visual in its opaque origin gives the reader its title and its link taps
 });
 
 // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
-test("a visual or a transcript linked in the reader opens over the page it shows, making no history entry; ✕ or Escape shows the page beneath as it was, the last closes the sheet; and a page opened from a questions sheet stacked on the reader goes back under it", async () => {
+test("a visual or a log linked in the reader opens over the page it shows, making no history entry; ✕ or Escape shows the page beneath as it was, the last closes the sheet; and a page opened from a questions sheet stacked on the reader goes back under it", async () => {
   for (const width of [390, 1280]) {
     const visual = 'https://mac.ts.net/board-a/visuals/A1/flow.html';
     const r = readerOnDom('plain log text', { width, topics: [openQuestion('q1', 'item:w/A1')], notes: { 'w/A1': '# The plan\n\nSee [the flow](/board-a/visuals/A1/flow.html), [the run](/board-a/log.html?file=builder-A1-1.log) and [the question](/board-a/questions.html#q1).' } });
@@ -7973,7 +7964,7 @@ test("a visual or a transcript linked in the reader opens over the page it shows
 
     r.page.fire(r.sheet(), 'click', { target: linkTo('/board-a/log.html?file=builder-A1-1.log'), button: 0 });
     await r.settle();
-    assert.deepEqual([head(), notesBody.hidden], ['builder transcript', true], 'a transcript linked in the notes opens over them');
+    assert.deepEqual([head(), notesBody.hidden], ['log', true], 'a log linked in the notes opens over them');
     if (width < 900) r.page.fire(r.sheet(), 'cancel', { cancelable: true });
     else r.page.fire(r.page.win.document, 'keydown', { key: 'Escape' });
     assert.deepEqual([r.sheet().open, head(), shownBody(), r.sheet().querySelectorAll('.reader-body').length], [true, 'notes', notesBody, 1], 'Escape shows the notes again');
@@ -7997,6 +7988,31 @@ test("a visual or a transcript linked in the reader opens over the page it shows
   }
 });
 
+// docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+test("a card's notes in the sheet open at their top, follow their end once read there, and scrolled up count the lines the sync brings; the dot pulses while one of the card's runs works; Source shows them as written", async () => {
+  const r = readerOnDom('', { notes: { 'w/A1': '# The plan\n\n- One\n' } });
+  await drain(() => r.view.B.state.notesCache.size === 1, "the card's notes load");
+  r.tap(r.root.querySelector('a[href="notes.html?item=w%2FA1"]'));
+  await r.settle();
+  assert.equal(r.inSheet('.reader-live').hidden, false, "the card's run works");
+  const body = r.inSheet('.reader-body');
+  assert.equal(body.scrollTop, 0);
+  Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 100 });
+  r.page.fire(body, 'scroll', { target: body });
+  r.view.B.takeNotes({ 'w/A1': '# The plan\n\n- One\n- Two\n' });
+  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').textContent, r.inSheet('.reader-new').hidden], [100, '↓ 1 new line', false]);
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-new') });
+  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true]);
+  r.view.B.takeNotes({ 'w/A1': '# The plan\n\n- One\n- Two\n- Three\n' });
+  assert.deepEqual([body.scrollTop, r.inSheet('.reader-new').hidden], [1000, true], 'read at the end, they follow');
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="source"]') });
+  assert.equal(r.inSheet('.reader-raw').textContent, '# The plan\n\n- One\n- Two\n- Three\n');
+  r.threadIs([{ ...r.launch, notes: undefined }, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', finished: true }, r.script]);
+  r.view.B.refreshNotes();
+  assert.equal(r.inSheet('.reader-live').hidden, true, 'no run of the card works any more');
+  r.view.unmount();
+});
+
 test("a card's Notes open, rendered, in the same sheet, and a link in them closes it first", async () => {
   const r = readerOnDom('');
   await r.settle();
@@ -8007,8 +8023,7 @@ test("a card's Notes open, rendered, in the same sheet, and a link in them close
   assert.ok(r.gets.includes('/board-a/api/notes?item=w%2FA1'));
   assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'A1 notes']);
   assert.equal(r.inSheet('.reader-md h1').textContent, 'The plan');
-  assert.equal(r.inSheet('.reader-status'), null);
-  assert.equal(r.inSheet('[data-reader="raw"]'), null);
+  assert.deepEqual([r.inSheet('.reader-new').hidden, r.inSheet('[data-reader="source"]').getAttribute('aria-pressed')], [true, 'false'], 'nothing new came, and Source is off');
   const tapped = r.page.fire(r.sheet(), 'click', { target: r.inSheet('.reader-md p') });
   assert.equal(r.sheet().open, true, 'a tap in the sheet keeps it open');
   assert.equal(tapped.defaultPrevented, false);
@@ -8056,7 +8071,6 @@ test("a card's notes the board's sync carried open in the sheet at once with no 
 test("the reader sheet wraps long lines in monospace and never scrolls sideways", () => {
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.reader-body \{[^}]*overflow-x: hidden/);
-  assert.match(css, /\.reader-row \{[^}]*overflow-wrap: anywhere/);
   assert.match(css, /\.reader-raw, \.reader-text \{[^}]*white-space: pre-wrap;[^}]*overflow-wrap: anywhere;[^}]*ui-monospace/);
   assert.doesNotMatch(css, /85dvh/);
 });
@@ -9568,8 +9582,8 @@ test('a project made with New project… lands A–Z among the team’s projects
 test("opening or closing a fold in a thread grows it downward with its summary held, and tapping Show more grows it upward: the reply box keeps its place on screen and the page scrolls by the added height", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const said = (n, text) => ({ ts: at(n), who: 'claude', text });
-  const run = (n, extra) => ({ ts: at(n), who: 'claude', kind: 'status', run: 'r1', agent: 'Builder', text: `Step ${n}`, ...extra });
-  const msgs = [said(0, 'One'), said(1, 'Two'), said(2, 'Three'), said(3, 'Four'), said(4, 'Five'), run(5), run(6), run(7), said(8, 'Six'), said(9, 'Seven')];
+  const calls = { ts: at(6), who: 'claude', kind: 'calls', text: 'Builder', calls: ['Step 5', 'Step 6', 'Step 7'], verified: null };
+  const msgs = [said(0, 'One'), said(1, 'Two'), said(2, 'Three'), said(3, 'Four'), said(4, 'Five'), calls, said(8, 'Six'), said(9, 'Seven')];
   const b = boardOnDom({ open: ['w/A1'], seen: { 'w/A1': at(7) }, board: boardOf([workCard('A1', { lane: 'progress', othersAt: [at(8), at(9)] })]), threads: { 'w/A1': msgs } });
   await b.settle();
   // A closed fold draws only its summary; an open one draws its lines too.
@@ -9584,7 +9598,7 @@ test("opening or closing a fold in a thread grows it downward with its summary h
   b.page.win.scrollBy = (x, y) => { view.scrolls.push(y); view.scrollY += y; };
   const box = () => b.root.querySelector('form[data-reply="w/A1"] textarea');
   const boxTop = () => box().getBoundingClientRect().top;
-  const fold = () => b.root.querySelector('[data-thread="w/A1"] details.status-fold');
+  const fold = () => b.root.querySelector('[data-thread="w/A1"] details.calls');
   const summaryTop = () => fold().querySelector('summary').getBoundingClientRect().top;
   const start = boxTop();
   const summaryAt = summaryTop();
@@ -10473,7 +10487,7 @@ test("a board left with sheets open reopens them in stack order when it mounts a
   };
   const again = await remount();
   assert.deepEqual([again.sheet('#readerSheet').open, again.sheet('#questionsSheet').open], [true, true], 'both sheets are back');
-  assert.equal(again.sheet('#readerSheet').querySelector('.reader-ref').textContent, 'builder-A1-1.log', 'the reader shows its transcript');
+  assert.equal(again.sheet('#readerSheet').querySelector('.reader-ref').textContent, 'builder-A1-1.log', 'the reader shows its log');
   assert.equal(again.view.B.questionsSheetShows('item:w/A1'), true);
   assert.equal(r.page.win.BoardUI.openSheets().at(-1), again.sheet('#questionsSheet'), 'the questions sheet is on top, as it was');
   r.view = again.view;

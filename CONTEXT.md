@@ -43,7 +43,7 @@ The sidebar showing each linked row's key after s is pressed twice outside a tex
 _Avoid_: shortcuts, hotkeys, jump mode
 
 **Sheet**:
-One panel of content opened over the board: New task, questions, settings, a card's notes, a transcript, a prototype, an artifact. On a phone it rises from the bottom over the board; it closes by its ✕, a swipe down or Escape.
+One panel of content opened over the board: New task, questions, settings, a card's notes, a run's notes, a script's log, a prototype, an artifact. On a phone it rises from the bottom over the board; it closes by its ✕, a swipe down or Escape.
 _Avoid_: drawer, modal (for these)
 
 **Pane**:
@@ -51,7 +51,7 @@ From 900px, the column beside the lanes where sheets open instead of over the bo
 _Avoid_: reader pane, drawer
 
 **Reader sheet**:
-The one sheet that shows pages (a card's notes, a transcript, a prototype, an artifact); a link inside it opens the next page over the one shown.
+The one sheet that shows pages (a card's notes, a run's notes, a script's log, a prototype, an artifact); a link inside it opens the next page over the one shown. What grows in it follows its end while read there; scrolled up it stays put under a "↓ N new lines" pill that returns to the end.
 _Avoid_: reader pane, modal
 
 **Sheet stack**:
@@ -617,12 +617,12 @@ The board's and the builders' lines in a **thread**, each a mark and at most 100
 _Avoid_: status line, progress feed
 
 **Run row**:
-One agent run's place in a **thread**: a closed row naming the agent and where its run is, thinking… while it works, waiting on the orchestrator… once a planner's run ended and the orchestrator owes its output an answer (the `run` wait: a message, a command, published questions or the next agent's start answers it), else finished; with its **run notes** link. Open, it holds the run's **status log** lines and a reviewer's findings ([every agent run is one row with a notes log and waits on the orchestrator](docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md)).
+One agent run's place in a **thread**: one line, "<agent> · <state> · notes · <time>", its state running while it works, waiting once a planner's run ended and the orchestrator owes its output an answer (the `run` wait: a message, a command, published questions or the next agent's start answers it), failed when it died, else finished, coloured by the colour priority; "notes" opens its **run notes** in the **reader sheet**, which hold the run's **status log** lines and a reviewer's findings under the agent's notes ([every agent run is one row with a notes log and waits on the orchestrator](docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md), [a run is one line and its notes open in the reader sheet](docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md)).
 _Avoid_: fold, section
 
 **Run notes**:
 The markdown log an agent keeps of its run (`builder notes <key> --file <notes.md>`), sent whole each time it grows and opened from its **run row** in the reader sheet, which reads it again while it shows. Not the task's notes.
-_Avoid_: run log (the transcript), status log
+_Avoid_: run log, status log
 
 **Thread**:
 The conversation on one work item: Claude's reports, builders' status log lines, the board's status log lines, the owner's messages, mirrored GitHub comments, and answers to the item's questions. Every line the board (Kickflip) writes is a status log line, a mark and at most 100 characters, red when it is a fault, which alone of them counts as unread; only the orchestrator's own words make a message titled Orchestrator, at most 2000 characters ([the board writes status lines, and only the orchestrator writes messages](docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md)). An In Review task's reply form sends with Reply then Done, which closes the task; a Todo task closes from Done, right of Block in its actions, and an In Progress task has neither, only Send ([Done shows only in In Review, beside Reply](docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md)).
@@ -781,7 +781,7 @@ Refs in text that Claude or the owner wrote are linked by the renderer, never by
 | `ui-prompts.js` | A pending prompt's Needs you line: its details, Allow once, Always allow and Deny, or a question's options, Skip and Send |
 | `prompts.js` | `PromptAnswers`, answering pending prompts from their lines on the hub page and a board's prompt strip: which taps send at once, Always allow's confirmation, and the picks a Send waits on |
 | `app-arch.js` | The board menu's Repo review row and its **architecture review** sheet: the last review, Run with its confirm, and what a review waits on |
-| `app-reader.js` | The **reader sheet**: a run's transcript from its View transcript link (the whole run as rows, each tool call's output on a tap, or the raw log; following it as it grows) and a task's Notes, opened over the board from their links, and a **card page**, a prototype or a visual, framed under its task's ref, its title, the Round pill and Open alone ↗, from every way in; closing on ✕, Escape, the dim area or Back |
+| `app-reader.js` | The **reader sheet**: a run's notes from its line's notes link (its notes log, then its own lines, then its closing line once it ended), a task's Notes and a script's output log, opened over the board from their links, each following its end as it grows and pausing scrolled up under a "↓ N new lines" pill, and a **card page**, a prototype or a visual, framed under its task's ref, its title, the Round pill and Open alone ↗, from every way in; closing on ✕, Escape, the dim area or Back |
 | `app-banner.js` | The answer banner, its tap and its ✕; the **chain** banner; the tag banner, with Archive or Restore |
 | `app-header.js` | The board's header controls and time, refresh, the offline state, the In Review header's GitHub line, the Hub links sheet, the setup checklist, and the board menu with its Active waits, Settings, Repo review and Pause rows and its Join in terminal sheet |
 | `app-snapshot.js` | Reading and saving the last visit in IndexedDB, also as the view unmounts, with its change number for `app.html`'s first board request, the flash when the catch-up lands, and each task's sign: the flash on a task that changed lanes or took a New task's place, and the tint on a task otherwise updated, unless the owner changed it from this page |

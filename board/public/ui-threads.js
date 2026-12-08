@@ -158,7 +158,7 @@
     : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? (m.line === 'artifact-published' ? `<a href="${esc(m.link)}" target="_blank" rel="noopener">${escText(`${m.text} ↗`)}</a>` : linked(m.link, escText(m.text))) : m.ticket ? ticketLine(m) : linkText(m.text, links)), m.ts)
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts)
-    : m.folded ? foldedRun(m, links)
+    : m.folded ? runRow(m)
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark.
     : m.kind === 'status' && m.fault ? statusLine('builder-status fault', statusMark('Fault') + linkText(m.text, links), m.ts)
     : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts)
@@ -171,45 +171,44 @@
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
-        ${m.log ? `<div class="small"><a href="log.html?file=${encodeURIComponent(m.log)}">View transcript</a></div>` : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
         ${msgFooter(m, [!copied(m) && VIA[m.via]?.slice(3), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
-  // One agent run (domain.mjs threadOf gives its started line, status lines, a reviewer's findings and finished line the
-  // same `run`) is one closed details line at its first line's place: the agent, then where its run is, then its newest
-  // line's time and, when the run keeps one, its Notes log, which opens in the reader sheet (app-reader.js); expanding it
-  // shows the run's lines, a status line there leaving its dot's place empty so its text stays level, and, when the run
-  // has a log, a View transcript link.
-  // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: where it is
-  // reads thinking… while it works, counted from its start; waiting on the orchestrator…, orange and counted from its
-  // end, once it ended and the orchestrator owes its output an answer (threadOf's waiting); else finished.
-  // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a reviewer's run is grey while it works, and
-  // reads what it reviews and for how long, "Reviewer · Reviewing the diff (2m)", counted live.
-  function foldedRun(m, links) {
-    const newest = m.folded.at(-1);
-    // Its newest line but a reviewer's findings, which share its finished line's time and draw after it.
-    // A run that died carries the board's planner-ended line, which reads failed and leaves its finished line's end.
-    // A builder's record stays open, so the failed line itself says whether the orchestrator owes an answer.
-    const failed = m.folded.find((f) => f.line === 'planner-ended');
-    const end = m.folded.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
-    const state = failed ? (failed.waiting ? 'waiting' : 'finished') : !end.finished ? 'working' : end.waiting ? 'waiting' : 'finished';
-    const wait = counted('pickup-wait', 'waiting on the orchestrator…', end.ts, '');
-    const tail = failed ? (state === 'waiting' ? `failed · ${wait}` : 'failed') : state === 'finished' ? 'finished' : state === 'waiting' ? wait
-      : m.reviewer ? counted('reviewing', `Reviewing the ${m.reviewer}`, m.ts) : counted('thinking', 'thinking…', m.ts, '');
-    const log = m.folded.find((f) => f.log)?.log;
-    const logLine = log ? `<div class="small fold-log"><a href="log.html?file=${encodeURIComponent(log)}">View transcript</a></div>` : '';
-    const notes = m.folded.find((f) => f.notes)?.notes;
-    // A run holding a denial reads red closed too, since red outranks its own colour (AGENTS.md's colour priority).
-    const classes = [state !== 'working' && state, m.folded.some((f) => f.fault) && 'fault'].filter(Boolean).join(' ');
-    return statusLine(`calls status-fold${m.planner ? ' planner' : m.reviewer ? ' reviewer' : ''}`, `${statusMark('status lines')}${escText(m.agent)} · ${tail}`, newest.ts, {
-      summary: classes ? ` class="${classes}"` : '', rest: m.folded.map((f) => line(f, links, true)).join('') + logLine,
-      after: notes && `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(notes))}" data-who="${esc(m.agent)}">Notes</a>`,
-    });
+  // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
+  // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a reviewer's
+  // findings, its finished line and the board's planner-ended line): who ran it, where it is and its notes log's file.
+  // running while it works; waiting once it ended and the orchestrator owes its output an answer (threadOf's waiting);
+  // failed when it died (the planner-ended line, whose own waiting says whether an answer is owed); else finished.
+  const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
+  function runSummary(lines) {
+    const failed = lines.find((f) => f.line === 'planner-ended');
+    const end = lines.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
+    const state = failed ? 'failed' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
+    const first = lines[0];
+    return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end,
+      fault: lines.some((f) => f.fault), notes: lines.find((f) => f.notes)?.notes ?? null };
   }
+  // A thread's runs, oldest first.
+  function runsOf(msgs) {
+    const runs = new Map();
+    for (const m of msgs) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
+    return [...runs.values()].map(runSummary);
+  }
+  // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the state coloured by the colour
+  // priority (style.css .run-row) and counted while it runs or waits, "notes" a link that opens the run's notes in the
+  // reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only there.
+  function runRow(m) {
+    const run = runSummary(m.folded);
+    const word = run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
+    const classes = ['run-row', run.state, run.fault && 'fault', run.planner ? 'planner' : run.reviewer && 'reviewer'].filter(Boolean).join(' ');
+    const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}">notes</a>`;
+    return statusLine(classes, `${mark(run.state === 'running' ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)} · <span class="run-state">${word}</span> · ${notes}`, m.folded.at(-1).ts);
+  }
+  // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
+  const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
   function foldStatus(lines) {
     const runs = new Map();
-    const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
     for (const m of lines) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
     return lines.flatMap((m) => {
       const run = folds(m) ? runs.get(m.run) : null;
@@ -280,5 +279,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { DISMISS, pickUp, deletingLine, threadMessages, threadFrom, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, runLines, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

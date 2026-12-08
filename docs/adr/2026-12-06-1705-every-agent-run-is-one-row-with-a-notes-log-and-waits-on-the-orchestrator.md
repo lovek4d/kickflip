@@ -14,3 +14,5 @@ The owner (12/06) asked for reviewers and research runs to share the builder's s
 - A resumed run still adds to its own row; a resume opening its own row when other lines came between is a separate task.
 - A planner run ending on a task whose orchestrator was mid-turn reads waiting until the orchestrator writes on the task, even when its next step was already under way: the reply is owed by design.
 - The reviewer prompt's "no notes" now reads "no task notes", since a reviewer keeps run notes.
+
+Superseded in its row by [a run is one line and its notes open in the reader sheet](2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md): the row is one line with no fold, its lines draw under its notes in the reader sheet, and its words read running, waiting, failed or finished.

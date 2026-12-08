@@ -20,7 +20,7 @@ const FIXTURE = `<!doctype html><html><head>
 <div class="board-pane"><div class="pane-landing"><h2>${long}</h2><div class="pane-chips"><button class="pane-chip">${long}</button></div></div></div>
 <div class="view-questions"><div class="ctx"><p>${long}</p>${wideTable}<div class="code-block"><pre><code>${long}</code></pre></div></div></div>
 <div class="view-notes"><div class="plan"><p>${long}</p><pre>${long}</pre><div class="md-table">${wideTable}</div></div></div>
-<dialog class="reader-sheet" open><div class="reader-body"><div class="reader-row">${long}</div><div class="reader-md"><pre>${long}</pre>${wideTable}</div></div></dialog>
+<dialog class="reader-sheet" open><div class="reader-body"><pre class="reader-text">${long}</pre><div class="reader-md"><pre>${long}</pre>${wideTable}</div></div></dialog>
 <script>{
   const widths = {};
   for (const sel of ['.sidebar', '.sb-scroll', '.board-pane', '.view-questions', '.view-notes', '.reader-body'])
