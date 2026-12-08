@@ -89,16 +89,16 @@ test('a sheet opened by a tap inside the top sheet stacks on it; one opened from
   } finally { await p.close(); }
 });
 
-test('reopening a sheet lower in the stack from inside the top closes every sheet above it, with no second copy', { skip: !chromeInstalled }, async () => {
+test('reopening a sheet lower in the stack from inside the top moves it to the top, with no second copy', { skip: !chromeInstalled }, async () => {
   const p = await load();
   try {
     await p.run('open(a)');
     await p.tap('#aTo');
     await p.tap('#bTo');
     await p.tap('#cTo');
-    assert.deepEqual((await p.state()).open, ['a'], 'c reopened a: b and c closed');
+    assert.deepEqual((await p.state()).open, ['b', 'c', 'a'], 'c reopened a: it moved to the top, b and c stay beneath');
     await p.escape();
-    assert.deepEqual((await p.state()).open, [], 'one Escape closes a: nothing was left above it');
+    assert.deepEqual((await p.state()).open, ['b', 'c'], 'one Escape closes a, and c is on top again');
   } finally { await p.close(); }
 });
 

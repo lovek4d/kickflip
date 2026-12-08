@@ -180,7 +180,7 @@ test('a sheet shut by its own close() leaves the stack; one under another closin
   noHistory();
 });
 
-test('a sheet opened again while under another comes back on top as the ones above it close; one open on top stays put', async () => {
+test('a sheet opened again while under another moves to the top; the ones above it stay open beneath', async () => {
   await fresh();
   const reader = sheetEl('reader'), questions = sheetEl('questions');
   openSheet(reader);
@@ -188,10 +188,10 @@ test('a sheet opened again while under another comes back on top as the ones abo
   openOver(questions, questions);
   assert.deepEqual([questions.open, isTopSheet(questions), questions.got], [true, true, []], 'open on top: left as it is');
   openOver(questions, reader);
-  assert.deepEqual([reader.open, isTopSheet(reader), reader.layer, questions.classList.contains('closing')], [true, true, 0, true], 'the questions sheet above it closes');
-  timers.shift().fn();
-  await tick();
-  assert.deepEqual([reader.open, questions.open, isTopSheet(reader)], [true, false, true]);
+  assert.deepEqual([reader.open, questions.open, isTopSheet(reader), reader.layer, questions.layer, questions.classList.contains('closing')], [true, true, true, 1, 0, false], 'the reader is on top, the questions sheet beneath it');
+  closeSheet(reader);
+  assert.equal(isTopSheet(questions), true, 'closing the reader leaves the questions sheet on top');
+  closeSheet(questions);
   noHistory();
 });
 

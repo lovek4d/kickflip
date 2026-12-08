@@ -619,7 +619,7 @@
   // from a tap inside a sheet of the stack stacks on the top one, and the ones beneath stay open where they were, each
   // showing as a peek strip above the top one; a tap on a strip closes the sheets above it. One opened any other way (a
   // tap on the board, a card's button, a link) replaces the stack: the open sheets close as Escape closes them. A sheet
-  // reopened from inside the stack while lower in it closes those above it instead.
+  // reopened from inside the stack while lower in it moves to the top, the ones above it staying open beneath.
   // An auto-open (a push, or the link the page loaded with: opening('auto', fn)) stacks on top while the stack is
   // anchored, any sheet or page in it opened by hand, and else replaces it. Each layer keeps its own flag.
   // A sheet that shows pages (the reader) stacks a page on itself with pushPage: a layer of its own, the sheet on top,
@@ -835,8 +835,8 @@
     }, 180);
   }
   // The one way a sheet opens. Stacking (opensOver), one that isn't open yet shows (modal unless said otherwise) on top
-  // of every open sheet, with its body and every scroller inside it at the top, and one already in the stack comes back
-  // on top as the sheets above it close. Replacing, every other sheet closes and the sheet's own pages go: one already
+  // of every open sheet, with its body and every scroller inside it at the top, and one already in the stack moves to
+  // the top, the sheets above it staying open beneath it. Replacing, every other sheet closes and the sheet's own pages go: one already
   // open stays as it is, any other opens alone. One on its way out is left as it is.
   // auto: an auto-open, as within opening('auto'). A sheet opened again by hand is the owner's from then on.
   // centred: a modal centred on the page from 900px up (style.css), over the pane rather than in it: there it opens over
@@ -853,7 +853,8 @@
       for (let at = layers.length - 1; at >= 0; at--) if (layers[at].sheet === sheet && layers[at].page) unstack(at);
     }
     if (own()) {
-      closeDownTo(sheet);
+      if (over) raise(sheet);
+      else closeDownTo(sheet);
       own().auto &&= auto;
       restack();
       return;
@@ -864,6 +865,12 @@
     layers.push(layer);
     restack();
     for (const el of [sheet, ...sheet.querySelectorAll('*')]) if (el.scrollTop) el.scrollTop = 0;
+  }
+  // The sheet and its pages move to the top of the stack in their order; the sheets above it stay open beneath.
+  function raise(sheet) {
+    const moved = layers.filter((l) => l.sheet === sheet);
+    for (const layer of moved) layers.splice(layers.indexOf(layer), 1);
+    layers.push(...moved);
   }
   function cutClose(sheet) {
     if (!sheet.classList.contains('closing')) return;
