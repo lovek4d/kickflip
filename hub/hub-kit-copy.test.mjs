@@ -87,7 +87,7 @@ test('until the live answer is in, every button, checkbox and form submit is hel
   assert.equal(tap('click', el('select')), true);
   assert.equal(tap('submit', el()), true, 'any form submit');
   assert.equal(toasts.length, 4);
-  for (const read of ['.top', '#sheet', 'a', 'summary', '[data-settings-open]', '[data-settings-dismiss]', '#oledOn']) {
+  for (const read of ['.top', '#sheet', 'a', 'summary', '[data-settings-open]', '[data-settings-dismiss]']) {
     assert.equal(tap('click', el('button', read)), false, read);
   }
   assert.equal(tap('submit', el('#sheet')), false, 'the New task box sends through the outbox');

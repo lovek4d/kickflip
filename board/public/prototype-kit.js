@@ -367,7 +367,6 @@
       if (frame.isConnected) { post(); return; }
       const url = new URL(`prototype-${data.topic}.stage.html`, location.href);
       url.searchParams.set('variant', take);
-      if ('oled' in document.documentElement.dataset) url.searchParams.set('oled', '');
       frame.src = url.href;
       stage.replaceChildren(frame);
     } });

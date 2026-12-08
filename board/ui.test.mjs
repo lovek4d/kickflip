@@ -57,27 +57,20 @@ test('one human blue: no colour is named for a person or a hue, and every label 
   }
 });
 
-test("OLED mode is a :root[data-oled] override inside the dark block: pure-black ground, panels just above it, the semantic colours untouched", () => {
+test("dark mode is OLED black: a pure-black ground, surfaces a step above it, the semantic colours as before", () => {
   const dark = colorsCss.split('@media (prefers-color-scheme: dark)')[1];
-  const [, oled] = /:root\[data-oled\]\s*\{([^}]*)\}/.exec(dark) || [];
-  assert.ok(oled, 'a :root[data-oled] rule inside the dark block');
-  assert.doesNotMatch(colorsCss.split('@media (prefers-color-scheme: dark)')[0], /data-oled/);
-  const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(oled)?.[1].trim();
+  const [, rule] = /:root\s*\{([^}]*)\}/.exec(dark) || [];
+  const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
   assert.deepEqual(['--bg', '--panel', '--line', '--text', '--muted', '--chip', '--band', '--claude', '--accent-soft'].map(value),
-    ['#000000', '#08080a', '#1c1c20', '#f2f2f5', '#85858f', '#121215', '#0d0d0f', '#17120a', '#0d141d']);
-  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), [undefined, undefined, undefined, undefined, undefined]);
+    ['#000000', '#040405', '#0e0e10', '#f2f2f5', '#85858f', '#09090b', '#070708', '#0c0905', '#070a0f']);
+  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#e3a33a', '#f0687f', '#ab7df8']);
+  assert.doesNotMatch(colorsCss, /data-oled/);
 });
 
-test('every page that links colors.css applies the per-device OLED key before paint', () => {
-  for (const f of ['app.html', 'log.html', 'progress-review.html', 'prototype.html']) {
-    const html = fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8');
-    const at = html.search(/<script>[^<]*hub:oled[^<]*<\/script>/);
-    assert.ok(at >= 0 && at < html.indexOf('colors.css'), f);
-    assert.match(html, /getItem\('hub:oled'\) !== '0'/, `${f}: an unset key reads on`);
+test('no page or script reads an OLED setting any more', () => {
+  for (const f of ['app.html', 'log.html', 'progress-review.html', 'prototype.html', 'prototype-stage.html', 'prototype-kit.js', 'view-hub-settings.js']) {
+    assert.doesNotMatch(fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8'), /oled/i, f);
   }
-  const settings = fs.readFileSync(new URL('./public/view-hub-settings.js', import.meta.url), 'utf8');
-  assert.match(settings, /getItem\('hub:oled'\) !== '0'/);
-  assert.match(settings, /setItem\('hub:oled', on\.checked \? '1' : '0'\)/);
 });
 
 test("every hub.css selector is under .hub-view, so the hub's short class names never reach a board's elements", () => {
