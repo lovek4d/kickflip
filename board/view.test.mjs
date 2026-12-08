@@ -3905,12 +3905,12 @@ test("an open card shows its workflow buttons below a final details line of Note
   const labels = (els) => els.map((el) => el.textContent.trim());
   const shown = (key) => ['.action-row.workflow a, .action-row.workflow button', '.external-links a', '.actions .resolves, .external-links .resolves, form[data-reply] .resolves'].map((selector) => labels(row(key)?.querySelectorAll(selector) || []));
   assert.deepEqual(Object.fromEntries(cards.map((c) => [c.key, shown(c.key)])), {
-    'w/A1': [['Questions'], [], ['Questions']],
-    'w/A2': [['Questions'], [], []],
-    'w/A3': [['Questions'], [], []],
+    'w/A1': [['Open Items'], [], ['Open Items']],
+    'w/A2': [['Open Items'], [], []],
+    'w/A3': [['Open Items'], [], []],
     'w/A4': [[], [], []],
-    'w/A5': [['Unblock', 'Questions'], [], []],
-    'w/P1': [['Questions'], [], ['Questions']],
+    'w/A5': [['Unblock', 'Open Items'], [], []],
+    'w/P1': [['Open Items'], [], ['Open Items']],
     'w/D1': [['Notes'], ['Install', 'Review draft on GitHub'], ['Review draft on GitHub']],
     'w/R1': [[], ['Install', 'Review on GitHub'], []],
     'w/S1': [[], ['Review on GitHub'], ['Review on GitHub']],
@@ -4834,7 +4834,7 @@ test("Done is in the ticket actions of a work card in every lane, right of Block
   assert.equal(ticketDone('w/a1').getAttribute('class'), 'resolves');
   assert.equal(ticketDone('w/S1').getAttribute('class'), null);
   for (const key of ['w/T1', 'w/P1']) assert.equal(form(key).querySelector('[data-confirm="finish"]'), null);
-  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes', 'Questions']);
+  assert.deepEqual(actions('w/T1'), ['Block', 'Done', 'Notes', 'Open Items']);
   assert.deepEqual(actions('w/P1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/R1'), ['Block', 'Done']);
   assert.deepEqual(actions('w/a1'), ['Done']);
@@ -5213,7 +5213,7 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
     'w/T1': ['Unbump', true], 'w/T2': ['Unbump', true], 'w/T3': ['Bump', false], 'w/P1': ['Unbump', true], 'w/H1': [null, false],
   });
   for (const key of ['w/T1', 'w/T3', 'w/H1']) assert.equal(card(key).querySelector('.detail .actions [data-card-bump]'), null, key);
-  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), ['Questions', 'BlockQuestions']);
+  assert.deepEqual(['w/T1', 'w/T3'].map((key) => card(key).querySelector('.detail .action-row.workflow')?.textContent.trim() ?? null), ['Open Items', 'BlockOpen Items']);
 
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
   await b.settle();
@@ -8837,41 +8837,12 @@ test('a prototype question opens in the sheet with its View prototypes link, and
   wide.view.unmount();
 });
 
-// docs/adr/2026-11-16-0600-on-desktop-the-questions-sheet-follows-the-opened-card-unless-opened-by-hand.md
-test("from 900px opening a card opens its questions sheet while none is open or the open one followed, swapping as cards open and closing for a card with no questions; a sheet opened by hand stays", async () => {
-  const qs = [openQuestion('qa', 'item:w/A1'), openQuestion('qb', 'item:w/A1'), openQuestion('qc', 'item:w/B1'), openQuestion('qd', 'item:w/D1'), openQuestion('qe', 'item:w/E1')];
-  const board = { ...questionsBoard(qs, []), items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 2, state: 'open' } }), workCard('B1'), workCard('C1'), workCard('D1'), workCard('E1')] };
-  const s = sheetOnDom({ width: 1280, board });
-  await s.settle();
-  const openCard = (key) => s.page.fire(s.root, 'click', { target: s.root.querySelector(`details.item[data-key="w/${key}"] > summary`), button: 0 });
-  openCard('B1');
-  assert.deepEqual([s.sheet().open, s.sheet().modal, s.ids()], [true, false, ['qc']], 'a card opened with no sheet open opens its questions');
-  openCard('D1');
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qd']], 'the next card swaps it');
-  openCard('C1');
-  s.page.runTimers();
-  assert.equal(s.sheet().open, false, 'a card with no open questions closes a followed sheet');
-  s.view.B.openQuestionsSheet('qa');
-  s.view.B.focusQuestion;
-  s.page.fire(s.root, 'click', { target: s.root.querySelector('details.item[data-key="w/B1"] > summary'), button: 0 });
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], 'a sheet opened by hand stays when a card opens');
-  s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('[data-qs="close"]') });
-  s.page.runTimers();
-  assert.equal(s.sheet().open, false, 'closing by hand leaves none');
-  s.view.unmount();
-  const phone = sheetOnDom({ board });
-  await phone.settle();
-  phone.page.fire(phone.root, 'click', { target: phone.root.querySelector('details.item[data-key="w/B1"] > summary'), button: 0 });
-  assert.equal(phone.sheet().open, false, 'a phone opens none');
-  phone.view.unmount();
-});
-
-// docs/adr/2026-11-18-1200-on-desktop-a-card-with-no-questions-opens-its-notes-by-itself.md
-test("from 900px opening a card with no open questions opens its notes in the reader by itself, swapped as cards open, closed on collapse, and never over a view opened by hand; a card with no notes and a phone open nothing", async () => {
+// docs/adr/2026-12-08-0400-expanding-a-card-opens-its-notes-and-nothing-else.md
+test("from 900px opening a card opens its notes, swapped as cards open, closed on collapse, and never over a view opened by hand; a card with open questions opens notes too, a card with no notes opens an empty sheet with its title, and a phone opens none", async () => {
   const qs = [openQuestion('qa', 'item:w/A1')];
   const board = { ...questionsBoard(qs, []), items: [
     workCard('A1', { lane: 'progress', hasNotes: true, questions: { topic: 'item:w/A1', first: 'qa', open: 1, state: 'open' } }),
-    workCard('B1', { hasNotes: true }), workCard('C1', { hasNotes: true }), workCard('D1')] };
+    workCard('B1', { hasNotes: true }), workCard('C1', { hasNotes: true }), workCard('D1', { title: 'No notes yet card' })] };
   const notes = { 'w/A1': '# Notes A1', 'w/B1': '# Notes B1', 'w/C1': '# Notes C1' };
   const wide = boardOnDom({ open: ['w/C1'], board, threads: {}, notes, width: 1280 });
   await wide.settle();
@@ -8881,21 +8852,19 @@ test("from 900px opening a card with no open questions opens its notes in the re
   const tapCard = (key, open) => { wide.root.querySelector(`details.item[data-key="w/${key}"]`).open = open; wide.page.fire(wide.root, 'click', { target: wide.root.querySelector(`details.item[data-key="w/${key}"] > summary`), button: 0 }); };
   tapCard('B1', false);
   await wide.settle();
-  assert.deepEqual([reader().open, reader().modal, /Notes B1/.test(text())], [true, false, true], 'a card with no questions opens its notes');
+  assert.deepEqual([reader().open, reader().modal, /Notes B1/.test(text())], [true, false, true], 'a card opens its notes');
   tapCard('C1', false);
   await wide.settle();
   assert.deepEqual([reader().open, /Notes C1/.test(text())], [true, true], 'the next card swaps them in place');
   tapCard('A1', false);
-  wide.page.runTimers();
-  assert.deepEqual([questions().open, reader().open], [true, false], 'a card with questions swaps the notes for its questions');
+  await wide.settle();
+  assert.deepEqual([questions().open, reader().open, /Notes A1/.test(text())], [false, true, true], 'a card with open questions opens its notes, never its questions sheet');
   tapCard('A1', true);
   wide.page.runTimers();
   tapCard('D1', false);
   await wide.settle();
-  assert.equal(reader().open, false, 'a card with no notes opens nothing');
-  tapCard('B1', false);
-  await wide.settle();
-  tapCard('B1', true);
+  assert.deepEqual([reader().open, /No notes yet card/.test(text()), /Nothing in its notes yet/.test(text())], [true, true, true], 'a card with no notes opens an empty sheet with its title');
+  tapCard('D1', true);
   wide.page.runTimers();
   assert.equal(reader().open, false, 'collapsing the card closes its notes');
   // Notes opened by hand stay.
@@ -8918,39 +8887,38 @@ test("from 900px opening a card with no open questions opens its notes in the re
   phone.view.unmount();
 });
 
-// docs/adr/2026-11-16-2330-a-cards-questions-sheet-opens-once-hides-on-collapse-and-a-tap-keeps-it.md
-test("opening a card whose questions sheet is already open leaves it alone, collapsing a card closes its auto-opened sheet and not one opened by hand, and Questions on an auto-opened sheet makes it the owner's", async () => {
+test("opening a card never opens its questions sheet by itself, and a sheet the owner opened stays through opening and collapsing a card", async () => {
   const qs = [openQuestion('qa', 'item:w/A1'), openQuestion('qb', 'item:w/A1'), openQuestion('qc', 'item:w/B1')];
   const board = { ...questionsBoard(qs, []), items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 2, state: 'open' } }), workCard('B1', { questions: { topic: 'item:w/B1', first: 'qc', open: 1, state: 'open' } })] };
   const s = sheetOnDom({ width: 1280, board });
   await s.settle();
-  const summary = (key) => s.root.querySelector(`details.item[data-key="w/${key}"] > summary`);
-  const tapCard = (key, open) => { s.root.querySelector(`details.item[data-key="w/${key}"]`).open = open; s.page.fire(s.root, 'click', { target: summary(key), button: 0 }); };
-  const mark = () => { s.sheet().querySelector('form').marked = true; };
-  const marked = () => s.sheet().querySelector('form')?.marked === true;
-  // 1: a card opening whose questions the sheet already shows leaves the sheet alone.
-  tapCard('A1', false);
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']]);
-  mark();
-  assert.equal(marked(), true, 'the mark takes');
-  tapCard('A1', false);
-  assert.equal(s.sheet().classList.contains('closing'), false);
-  assert.equal(marked(), true, 'opening the card again neither redraws nor resets the open sheet');
-  // 2: collapsing the card closes the sheet it opened by itself.
-  tapCard('A1', true);
-  s.page.runTimers();
-  assert.equal(s.sheet().open, false, "collapsing a card closes its auto-opened sheet");
-  // Collapsing another card leaves an auto-opened sheet for the first.
-  tapCard('A1', false);
-  tapCard('B1', true);
-  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], "collapsing a card the sheet isn't showing leaves it");
-  // 3: Questions on the open auto sheet makes it the owner's, which stays.
+  const tapCard = (key, open) => { s.root.querySelector(`details.item[data-key="w/${key}"]`).open = open; s.page.fire(s.root, 'click', { target: s.root.querySelector(`details.item[data-key="w/${key}"] > summary`), button: 0 }); };
+  tapCard('B1', false);
+  assert.equal(s.sheet().open, false, 'a card with open questions opens no sheet');
   s.view.B.openQuestionsSheet('item:w/A1');
+  tapCard('B1', true);
+  s.page.runTimers();
   tapCard('A1', true);
   s.page.runTimers();
-  assert.equal(s.sheet().open, true, 'a sheet the owner opened stays through a collapse');
+  assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], 'a sheet the owner opened stays through a collapse');
   tapCard('B1', false);
   assert.deepEqual([s.sheet().open, s.ids()], [true, ['qa', 'qb']], 'and when another card opens');
+  s.view.unmount();
+});
+
+// docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md
+test("a thread's questions line opens the sheet on its resolved questions once every question is resolved, as the card's Open Items button does", async () => {
+  const resolved = (id) => openQuestion(id, 'item:w/A1', { state: 'resolved', answers: [{ ts: '2026-11-14T11:00:00.000Z', choice: 'A', note: `note ${id}`, files: [] }] });
+  const base = questionsBoard([], []);
+  base.ownerTopics = [{ id: 'item:w/A1', title: 'Topic', state: 'resolved', questions: ['qa', 'qb'], open: 0, answered: 0, resolved: 2 }];
+  const board = { ...base, items: [workCard('A1', { lane: 'progress', questions: { topic: 'item:w/A1', first: 'qa', open: 0, answered: 0, resolved: 2, state: 'resolved' } })] };
+  const s = sheetOnDom({ width: 1280, board });
+  await s.settle();
+  s.page.win.fetch = async () => ({ ok: true, status: 200, json: async () => ({ questions: [resolved('qa'), resolved('qb')] }) });
+  s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
+  await s.settle();
+  assert.deepEqual([s.sheet().open, s.sheet().querySelectorAll('.qs-resolved.open .qs-row').map((r) => r.dataset.qsRow)], [true, ['qa', 'qb']]);
+  assert.equal(s.root.querySelector('button.button[data-questions="item:w/A1"]').textContent.trim(), 'Open Items');
   s.view.unmount();
 });
 
@@ -9307,9 +9275,9 @@ test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Quest
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const order = (key) => b.root.querySelector(`details.item[data-key="${key}"] .action-row.workflow`).querySelectorAll('a, button').map((el) => el.textContent.trim());
-  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Serve', 'Questions', 'Merge']);
+  assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
   assert.deepEqual(order('w/F2'), ['Block', 'Notes', 'Serve', 'Merge']);
-  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Serve', 'Questions', 'Merge']);
+  assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
 });
 
 // docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md
@@ -9323,10 +9291,10 @@ test("a card with prototypes has no Prototypes button: its Questions button open
   const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {} });
   await b.settle();
   const buttons = (key) => [...b.root.querySelectorAll(`details.item[data-key="${key}"] .action-row.workflow button`)];
-  assert.deepEqual(buttons('w/P1').map((a) => a.textContent.trim()), ['Questions']);
+  assert.deepEqual(buttons('w/P1').map((a) => a.textContent.trim()), ['Open Items']);
   assert.equal(buttons('w/P1')[0].dataset.questions, 'q2');
   assert.equal(buttons('w/P1')[0].getAttribute('class'), 'button resolves');
-  assert.deepEqual(buttons('w/P3').map((a) => [a.textContent.trim(), a.dataset.questions]), [['Questions', 'item:w/P3']]);
+  assert.deepEqual(buttons('w/P3').map((a) => [a.textContent.trim(), a.dataset.questions]), [['Open Items', 'item:w/P3']]);
   b.view.unmount();
 });
 
@@ -10418,7 +10386,7 @@ test("a Todo card that has had no question shows Questions disabled, titled No q
   const b = boardOnDom({ open: ['w/Q1'], board: boardOf(cards), threads: {}, confirm: true });
   await b.settle();
   const button = b.root.querySelector('details.item[data-key="w/Q1"] .action-row.workflow button[title="No questions yet"]');
-  assert.equal(button.textContent.trim(), 'Questions');
+  assert.equal(button.textContent.trim(), 'Open Items');
   assert.ok(button.hasAttribute('disabled'));
   assert.equal(button.getAttribute('data-questions'), null);
   b.view.unmount();

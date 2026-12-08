@@ -1455,14 +1455,14 @@ test("an open card's action row has no Implement, which lives in a Todo card's t
   const todo = { ...workCard, pr: null, prs: [], reviewers: [], key: 'w/A1', lane: 'todo', action: null, deps: [], manualSteps: [], holdable: true, hasNotes: true,
     try: { kind: 'web', script: true, changes: false }, buildable: true };
   const row = (it) => [...B.detail(it).match(/<div class="action-row workflow">(.*?)<\/div>/)[1].matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(([, label]) => label);
-  assert.deepEqual(row(todo), ['Block', 'Questions']);
+  assert.deepEqual(row(todo), ['Block', 'Open Items']);
   const changed = { ...todo, try: { ...todo.try, changes: true } };
-  assert.deepEqual(row(changed), ['Block', 'Serve', 'Questions']);
-  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Serve', 'Questions']);
+  assert.deepEqual(row(changed), ['Block', 'Serve', 'Open Items']);
+  assert.deepEqual(row({ ...changed, ready: true }), ['Block', 'Serve', 'Open Items']);
   assert.deepEqual(row({ ...changed, lane: 'progress' }), ['Block', 'Serve']);
   const blocked = { ...todo, ownerBlock: { until: null }, blocked: true };
-  assert.deepEqual(row(blocked), ['Unblock', 'Questions']);
-  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Questions']);
+  assert.deepEqual(row(blocked), ['Unblock', 'Open Items']);
+  assert.deepEqual(row({ ...blocked, buildable: false }), ['Unblock', 'Open Items']);
   assert.doesNotMatch(B.detail({ ...blocked, ready: true }), /data-confirm="card-build"/);
 });
 

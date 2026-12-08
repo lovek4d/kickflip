@@ -45,12 +45,10 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   let resolvedOpen = false;
   let rowsOpen = new Set();
   let modal = true;
-  // Whether the open sheet follows the opened card (autoOpen), as opposed to one the owner opened by hand.
-  let autoOpen = false;
 
   const keyOf = (id) => (id?.startsWith('item:') ? id.slice(5) : null);
   // The topic a question or topic id names on the board shown, else null.
-  const topicOf = (id) => board()?.owner.find((q) => q.id === id)?.topic ?? (board()?.ownerTopics.some((t) => t.id === id) ? id : null);
+  const topicOf = (id) => board()?.owner.find((q) => q.id === id)?.topic ?? board()?.ownerTopics.find((t) => t.id === id || t.questions.includes(id))?.id ?? null;
   // The board download leaves resolved questions out (docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md),
   // so a topic's resolved questions are fetched when the sheet opens on it and again once the topic's resolved count
   // changes, and held until the sheet closes: {topic, count, questions}.
@@ -230,26 +228,24 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     }
   };
 
-  // id: a question's or a topic's. auto: the sheet follows the opened card (followCard); otherwise the owner opened it,
-  // and followCard leaves it. A sheet already open for that topic stays as it is, except that a tap that isn't auto makes
-  // it the owner's. → false for one the board doesn't have; for a topic with no open question, false when auto or when
-  // none was ever answered, else the sheet opens on its Resolved section, opened. A topic whose every question is resolved
-  // is fetched first, and the sheet opens on it once it is here.
-  function open(id, { auto = false } = {}) {
+  // id: a question's or a topic's. A sheet already open for that topic comes back on top. → false for one the board
+  // doesn't have; for a topic with no open question, false when none was ever answered, else the sheet opens on its
+  // Resolved section, opened. A topic whose every question is resolved is fetched first, and the sheet opens on it once
+  // it is here.
+  function open(id) {
     const t = topicOf(id);
     if (!t) return false;
     if (shows(t) && openOf().length) {
-      // The owner's open of a sheet under another, such as a question link in the reader, brings it back on top.
-      if (!auto) { autoOpen = false; BoardUI.openSheet(sheet, { modal }); }
+      // A sheet under another, such as from a question link in the reader, comes back on top.
+      BoardUI.openSheet(sheet, { modal });
       return true;
     }
     const was = topic;
     const live = questionsOf(t).some((q) => q.state === 'open');
     const answered = questionsOf(t).filter((q) => q.state !== 'open').map((q) => q.id);
-    if (!live && !auto && !answered.length && board().ownerTopics.find((x) => x.id === t)?.resolved) { loadResolved(t, id); return true; }
-    if (!live && (auto || !answered.length)) return false;
+    if (!live && !answered.length && board().ownerTopics.find((x) => x.id === t)?.resolved) { loadResolved(t, id); return true; }
+    if (!live && !answered.length) return false;
     topic = t;
-    autoOpen = auto;
     BoardUI.cutClose(sheet);
     if (t !== was || !sheet.open) {
       // With nothing open, the sheet opens on its Resolved section, a link to one of its questions opening that one.
@@ -261,7 +257,7 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
       rowsOpen = new Set(!live && answered.includes(id) ? [id] : []);
     }
     if (!sheet.open) { modal = !BoardUI.paneShows(); unfit ||= BoardDialogs.fitSheet(sheet); }
-    if (!sheet.open || !auto) BoardUI.openSheet(sheet, { modal, auto });
+    BoardUI.openSheet(sheet, { modal });
     draw();
     fetchResolvedOf();
     return true;
@@ -275,22 +271,9 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     } catch { toast('Could not load the answers.'); return; }
     open(id);
   }
-  // While the pane shows (BoardUI.paneShows), a card the owner opens opens its questions sheet while none is open or the open one is autoOpen on top of
-  // the stack; a card with no open questions closes an autoOpen sheet. → whether a sheet is now showing, so the card's
-  // notes stay shut.
-  function followCard(key) {
-    if (!BoardUI.paneShows()) return false;
-    if (sheet.open && (!autoOpen || !BoardUI.isTopSheet(sheet))) return true;
-    if (!open(`item:${key}`, { auto: true }) && sheet.open) close();
-    return isShowing();
-  }
   const isShowing = () => sheet.open && !sheet.classList.contains('closing');
   // Whether the sheet is open for that topic and not on its way out.
   const shows = (t) => isShowing() && topic === t;
-  // A card the owner collapses closes its questions sheet if it opened by itself and nothing is stacked on it.
-  function leaveCard(key) {
-    if (sheet.open && autoOpen && topic === `item:${key}` && BoardUI.isTopSheet(sheet)) close();
-  }
   function close() {
     BoardUI.closeSheet(sheet, later, () => { topic = null; fetched = null; });
   }
@@ -490,12 +473,12 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
   on(sheet, 'close', () => { if (!sheet.open) unfitted(); });
   atUnmount(unfitted);
 
-  // The topic the open sheet shows and whether it follows the opened card, else null.
-  const save = () => (topic && sheet.open && !sheet.classList.contains('closing') ? { topic, auto: autoOpen } : null);
+  // The topic the open sheet shows, else null.
+  const save = () => (topic && sheet.open && !sheet.classList.contains('closing') ? { topic } : null);
   // A topic whose questions were all answered while the board was away stays closed.
-  const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic, { auto: s.auto }); };
+  const reopen = (s) => { if (board() && questionsOf(s.topic).some((q) => q.state === 'open')) open(s.topic); };
 
-  return { save, reopen, open, followCard, leaveCard, shows, redraw, refresh, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
+  return { save, reopen, open, shows, redraw, refresh, resend, retry, drop, holds, held, linkChanged, isOpen: () => sheet.open };
 };
 // docs/adr/2026-11-17-2000-the-questions-sheets-send-is-a-fixed-footer.md
 // The sheet's dialog: the reader sheet's head, the cards scrolling in its body, and under them a footer with the status
@@ -516,12 +499,13 @@ BoardView.part((B) => {
     fetchResolved: async (topic) => (await (await fetch(B.site.url('api/questions?topic=' + encodeURIComponent(topic)), { cache: 'no-store' })).json()).questions,
     on: B.on, atUnmount: B.atUnmount, alive: B.alive, store: B.store, changed: (m, sent) => B.answerChanged(m, sent), siteRoot: B.site.root,
   });
-  // A card's Questions button or a thread's questions line opens it from its first question. They are buttons, not
-  // links, so the router never sees them and the page and its history stay as they were.
+  // A card's Open Items button or a thread's questions line opens it from its first question; a question the board
+  // download left out as resolved still names its topic (topicOf). They are buttons, not links, so the router never sees
+  // them and the page and its history stay as they were.
   B.on(B.root, 'click', (ev) => {
     const button = ev.target.closest?.('button[data-questions]');
     if (button) qs.open(button.dataset.questions);
   });
   B.keepSheet('questions', $('#questionsSheet'), qs.save, qs.reopen);
-  Object.assign(B, { openQuestionsSheet: qs.open, followCardQuestions: qs.followCard, leaveCardQuestions: qs.leaveCard, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
+  Object.assign(B, { openQuestionsSheet: qs.open, questionsSheetShows: qs.shows, resendAnswers: qs.resend, answersLinkChanged: qs.linkChanged, refreshQuestions: qs.refresh, retryAnswer: qs.retry, dropAnswer: qs.drop, holdsAnswer: qs.holds, answersHeld: qs.held });
 });

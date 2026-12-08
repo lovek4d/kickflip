@@ -301,8 +301,8 @@ BoardView.part((B) => {
   // The board download leaves resolved questions out, so a card with only those names its topic.
   const onlyResolved = (it) => !it.questions.open && !it.questions.answered && !it.questions.replied;
   const questionsButton = (it) => {
-    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Questions</button>' : '';
-    return `<button type="button"${classes(it, BUTTON.openQuestions, 'button')} data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Questions</button>`;
+    if (!it.questions) return it.lane === 'todo' && it.kind === 'work' ? '<button type="button" class="button" disabled title="No questions yet">Open Items</button>' : '';
+    return `<button type="button"${classes(it, BUTTON.openQuestions, 'button')} data-questions="${esc(onlyResolved(it) ? it.questions.topic : it.questions.first)}">Open Items</button>`;
   };
 
   // Its open questions asked since this browser last opened it are one more unread message: the thread's "N new
@@ -386,9 +386,9 @@ BoardView.part((B) => {
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
     if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-confirm]')) return;
-    if (card.open) { B.leaveCardQuestions(card.dataset.key); B.leaveCardNotes(card.dataset.key); return; }
+    if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.select(card.dataset.key, { board: false });
-    B.followCardNotes(card.dataset.key, B.followCardQuestions(card.dataset.key));
+    B.followCardNotes(card.dataset.key);
   });
 
   B.on(B.root, 'toggle', (ev) => {

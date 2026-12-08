@@ -208,6 +208,13 @@ BoardView.part((B) => {
     drawFlow(flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : html, countLines(md));
     if (first) { body.scrollTop = 0; flow.following = atEnd(); drawFlowTools(); }
   }
+  // A card with no notes yet: its title and the words saying so, until the sync brings its notes (repaintNotes).
+  function paintNoNotes(card) {
+    sheet.querySelector('.reader-ref').textContent = `${card.ref} notes`;
+    drawn = { keys: [], lanes: '', md: '' };
+    drawFlow(`<h2>${esc(card.title)}</h2><p class="muted reader-empty">Nothing in its notes yet</p>`, 2);
+    drawFlowTools();
+  }
   const cardWorks = (key) => BoardUI.runsOf(state.threadCache.get(key) || []).some((r) => r.state === 'running');
   const refOf = (key) => state.board?.items.find((i) => i.key === key)?.ref ?? key;
   // search: ?item=<key>. auto: the notes follow the opened card, and followCardNotes may swap them in place; otherwise the
@@ -228,6 +235,8 @@ BoardView.part((B) => {
     }
     flow = newFlow({ source: false });
     if (state.notesCache.has(key)) { paintNotes(key, state.notesCache.get(key), refOf(key)); return; }
+    const card = state.board?.items.find((i) => i.key === key);
+    if (card && !card.hasNotes) { paintNoNotes(card); return; }
     let answer;
     try {
       const r = await fetch(B.site.url(`api/notes${search}`), { cache: 'no-store' });
@@ -240,12 +249,11 @@ BoardView.part((B) => {
     if (n === opened) paintNotes(answer.key ?? key, answer.markdown, answer.ref);
   }
   // While the pane shows (BoardUI.paneShows), a card the owner opens opens its notes while no view is open or the open one is notes that followed, on
-  // top of the stack; a card with open questions (asked) or no notes closes followed notes.
-  function followCardNotes(key, asked) {
+  // top of the stack.
+  function followCardNotes(key) {
     if (!BoardUI.paneShows()) return;
     const shown = sheet.open && !sheet.classList.contains('closing');
     if (shown && (!autoNotes || !BoardUI.isTopSheet(sheet))) return;
-    if (asked || !state.board?.items.find((i) => i.key === key)?.hasNotes) { if (shown) closeAll(); return; }
     openNotes(`?item=${encodeURIComponent(key)}`, { auto: true });
   }
   // A card the owner collapses closes its notes if they opened by themselves and nothing is stacked on them.
