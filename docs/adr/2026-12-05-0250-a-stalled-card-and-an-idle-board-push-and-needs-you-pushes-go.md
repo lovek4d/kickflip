@@ -1,6 +1,6 @@
 # A stalled card and an idle board push, and needs-you pushes go
 
-Amended by [the minutes before the idle and stalled pushes are one Hub setting](2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md): the 15 minutes are Hub settings' Push after N minutes.
+Amended by [the minutes before the idle and stalled pushes are one Hub setting](2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md): the 15 minutes are Hub settings' Push after N minutes. Amended by [a wait is timed from when the orchestrator owes it](2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md): a stalled card counts from when the orchestrator owes its wait, not from the wait's since.
 
 The owner asked to be told when an orchestrator wait runs past 15 minutes, and to cut the waits that needn't be long. An audit of the waits history from 11/22 found most long waits came from held builds: five cards blocked for host load made 135 of 172 re-wakes, because a block held a card's staging, limbo and unblocked waits but not its calls or checking ones. Pickup is near instant (0 minutes median), so a push timed on unpicked would almost never fire; timed on the wait's since it fires about 15 times a day.
 

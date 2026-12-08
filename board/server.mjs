@@ -403,7 +403,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, owedSince, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
 import { localDay, quietAt, quietMiddleOf, quietOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -2000,7 +2000,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-  // data/stalled-pushes.json {<key>: since}: the cards stalled on the orchestrator at the last check (domain.mjs
+  // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
+  // data/stalled-pushes.json {<key>: owed}: the cards stalled on the orchestrator at the last check (domain.mjs
   // stalledStep). A card turning stalled pushes "<ref> stalled for N minutes", N Hub settings' Push after N minutes, with
   // its title, opening the card, tagged stalled-<key>, held in quiet hours (--now), and not while the hub's not-listening push covers the board (hub/boards.mjs
   // deafPushed); a card no longer stalled drops its queued push, or closes the one sent (hub/push.mjs withdraw).
@@ -2011,7 +2012,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const step = stalledStep(previous, waits, now(), { minutes, covered: deafPushed(route) });
     for (const w of step.push) {
       await sendOwnPush({ kind: 'reminder', title: `${w.ref} stalled for ${minutes} minutes`, body: w.title, url: `/${route}/#selectedCard=${encodeURIComponent(w.key)}`, tag: `stalled-${w.key}`, now: true },
-        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator ${minutes} minutes.`, inputs: { kind: w.kind, since: w.since, minutes } });
+        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator ${minutes} minutes.`, inputs: { kind: w.kind, since: w.since, owed: owedSince(w), minutes } });
     }
     if (step.close.length) await withdraw(step.close.map((key) => `stalled-${key}`), route);
     if (JSON.stringify(step.state) !== JSON.stringify(previous)) await writeJSON(file, step.state, { told: false });

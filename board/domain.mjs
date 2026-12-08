@@ -548,6 +548,8 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     unplaced: thread.filter((m) => m.line === 'visual-unplaced').map((m) => m.ts).sort().pop() || null,
     pages: thread.filter((m) => m.kind === VISUAL).map((m) => m.ts),
     grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null,
+    // When the card's build last resumed from a pause (runs.mjs resumePaused's resumed line), for owedFrom.
+    resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
     slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, picked: m.state === 'working' ? m.since : null })),
@@ -1826,6 +1828,9 @@ export function buildBoard(snapshot) {
     it.blockedUntil = open ? it.blockedUntil ?? null : null;
     it.blockReason = open ? it.blockReason ?? null : null;
     it.blocked = it.blockedBy.length > 0 || Boolean(it.blockedUntil) || Boolean(it.ownerBlock);
+    // When its block last ended, for owedFrom: unblocked_at, or its last blocker's close or recorded end, which the
+    // board reads before the block-ended step (cards.mjs blockEnded) writes unblocked_at.
+    if (it.kind === 'work') it.waitFacts.blockEndedAt = [it.waitFacts.unblockedAt, ...deps.map((d) => d.closedAt), ...Object.values(it.depsEnded).map((e) => e.at)].filter(Boolean).map(String).sort().pop() || null;
     // Stale is a fault: a blocked card's stopped or silent build, or its quiet review, waits on the block, not on anyone.
     if (it.blocked) it.stale = false;
     if (it.kind === 'work') {
@@ -2815,6 +2820,26 @@ function laneSinceOf(it) {
 }
 
 const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked', 'calls', 'checking']);
+// docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
+// Since when the orchestrator has owed a card's wait of kind, open since since, or null while the wait is in another's
+// hands: the one place the rule lives, which orchestratorWaitsOf stamps on each card wait as owed and every timing of a
+// wait as the orchestrator's reads through owedSince. Words waiting on a reply (the owner's, a Slack message's, a PR
+// comment's) are owed from their since, whoever holds the card. Any other wait is in another's hands while the card's
+// build is paused, and a checking wait while its land is the lander's or the board's (every land step but a fault,
+// which is a stale wait). Otherwise it is owed from the latest of its since, the build's last resume from a pause
+// (resumedAt), and, for a wait a block holds (HELD_BY_BLOCK, and a stale build, which reads stale only on a card nothing
+// blocks), its block's end (blockEndedAt).
+const BLOCK_HOLDS = new Set([...HELD_BY_BLOCK, 'stale']);
+function owedFrom(it, facts, kind, since) {
+  if (OWNER_WORDS.has(kind) || kind === PR_COMMENT) return since;
+  if (it.builder?.held || it.builder?.pause?.paused) return null;
+  if (kind === 'checking' && it.land) return null;
+  return [since, facts.resumedAt, BLOCK_HOLDS.has(kind) && facts.blockEndedAt].filter(Boolean).map(String).sort().pop();
+}
+// When the orchestrator has owed wait w, or null while it is in another's hands: a card's wait carries it (owedFrom),
+// and a wait no other hand holds (a New task's intake, an event's, another board's question, a log record from before
+// the stamp) is owed from its since.
+export const owedSince = (w) => (w.owed === undefined ? w.since : w.owed);
 // The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
 // (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
 function replyNext(it) {
@@ -2905,7 +2930,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     // A pickup from before the wait's since is another wait's.
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed: owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 
@@ -3042,11 +3067,13 @@ export const DAILY_REWAKE_AFTER = 24 * 60 * 60000;
 // How long a wait goes before it reads red.
 const RED_AFTER = 30 * 60000;
 // The colour a wait draws in at now (AGENTS.md's colour priority): grey under REWAKE_AFTER, orange past it, red past
-// RED_AFTER. A limbo wait is the orchestrator's backlog, so it stays grey
-// (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
+// RED_AFTER, from when the orchestrator owed it (owedSince). A limbo wait is the orchestrator's backlog, so it stays grey
+// (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md), and so does
+// a wait in another's hands.
 export function waitTone(wait, now) {
-  if (wait.kind === 'limbo') return 'grey';
-  const age = now - Date.parse(wait.since);
+  const owed = owedSince(wait);
+  if (wait.kind === 'limbo' || owed === null) return 'grey';
+  const age = now - Date.parse(owed);
   return age >= RED_AFTER ? 'red' : age >= REWAKE_AFTER ? 'orange' : 'grey';
 }
 // One check of the cards idle on the orchestrator, for the stored list (data/orchestrator-waits.json) and the current
@@ -3054,6 +3081,7 @@ export function waitTone(wait, now) {
 // its key, kind and since are new, and wakes the session then unless it is already picked up. After that it wakes again
 // once REWAKE_AFTER passes since its last wake (or its since, for an entry stored before bumped), and once picked up,
 // once PICKED_REWAKE_AFTER (DAILY_REWAKE_AFTER for a daily wait) passes since the later of its pickup and its last wake.
+// A wait in another's hands (owedSince null) wakes nothing again, and once owed counts from no earlier than then.
 // Each entry carries tone, restamped on every check, so the stored list changes when a wait crosses a threshold.
 // All the reminders share one clock: while the last one (lastAgain, an ISO time or null) is under REWAKE_AFTER old, due
 // waits stay due and wake nothing, and the next reminder carries every wait due by then. An unread request
@@ -3062,12 +3090,12 @@ export function waitTone(wait, now) {
 // added names each card a joining wait not picked up wakes the session for; opened is each wait that joined, and
 // cleared each stored one gone, with when it was picked up and the check's time
 // (docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md).
-// → {waits, added: [key], opened: [entry], cleared: [{...entry, cleared}], again: [{key, ref, kind, since, next}],
-// againAt}, each entry {key, ref, title, kind, since, picked}
+// → {waits, added: [key], opened: [entry], cleared: [{...entry, cleared}], again: [{key, ref, kind, since, owed, next}],
+// againAt}, each entry {key, ref, title, kind, since, owed, picked}
 export function waitsStep(previous, current, now, lastAgain = null) {
   const at = now.toISOString();
   const same = (a, b) => a.key === b.key && a.kind === b.kind && a.since === b.since;
-  const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, picked: w.picked ?? null });
+  const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, owed: owedSince(w), picked: w.picked ?? null });
   const added = [];
   const opened = [];
   const cleared = previous.filter((p) => !current.some((w) => same(p, w))).map((p) => ({ ...entry(p), cleared: at }));
@@ -3081,11 +3109,12 @@ export function waitsStep(previous, current, now, lastAgain = null) {
       if (!w.picked && !added.includes(w.key)) added.push(w.key);
       return { ...w, tone: waitTone(w, now), bumped: at };
     }
-    const last = w.picked ? [w.picked, was.bumped].filter(Boolean).sort().pop() : was.bumped || w.since;
+    const owed = owedSince(w);
+    const last = [...(w.picked ? [w.picked, was.bumped] : [was.bumped || w.since]), owed].filter(Boolean).map(String).sort().pop();
     const unread = !w.picked && REQUEST_KINDS.includes(w.kind);
-    const due = now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : w.daily ? DAILY_REWAKE_AFTER : PICKED_REWAKE_AFTER);
+    const due = owed !== null && now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : w.daily ? DAILY_REWAKE_AFTER : PICKED_REWAKE_AFTER);
     const wakes = due && (unread || clockOpen);
-    if (wakes) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, next: w.next });
+    if (wakes) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, owed, next: w.next });
     if (wakes && !unread) sharedWoke = true;
     return { ...w, tone: waitTone(w, now), bumped: wakes ? at : was.bumped || w.since };
   });
@@ -3103,7 +3132,7 @@ const spanWords = (ms) => {
 // docs/adr/2026-11-22-2120-a-wrong-wait-gets-a-fix-task-never-a-filter.md
 const WRONG_WAIT = 'a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it';
 export function waitsAgainLine(again, at) {
-  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(w.since))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
+  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(owedSince(w)))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
 }
 
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
@@ -3111,23 +3140,30 @@ export function waitsAgainLine(again, at) {
 const WAIT_AUDIT_AFTER = 15 * 60000;
 // The audit of the waits the event log records (waitsStep's opened and cleared, in orchestrator-waits and waits-history
 // events), each wait being its key, kind and since, kept when its since is at or after from and before to (ms) and its
-// kind is kind, each null for any. A wait still open counts to now, taking its pickup from open, the current waits
-// (data/orchestrator-waits.json), since the log records a later pickup only when the wait clears.
+// kind is kind, each null for any. A wait still open counts to now, taking its pickup and when it was owed from open,
+// the current waits (data/orchestrator-waits.json), since the log records a later pickup or hand-back only when the wait
+// clears. Every span runs from when the orchestrator owed the wait (owedSince), never before it; a wait never owed
+// (still in another's hands when it cleared) sat unpicked for nobody and adds no span.
 // → {kinds: [{kind, count, picked, cleared}], over: [{...wait, unpicked}]}: picked and cleared are {median, longest}
-// in ms from since, over the waits that got there, or null with none; kinds and over put intake first (a task stuck in
+// in ms from when it was owed, over the waits that got there, or null with none; kinds and over put intake first (a task stuck in
 // New), then kinds by count and over by unpicked, the longest first; over holds each wait unpicked WAIT_AUDIT_AFTER or more.
 export function waitsHistory(log, { from = null, to = null, kind = null, open = [], now }) {
   const id = (w) => `${w.key} ${w.kind} ${w.since}`;
-  const pickedNow = new Map(open.map((w) => [id(w), w.picked ?? null]));
+  const current = new Map(open.map((w) => [id(w), w]));
   const waits = new Map();
   for (const e of log) {
     if (e.kind !== 'orchestrator-waits' && e.kind !== 'waits-history') continue;
-    for (const w of e.data?.opened || []) waits.set(id(w), { ...w, picked: w.picked ?? pickedNow.get(id(w)) ?? null, cleared: null });
+    for (const w of e.data?.opened || []) {
+      const still = current.get(id(w));
+      waits.set(id(w), { ...w, picked: w.picked ?? still?.picked ?? null, owed: owedSince(still ?? w), cleared: null });
+    }
     for (const w of e.data?.cleared || []) waits.set(id(w), w);
   }
+  // From when w was owed to its end, or null for a wait never owed.
+  const owedFor = (w, end) => (owedSince(w) === null ? null : Math.max(0, Date.parse(end) - Date.parse(owedSince(w))));
   const rows = [...waits.values()]
     .filter((w) => (from === null || Date.parse(w.since) >= from) && (to === null || Date.parse(w.since) < to) && (kind === null || w.kind === kind))
-    .map((w) => ({ ...w, unpicked: Date.parse(w.picked ?? w.cleared ?? now.toISOString()) - Date.parse(w.since) }));
+    .map((w) => ({ ...w, unpicked: owedFor(w, w.picked ?? w.cleared ?? now.toISOString()) ?? 0 }));
   const intakeFirst = (a, b) => (b.kind === 'intake') - (a.kind === 'intake');
   const stats = (spans) => {
     if (!spans.length) return null;
@@ -3135,10 +3171,10 @@ export function waitsHistory(log, { from = null, to = null, kind = null, open = 
     const mid = Math.floor(s.length / 2);
     return { median: s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2, longest: s.at(-1) };
   };
-  const span = (w, end) => Date.parse(w[end]) - Date.parse(w.since);
+  const spans = (of, end) => of.filter((w) => w[end]).map((w) => owedFor(w, w[end])).filter((s) => s !== null);
   const kinds = [...new Set(rows.map((w) => w.kind))].map((k) => {
     const of = rows.filter((w) => w.kind === k);
-    return { kind: k, count: of.length, picked: stats(of.filter((w) => w.picked).map((w) => span(w, 'picked'))), cleared: stats(of.filter((w) => w.cleared).map((w) => span(w, 'cleared'))) };
+    return { kind: k, count: of.length, picked: stats(spans(of, 'picked')), cleared: stats(spans(of, 'cleared')) };
   }).sort((a, b) => intakeFirst(a, b) || b.count - a.count);
   const over = rows.filter((w) => w.unpicked >= WAIT_AUDIT_AFTER).sort((a, b) => intakeFirst(a, b) || b.unpicked - a.unpicked);
   return { kinds, over };
@@ -3160,19 +3196,22 @@ export function longWaitsLine({ day, waits }) {
 }
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md,
 // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
-// One check of the cards stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: since} (null before
+// docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
+// One check of the cards stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: owed} (null before
 // the first check), and waits, the cards' orchestrator waits (orchestratorWaits): a card is stalled while one of its
-// waits other than limbo has been open minutes, Hub settings' Push after N minutes. A card that turns stalled pushes
-// once, from its oldest such wait, unless covered (the hub's not-listening push covers the board), when it is recorded
-// unpushed; it closes once none of its waits is that old. The first check records what is stalled without pushing.
+// waits other than limbo has been owed (owedSince) minutes, Hub settings' Push after N minutes; a wait in another's
+// hands counts for nothing. A card that turns stalled pushes once, from its longest-owed such wait, unless covered (the
+// hub's not-listening push covers the board), when it is recorded unpushed; it closes once none of its waits has been
+// owed that long. The first check records what is stalled without pushing.
 // → {state, push: [wait], close: [key]}
 export function stalledStep(state, waits, now, { minutes, covered = false }) {
   const stalled = new Map();
-  for (const w of waits.filter((w) => w.kind !== 'limbo' && now - Date.parse(w.since) >= minutes * 60000).sort(bySince)) {
+  const owed = waits.filter((w) => w.kind !== 'limbo' && owedSince(w) !== null && now - Date.parse(owedSince(w)) >= minutes * 60000);
+  for (const w of owed.sort((a, b) => owedSince(a).localeCompare(owedSince(b)))) {
     if (!stalled.has(w.key)) stalled.set(w.key, w);
   }
   const was = state || {};
-  const next = Object.fromEntries([...stalled].map(([key, w]) => [key, was[key] ?? w.since]));
+  const next = Object.fromEntries([...stalled].map(([key, w]) => [key, was[key] ?? owedSince(w)]));
   const push = state && !covered ? [...stalled.values()].filter((w) => !(w.key in state)) : [];
   return { state: next, push, close: Object.keys(was).filter((key) => !stalled.has(key)) };
 }

@@ -14,7 +14,7 @@ test('a check reports each wait that opens, picked or not, and each that clears 
   const previous = [{ ...wait('w/A1', 'calls', at(0), { picked: at(5) }), bumped: at(0) }, { ...wait('w/A2', 'answer', at(0)), bumped: at(0) }];
   const current = [wait('w/A2', 'answer', at(0)), wait('w/A3', 'intake', at(10)), wait('w/A4', 'reply', at(10), { picked: at(10) })];
   const step = waitsStep(previous, current, new Date(at(10)));
-  const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, picked: w.picked });
+  const entry = (w) => ({ key: w.key, ref: w.ref, title: w.title, kind: w.kind, since: w.since, owed: w.since, picked: w.picked });
   assert.deepEqual(step.opened, [entry(current[1]), entry(current[2])]);
   assert.deepEqual(step.cleared, [{ ...entry(previous[0]), cleared: at(10) }]);
   // A wait whose since moves clears the old and opens the new: each since is its own wait.
@@ -90,4 +90,22 @@ test('board waits history prints the audit from the board\'s events, and refuses
   const bad = await board('--site', 'orch', 'waits', 'history', '--since', 'yesterday');
   assert.equal(bad.code, 2);
   assert.match(bad.err, /^waits history --since takes a date or an ISO time, not "yesterday"/);
+});
+
+// docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
+test('waits history times each wait from when the orchestrator owed it, and a wait never owed sat for nobody', () => {
+  const log = [
+    opened(at(0), rec('w/S1', 'staging', at(0), { owed: at(50) })),
+    history(at(60), { cleared: [rec('w/S1', 'staging', at(0), { owed: at(50), picked: at(55), cleared: at(60) })] }),
+    opened(at(0), rec('w/C1', 'checking', at(0), { owed: null })),
+    history(at(40), { cleared: [rec('w/C1', 'checking', at(0), { owed: null, cleared: at(40) })] }),
+    opened(at(100), rec('w/C2', 'checking', at(100), { owed: null })),
+  ];
+  const m = 60000;
+  // C2's land handed it back at 130: the current waits say so, though its log still reads it held.
+  const open = [wait('w/C2', 'checking', at(100), { owed: at(130) })];
+  const h = waitsHistory(log, { now: new Date(at(160)), open });
+  assert.deepEqual(h.over.map((w) => [w.ref, w.unpicked / m]), [['C2', 30]], 'S1 owed 5 minutes before its pickup, C1 never');
+  assert.deepEqual(h.kinds.find((k) => k.kind === 'staging'), { kind: 'staging', count: 1, picked: { median: 5 * m, longest: 5 * m }, cleared: { median: 10 * m, longest: 10 * m } });
+  assert.deepEqual(h.kinds.find((k) => k.kind === 'checking'), { kind: 'checking', count: 2, picked: null, cleared: null }, 'a wait never owed adds no span');
 });

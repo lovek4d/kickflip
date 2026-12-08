@@ -115,7 +115,7 @@ test('a silent builder wakes the session once per silent spell through the orche
   assert.equal(waits().length, 0, 'progress ends the wait');
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: its clear is logged.
   assert.deepEqual(eventLog(siteDir, 'waits-history.jsonl').filter((e) => e.kind === 'waits-history').at(-1).data,
-    { opened: [], cleared: [{ key: 't/A1', ref: 'A1', title: 'One', kind: 'stale', since: started, picked: null, cleared: progress }] });
+    { opened: [], cleared: [{ key: 't/A1', ref: 'A1', title: 'One', kind: 'stale', since: started, owed: started, picked: null, cleared: progress }] });
   clock.advance(31);
   await board.minute();
   assert.equal(wakes().length, 2, 'the next silent spell wakes it again');
@@ -585,14 +585,14 @@ test('a card that comes to wait on the orchestrator wakes the session, again eve
   put(itemsFile, JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'progress', next: "Verify the builder's judgment calls" }, { id: 'A2', title: 'Two', phase: 'discussing' }] }));
   await board.changed(buildFile, itemsFile);
   assert.equal(wakes().length, 1, 'the hand-back wakes the session');
-  assert.deepEqual(wakes(), [{ opened: [{ key: 't/A1', ref: 'A1', title: 'One', kind: 'calls', since: handedAt, picked: null }], again: [] }]);
+  assert.deepEqual(wakes(), [{ opened: [{ key: 't/A1', ref: 'A1', title: 'One', kind: 'calls', since: handedAt, owed: handedAt, picked: null }], again: [] }]);
   assert.deepEqual(waits().map((w) => [w.key, w.kind, w.since, w.picked, w.bumped]), [['t/A1', 'calls', handedAt, null, iso(clock.at)]]);
   assert.equal(pushes().length, 0, 'five minutes in, no push');
   await board.minute();
   assert.equal(wakes().length, 1, 'once');
   const { next } = waits()[0];
   assert.match(next, /^Verify the builder's judgment calls: read each with builder calls t\/A1 /);
-  const again = { key: 't/A1', ref: 'A1', kind: 'calls', since: handedAt, next };
+  const again = { key: 't/A1', ref: 'A1', kind: 'calls', since: handedAt, owed: handedAt, next };
   clock.advance(14);
   await board.minute();
   assert.equal(wakes().length, 1, 'not yet 15 minutes since the wake');
