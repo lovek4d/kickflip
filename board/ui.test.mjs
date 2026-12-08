@@ -2683,6 +2683,41 @@ test("a bare #n opens the card it is the ticket of from any thread, else links o
   assert.deepEqual(anchors(ui.threadMessages(ticketed, ui.linkContext(hub, 'elig/A1'))).at(-1), ['https://github.com/o/r/pull/2988', '#2988', true]);
 });
 
+// docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md: a line's stored refs, drawn.
+const homeItems = [
+  { key: 'hub/A1', file: 'hub', kind: 'work', id: 'A1', ref: '#27', lane: 'progress', linear: [{ id: 'ENG-5', url: 'https://linear.app/acme/issue/ENG-5' }], repo: 'lovek4d/kickflip' },
+  { key: 'hub/A2', file: 'hub', kind: 'work', id: 'A2', ref: 'A2', lane: 'todo', linear: [], repo: 'lovek4d/kickflip' },
+];
+const kickflip = (type, id) => ({ type, project: 'lovek4d/kickflip', id });
+
+test("a line's stored refs show short on the board's own repo and in full elsewhere, each linking to its page, and a card's ticket opens its card with its lane ring", () => {
+  const refs = [kickflip('pr', 1478), kickflip('issue', 27), { type: 'issue', project: 'o/audit', id: 43 }, { type: 'pr', project: 'o/audit', id: 7 }, { type: 'linear', project: 'ENG', id: 9 }, { type: 'linear', project: 'OPS', id: 2 }];
+  const msgs = threadOf('hub/A2', { lines: [{ ts: ago(1), who: 'claude', text: 'Landed {ref1}, closes {ref2}; see {ref3}, {ref4}, {ref5} and {ref6}; {ref7} stays.', refs }] });
+  assert.equal(msgs.at(-1).text, 'Landed {ref1}, closes {ref2}; see {ref3}, {ref4}, {ref5} and {ref6}; {ref7} stays.');
+  const html = ui.threadMessages(msgs, ui.linkContext(homeItems, 'hub/A2'));
+  assert.deepEqual(anchors(html), [
+    ['https://github.com/lovek4d/kickflip/pull/1478', '#1478', true],
+    ['#selectedCard=hub%2FA1', '#27', false],
+    ['https://github.com/o/audit/issues/43', 'o/audit#43', true],
+    ['https://github.com/o/audit/pull/7', 'o/audit#7', true],
+    ['https://linear.app/acme/issue/ENG-9', 'ENG-9', true],
+  ]);
+  assert.match(html, /#selectedCard=hub%2FA1">#27<span class="status link-lane progress"><\/span><\/a>/);
+  assert.deepEqual([...ui.ringKeys(html)], ['hub/A1']);
+  assert.ok(shown(html).includes('ENG-9 and OPS-2; {ref7} stays.'));
+});
+
+test("a stored ref on another repo shows in full even where the board has a card with that number", () => {
+  const msgs = [{ ts: ago(1), who: 'claude', text: 'Unlike {ref1}.', refs: [{ type: 'issue', project: 'o/audit', id: 27 }] }];
+  assert.deepEqual(anchors(ui.threadMessages(msgs, ui.linkContext(homeItems, 'hub/A2'))), [['https://github.com/o/audit/issues/27', 'o/audit#27', true]]);
+});
+
+test("the owner's typed #n links to the board's repo from a thread with no repo of its own, and a board of several repos leaves it unlinked", () => {
+  const line = [{ ts: ago(1), who: 'love', text: 'Merge #12 first' }];
+  assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(homeItems, 'ask:e1'))), [['https://github.com/lovek4d/kickflip/pull/12', '#12', true]]);
+  assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext([...homeItems, { key: 'w/B1', file: 'w', kind: 'work', id: 'B1', ref: 'B1', linear: [], repo: 'o/other' }], 'ask:e1'))), []);
+});
+
 test("a bare #n on a card's own cross-repo PR links to that PR's repo, and one not on the card links to the card's repo", () => {
   const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', linear: [], repo: 'o/r', prs: [{ repo: 'Ever-Cars/evercars-backend', number: 4750 }, { repo: 'o/r', number: 12 }] }];
   const line = [{ ts: ago(1), who: 'claude', text: 'PR #4750, #12 and #99' }];

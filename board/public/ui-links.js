@@ -12,10 +12,11 @@
 
   // What a renderer needs to link text shown on item `key` (null for none): each ref, and each card id that differs
   // from its ref, to its card's key, the issue url prefix of each Linear team the board's cards link to (none on a
-  // board without a workspace), that item's repo for a bare #n that is no card's ref, and `base`, which a page other
-  // than the board sets to './' so a card link opens the board. A ref shaped like a Linear id, such as INT-<n>, or a
-  // ticket #n links from anywhere; an item file's own short id, such as B1, links only from that file's cards, since
-  // another item file's plan reuses those names.
+  // board without a workspace), each card's ticket in long form to its card's key, the board's repo (`repo`: that
+  // item's, else the one repo every card is on, null across several) for a bare #n that is no card's ref and for a
+  // stored ref to show short, and `base`, which a page other than the board sets to './' so a card link opens the
+  // board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
+  // id, such as B1, links only from that file's cards, since another item file's plan reuses those names.
   function linkContext(items = [], key = null, { base = '' } = {}) {
     const file = key && !key.startsWith('ask:') ? key.slice(0, key.indexOf('/')) : null;
     const byRef = new Map();
@@ -38,8 +39,11 @@
     }
     const teams = Object.create(null);
     const repos = Object.create(null);
+    const tickets = Object.create(null);
     for (const i of items) {
       if (i.repo) repos[i.repo.split('/')[1]] = i.repo;
+      if (i.repo && ISSUE.test(i.ref || '')) tickets[i.repo + i.ref] = i.key;
+      else if (i.kind !== 'ask' && LINEAR_ID.test(i.ref || '')) tickets[i.ref] = i.key;
       for (const l of i.linear || []) {
         const team = LINEAR_ID.exec(l.id || '')?.[1];
         const prefix = LINEAR_ISSUE.exec(l.url || '')?.[0];
@@ -49,10 +53,13 @@
     const item = items.find((i) => i.key === key);
     // A bare #n that is one of the item's own PRs links to that PR's repo, which can differ from the item's.
     const prRepos = Object.fromEntries((item?.prs || []).filter((p) => p.repo).map((p) => [`#${p.number}`, p.repo]));
-    return { refs, lanes, current, teams, repos, prRepos, repo: item?.repo || null, base };
+    const boardRepos = new Set(items.map((i) => i.repo).filter(Boolean));
+    const repo = item?.repo || (boardRepos.size === 1 ? [...boardRepos][0] : null);
+    return { refs, lanes, current, teams, repos, prRepos, tickets, repo, base };
   }
 
   const TOKEN = new RegExp([
+    String.raw`\{ref([1-9]\d*)\}`,
     String.raw`(https?:\/\/[^\s<>"'\u0000-\u001f]+)`,
     String.raw`(?<![\w.\/-])(?:([A-Za-z0-9][\w.-]*)\/)?([A-Za-z0-9][\w.-]*)#(\d+)(?!\w)`,
     String.raw`(?<![\w&#\/])#(\d+)(?!\w)`,
@@ -108,6 +115,22 @@
     return escText(word);
   }
 
+  // docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md
+  // A line's stored ref ({type, project, id}, shared/refs.mjs), drawn from the ref, never from the words: short (#N) on
+  // the board's repo, else its long form (owner/repo#N, TEAM-N). A card's ticket opens that card, ending with its lane
+  // ring, as a typed #N does; any other links to its PR, issue or Linear page, and a Linear ticket of a team the board
+  // has no workspace for stays text.
+  function storedRef(ref, ctx) {
+    const linear = ref.type === 'linear';
+    const long = linear ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`;
+    const shown = !linear && ref.project === ctx.repo ? `#${ref.id}` : long;
+    const prefix = linear && record(ctx.teams || {}, ref.project);
+    const url = !linear ? `https://github.com/${ref.project}/${ref.type === 'pr' ? 'pull' : 'issues'}/${ref.id}` : prefix ? prefix + long : null;
+    const key = record(ctx.tickets || {}, long);
+    if (key) return taskLink(key, shown, record(ctx.lanes || {}, key), { base: ctx.base || '' });
+    return url ? out(url, shown) : escText(shown);
+  }
+
   // A bare #n that reads as a hex colour stays text.
   const colour = (n) => n.startsWith('0') || n.length === 6 || n.length === 8;
 
@@ -117,10 +140,12 @@
     let html = '';
     let at = 0;
     for (const m of s.matchAll(TOKEN)) {
-      const [all, url, owner, name, n, bare, word] = m;
+      const [all, placed, url, owner, name, n, bare, word] = m;
       html += escText(s.slice(at, m.index));
       at = m.index + all.length;
-      if (url) html += urlLink(url);
+      const stored = placed && ctx.stored?.[placed - 1];
+      if (placed) html += stored ? storedRef(stored, ctx) : escText(all);
+      else if (url) html += urlLink(url);
       else if (name) {
         const repo = owner ? `${owner}/${name}` : record(ctx.repos, name);
         html += repo ? out(prUrl(repo, n), all) : escText(all);

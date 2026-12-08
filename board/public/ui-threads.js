@@ -147,7 +147,9 @@
   };
   // A line naming a card (domain.mjs namedLine): its words, then the card's reference as it stands (ui-links.js cardRef).
   const named = (m, links) => `${escText(m.words)} ${cardRef(m.card, links, { ref: m.ref })}${m.after ? escText(m.after) : ''}`;
-  const line = (m, links, folded = false) => (m.kind === 'reply'
+  // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
+  const line = (m, links, folded = false) => lineHtml(m, m.refs ? { ...links, stored: m.refs } : links, folded);
+  const lineHtml = (m, links, folded) => (m.kind === 'reply'
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.posted === undefined ? [] : [VIA[m.posted].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
