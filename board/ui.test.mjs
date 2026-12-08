@@ -410,13 +410,13 @@ test("the Kickflip sidebar lists Hub, notifications, Pages, then Boards with New
 
 test("pending boards have muted non-link rows, a failed start keeps its name with failed to start and opens its sheet, and New stays last in Boards", () => {
   const data = { sites: [{ route: 'page', title: 'Page', board: false, icon: '' }], starting: [
-    { route: 'new', title: 'Backend <audit>', step: 'starting', stepAt: new Date(NOW).toISOString(), failed: false },
+    { route: 'new', title: 'Backend <audit>', step: 'cloning', percent: 12, stepAt: new Date(NOW).toISOString(), failed: false },
     { route: 'cloning', title: 'Cloning board', step: 'cloning', stepAt: new Date(NOW).toISOString(), failed: false },
     { route: 'old', title: 'Old board', failed: true },
     { route: 'broken', title: 'Broken', failed: true, error: 'claude --bg failed (1): <Not signed in>' },
   ] };
   const html = ui.sidebar(data, { switching: true });
-  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?starting orchestrator · 0s/);
+  assert.match(html, /<div class="sb-row sb-starting" data-starting="new">.*?<span class="sb-title">Backend &lt;audit&gt;<\/span>.*?cloning \(12%\) · 0s/);
   assert.match(html, /data-starting="cloning">.*?Cloning board.*?cloning \(0%\) · 0s<\/span>/);
   for (const [route, title] of [['old', 'Old board'], ['broken', 'Broken']]) {
     const row = new RegExp(`<button type="button" class="sb-row sb-starting sb-failed" data-starting="${route}" data-failed-start="${route}" aria-haspopup="dialog">.*?</button>`).exec(html)?.[0];
@@ -443,7 +443,7 @@ test("a starting course's row ends the Pages group, above the Boards label, oran
   const at = new Date(NOW - 42_000).toISOString();
   const data = { sites: [{ route: 'learn', title: 'Learn', board: false, icon: '' }, { route: 'shop', title: 'Shop', board: true, icon: '' }], starting: [
     { route: 'rust', title: 'Rust ownership', course: true, step: 'starting', stepAt: at, failed: false },
-    { route: 'shop-2', title: 'Shop 2', step: 'starting', stepAt: at, failed: false },
+    { route: 'shop-2', title: 'Shop 2', step: 'cloning', stepAt: at, failed: false },
     { route: 'bread', title: 'Bread', course: true, failed: true, error: 'claude --bg failed (1)' },
   ] };
   const html = ui.sidebar(data, { now: NOW });
@@ -459,33 +459,24 @@ test("a starting course's row ends the Pages group, above the Boards label, oran
   assert.equal(text(ui.sidebar({ sites: [], starting: [{ ...data.starting[0], activity: 'Searching the web' }] }, { now: NOW })).includes('Searching the web · 42s'), true);
 });
 
-// docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md
-test("a starting board's row shows the three start steps on the board's phase bars: cloning fills to git's percent, the later steps run the pulse, each with its seconds", () => {
+// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
+test("a starting board's row is its clone alone: the download arrow, a title that is no link, one bar section filled to git's percent, and its seconds", () => {
   const now = Date.parse('2026-11-04T19:00:00.000Z');
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
   const row = (s) => {
-    const html = ui.sidebar({ sites: [], starting: [{ route: 'audit', title: 'Backend audit', failed: false, ...s }] }, { now });
+    const html = ui.sidebar({ sites: [], starting: [{ route: 'audit', title: 'Backend audit', branch: 'main', failed: false, ...s }] }, { now, here: 'audit' });
     return /<div class="sb-row sb-starting" data-starting="audit">.*?<\/div>/.exec(html)[0];
   };
-  const plus = /<span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*>.*?<\/svg><\/span>/.source;
-  const bars = (label, inner) => `<span class="sb-steps"><span class="phase-bars" role="img" aria-label="${label}" title="${label}">${inner}</span></span>`;
-  const shape = (label, inner, caption) => new RegExp(`^<div class="sb-row sb-starting" data-starting="audit">${plus}<span class="sb-text"><span class="sb-title">Backend audit</span>${bars(label, inner).replace(/[()]/g, '\\$&')}<span class="sb-sub sb-step">${caption.replace(/[()]/g, '\\$&')}</span></span></div>$`);
-  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape('cloning, step 1 of 3', '<i class="fill" style="--p:42%"></i><i class=""></i><i class=""></i>', 'cloning (42%) · 7s'));
-  assert.match(row({ step: 'cloning', stepAt: at(0) }), shape('cloning, step 1 of 3', '<i class="fill" style="--p:0%"></i><i class=""></i><i class=""></i>', 'cloning (0%) · 0s'));
-  assert.match(row({ step: 'starting', stepAt: at(12) }), shape('starting orchestrator, step 2 of 3', '<i class="done"></i><i class="now"></i><i class=""></i>', 'starting orchestrator · 12s'));
-  assert.match(row({ step: 'landing', stepAt: at(125) }), shape('landing it, step 3 of 3', '<i class="done"></i><i class="done"></i><i class="now"></i>', 'landing it · 125s'));
-  assert.match(row({ step: 'starting', stepAt: new Date(now + 4000).toISOString() }), /starting orchestrator · 0s/, "a host clock ahead of this device's counts from 0s");
-  assert.equal(ui.startCaption({ step: 'landing', stepAt: at(3) }, now), 'landing it · 3s');
-});
-
-test("a starting board's row draws an icon for its step, the download arrow, the terminal prompt, then take A's skateboard, and the New board and failed rows keep the plus", () => {
-  const glyph = (s) => {
-    const html = ui.sidebar({ sites: [], starting: [{ route: 'audit', title: 'Backend audit', failed: false, stepAt: new Date(NOW).toISOString(), ...s }] });
-    return /<span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*>(.*?)<\/svg>/.exec(html)[1];
-  };
-  assert.equal(glyph({ step: 'cloning' }), '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>');
-  assert.equal(glyph({ step: 'starting' }), '<path d="m5 7 5 5-5 5M12 18h7"/>');
-  assert.equal(glyph({ step: 'landing' }), '<path d="M2.5 9c0 1.7 1.2 3 3 3h13c1.8 0 3-1.3 3-3"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>');
+  const arrow = '<span class="icon sb-plus sb-start-icon" aria-hidden="true"><svg [^>]*><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></svg></span>';
+  const shape = (percent, caption) => new RegExp(`^<div class="sb-row sb-starting" data-starting="audit">${arrow}<span class="sb-text"><span class="sb-title">Backend audit</span>`
+    + `<span class="sb-steps"><span class="phase-bars" role="img" aria-label="cloning, ${percent}%" title="cloning, ${percent}%"><i class="fill" style="--p:${percent}%"></i></span></span>`
+    + `<span class="sb-sub sb-step">${caption.replace(/[()]/g, '\\$&')}</span></span></div>$`);
+  assert.match(row({ step: 'cloning', stepAt: at(7.9), percent: 42 }), shape(42, 'cloning (42%) · 7s'));
+  assert.match(row({ step: 'cloning', stepAt: at(0) }), shape(0, 'cloning (0%) · 0s'));
+  assert.match(row({ step: 'cloning', stepAt: new Date(now + 4000).toISOString(), percent: 5 }), /cloning \(5%\) · 0s/, "a host clock ahead of this device's counts from 0s");
+  assert.equal(ui.startCaption({ step: 'cloning', percent: 90, stepAt: at(3) }, now), 'cloning (90%) · 3s');
+  assert.equal(ui.startBanner, undefined, 'no banner over a board page');
+  assert.equal(ui.START_STEPS, undefined);
   const html = ui.sidebar({ sites: [], starting: [{ route: 'bad', title: 'Bad', failed: true }] });
   assert.doesNotMatch(html, /sb-start-icon/);
   assert.match(html, /sb-failed[^>]*>\s*<span class="icon sb-plus" aria-hidden="true"><svg [^>]*><path d="M12 5v14M5 12h14"\/>/);
@@ -501,7 +492,7 @@ test("a failed start's sheet labels its folder from home with a directory bounda
   }
 });
 
-test("a failed start's sheet names it, shows its error or the 15-minute wait, what the start used and when it was asked, and offers Retry only for a New board start", () => {
+test("a failed start's sheet names it, shows its error or the 15-minute wait, what the start used and when it was asked, and offers Retry only for a New board's clone, which records its branch", () => {
   const now = Date.parse('2026-11-02T15:00:00Z');
   const ago = (min) => new Date(now - min * 60_000).toISOString();
   const entities = { '&lt;': '<', '&gt;': '>', '&amp;': '&', '&#39;': "'", '&quot;': '"' };
@@ -516,9 +507,8 @@ test("a failed start's sheet names it, shows its error or the 15-minute wait, wh
   for (const [tickets, label] of [[{ source: 'github' }, 'GitHub issues'], [{ source: 'github', account: 'octo' }, 'GitHub issues · octo'], [{ source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' }, 'Linear · ENG']]) {
     assert.ok(ui.failedStart({ ...failed, tickets }, { now }).includes(`<dt>Tickets</dt><dd>${label}</dd>`), label);
   }
-  assert.doesNotMatch(ui.failedStart({ ...failed, joined: true }, { now }), /data-failed-retry/, 'a joined board that is not listening can only be dismissed');
   const timedOut = { ...failed, error: undefined, askedAt: ago(0.5) };
-  assert.match(text(ui.failedStart(timedOut, { now })), /failed to start ✕ Its session didn't answer within 15 minutes\. Repo .* Asked just now Dismiss Retry$/);
+  assert.match(text(ui.failedStart(timedOut, { now })), /failed to start ✕ Its clone didn't finish within 15 minutes\. Repo .* Asked just now Dismiss Retry$/);
   assert.match(text(ui.failedStart({ ...timedOut, askedAt: ago(59) }, { now })), /Asked 59 min ago/);
   assert.doesNotMatch(text(ui.failedStart({ ...timedOut, askedAt: ago(90) }, { now })), /min ago|just now/);
   const started = ui.failedStart({ route: 'cli', title: 'CLI', repo: clone, askedAt: ago(20), failed: true }, { now });
@@ -4115,48 +4105,28 @@ test("New draws an ask the orchestrator filed under a collapsed Orchestrator sub
   assert.doesNotMatch(strip(items.slice(0, 1)), /new-orchestrator/);
 });
 
-// docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
-test("a New board served while its orchestrator starts: its New asks read waiting for the orchestrator, its sidebar row opens it, and its banner carries the start's step, prompt, stall and failure until it joins", () => {
+test("a New ask on a board whose orchestrator is starting reads waiting for the orchestrator and deletes, with no Edit", () => {
   const sent = ago(1);
   const strip = ui.newStrip(ui.newEntries({ items: [{ kind: 'work', id: 'T-3', key: 'w/T-3', ref: 'T-3', isNew: true, created: sent, ask: { eventId: 'a1', askedAt: sent, canEdit: true, text: 'Fix it', files: [], state: 'starting' } }], merges: [] }, {}));
   assert.match(strip, /<span class="pickup-wait" data-since="[^"]+" data-word="waiting for the orchestrator">waiting for the orchestrator(?: \([^)]+\))?<\/span>/);
   assert.match(strip, /data-withdraw="a1"/, 'it deletes and has no Edit');
   assert.doesNotMatch(strip, /data-edit/);
-
-  const now = Date.parse('2026-11-16T22:00:00.000Z');
-  const at = (seconds) => new Date(now - seconds * 1000).toISOString();
-  const base = { route: 'shop', title: 'Shop', step: 'starting', stepAt: at(42), branch: 'main', failed: false, served: true };
-  const sidebar = (here) => ui.sidebar({ sites: [], starting: [base] }, { now, here });
-  assert.match(sidebar(''), /<div class="sb-row sb-starting" data-starting="shop">.*?<a class="sb-title" href="\/shop\/">Shop<\/a>/);
-  assert.match(sidebar('shop'), /<div class="sb-row sb-starting on" data-starting="shop" aria-current="page">/);
-  assert.match(ui.sidebar({ sites: [], starting: [{ ...base, served: undefined }] }, { now }), /<span class="sb-title">Shop<\/span>/, 'a start not served yet has nothing to open');
-
-  const banner = (s) => ui.startBanner({ ...base, ...s }, now);
-  assert.match(banner({ activity: 'joining the hub' }), /^<div class="start-banner wait" data-starting="shop"><span class="sb-text"><b>orchestrator starting<\/b><span class="sb-steps">.*<\/span><span class="sb-sub sb-step">joining the hub · 42s<\/span><\/span><\/div>$/);
-  assert.match(banner({ stalled: true, quietSince: at(180) }), /<span class="sb-sub sb-step sb-stalled">stalled · 3m quiet<\/span><span class="sb-start-actions"><button type="button" class="sb-start-retry" data-start-retry="shop">Retry<\/button>/);
-  const asking = banner({ prompt: { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix', questions: null } });
-  assert.match(asking, /^<div class="start-banner down"/, 'a prompt waiting on the owner is red');
-  assert.match(asking, /<div class="sb-prompt" role="alert" data-start-prompt="p1"><b>waiting on you · Bash: kickflip doctor --fix<\/b><div class="sb-prompt-btns"><button type="button" class="primary" data-start-answer="allow">Allow once<\/button><button type="button" data-start-answer="always" data-start-rule="[^"]*">Always<\/button>/);
-  const ended = banner({ failed: true, ended: true, error: 'Its session ended before it joined the hub.' });
-  assert.match(ended, /^<div class="start-banner down" data-starting="shop"><span class="sb-text"><b>orchestrator didn’t start<\/b><span class="sb-sub">Its session ended before it joined the hub\.<\/span><span class="sb-start-actions"><button type="button" class="sb-start-retry" data-start-retry="shop">Retry<\/button><\/span><\/span><\/div>$/);
-  assert.doesNotMatch(banner({ failed: true, error: 'x', branch: undefined }), /Retry/);
-  assert.equal(banner({ step: 'landing', joined: true }), '', 'the banner goes once the session joins');
-  assert.equal(ui.startBanner(undefined, now), '');
 });
 
 // docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting board's row shows its session's last activity, an orange stalled with Retry, a red prompt block with Allow once, Always and Deny, and an ended session's failed row", () => {
+test("a starting course's row shows its session's last activity, a grey stalled with no Retry, a red prompt block with Allow once, Always and Deny, and a failed one reads /teach failed where a failed board reads failed to start", () => {
   const now = Date.parse('2026-11-16T22:00:00.000Z');
   const at = (seconds) => new Date(now - seconds * 1000).toISOString();
-  const base = { route: 'shop', title: 'Shop', step: 'starting', stepAt: at(42), branch: 'main', failed: false };
-  const row = (s) => /<div class="sb-row sb-starting" data-starting="shop">.*?<\/div>(?=<button type="button" class="sb-row sb-new")/.exec(ui.sidebar({ sites: [], starting: [{ ...base, ...s }] }, { now }))[0];
+  const base = { route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt: at(42), failed: false };
+  const row = (s) => /<div class="sb-row sb-starting sb-course" data-starting="shop">.*?<\/div>(?=<\/div><\/section>)/.exec(ui.sidebar({ sites: [], starting: [{ ...base, ...s }] }, { now }))[0];
+  const caption = (colour, words) => `<span class="sb-sub sb-step${colour === 'grey' ? ' sb-stalled' : ''}"><span class="it it-${colour}"><span class="it-i it-dot" aria-hidden="true"></span><span class="it-w">${words}</span></span></span>`;
   assert.equal(ui.startCaption({ ...base, activity: 'loading the kickflip skill' }, now), 'loading the kickflip skill · 42s');
   assert.equal(ui.startCaption({ ...base, activity: 'x', stalled: true, quietSince: at(200) }, now), 'stalled · 3m quiet');
-  assert.match(row({ activity: 'joining the hub' }), /<span class="sb-sub sb-step">joining the hub · 42s<\/span><\/span><\/div>$/);
+  assert.ok(row({ activity: 'Searching the web' }).endsWith(`${caption('orange', 'Searching the web · 42s')}</span></div>`));
 
-  const stalled = row({ activity: 'running kickflip doctor', stalled: true, quietSince: at(180) });
-  assert.match(stalled, /<span class="sb-sub sb-step sb-stalled">stalled · 3m quiet<\/span><span class="sb-start-actions"><button type="button" class="sb-start-retry" data-start-retry="shop">Retry<\/button><\/span>/);
-  assert.doesNotMatch(row({ stalled: true, quietSince: at(180), branch: undefined }), /Retry/, 'only a New board start can run again');
+  const stalled = row({ activity: 'Searching the web', stalled: true, quietSince: at(180) });
+  assert.ok(stalled.endsWith(`${caption('grey', 'stalled · 3m quiet')}</span></div>`));
+  assert.doesNotMatch(stalled, /Retry|data-start-retry/, 'a course has no branch, so nothing runs it again');
 
   const asking = row({ activity: 'running kickflip doctor', prompt: { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix <x>', questions: null } });
   assert.match(asking, /<div class="sb-prompt" role="alert" data-start-prompt="p1"><b>waiting on you · Bash: kickflip doctor --fix &lt;x&gt;<\/b><div class="sb-prompt-btns"><button type="button" class="primary" data-start-answer="allow">Allow once<\/button><button type="button" data-start-answer="always" data-start-rule="[^"]*">Always<\/button><button type="button" class="deny" data-start-answer="deny">Deny<\/button><\/div><\/div>/);
@@ -4166,8 +4136,10 @@ test("a starting board's row shows its session's last activity, an orange stalle
     /<b>waiting on you · asks: Which &lt;repo&gt;\?<\/b><div class="sb-prompt-btns"><button type="button" data-start-question="Which &lt;repo&gt;\?" data-start-option="A">A<\/button><button type="button" data-start-question="Which &lt;repo&gt;\?" data-start-option="B">B<\/button><button type="button" class="deny" data-start-answer="deny">Skip<\/button><\/div>/);
   assert.match(row({ prompt: { id: 'p4', tool: 'AskUserQuestion', questions: [question, question] } }), /<b>waiting on you · asks: Which &lt;repo&gt;\?<\/b><div class="sb-prompt-btns"><a href="\/_hub\/">Answer on the hub page<\/a><\/div>/);
 
-  const html = ui.sidebar({ sites: [], starting: [{ ...base, failed: true, ended: true, error: 'Its session ended before it joined the hub.' }] }, { now });
-  assert.match(html, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">session ended<\/span><\/span><\/button>/);
+  const course = ui.sidebar({ sites: [], starting: [{ ...base, failed: true, ended: true, error: 'Its session ended before it joined the hub.' }] }, { now });
+  assert.match(course, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">\/teach failed<\/span><\/span><\/button>/);
+  const board = ui.sidebar({ sites: [], starting: [{ route: 'shop', title: 'Shop', step: 'cloning', stepAt: at(42), branch: 'main', failed: true, error: 'git clone failed' }] }, { now });
+  assert.match(board, /data-failed-start="shop" aria-haspopup="dialog">.*?<span class="sb-title">Shop<\/span><span class="sb-sub">failed to start<\/span><\/span><\/button>/);
 });
 
 test("a question on a card's visual shows a See the visual link row under its context, and one with no url shows no row", () => {

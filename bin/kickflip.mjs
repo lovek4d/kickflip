@@ -656,10 +656,6 @@ const commands = {
       if (args.hub && args.template !== 'board' && !isBoardSite({ dir: '', cmd: args.cmd ? JSON.parse(args.cmd) : existing?.cmd })) notBoard(route);
       const site = existing ? { ...existing } : {};
       let created = false;
-      // The site the hub already serves for a New board while its orchestrator starts, which this join takes over, the
-      // running server and all (../hub/new-board.mjs serveStart).
-      const startingSite = routeRecord(m.starting, route);
-      const served = !existing && args.template === 'board' && startingSite?.site && (!startingSite.session || startingSite.session === args.session) ? startingSite.site : null;
       // A new page given --dir and no server is its folder's files, which the hub serves, with this session as its owner
       // (a New course's page, ../hub/new-course.mjs).
       const files = !existing && args.template !== 'board' && args.dir !== undefined && args.cmd === undefined && args.port === undefined;
@@ -668,13 +664,13 @@ const commands = {
         if (!isFolder(site.dir)) fail(`--dir ${site.dir} is not a folder`, 2);
         site.created = now;
       } else if (!existing) {
-        site.dir = path.resolve(args.dir || served?.dir || path.join(HOME, 'sites', route));
+        site.dir = path.resolve(args.dir || path.join(HOME, 'sites', route));
         const empty = !fs.existsSync(site.dir) || fs.readdirSync(site.dir).length === 0;
         if (empty && !args.cmd && !args.template) {
           fs.cpSync(path.join(SKILL, 'starter'), site.dir, { recursive: true });
           created = true;
         }
-        site.port = args.port ? Number(args.port) : served?.port ?? await freePort(m);
+        site.port = args.port ? Number(args.port) : await freePort(m);
         site.cmd = args.cmd ? JSON.parse(args.cmd) : [nodeBin(), path.join(site.dir, 'server.mjs')];
         site.watch = ['data/events.jsonl'];
         site.created = now;
@@ -683,10 +679,8 @@ const commands = {
       if (args.port && existing) site.port = Number(args.port);
       if (args.cmd && existing) site.cmd = JSON.parse(args.cmd);
       if (args.template === 'board') {
-        const pending = routeRecord(m.starting, route);
-        const tickets = !existing && pending?.tickets && (!pending.session || pending.session === args.session) ? pending.tickets : undefined;
         const repo = args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || process.cwd();
-        site.cmd = await boardFiles(site.dir, { title, items: args.items, tickets, repo, ref: pending?.branch || 'HEAD' });
+        site.cmd = await boardFiles(site.dir, { title, items: args.items, repo, ref: site.branch || 'HEAD' });
         created = !existing;
       }
       site.title = title;
@@ -697,15 +691,6 @@ const commands = {
       applyHub(m, route, site);
       const previous = existing?.owner && existing.owner.session !== args.session ? existing.owner : null;
       const started = routeRecord(m.starting, route)?.session === args.session ? routeRecord(m.starting, route) : null;
-      const pendingRepo = routeRecord(m.starting, route);
-      // A New board on a folder (../hub/new-board.mjs onFolder) is a local board of that folder: it builds and lands
-      // there and is never reset to its origin.
-      if (!existing && (pendingRepo?.github || pendingRepo?.remote || pendingRepo?.folder) && (!pendingRepo.session || pendingRepo.session === args.session)) {
-        if (pendingRepo.github) site.github = pendingRepo.github;
-        else if (pendingRepo.remote) site.remote = pendingRepo.remote;
-        if (pendingRepo.folder) site.local = true;
-        site.branch = pendingRepo.branch;
-      }
       const same = existing?.owner?.session === args.session ? existing.owner : null;
       const kept = same || started || previous;
       // An owner record's model, a board's old orchestrator model, is dropped: every board's session runs on Hub

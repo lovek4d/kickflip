@@ -43,37 +43,6 @@ BoardView.part((B) => {
     location.hash = hash;
   });
 
-  // docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
-  // The start banner over a New board the hub serves while its orchestrator starts (ui-sidebar.js startBanner), drawn
-  // from the sidebar's data on each of its copies (app-header.js renderStatus), so it goes once the session joins.
-  function renderStart() {
-    const el = $('#startBanner');
-    const html = BoardUI.startBanner(B.starting?.());
-    el.hidden = !html;
-    BoardUI.setHTML(el, html);
-  }
-  // Its taps, as the sidebar's starting row takes them (sidebar.js startTap): Retry starts the board again, and an
-  // answer goes to the prompt its session waits on. The tapped button waits until the hub answers; a prompt already
-  // answered or gone is done, and any other refusal shows as a toast. The hub's next sidebar copy redraws the banner.
-  B.on($('#startBanner'), 'click', async (ev) => {
-    const button = ev.target.closest('[data-start-retry], [data-start-answer], [data-start-option]');
-    if (!button) return;
-    const prompt = button.closest('[data-start-prompt]');
-    const url = prompt ? `/_hub/prompts/${encodeURIComponent(prompt.dataset.startPrompt)}/answer` : `/_hub/new-board/${encodeURIComponent(button.dataset.startRetry)}/retry`;
-    const body = button.dataset.startOption !== undefined ? { choice: 'allow', answers: { [button.dataset.startQuestion]: button.dataset.startOption } }
-      : prompt ? { choice: button.dataset.startAnswer } : {};
-    if (body.choice === 'always' && !(await BoardDialogs.confirm(`Always allow ${button.dataset.startRule} for the rest of this session?`))) return;
-    try {
-      const response = await BoardUI.waitOn(button, fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), { group: $('#startBanner').querySelectorAll('button') });
-      if (!response.ok && response.status !== 404 && response.status !== 409) {
-        const text = await response.text();
-        let refused;
-        try { refused = JSON.parse(text).error || text; } catch { refused = text; }
-        B.toast(refused || 'Could not send.');
-      }
-    } catch { B.toast('Could not send. Is the host awake?'); }
-  });
-
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
   // The chain banner while a card's Linked narrows the board (app-search.js linkedTo): the hub's hold banner
   // (hub.css .hold-banner), in blue as information, reading Linked to the card, its × ending it.
@@ -133,5 +102,5 @@ BoardView.part((B) => {
     if (archive) B.enqueue(B.taggedKey(), { kind: 'tag-archive', fields: { tag: B.taggedName(), on: archive.dataset.tagArchive === 'true' } });
   });
 
-  Object.assign(B, { renderBanner, renderStart, renderLinked, renderTagBanner, renderFilterBanner });
+  Object.assign(B, { renderBanner, renderLinked, renderTagBanner, renderFilterBanner });
 });

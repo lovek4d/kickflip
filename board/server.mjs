@@ -427,7 +427,7 @@ import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readJSON, readLog, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, startingAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
 import { issueBacklog } from '../hub/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -786,8 +786,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const generatedAt = now().toISOString();
     const { title, reviewers } = await config();
     const self = boardAt(here);
-    // A New board the hub serves before its orchestrator joins reads starting (domain.mjs withHub).
-    const listen = self ? listenState(self) : startingAt(here) ? 'starting' : 'deaf';
+    const listen = self ? listenState(self) : 'deaf';
     const built = withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, prompts: self ? pendingFor(self.route).map(shown) : [], now: now().getTime() });
     built.items = built.items.map((it) => (it.worktree && !existsSync(it.worktree) ? { ...it, worktree: null } : it));
     const links = self ? linksOf(self, { listen }) : null;

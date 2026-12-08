@@ -2769,7 +2769,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     await tick();
     assert.equal(doc.getElementById('failedStartSheet'), null);
     assert.equal(failedRow(), null);
-    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*(starting orchestrator|cloning \(0%\)) · 0s/);
+    assert.match(aside.querySelector('[data-starting="backend-audit"]').textContent, /Backend audit.*cloning \(0%\) · 0s/, 'a retry starts on cloning');
     data = { ...data, starting: [failed] };
     win.Sidebar.mount({ data });
     failedSheet = openFailed();
@@ -3487,16 +3487,16 @@ test("a starting board's seconds tick in place each second without a repaint, an
   const ticks = [];
   const setInterval = win.setInterval;
   win.setInterval = (fn, ms) => { const id = setInterval(fn, ms); ticks.push({ id, fn, ms }); return id; };
-  const starting = [{ route: 'audit', title: 'Backend audit', step: 'starting', stepAt: new Date(asked).toISOString(), failed: false }];
+  const starting = [{ route: 'audit', title: 'Backend audit', step: 'cloning', percent: 20, stepAt: new Date(asked).toISOString(), failed: false }];
   const sidebar = win.Sidebar.mount({ data: { sites: [], starting } });
   const caption = () => aside.querySelector('[data-starting="audit"] .sb-step');
   const shown = caption();
-  assert.equal(shown.textContent, 'starting orchestrator · 3s');
+  assert.equal(shown.textContent, 'cloning (20%) · 3s');
   const tick = ticks.find((t) => t.ms === 1000);
   clock = asked + 5000;
   tick.fn();
   assert.equal(caption(), shown, 'the tick sets the text in place');
-  assert.equal(shown.textContent, 'starting orchestrator · 5s');
+  assert.equal(shown.textContent, 'cloning (20%) · 5s');
   clock = asked + 6100;
   sidebar.setData({ sites: [], starting });
   assert.equal(page.left().intervals, 1);
@@ -9875,13 +9875,13 @@ test('an open card whose lane changes in a repaint comes back closed and forgott
 });
 
 // docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md
-test("a starting row answers its session's prompt in place and retries a stalled start, each tap waiting on the hub, a refusal shown in the row", async () => {
+test("a starting course's row answers its session's prompt in place, each tap waiting on the hub, a refusal shown in the row", async () => {
   const page = repoPage(true);
   const { win, doc } = page;
   const stepAt = new Date(NOW).toISOString();
   const prompt = { id: 'p1', tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix', rule: 'Bash(kickflip doctor --fix)', questions: null };
   const question = { id: 'p2', tool: 'AskUserQuestion', questions: [{ question: 'Which repo?', header: '', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }] };
-  let data = { sites: [], starting: [{ route: 'shop', title: 'Shop', branch: 'main', step: 'starting', stepAt, failed: false, activity: 'running kickflip doctor', prompt }] };
+  let data = { sites: [], starting: [{ route: 'shop', title: 'Shop', course: true, step: 'starting', stepAt, failed: false, activity: 'running kickflip doctor', prompt }] };
   const posted = [];
   let answer = null;
   win.fetch = async (url, options = {}) => {
@@ -9917,12 +9917,8 @@ test("a starting row answers its session's prompt in place and retries a stalled
 
   data = { ...data, starting: [{ ...data.starting[0], prompt: undefined, stalled: true, quietSince: new Date(NOW - 200_000).toISOString() }] };
   win.Sidebar.mount({ data });
-  assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled · 3m quiet\s*Retry/);
-  tap('[data-start-retry="shop"]');
-  assert.deepEqual(posted.at(-1), ['/_hub/new-board/shop/retry', {}]);
-  answer({ ok: false, status: 400, text: async () => JSON.stringify({ error: 'Only a board that didn’t start can be retried.' }) });
-  await tick(); await tick();
-  assert.equal(aside.querySelector('.sb-start-refused').textContent, 'Only a board that didn’t start can be retried.');
+  assert.match(aside.querySelector('[data-starting="shop"]').textContent, /stalled · 3m quiet\s*$/);
+  assert.equal(aside.querySelector('[data-start-retry]'), null, 'a stalled course has no Retry');
 });
 
 // docs/adr/2026-11-16-1930-a-joined-boards-prompts-show-on-the-board.md
@@ -9957,42 +9953,29 @@ test("a joined board's pending prompts show as a strip right under the pause ban
   b.view.unmount();
 });
 
-// docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
-test("a New board served while its orchestrator starts opens as a board with the start's banner, whose Retry posts to the hub, and the banner goes once the session joins", async () => {
+// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
+test("a New board opens as an ordinary board with no start banner, and a board still cloning has no link to open", async () => {
   const stepAt = new Date(Date.now() - 5000).toISOString();
-  const start = { route: 'shop', title: 'Shop', branch: 'main', step: 'starting', stepAt, askedAt: stepAt, failed: false, served: true };
-  const posted = [];
-  const fetch = async (url, options = {}) => {
+  const fetch = async (url) => {
     const u = new URL(url, 'https://mac.ts.net/');
     if (u.pathname.endsWith('/api/board')) return { ok: true, json: async () => boardOf([]) };
-    if (options.method === 'POST') { posted.push([u.pathname, JSON.parse(options.body)]); return { ok: true, status: 200, text: async () => '{}' }; }
     return { ok: true, json: async () => [] };
   };
-  const sources = [];
   class EventSource {
     static CLOSED = 2;
-    constructor() { this.readyState = 1; this.listeners = new Map(); sources.push(this); }
+    constructor() { this.readyState = 1; this.listeners = new Map(); }
     addEventListener(type, fn) { this.listeners.set(type, fn); }
     close() { this.readyState = EventSource.CLOSED; }
   }
-  const { doc, page } = await shellPage('/shop/', { fetch, EventSource, realBoards: true, sidebarData: { sites: [], starting: [start] } });
-  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
-  await settle();
-  const banner = () => doc.querySelector('#startBanner');
-  const sidebar = (data) => sources.at(-1).listeners.get('sidebar')({ data: JSON.stringify(data) });
+  const cloning = { route: 'cafe', title: 'Cafe', branch: 'main', step: 'cloning', percent: 30, stepAt, askedAt: stepAt, failed: false };
+  const { doc } = await shellPage('/shop/', { fetch, EventSource, realBoards: true, sidebarData: { sites: [{ route: 'shop', title: 'Shop', board: true, icon: '' }], starting: [cloning] } });
+  for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
   assert.ok(doc.querySelector('.view-board'), 'the route opens as a board');
-  assert.equal(banner().hidden, false);
-  assert.match(banner().textContent, /orchestrator starting\s*starting orchestrator · \d+s/);
-
-  sidebar({ sites: [], starting: [{ ...start, failed: true, ended: true, error: 'Its session ended before it joined the hub.' }] });
-  assert.match(banner().textContent, /orchestrator didn’t start\s*Its session ended before it joined the hub\.\s*Retry/);
-  page.fire(banner(), 'click', { target: banner().querySelector('[data-start-retry="shop"]') });
-  await settle();
-  assert.deepEqual(posted, [['/_hub/new-board/shop/retry', {}]]);
-
-  sidebar({ sites: [{ route: 'shop', title: 'Shop', board: true, icon: '' }], starting: [{ ...start, step: 'landing', joined: true }] });
-  assert.equal(banner().hidden, true, 'the banner goes once the session joins');
-  assert.equal(banner().innerHTML, '');
+  assert.equal(doc.querySelector('#startBanner'), null);
+  assert.equal(doc.querySelector('.start-banner'), null);
+  const row = doc.querySelector('#sidebar [data-starting="cafe"]');
+  assert.match(row.textContent, /Cafe\s*cloning \(30%\) · \d+s/);
+  assert.equal(row.querySelector('a'), null);
 });
 
 // docs/adr/2026-11-17-0613-a-search-bar-narrows-the-board-as-you-type.md

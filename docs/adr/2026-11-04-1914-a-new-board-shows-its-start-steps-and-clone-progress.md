@@ -1,5 +1,7 @@
 # A new board shows its start steps and live clone progress
 
+Superseded by [New board is the clone, and the board opens after it](2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): a New board's Starting row has one step, cloning with its percent.
+
 This extends [the hub starts a new board's session itself](2026-10-31-0137-the-hub-starts-a-new-boards-session.md) and [a new board chooses a repo and branch](2026-10-31-1636-a-new-board-chooses-a-repo-and-branch.md), whose Starting row read only "cloning…" then "starting…", so a large clone or a slow join looked frozen.
 
 A starting board's sidebar row now shows its name, then three start steps on the board's own phase bars spread across the row, then the step and its seconds:

@@ -9,7 +9,6 @@
 // opts, from the app shell (shell.js):
 //   signal(fn) → off   calls fn on each change signal for this board, from the hub's one stream
 //   streaming() → bool true while that stream is open, when the page's down-check rests
-//   starting() → this board's starting entry from the sidebar's data while its orchestrator starts, else undefined
 // A board view's B.drafts is its composer drafts (drafts.js), made as it mounts.
 // Load this after ui-*.js, attach.js, drafts.js and toasts.js, and before the app-*.js files.
 window.BoardView = (function () {
@@ -155,7 +154,7 @@ window.BoardView = (function () {
     const keep = (fn) => { if (B.alive()) keepers.push(fn); };
     const place = places.get(B.route) || null;
     places.delete(B.route);
-    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, away: opts.away, starting: opts.starting, place, keep });
+    Object.assign(B, { store, state, signal, streaming: opts.streaming || (() => false), pause: opts.pause, away: opts.away, place, keep });
 
     function mount() {
       if (B.alive()) return;
@@ -629,7 +628,6 @@ window.BoardView = (function () {
 <main>
   ${searchBar}
   <section id="setup" class="setup" aria-live="polite" hidden></section>
-  <section id="startBanner" class="start-banner-slot" aria-live="polite" hidden></section>
   <section id="pauseBanner" class="hub-view" hidden></section>
   <section id="promptStrip" class="hub-view" aria-label="Prompts waiting on you" hidden></section>
   <section id="answers" class="answer-banner" hidden></section>

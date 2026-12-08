@@ -16,11 +16,8 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     // A starting course's (hub/icons.mjs book).
     book: '<path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2z"/><path d="M22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z"/>',
-    // A starting board's step icons, one per START_STEPS key. No open icon set (Lucide, Tabler) has a skateboard, so landing's
-    // deck with upturned ends over two wheels is drawn here.
+    // A cloning board's.
     cloning: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/>',
-    starting: '<path d="m5 7 5 5-5 5M12 18h7"/>',
-    landing: '<path d="M2.5 9c0 1.7 1.2 3 3 3h13c1.8 0 3-1.3 3-3"/><circle cx="7.5" cy="16.5" r="2"/><circle cx="16.5" cy="16.5" r="2"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
     up: '<circle cx="12" cy="12" r="9"/><path d="m8 12 4-4 4 4"/><path d="M12 16V8"/>',
   };
@@ -164,15 +161,15 @@
   }
   // The sheet a failed start's row opens (sidebar.js), inside its <dialog aria-labelledby="failedStartTitle">: the error,
   // what the start used and when it was asked, then Dismiss and Retry. s: a /_hub/sidebar.json starting entry. Only a
-  // New board start records a branch, and only that start can run again, so a row without one has no Retry.
+  // New board's clone records a branch, and only that clone can run again, so a row without one has no Retry.
   function failedStart(s, { home, now = Date.now() } = {}) {
     const fact = (name, value) => (value ? `<dt>${name}</dt><dd>${value}</dd>` : '');
     return `<div class="sheet-body"><div class="sheet-head"><h2 id="failedStartTitle">${esc(s.title)} failed to start</h2><button type="button" data-failed-close aria-label="Close sheet">✕</button></div>`
-      + `<p class="fs-error">${esc(s.error || `Its session didn't answer within ${s.course ? 45 : 15} minutes.`)}</p>`
+      + `<p class="fs-error">${esc(s.error || (s.course ? "Its session didn't answer within 45 minutes." : "Its clone didn't finish within 15 minutes."))}</p>`
       + `<dl class="fs-facts">${fact('Repo', s.repo && esc(repoLabel(s.repo, home)))}${fact('Branch', s.branch && `<code>${esc(s.branch)}</code>`)}`
       + `${fact('Tickets', s.tickets && esc(ticketsLabel(s.tickets)))}${fact('Asked', s.askedAt && esc(askedWhen(s.askedAt, now)))}</dl>`
       + '<p class="fs-refused" role="alert" hidden></p>'
-      + `<div class="sheet-actions fs-actions"><button type="button" data-failed-dismiss>Dismiss</button>${s.branch && !s.joined ? '<button type="button" class="primary" data-failed-retry>Retry</button>' : ''}</div></div>`;
+      + `<div class="sheet-actions fs-actions"><button type="button" data-failed-dismiss>Dismiss</button>${s.branch ? '<button type="button" class="primary" data-failed-retry>Retry</button>' : ''}</div></div>`;
   }
 
   // Host load (docs/adr/2026-11-13-0026-the-busy-hub-row-opens-whats-loading-the-host.md,
@@ -266,27 +263,22 @@
     return `<div class="sheet-body">${head}${load}${groups}</div>`;
   }
 
-  // A starting board's three steps (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md):
-  // s.step is cloning, starting (the orchestrator's session, until it joins the hub) or landing (the joined board, until it
-  // listens), since s.stepAt.
-  // Cloning fills its bar to git's percent; the later steps run the bars' pulse, never a fill.
-  const START_STEPS = { cloning: 'cloning', starting: 'starting orchestrator', landing: 'landing it' };
-  const STEP_KEYS = Object.keys(START_STEPS);
-  // The lower row: the step, cloning with its percent, or the starting session's last activity in its place, and its
-  // seconds; a stalled session's quiet minutes instead
+  // A New board is its clone (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): its
+  // starting row's step is always cloning, since s.stepAt, its bar one section filled to git's percent. A course
+  // (s.course) clones its source repo or writes lesson 1 (step starting).
+  // The lower row: cloning with its percent, or a course's last session activity (else writing lesson 1), and its
+  // seconds; a course's stalled session's quiet minutes instead
   // (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md). A host clock ahead of
-  // this device's counts from 0s. A course (s.course) has the one step, writing lesson 1.
+  // this device's counts from 0s.
   function startCaption(s, now = Date.now()) {
     if (s.stalled) return `stalled · ${Math.max(0, Math.floor((now - Date.parse(s.quietSince)) / 60_000))}m quiet`;
     const seconds = Math.max(0, Math.floor((now - Date.parse(s.stepAt)) / 1000));
-    return `${s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || (s.course ? 'writing lesson 1' : START_STEPS[s.step])} · ${seconds}s`;
+    return `${s.step === 'cloning' ? `cloning (${s.percent || 0}%)` : s.activity || 'writing lesson 1'} · ${seconds}s`;
   }
-  // What follows a starting row's caption: Retry on a stalled New board start, or the red block of the prompt its
-  // session waits on (hub/prompts.mjs shown), answered in place (sidebar.js): Allow once, Always and Deny, as a joined
-  // board's strip has (ui-prompts.js promptStrip), a single one-pick question's
-  // options and Skip, or a link to the hub page for a question that takes more.
+  // What follows a starting course's caption: the red block of the prompt its session waits on (hub/prompts.mjs shown),
+  // answered in place (sidebar.js): Allow once, Always and Deny, as a joined board's strip has (ui-prompts.js
+  // promptStrip), a single one-pick question's options and Skip, or a link to the hub page for a question that takes more.
   function startExtra(s) {
-    if (s.stalled) return s.branch ? `<span class="sb-start-actions"><button type="button" class="sb-start-retry" data-start-retry="${esc(s.route)}">Retry</button></span>` : '';
     const p = s.prompt;
     if (!p) return '';
     const q = p.questions?.[0];
@@ -296,26 +288,10 @@
         : '<a href="/_hub/">Answer on the hub page</a>';
     return `<div class="sb-prompt" role="alert" data-start-prompt="${esc(p.id)}"><b>waiting on you · ${esc(asks)}</b><div class="sb-prompt-btns">${buttons}</div></div>`;
   }
-  // docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
-  // The banner across the top of a New board the hub serves while its orchestrator starts: the start's bars and
-  // caption, as its sidebar row draws them, then the prompt its session waits on or a stalled start's Retry (startExtra),
-  // orange while it works and red while the owner is needed; a failed start reads why, red, with Retry for a New board
-  // start. Nothing once its session joins, or with no start (s undefined).
-  function startBanner(s, now = Date.now()) {
-    if (!s || s.joined) return '';
-    const open = (tone) => `<div class="start-banner ${tone}" data-starting="${esc(s.route)}"><span class="sb-text">`;
-    if (s.failed) {
-      const retry = s.branch ? `<span class="sb-start-actions"><button type="button" class="sb-start-retry" data-start-retry="${esc(s.route)}">Retry</button></span>` : '';
-      return `${open('down')}<b>orchestrator didn’t start</b><span class="sb-sub">${esc(s.error || 'failed to start')}</span>${retry}</span></div>`;
-    }
-    return `${open(s.prompt ? 'down' : 'wait')}<b>orchestrator starting</b>${startSteps(s)}<span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${esc(startCaption(s, now))}</span>${startExtra(s)}</span></div>`;
-  }
+  // A cloning board's bar: one section, filled to its percent.
   function startSteps(s) {
-    const at = STEP_KEYS.indexOf(s.step);
-    const label = `${START_STEPS[s.step]}, step ${at + 1} of ${STEP_KEYS.length}`;
-    const count = STEP_KEYS.length;
-    const bar = s.step === 'cloning' ? { count, done: 0, percent: s.percent || 0, label } : { count, done: at + 1, now: at, label };
-    return `<span class="sb-steps">${progressBar(bar)}</span>`;
+    const percent = s.percent || 0;
+    return `<span class="sb-steps">${progressBar({ count: 1, done: 0, percent, label: `cloning, ${percent}%` })}</span>`;
   }
 
   // The update row, only while the app's code is old: the version the hub now runs, as the Hub page's footer writes it (v0.5.1), or New version
@@ -364,18 +340,18 @@
     const boards = sites.filter((s) => s.board);
     const pages = sites.filter((s) => !s.board);
     const plus = `<span class="icon sb-plus" aria-hidden="true">${svg(ICONS.plus, 20)}</span>`;
-    // A starting row's title opens its board once the hub serves it (s.served), an empty board while its orchestrator starts.
-    // A course's starting row (s.course; hub/new-course.mjs) ends the Pages group: its book, orange while /teach writes
-    // lesson 1, with no step bars, and on a failure reads /teach failed.
+    // A New board's starting row is its clone alone: its title, never a link, and its one-section bar; once the clone
+    // ends the hub draws it as a site row. A course's starting row (s.course; hub/new-course.mjs) ends the Pages group:
+    // its book, orange while /teach writes lesson 1, with no bar, and on a failure reads /teach failed.
     const failedRow = (s) => `<button type="button" class="sb-row sb-starting sb-failed" data-starting="${esc(s.route)}" data-failed-start="${esc(s.route)}" aria-haspopup="dialog">${plus}`
-      + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub">${s.course ? '/teach failed' : s.ended ? 'session ended' : 'failed to start'}</span></span></button>`;
+      + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub">${s.course ? '/teach failed' : 'failed to start'}</span></span></button>`;
     const courses = (data?.starting || []).filter((s) => s.course).map((s) => (s.failed ? failedRow(s)
       : `<div class="sb-row sb-starting sb-course" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.book, 20)}</span>`
         + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span><span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${iconText('dot', s.stalled ? 'grey' : 'orange', startCaption(s, now))}</span>${startExtra(s)}</span></div>`)).join('');
     const pending = (data?.starting || []).filter((s) => !s.course).map((s) => (s.failed
       ? failedRow(s)
-      : `<div class="sb-row sb-starting${s.route === here ? ' on' : ''}" data-starting="${esc(s.route)}"${s.route === here ? ' aria-current="page"' : ''}><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS[s.step], 20)}</span>`
-        + `<span class="sb-text">${s.served ? `<a class="sb-title" href="/${esc(s.route)}/">${esc(s.title)}</a>` : `<span class="sb-title">${esc(s.title)}</span>`}${startSteps(s)}<span class="sb-sub sb-step${s.stalled ? ' sb-stalled' : ''}">${esc(startCaption(s, now))}</span>${startExtra(s)}</span></div>`)).join('');
+      : `<div class="sb-row sb-starting" data-starting="${esc(s.route)}"><span class="icon sb-plus sb-start-icon" aria-hidden="true">${svg(ICONS.cloning, 20)}</span>`
+        + `<span class="sb-text"><span class="sb-title">${esc(s.title)}</span>${startSteps(s)}<span class="sb-sub sb-step">${esc(startCaption(s, now))}</span></span></div>`)).join('');
     const newBoard = `<button type="button" class="sb-row sb-new" data-new-board aria-haspopup="dialog">${plus}<span class="sb-text"><span class="sb-title">New</span></span></button>`;
     const turnOn = device === 'off' ? row({ href: '/_hub/#notifications', icon: tile('bell', 'var(--accent)'), title: 'Turn on notifications', sub: 'Off on this device', cls: 'sb-turnon' })
       : device === 'install' ? row({ href: '/_hub/#notifications', icon: tile('bell', 'var(--accent)'), title: 'Add Claude to your Home Screen', sub: 'Notifications come only to the Home Screen app', cls: 'sb-turnon' })
@@ -411,5 +387,5 @@
       + `<div class="sb-group">${boards.map(siteRow).join('')}${pending}${newBoard}</div></section></div>`;
   }
 
-  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, recountAges, START_STEPS, startSteps, startCaption, startBanner, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
+  Object.assign(globalThis.BoardUI ||= {}, { sidebar, failedStart, loadSheet, loadTop, loadWindows, recountAges, startSteps, startCaption, updateRow, othersWaiting, switchKeys, shortcuts, repoLabel, usageProducts, usageNames, usageClock, pauseUntilWords, usageTone, usageBar, usageWords, hubDot });
 })();

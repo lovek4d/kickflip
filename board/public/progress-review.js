@@ -1,6 +1,6 @@
 // The progress-bar review page (progress-review.html; docs/adr/2026-11-06-0145-every-run-takes-its-lanes-colour.md): the
 // board's lanes with one made-up card per progress bar or status line the board draws, each drawn by the real renderer
-// (ui-cards.js workLines, ui-sidebar.js startSteps) and its steps read from them (BUILD_PHASES, START_STEPS). Tapping a
+// (ui-cards.js workLines, ui-sidebar.js startSteps) and its steps read from them (BUILD_PHASES) or, for the one-section clone bar, named here. Tapping a
 // card opens its editor beneath: its name, its lane and its steps' names and order. Each lane has a colour pick. Send
 // posts the whole review as one owner ask, the event the + makes, which the orchestrator files as its own card.
 (function () {
@@ -12,7 +12,7 @@
   // Each bar or line: the lane it shows in, when, its steps (none for a status line) and the card fields that make the
   // real renderer draw it there.
   function entries() {
-    const { BUILD_PHASES, START_STEPS } = BoardUI;
+    const { BUILD_PHASES } = BoardUI;
     const build = () => [...BUILD_PHASES];
     return [
       { id: 'grill', name: 'Grilling', lane: 'todo', when: 'A grill planner reads a Todo task and asks its questions', steps: [],
@@ -25,8 +25,8 @@
         card: { waitsOn: 'checking' } },
       { id: 'install', name: 'Install', lane: 'progress', when: 'The install builder runs; the task keeps the step its build reached', steps: build(),
         card: { builder: { kind: 'install', progress: 'Installing on the phone', words: 'Installing on the phone', phase: null, at: ago(1) }, reachedPhase: 'landing' } },
-      { id: 'start', name: 'Board start', lane: 'progress', when: 'A new board clones, starts its orchestrator and lands, in the sidebar', steps: Object.values(START_STEPS),
-        start: { step: 'starting', stepAt: ago(0.5) } },
+      { id: 'start', name: 'Board start', lane: 'progress', when: 'A new board clones, in the sidebar', steps: ['cloning'],
+        start: { step: 'cloning', percent: 40, stepAt: ago(0.5) } },
       { id: 'rebase', name: 'Rebase run', lane: 'review', when: 'A PR conflicts with main and the board rebases it', steps: [],
         card: { builder: { progress: 'Rebasing onto main', words: 'Rebasing onto main', phase: null, at: ago(1) } } },
       { id: 'merging', name: 'Merging', lane: 'review', when: 'The owner tapped Merge', steps: [], card: { next: 'Merging' } },

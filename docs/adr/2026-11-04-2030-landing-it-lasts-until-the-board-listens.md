@@ -1,5 +1,7 @@
 # Landing it lasts until the board listens
 
+Superseded by [New board is the clone, and the board opens after it](2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): there is no landing step; a joined record's row goes at once, and `settleStarts` drops the record once its board listens.
+
 This changes [a new board shows its start steps and live clone progress](2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md), where "landing it" ran from the recorded session until the route joined, a span with no signal and a clock for a caption.
 
 - **starting orchestrator** is one pulsing step, from the clone's end until the session joins. It shows no milestones and no sub-label, and `doctor` and `join` stamp nothing on the row: the owner decided fidelity there is not worth it.

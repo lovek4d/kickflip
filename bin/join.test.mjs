@@ -56,7 +56,7 @@ const cliIn = (cwd, args, more = {}) => new Promise((resolve) => {
   child.on('close', (status) => resolve({ status, stdout, stderr, json: () => JSON.parse(stdout) }));
 });
 const cli = (...args) => cliIn(home, args);
-const onboardingAsksOf = (route) => fs.readFileSync(path.join(state, 'sites', route, 'data', 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+const onboardingOf = (route) => JSON.parse(fs.readFileSync(path.join(state, 'sites', route, 'data', 'items.json'), 'utf8')).items;
 const git = (cwd, ...args) => {
   const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -256,7 +256,7 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   assert.equal(r.status, 0, r.stderr);
   const entry = manifest()['my-app'];
   const [call] = claudeCalls();
-  assert.deepEqual([call.cwd, call.argv[0], call.argv.at(-1)], [repo, '--bg', "/kickflip board 'My app'"]);
+  assert.deepEqual([call.cwd, call.argv[0], call.argv.at(-1)], [repo, '--bg', "/kickflip board 'My app'\nkickflip started this session, so skip doctor."]);
   const [record] = fs.readdirSync(path.join(home, '.claude', 'sessions'));
   const { sessionId: session } = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'sessions', record), 'utf8'));
   assert.deepEqual(
@@ -265,16 +265,15 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
   );
   assert.deepEqual(entry.cmd.slice(1), [path.join(ROOT, 'board', 'server.mjs'), path.join(state, 'sites', 'my-app')]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'board.json'), 'utf8')), { title: 'My app', items: 'data/items.json' });
-  const wave = JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'items.json'), 'utf8'));
-  assert.equal(wave.title, 'My app');
-  assert.deepEqual(wave.items, []);
-  // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md: the board's start files them.
-  assert.deepEqual(onboardingAsksOf('my-app').map((e) => [e.kind, e.data.text, e.data.request, e.data.asked]), [
-    ['ask', 'chore(kickflip): test script for My app', 'grill', { by: 'onboarding' }],
-    ['ask', 'chore(kickflip): build script for My app', 'grill', { by: 'onboarding' }],
-    ['ask', 'chore(kickflip): release script for My app', 'grill', { by: 'onboarding' }],
-    ['ask', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'grill', { by: 'onboarding' }],
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'items.json'), 'utf8')).title, 'My app');
+  // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: the board's start files them in Todo.
+  assert.deepEqual(onboardingOf('my-app').map((it) => [it.id, it.title, it.lane, it.phase, it.briefs.map((b) => b.kind)]), [
+    ['T-1', 'chore(kickflip): test script for My app', 'todo', 'grilling', ['grill']],
+    ['T-2', 'chore(kickflip): build script for My app', 'todo', 'grilling', ['grill']],
+    ['T-3', 'chore(kickflip): release script for My app', 'todo', 'grilling', ['grill']],
+    ['T-4', 'chore(repo): write the CONTEXT.md glossary and the first ADR', 'todo', 'grilling', ['grill']],
   ]);
+  assert.equal(fs.existsSync(path.join(state, 'sites', 'my-app', 'data', 'events.jsonl')), false, 'no ask waits on triage');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(claudeConfig, '.claude.json'), 'utf8')), { theme: 'dark', projects: { [repo]: { hasTrustDialogAccepted: true } } });
   assert.equal(r.stdout, `Made My app at https://mac.tail.ts.net/my-app/, working in ${repo} (owner/my-app).\nIts session is starting in the background, and joins the board shortly.\n`);
 
@@ -299,7 +298,7 @@ test("a board for a repo whose main has one build target starts on it, with no t
   git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'build');
   const r = await cliIn(repo, ['join', '--name', 'Built app']);
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(onboardingAsksOf('built-app').map((e) => e.data.text), ['chore(kickflip): test script for Built app', 'chore(kickflip): release script for Built app', 'chore(repo): write the CONTEXT.md glossary and the first ADR']);
+  assert.deepEqual(onboardingOf('built-app').map((it) => it.title), ['chore(kickflip): test script for Built app', 'chore(kickflip): release script for Built app', 'chore(repo): write the CONTEXT.md glossary and the first ADR']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'built-app', 'board.json'), 'utf8')).build_target, 'web');
 });
 

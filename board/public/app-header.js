@@ -20,7 +20,6 @@ BoardView.part((B) => {
     B.root.classList.toggle('quiet', quiet(state.fresh?.at));
     $('#status').innerHTML = statusLine(state.fresh?.at, { link: state.link, watcher: state.board?.checks?.watcher, pause: B.pause?.() });
     renderPause(B.pause?.());
-    B.renderStart();
     renderJoin();
     const moon = $('.away-moon');
     const away = Boolean(B.away?.());

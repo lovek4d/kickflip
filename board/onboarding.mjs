@@ -3,11 +3,13 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { buildScriptError, listKickflipTargets, scriptsDirOf } from './build-script.mjs';
 import { appendEvent, editJSON } from './files.mjs';
+import { askedOriginal, filedNotes, freeNotesName, owe, writeNotesFile } from './questions.mjs';
 
 // docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
-// docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
-// The tasks a new board starts with, so the first view is the process at work rather than an empty page: each an ask
-// for a grill, filed in New. Its notes are the instruction its grill and builder read like any card's.
+// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
+// The tasks a new board starts with, so the first view is the process at work rather than an empty page: each filed in
+// Todo, grilling (onboardingItems). Its notes are the instruction its grill and builder read like any card's. A script
+// a land later drops files its task again as an ask for a grill (refileDropped).
 
 const BUILD_PART = `### Build script
 
@@ -173,8 +175,25 @@ export async function refileDropped(board, repo, ref) {
 }
 
 const askOf = ({ title, notes }) => ({ text: title, notes, request: 'grill', asked: { by: 'onboarding' } });
-// → a new board's asks, each {text, notes, request, asked}, which its start files as New tasks (asks.mjs fileAsks): text
-// is the task's title, notes the body its notes file holds under it, and request the grill it owes. A card is left out,
-// or its notes narrowed, to what main lacks
-// (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md). board is the board's title.
-export const onboardingAsks = (has, board) => cardsFor(has, board).map(askOf);
+// → a new board's cards, each {title, notes}: notes is the body its notes file holds under its title. A card is left
+// out, or its notes narrowed, to what main lacks (docs/adr/2026-11-16-1100-onboarding-cards-cover-only-what-the-repo-lacks.md).
+// board is the board's title.
+export const onboardingCards = (has, board) => cardsFor(has, board);
+
+// docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
+// A new board's first tasks, T-1 on, filed straight into Todo as the board is made, with no ask for the orchestrator to
+// triage: each grilling and owing its grill's brief, which the orchestrator writes once it listens, as item add
+// --phase grilling files a task. Each card's notes file goes in dir, the item file's folder, led as a filed task's are
+// (questions.mjs filedNotes). at is when they were filed. → the items, for the new item file
+export async function onboardingItems(cards, dir, at = new Date()) {
+  const created = at.toISOString();
+  const items = [];
+  for (const [i, { title, notes }] of cards.entries()) {
+    const item = { id: `T-${i + 1}`, title, created, lane: 'todo', lane_at: created, phase: 'grilling' };
+    owe(item, 'grill', {}, created);
+    item.plan = freeNotesName(dir, item.id);
+    await writeNotesFile(path.join(dir, item.plan), filedNotes(title, askedOriginal({ asked: 'Filed by the hub as it made this board; its title', words: title }), notes));
+    items.push(item);
+  }
+  return items;
+}

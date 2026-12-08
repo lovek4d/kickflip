@@ -14,7 +14,7 @@ fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR);
 const claudeConfig = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json');
 fs.writeFileSync(claudeConfig, '{}');
 const { folderInfo, folderSuggestions, makeRepo, readableFolder, recentSources } = await import('./folders.mjs');
-const { requestBoard, retryBoard } = await import('./new-board.mjs');
+const { requestBoard } = await import('./new-board.mjs');
 const { boardRepo } = await import('./board-repo.mjs');
 const { saveJSON, readManifest, listBoards } = await import('./boards.mjs');
 const { builderRepo } = await import('../board/worktree.mjs');
@@ -136,7 +136,7 @@ test('a New board on a folder works there in place: no clone, trusted, a GitHub 
   const { calls, run } = claude();
   const request = await requestBoard({ name: 'Shop', folder: '~/dev/shop', purpose: 'Shop work', tickets: { source: 'github' } }, { run, live, repos });
   const pending = readManifest().starting.shop;
-  assert.deepEqual([pending.repo, pending.github, pending.folder, pending.branch, pending.phase], [dir, 'acme/shop', true, 'trunk', 'starting']);
+  assert.deepEqual([pending.repo, pending.github, pending.folder, pending.branch], [dir, 'acme/shop', true, 'trunk']);
   const { session } = await request.started;
   assert.deepEqual(calls.map((c) => c.cwd), [dir]);
   assert.equal(JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects[dir].hasTrustDialogAccepted, true);
@@ -162,10 +162,10 @@ test('a folder with no remote makes a local board on its branch, and refuses Git
   assert.deepEqual(boardRepo('diary'), { github: '', branch: 'main', repo: dir, local: true });
 });
 
-test('a folder that is not a repo needs Make it a git repo; with it the board starts on main after git init, and Retry keeps the folder', async () => {
+test('a folder that is not a repo needs Make it a git repo; with it the board opens on main after git init, even when its orchestrator fails to start', async () => {
   saveJSON(manifestFile, { sites: {} });
   const dir = folder('dev/poems', { 'one.txt': 'o' });
-  const { calls, run } = claude();
+  const { run } = claude();
   const poems = { name: 'Poems', folder: '~/dev/poems', purpose: 'Poems' };
   await assert.rejects(requestBoard(poems, { run, live, repos }), { status: 400, message: 'Not a git repo. Turn on Make it a git repo to use it.' });
   assert.equal(fs.existsSync(path.join(dir, '.git')), false);
@@ -174,12 +174,10 @@ test('a folder that is not a repo needs Make it a git repo; with it the board st
   assert.equal(fs.existsSync(path.join(dir, '.git')), false, 'a taken route makes no repo');
   saveJSON(manifestFile, { sites: {} });
   const failing = async () => ({ status: 1, stdout: '', stderr: 'Not signed in' });
-  await (await requestBoard({ ...poems, git_init: true }, { run: failing, live, repos })).started;
+  assert.match((await (await requestBoard({ ...poems, git_init: true }, { run: failing, live, repos })).started).error, /Not signed in/);
   assert.equal(git(dir, 'log', '--format=%s'), 'Initial commit');
-  assert.deepEqual(readManifest().starting.poems.branch, 'main');
-  await (await retryBoard('poems', { run, live, stop: async () => {}, repos })).started;
-  assert.deepEqual(calls.map((c) => c.cwd), [dir]);
-  assert.equal(readManifest().starting.poems.repo, dir);
+  assert.equal(readManifest().starting, undefined);
+  assert.deepEqual(boardRepo('poems'), { github: '', branch: 'main', repo: dir, local: true });
 });
 
 // docs/adr/2026-11-21-2300-new-board-and-new-course-share-one-source-field.md

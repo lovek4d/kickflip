@@ -42,7 +42,7 @@ const TIMED = {
   'hub/boards.test.mjs': 2,
   'hub/close-board.test.mjs': 1,
   'hub/locks.test.mjs': 1,
-  'hub/new-board.test.mjs': 5,
+  'hub/new-board.test.mjs': 2,
   'hub/presence.test.mjs': 4,
   'hub/readiness.test.mjs': 1,
   'hub/repos.test.mjs': 1,

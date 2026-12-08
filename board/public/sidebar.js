@@ -198,7 +198,7 @@
           const response = await fetch('/_hub/new-board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
           if (!response.ok) throw new Error(await response.text());
           const { route } = await response.json();
-          setData({ ...data, starting: [...(data?.starting || []).filter((s) => s.route !== route), { route, title: input.name, repo: selected.clone, step: selected.cloned ? 'starting' : 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false }] });
+          setData({ ...data, starting: [...(data?.starting || []).filter((s) => s.route !== route), { route, title: input.name, repo: selected.clone, step: 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false }] });
           if (rail.matches) collapse(false); else open();
           aside.querySelector(`[data-starting="${route}"]`)?.scrollIntoView({ block: 'nearest' });
           refresh().catch(() => {});
@@ -241,8 +241,6 @@
       if (e.target.closest?.('[data-new-board]')) { newBoard(); return; }
       // The status word's button sits inside the Hub row's link, so its tap opens the sheet and not the hub page.
       if (e.target.closest?.('[data-load-sheet]')) { e.preventDefault(); openLoad(); return; }
-      const startRetry = e.target.closest?.('[data-start-retry]');
-      if (startRetry) { startTap(startRetry, `/_hub/new-board/${encodeURIComponent(startRetry.dataset.startRetry)}/retry`, {}); return; }
       const answer = e.target.closest?.('[data-start-answer], [data-start-option]');
       if (answer) {
         const id = answer.closest('[data-start-prompt]').dataset.startPrompt;
@@ -254,8 +252,7 @@
       const failed = e.target.closest?.('[data-failed-start]');
       if (failed) openFailed(failed.dataset.failedStart);
     });
-    // A starting row's own taps (ui-sidebar.js startExtra): Retry on a stalled start, and an answer to the prompt its
-    // session waits on. The tapped button waits (ui.js waitOn), the row's others disabled, until the hub answers; a prompt
+    // A starting course's own taps (ui-sidebar.js startExtra): an answer to the prompt its session waits on. The tapped button waits (ui.js waitOn), the row's others disabled, until the hub answers; a prompt
     // already answered or gone is done, and any other refusal shows in the row.
     async function startTap(button, url, body) {
       const row = button.closest('[data-starting]');
@@ -408,8 +405,8 @@
           act(dismiss, { options: { method: 'DELETE' } }, () => setData({ ...data, starting: data.starting.filter((x) => x.route !== route) }));
         } else if (retry) {
           act(retry, { path: '/retry', options: { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' } }, () => {
-            const { error, ...rest } = s;
-            const again = { ...rest, step: 'starting', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false };
+            const { error, percent, ...rest } = s;
+            const again = { ...rest, step: 'cloning', stepAt: new Date().toISOString(), askedAt: new Date().toISOString(), failed: false };
             setData({ ...data, starting: data.starting.map((x) => (x.route === route ? again : x)) });
           });
         }

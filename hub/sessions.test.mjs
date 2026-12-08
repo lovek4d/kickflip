@@ -26,7 +26,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(home, 'claude-config');
 const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
-const { checkSessions, RESUME_AFTER, COMEBACK_WAIT, BG_SETTINGS } = await import('./sessions.mjs');
+const { checkSessions, RESUME_AFTER, COMEBACK_WAIT, BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 // A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
 const tools = (route) => mcpArgs(route, 'orchestrator', 1);
@@ -278,7 +278,7 @@ test('start runs claude --bg in the folder, in auto mode with isolation off, and
   const r = json(await cli(['start', 'shop', '--prompt', 'Pick up INT-9']));
   const [call] = calls();
   const { id } = call;
-  assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', "/kickflip board 'Shop' Pick up INT-9"]);
+  assert.deepEqual(call.argv, ['--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus', `/kickflip board 'Shop' Pick up INT-9\n${STARTED_LINE}`]);
   const settings = JSON.parse(BG_SETTINGS);
   assert.deepEqual(Object.keys(settings), ['worktree', 'permissions', 'hooks']);
   assert.deepEqual([settings.worktree, settings.permissions, Object.keys(settings.hooks)], [{ bgIsolation: 'none' }, { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] }, ['PermissionRequest', 'PermissionDenied', 'Stop']]);
@@ -302,7 +302,7 @@ test('start on a route with no site waits in starting until that session joins',
   write(web('manifest.json'), m);
   const r = json(await cli(['start', 'fresh', '--repo', otherRepo]));
   const call = calls()[before];
-  assert.deepEqual([call.argv.at(-1), call.cwd, call.argv[call.argv.indexOf('--model') + 1]], ["/kickflip board 'fresh'", otherRepo, 'opus']);
+  assert.deepEqual([call.argv.at(-1), call.cwd, call.argv[call.argv.indexOf('--model') + 1]], [`/kickflip board 'fresh'\n${STARTED_LINE}`, otherRepo, 'opus']);
   assert.deepEqual(manifest().starting.fresh, { ...manifest().starting.fresh, session: r.session, repo: otherRepo });
   assert.deepEqual([manifest().starting.fresh.title, manifest().starting.fresh.asked_at, call.argv[call.argv.indexOf('--name') + 1]], [pending.title, pending.asked_at, pending.title]);
   assert.equal(manifest().sites.fresh, undefined);
@@ -500,7 +500,7 @@ test('the wake gives a session with no watcher cursor the mark as its cursor, fo
 
 test('the hub starts and resumes every board session with /kickflip board and its name: the title when it hyphenates to the route, else the route, quoted for its shell', async () => {
   const { startArgv, resumePrompt, hubArgv } = await import('./sessions.mjs');
-  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), "/kickflip board 'Bob'\\''s board'");
+  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), `/kickflip board 'Bob'\\''s board'\nkickflip started this session, so skip doctor.`, 'a session kickflip starts skips doctor');
   const resumed = resumePrompt('ops', 'id-1', 'Operations');
   assert.ok(resumed.startsWith("/kickflip board 'ops'\n"), resumed);
   assert.match(resumed, /Rejoin the board as session id-1 and relaunch its watcher/);

@@ -1,5 +1,7 @@
 # A new board opens empty while its orchestrator starts
 
+Superseded by [New board is the clone, and the board opens after it](2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md): the hub makes the board itself once the clone is ready, with no served Starting site and no start banner.
+
 This extends [a starting board shows its session's liveness, activity and prompt](2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md). Until now, a New board was only a Starting row in the sidebar until its session ran `kickflip join`. That join made the board's files, picked its port and put it in the manifest's `sites`, which is when the hub started its server. Before the join there was no page to open. The owner (T-572, T-574) asked for "Empty board, New open".
 
 ## The hub serves the board before the join

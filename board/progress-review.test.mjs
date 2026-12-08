@@ -20,7 +20,8 @@ test('the review page lays out every bar and status line the board draws, in the
     ['rebase', 'review'], ['merging', 'review'], ['stopped', 'review']]);
   const steps = Object.fromEntries(entries.map((e) => [e.id, e.steps]));
   for (const id of ['build', 'check', 'install']) assert.deepEqual(plain(steps[id]), plain(ui.BUILD_PHASES), id);
-  assert.deepEqual(plain(steps.start), Object.values(plain(ui.START_STEPS)));
+  assert.deepEqual(plain(steps.start), ['cloning'], 'a new board starts as its clone alone');
+  assert.equal(entries.find((e) => e.id === 'start').when, 'A new board clones, in the sidebar');
   for (const id of ['grill', 'prototype', 'rebase', 'merging', 'stopped']) assert.deepEqual(plain(steps[id]), [], `${id} is a status line, no bar`);
   // The steps are the entry's own copy, so a rename on the page never reaches the board's renderers.
   steps.build[0] = 'renamed';
@@ -32,7 +33,8 @@ test('the review page lays out every bar and status line the board draws, in the
   assert.match(drawn.grill, /<span class="card-phase ph-quiet">grilling<\/span>/);
   assert.match(drawn.build, /class="line3 sub agent in-progress"/);
   assert.match(drawn.check, /aria-label="Orchestrator review, step 3 of 4"/);
-  assert.match(drawn.start, /class="sb-steps"><span class="phase-bars"/);
+  assert.match(drawn.start, /class="sb-steps"><span class="phase-bars" role="img" aria-label="cloning, 40%" title="cloning, 40%"><i class="fill" style="--p:40%"><\/i><\/span>/);
+  assert.match(drawn.start, /cloning \(40%\) · \d+s/);
   assert.match(drawn.rebase, /class="line3 sub agent in-review"><span class="it it-current"><span class="it-i it-pulse" aria-hidden="true"><\/span><\/span>Rebasing onto main/);
   assert.doesNotMatch(drawn.rebase, /phase-bars/);
   assert.match(drawn.merging, /Next: Merging/);

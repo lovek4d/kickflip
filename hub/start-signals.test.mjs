@@ -46,7 +46,7 @@ test("a session's last activity is its transcript's last step, worded, at the tr
 });
 
 const starting = (rec) => ({ starting: { shop: { title: 'Shop', repo, branch: 'main', tickets: null, phase: 'starting', asked_at: iso(NOW - 6 * 60_000), phase_at: iso(NOW - 6 * 60_000), session: 's-shop', since: iso(NOW - 5 * 60_000), ...rec } } });
-const row = (signals, rec = {}, now = NOW) => startingBoards(starting(rec), now, undefined, undefined, () => signals)[0];
+const row = (signals, rec = {}, now = NOW) => startingBoards(starting(rec), now, undefined, () => signals)[0];
 const prompt = { id: 'p1', session: 's-shop', route: null, title: '~/x', cwd: repo, tool: 'Bash', action: 'run kickflip doctor --fix', detail: 'kickflip doctor --fix', rule: 'Bash(kickflip doctor --fix)', questions: null, at: iso(NOW - 1000), answer: null };
 
 test("a starting session that died fails its row at once, with why; one ps can't see keeps starting", () => {
@@ -71,8 +71,6 @@ test('a live starting session shows its last activity, reads stalled after three
   assert.deepEqual([row({ running, activity: null, prompt }).prompt?.id, row({ running, activity: null, prompt }).activity], ['p1', undefined], 'a prompt shows with no transcript found');
   assert.equal(row({ running, activity: { at: NOW - STALL_AFTER - 1, text: 'x' } }, { since: iso(NOW - 60_000) }).stalled, undefined, 'quiet counts from the start at the earliest');
   assert.equal(row({ running, activity: { at: NOW - STALL_AFTER, text: 'x' } }, {}, NOW - 6 * 60_000 + STARTING_WAIT).failed, true, 'the 15-minute limit stays the backstop');
-  const landing = row({ running: new Map() }, { joined_at: iso(NOW) });
-  assert.deepEqual([landing.step, landing.failed, landing.activity], ['landing', false, undefined], 'a joined start is past its session');
 });
 
 test("a start's signals are its session's liveness, its transcript's last step and its oldest pending prompt", () => {

@@ -19,6 +19,8 @@ const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const NOW = new Date('2026-11-03T22:14:40.000Z');
 const board = (route, extra = {}) => {
   const dir = path.join(home, 'sites', route);
+  // A watcher that ran once and stopped: the board is past starting, so it isn't listening.
+  write(path.join(dir, 'data', 'watcher.json'), { pid: 1, exited_at: '2026-11-03T20:00:00.000Z' });
   return { dir, port: 1, cmd: [process.execPath, path.join(SKILL, 'board', 'server.mjs'), dir], owner: { session: `s-${route}`, repo: home }, ...extra };
 };
 const manifest = { sites: { orch: board('orch', { hub: true }), shop: board('shop') } };
@@ -61,7 +63,7 @@ test('a listening board, a board below 95% and a hub board with no tmux session 
   write(path.join(manifest.sites.orch.dir, 'data', 'watcher.json'), { pid: 1, since: NOW.toISOString(), exited_at: NOW.toISOString() });
   let t = fakeTmux();
   assert.deepEqual(await check(t.tmux), { compacted: [], failed: [] });
-  fs.rmSync(path.join(manifest.sites.orch.dir, 'data', 'watcher.json'));
+  write(path.join(manifest.sites.orch.dir, 'data', 'watcher.json'), { pid: 1, exited_at: '2026-11-03T20:00:00.000Z' });
   context('s-orch', 94);
   assert.deepEqual(await check(t.tmux), { compacted: [], failed: [] });
   assert.deepEqual(t.sent(), []);

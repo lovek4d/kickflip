@@ -2,8 +2,9 @@
 // {session, label, since, repo}: repo is the folder the session runs in, where `claude --resume` finds it. A
 // session `kickflip start` launched for a route with no site yet waits in the manifest's `starting` {<route>: owner}
 // until its join moves it into the site. A New board request (new-board.mjs) records {title, repo, asked_at} there
-// first, then its board `site` once the clone is ready, which the hub serves until the join takes it over
-// (docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md), then the hub's start merges its owner in, or `error` when claude failed. Board sessions start in the background (`claude --bg`) in auto mode, with
+// while its clone runs, or `error` when the clone failed; once cloned, the hub makes the board's site itself and starts
+// its session behind the open board (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md). A New
+// course (new-course.mjs) records its session there until its page joins. Board sessions start in the background (`claude --bg`) in auto mode, with
 // worktree.bgIsolation "none" so it stays in the repo folder, since its builders make their own worktrees, and with
 // the hook that brings its prompts to the owner's phone. The hub board (`hub: true`) is the one exception: its session
 // runs in the foreground inside a tmux session the hub starts, with the same flags and hook, and `kickflip hub`
@@ -58,22 +59,21 @@ const compactStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'c
 // COURSE_WAIT) after it was asked.
 const startFailed = (rec, now = Date.now()) => Boolean(rec.error) || now - Date.parse(rec.asked_at || rec.since) >= (rec.kind === 'course' ? COURSE_WAIT : STARTING_WAIT);
 
-// A Starting record's step (docs/adr/2026-11-04-1914-a-new-board-shows-its-start-steps-and-clone-progress.md): cloning;
-// starting, the orchestrator's session, from the clone's end until it joins; or landing, from its join until the board
-// is listening (docs/adr/2026-11-04-2030-landing-it-lasts-until-the-board-listens.md).
+// A Starting record's step: cloning, a New board's only one
+// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); or starting, a course's or
+// `kickflip start`'s session, from the clone's end, if any, until it joins.
 // → {step, stepAt}, stepAt when the step began
 function startStep(rec) {
-  if (rec.joined_at) return { step: 'landing', stepAt: rec.joined_at };
   if (rec.phase === 'cloning') return { step: 'cloning', stepAt: rec.asked_at };
   return { step: 'starting', stepAt: rec.phase_at || rec.asked_at || rec.since };
 }
 
 // A starting session's signals (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md),
-// read only while the record is starting orchestrator with its session known: running, liveSessions' Map (null when ps
-// gave no answer); activity, its transcript's last step (session-activity.mjs); prompt, its oldest pending prompt
-// (prompts.mjs). → {running, activity, prompt} | {}
+// read only while the record is starting orchestrator with its session known and not yet joined: running,
+// liveSessions' Map (null when ps gave no answer); activity, its transcript's last step (session-activity.mjs); prompt,
+// its oldest pending prompt (prompts.mjs). → {running, activity, prompt} | {}
 export function startSignals(rec, { running, store = readPrompts(), home = os.homedir() }) {
-  if (!rec.session || startStep(rec).step !== 'starting') return {};
+  if (!rec.session || rec.joined_at || startStep(rec).step !== 'starting') return {};
   return { running, activity: sessionActivity(rec.repo, rec.session, { home }), prompt: pending(store).find((p) => p.session === rec.session) || null };
 }
 
@@ -95,22 +95,17 @@ export function startHealth(rec, { running, activity, prompt } = {}, now = Date.
   return { failed: false, activity: activity.text, ...(now - quietSince >= STALL_AFTER ? { stalled: true, quietSince: new Date(quietSince).toISOString() } : {}) };
 }
 
-// The sidebar's Starting rows. clonePercent(route) is a running clone's percent (new-board.mjs), which a cloning row
-// carries. listening(route) is whether a joined board hears its events: its row stays until then, and a late one reads
-// why it failed. signals(rec) is a record's startSignals. A record whose route has joined shows only while landing. A
-// served one's board opens at its route while it starts (new-board.mjs serveStart). A course's row (course: true) goes
-// once its page joins, since a page has nothing to listen with.
-export function startingBoards(manifest, now = Date.now(), clonePercent = () => undefined, listening = () => true, signals = () => ({})) {
-  const shows = (route, rec) => !routeRecord(manifest.sites, route) || (rec.kind !== 'course' && rec.joined_at && !listening(route));
-  return Object.entries(manifest.starting || {}).filter(([route, rec]) => shows(route, rec)).map(([route, rec]) => {
+// The sidebar's Starting rows, one for each record whose route has no site yet. clonePercent(route) is a running
+// clone's percent (new-board.mjs), which a cloning row carries. signals(rec) is a record's startSignals. A course's row
+// (course: true) goes once its page joins.
+export function startingBoards(manifest, now = Date.now(), clonePercent = () => undefined, signals = () => ({})) {
+  return Object.entries(manifest.starting || {}).filter(([route]) => !routeRecord(manifest.sites, route)).map(([route, rec]) => {
     const { failed, error, ...health } = startHealth(rec, signals(rec), now);
     return {
       route, title: rec.title || rec.label || route, repo: rec.repo, ...startStep(rec), ...(rec.kind === 'course' ? { course: true } : {}),
       ...(rec.phase === 'cloning' && clonePercent(route) !== undefined ? { percent: clonePercent(route) } : {}),
       ...(rec.branch ? { branch: rec.branch, tickets: rec.tickets } : {}),
-      askedAt: rec.asked_at || rec.since, failed, ...(rec.joined_at ? { joined: true } : {}), ...(rec.site ? { served: true } : {}),
-      ...(error ? { error } : failed && rec.joined_at ? { error: 'Its session joined, but the board is not listening yet.' } : {}),
-      ...health,
+      askedAt: rec.asked_at || rec.since, failed, ...(error ? { error } : {}), ...health,
     };
   });
 }
@@ -343,10 +338,13 @@ const quote = (s) => `'${s.replaceAll("'", "'\\''")}'`;
 // (docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md).
 const boardLine = (route, title) => `/kickflip board ${quote(joinName(route, title))}`;
 const notYours = (id) => `If your session id (the folder above your scratchpad) isn't ${id}, rejoin with yours and --force.`;
+// A session kickflip starts runs where kickflip already runs, so its join needs no doctor first (SKILL.md's steps)
+// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
+export const STARTED_LINE = 'kickflip started this session, so skip doctor.';
 // first, when given, is the whole first prompt in place of the board line and prompt (a course's /teach, new-course.mjs).
 // dirs are more folders the session may read (a course's source, new-course.mjs): --add-dir takes values until the next
 // flag, so it goes before common's.
-export const startArgv = ({ route, name, prompt, first, dirs = [] }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}`];
+export const startArgv = ({ route, name, prompt, first, dirs = [] }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}\n${STARTED_LINE}`];
 export const resumePrompt = (route, id, title) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening. Rejoin the board as session ${id} and relaunch its watcher as a background task, then go on with what its events ask. ${notYours(id)}`;
 // A background session resumed with any flag starts as a copy under a new id, so one goes without them and keeps the
 // options it started with; a session that never ran in the background gets them (Claude Code's `note:` line says which).

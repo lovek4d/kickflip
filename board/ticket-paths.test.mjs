@@ -285,6 +285,7 @@ const KNOWN = {
   'board/asks.mjs fileAsk': "a new ask's New task: a T-<n> task from nextTaskId, under the tickets lock",
   'board/asks.mjs fileAsks': "old asks with no task filed as T-<n> tasks from nextTaskId, under the tickets lock",
   'board/migrations.mjs migrateFollowups':"old follow-ups moved into tasks, keeping the tickets they had",
+  'board/onboarding.mjs onboardingItems': "a new board's onboarding tasks, T-1 on, in the item file the board starts with, before any task or ask exists",
   'board/asks.mjs askNotNew': 'a list of the tasks an ask became, read only',
   'board/slack-store.mjs reviewDigest': "a reviewer's list of PRs",
   'board/questions.mjs publishQuestions': "owner.json's questions",

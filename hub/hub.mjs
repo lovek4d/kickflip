@@ -17,8 +17,8 @@
 //                     sites: [{route, title, board, state, count, changedAt, created, icon, sub, ctx}] (sub: home.mjs statusLine's data), hub: {tone, word, detail},
 //                     notifications: {state, text}, away}, away true while the owner reads away (presence.mjs ownerTracker), ctx the board's owner session's {percent, at, full} or null, pause the usage gate with machine {busy} (home.mjs sidebarPause) and a held board's sub already reading paused (heldSite); each site's row from its GET /_claude/needs
 //                     (home.mjs; docs/adr/2026-10-29-1639-sites-report-what-waits-through-claude-needs.md)
-//                     starting lists pending boards, each with its start step and a running clone's percent, and while
-//                     starting orchestrator its session's last activity, its pending prompt and whether it stalled (sessions.mjs startHealth)
+//                     starting lists New boards still cloning, with a running clone's percent, and courses, each with
+//                     its start step and, while starting, its session's last activity, its pending prompt and whether it stalled (sessions.mjs startHealth)
 //                     usage: {claude, codex}, each null when hidden, else {at, five_hour, seven_day}; windows are
 //                     null without a reading, else {used_percentage, resets_at, state: live|reset|stale} (usage.mjs).
 //                     Reset windows read 0%; stale means older than that window. Codex scans cache for 60 seconds.
@@ -279,7 +279,7 @@ import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
 import { answerUnplaced, dismissRow, drainRoutes, holdsRequest, placeRow, queueRequest, routedRows } from './router.mjs';
-import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode, servedSites } from './boards.mjs';
+import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode } from './boards.mjs';
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
@@ -659,8 +659,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
   async function reconcilePass() {
     if (shuttingDown) return;
-    // A starting New board's site runs too (boards.mjs servedSites), and its join keeps the entry, so the server runs on.
-    const sites = servedSites(loadManifest());
+    const sites = loadManifest().sites;
     for (const route of [...procs.keys()]) {
       if (closingResponses.has(route)) continue;
       if (!routeRecord(sites, route)) { log(`${route} left the manifest; stopping it`); stop(route); procs.delete(route); }
@@ -715,7 +714,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
   async function hungPass() {
     if (shuttingDown) return;
-    const sites = servedSites(loadManifest());
+    const sites = loadManifest().sites;
     await Promise.all([...procs].map(([route, p]) => {
       const site = routeRecord(sites, route);
       return site && isBoardSite(site) && !restarting.has(route) && !closingResponses.has(route) ? watchHung(route, site, p) : null;
@@ -1196,9 +1195,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const code = hubCodeState();
     const contexts = new Map(boards.map((b) => [b.route, contextReading(b.owner?.session)]).filter(([, reading]) => reading));
     const store = readPrompts();
-    const starting = startingBoards(manifest, now.getTime(), clonePercent, (route) => listens.get(route) === 'listening' && rows.some((r) => r.route === route && r.state === 'up'),
-      (rec) => startSignals(rec, { running, store }));
-    const landing = new Set(starting.map((s) => s.route));
+    const starting = startingBoards(manifest, now.getTime(), clonePercent, (rec) => startSignals(rec, { running, store }));
     // A board under Pause board carries its own gate as pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
     const pausedBoards = new Map(boards.filter((b) => boardPausedUntil(b.dir)).map((b) => [b.route, readUsageGate({ dir: b.dir })]));
     const gate = readUsageGate();
@@ -1209,7 +1206,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (r.owner?.session && running?.has(r.owner.session)) courseResumes.delete(r.route);
       else courses.set(r.route, courseResumes.has(r.route) ? 'starting' : 'asleep');
     }
-    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses).filter((s) => !landing.has(s.route))
+    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses)
       .map((s) => heldSite(s, gate.state === 'paused', pausedBoards.get(s.route) ?? null));
     const settings = readSettings();
     const held = hold(now, settings);
@@ -1289,7 +1286,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   upgrade.tick();
 
   const stream = hubStream({
-    targets: () => Object.entries(servedSites(loadManifest())).filter(([, s]) => isBoardSite(s) && s.port).map(([route, s]) => ({ route, port: s.port })),
+    targets: () => Object.entries(loadManifest().sites).filter(([, s]) => isBoardSite(s) && s.port).map(([route, s]) => ({ route, port: s.port })),
     watched: () => listBoards(loadManifest()).map(({ route, dir }) => ({ route, dir })),
     sidebar: async ({ fresh }) => (await sidebarState({ fresh })).data,
     log,
@@ -1532,7 +1529,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send name, github, branch and purpose as application/json.');
       let input;
       try { input = await readJSONBody(req); } catch { return send(400, 'text/plain; charset=utf-8', 'Send name, github, branch and purpose as JSON.'); }
-      try { return starting(await requestBoard(input, { repos, changed: () => stream.refresh() })); }
+      try { return starting(await requestBoard(input, { repos, changed: () => stream.refresh(), opened: reconcileLogged })); }
       catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
     }
     if (p === '/_hub/new-course' && req.method === 'POST') {
@@ -1562,7 +1559,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const retry = /^\/_hub\/new-board\/([a-z0-9-]+)\/retry$/.exec(p);
     if (retry && req.method === 'POST') {
       if (!isJSON(req.headers)) return send(403, 'text/plain; charset=utf-8', 'Send the retry as application/json.');
-      try { return starting(await retryBoard(retry[1], { repos, changed: () => stream.refresh() })); }
+      try { return starting(await retryBoard(retry[1], { repos, changed: () => stream.refresh(), opened: reconcileLogged })); }
       catch (e) { if (e.status) return send(e.status, 'text/plain; charset=utf-8', e.message); throw e; }
     }
     const dismiss = /^\/_hub\/new-board\/([a-z0-9-]+)$/.exec(p);
@@ -2029,7 +2026,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (read && (OPEN_PATHS.has(p) || /^\/_hub\/icon-\d+\.png$/.test(p) || p.startsWith('/_hub/app/'))) return 'open';
     if (AGENT_PATHS.some(([method, pattern]) => method === req.method && pattern.test(p))) return 'agent';
     if (p === '/' || p.startsWith('/_hub/')) return 'owner';
-    const served = servedSites(loadManifest());
+    const served = loadManifest().sites;
     const site = routeRecord(served, currentRoute(p.split('/')[1]));
     if (!site || !isBoardSite(site)) return 'owner';
     return pageOf({ method: req.method, pathname: p, search: url.search, dest: destOf(req.headers), sites: new Set(Object.keys(served)) }) === 'shell' ? 'owner' : 'board';
@@ -2065,7 +2062,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       res.end('Requests must come from the app’s own pages.');
       return;
     }
-    const served = servedSites(loadManifest());
+    const served = loadManifest().sites;
     const sites = new Set(Object.keys(served));
     if (pageOf({ method: req.method, pathname: url.pathname, search: url.search, dest: destOf(req.headers), sites }) === 'shell') {
       const here = url.pathname === '/' ? '' : url.pathname.startsWith('/_hub/') ? url.pathname.slice(1) : decodeURIComponent(url.pathname.split('/')[1]);
@@ -2138,7 +2135,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     if (!signedIn(req)) { refuseUpgrade(socket, 'signed-out'); return; }
     const route = requestURL(req).pathname.split('/')[1];
     const now = currentRoute(route);
-    const site = routeRecord(servedSites(loadManifest()), now);
+    const site = routeRecord(loadManifest().sites, now);
     if (!site?.port) { socket.destroy(); return; }
     const prefix = `/${route}`;
     const cookie = isBoardSite(site) ? req.headers.cookie : withoutOwnerCookie(req.headers.cookie);

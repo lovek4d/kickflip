@@ -1,11 +1,10 @@
 // A board's site as the hub serves it: its folder's board files and a free port. `kickflip join` makes them for a board
-// it adds, and the hub for a New board as soon as its clone is ready, so the board opens empty while its orchestrator
-// starts and the join takes the same site over (docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md).
+// it adds, and the hub for a New board as soon as its clone is ready, so the board opens while its orchestrator starts
+// and the orchestrator's join keeps the same site (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { appendEvent } from '../board/files.mjs';
-import { kickflipHas, onboardingAsks, onboardingTarget, repoHas } from '../board/onboarding.mjs';
+import { kickflipHas, onboardingCards, onboardingItems, onboardingTarget, repoHas } from '../board/onboarding.mjs';
 import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
 
@@ -41,11 +40,11 @@ export async function freePort(m) {
   throw new Error('no free port found from ' + FIRST_SITE_PORT);
 }
 
-// The board template's files in dir: board.json with its title, items ("waves" or an item file, made empty when
-// missing, with the onboarding asks, board/onboarding.mjs, on data/events.jsonl for the board's start to file) and, when
-// given, tickets. repo and ref are where main's test, build and release scripts, CONTEXT.md and ADRs are looked for;
+// The board template's files in dir: board.json with its title, items ("waves" or an item file, made when missing with
+// the onboarding tasks in Todo, board/onboarding.mjs onboardingItems) and, when given, tickets. repo and ref are where main's test, build and release scripts, CONTEXT.md and ADRs are looked for;
 // dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
-// → the board server's cmd for dir
+// → the board server's cmd for dir, its server named as storedPath stores it, so the hub and a session that runs
+// kickflip through its link write the same command and the hub never restarts the server between them
 export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   const cfgFile = path.join(dir, 'board.json');
@@ -62,10 +61,8 @@ export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2) + '\n');
   if (onboarding) {
     fs.mkdirSync(path.dirname(itemsFile), { recursive: true });
-    fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items: [] }, null, 2) + '\n');
-    // Asks file in ts order, so each gets its own.
-    const now = Date.now();
-    for (const [i, ask] of onboardingAsks(has, cfg.title).entries()) await appendEvent(dir, 'ask', ask, new Date(now + i));
+    const items = await onboardingItems(onboardingCards(has, cfg.title), path.dirname(itemsFile));
+    fs.writeFileSync(itemsFile, JSON.stringify({ title: cfg.title, items }, null, 2) + '\n');
   }
-  return [nodeBin(), path.join(cloneRoot(), 'board', 'server.mjs'), dir];
+  return [nodeBin(), storedPath(path.join(cloneRoot(), 'board', 'server.mjs')), dir];
 }

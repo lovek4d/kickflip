@@ -205,19 +205,6 @@ export function hubBoard(manifest = readManifest()) {
   return found ? boardOf(...found) : undefined;
 }
 
-// docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md
-// Every site the hub serves, by route: the manifest's sites, and the board site of each starting New board whose
-// route has no site yet (new-board.mjs serveStart), which a join then takes over as its site.
-export function servedSites(manifest = readManifest()) {
-  const starting = Object.entries(manifest?.starting || {}).filter(([route, rec]) => rec.site && !routeRecord(manifest.sites, route)).map(([route, rec]) => [route, { ...rec.site, title: rec.title }]);
-  return { ...Object.fromEntries(starting), ...manifest?.sites };
-}
-
-// Whether the board served from `dir` is a starting New board's, served before its orchestrator joins (servedSites).
-export function startingAt(dir, manifest = readManifest()) {
-  return Object.entries(manifest?.starting || {}).some(([route, rec]) => rec.site && !routeRecord(manifest.sites, route) && samePath(rec.site.dir, dir));
-}
-
 // Two paths name one folder when they are equal or resolve to the same real folder, as a saved path through a link does.
 export function samePath(a, b) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
@@ -315,18 +302,21 @@ export function isListening(board, { now = Date.now(), running = liveSessions(),
   return Boolean(session && (running?.has(session) ?? true)) && watcherRunning(board.dir, now, { ps: ask, session, records });
 }
 
-// Whether the board hears its events now: 'listening' (isListening); 'waking', the hub resumed its session for this
-// outage and is still waiting for it to listen (resume-state.json resumed_at, with no error or pushed_at yet); 'asleep',
-// its owner session isn't running and the hub can wake it on the next event or a tap on its page (hub/sessions.mjs
-// checkSessions): a session and folder are recorded and no wake of this outage has failed or gone unanswered; else
-// 'deaf', which nothing will wake. running is live.mjs liveSessions' Map and wakes resume-state.json, passed when
-// checking several boards. A null running, ps giving no answer, reads a board with no watcher as asleep, which pushes
-// nothing. ps names the watcher's command (watcherRunning).
+// Whether the board hears its events now: 'listening' (isListening); 'starting', its session runs and no watcher has
+// ever run for the board (no data/watcher.json), a new board's orchestrator booting, even through the hub's restart of
+// it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); 'waking', the hub resumed its
+// session for this outage and is still waiting for it to listen (resume-state.json resumed_at, with no error or
+// pushed_at yet); 'asleep', its owner session isn't running and the hub can wake it on the next event or a tap on its
+// page (hub/sessions.mjs checkSessions): a session and folder are recorded and no wake of this outage has failed or gone
+// unanswered; else 'deaf', which nothing will wake, as a wake that failed or pushed reads. running is live.mjs
+// liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
+// answer, reads a board with no watcher as asleep, which pushes nothing. ps names the watcher's command (watcherRunning).
 export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords } = {}) {
   if (isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
   if (!session || !board.owner.repo || wake?.error || wake?.pushed_at) return 'deaf';
+  if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
   if (wake?.resumed_at) return 'waking';
   return running?.has(session) ? 'deaf' : 'asleep';
 }
@@ -408,7 +398,7 @@ export async function checkListening({ manifest, now = new Date(), running = liv
       continue;
     }
     // An outage whose wake or restart already pushed that it failed (sessions.mjs checkSessions) pushes nothing more.
-    if (listen === 'asleep' || listen === 'waking' || routeRecord(wakes, board.route)?.pushed_at || routeRecord(state, board.route)) continue;
+    if (listen === 'asleep' || listen === 'waking' || listen === 'starting' || routeRecord(wakes, board.route)?.pushed_at || routeRecord(state, board.route)) continue;
     const since = oldestUnheard(board);
     if (!since || now - Date.parse(since) < DEAF_AFTER) continue;
     const minutes = Math.round((now - Date.parse(since)) / 60_000);
@@ -473,7 +463,8 @@ function repoFetchLink(fetch) {
 
 const EVENTS = {
   listening: { ok: true, detail: 'Its session and a watcher are running.' },
-  waking: { ok: true, detail: 'Waking: the hub resumed its session, which listens again once it rejoins.' },
+  starting: { ok: true, detail: 'Starting: its orchestrator is booting, and listens once it joins.' },
+  waking: { ok: true, detail: 'Waking:the hub resumed its session, which listens again once it rejoins.' },
   asleep: { ok: true, detail: 'Asleep: its session idled out, and the hub wakes it on the next event or a tap on its page.' },
   deaf: { ok: false, detail: "Not listening: its session or its watcher isn't running, and the hub can't wake it, so events wait." },
 };
@@ -579,7 +570,7 @@ function settle(route, links, { now, faults }) {
 //   github      every open PR on a card was in the hub's last check, and that check reached the board; a board on
 //               another git remote has none
 //   repo-fetch  the hub's last git fetch of the board's repo worked; only a board the hub fetches has it
-//   events      the board is listening, waking or asleep (listenState, as the link's listen), so its events reach the session
+//   events      the board is listening, starting, waking or asleep (listenState, as the link's listen), so its events reach the session
 //   wakes       the last daily wake, at the end of quiet hours, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's and its item file's reviewers
 // ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (quiet hours),

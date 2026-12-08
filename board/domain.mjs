@@ -1995,9 +1995,10 @@ const notListening = (listen, busy) => (Boolean(listen) && listen !== 'listening
 const GITHUB_GIVE_UP = 5 * 60000;
 const requestedAt = (requested, now) => (requested?.state === 'pending' && now - Date.parse(requested.at) > GITHUB_GIVE_UP ? { ...requested, state: 'gave-up' } : requested);
 const ASK_WAITS = ({ since, ...ask }) => ({ ...ask, state: ask.state === 'working' ? 'waiting' : ask.state });
-// docs/adr/2026-11-17-0254-a-new-board-opens-empty-while-its-orchestrator-starts.md: listen 'starting' is a New board
-// the hub serves before its orchestrator joins; its watcher reads starting, and each New ask waiting reads starting,
-// which the New strip words "waiting for the orchestrator".
+// Listen 'starting' (hub/boards.mjs listenState) is a new board whose orchestrator is booting behind it
+// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); its watcher reads starting, so
+// the header says nothing of listening, and each New ask waiting reads starting, which the New strip words "waiting
+// for the orchestrator".
 const ASK_STARTS = (ask) => (ask.state === 'waiting' ? { ...ask, state: 'starting' } : ask);
 export function withHub(built, { listen, busy, prompts = [], now = Date.now() } = {}) {
   const needs = [...promptLines(prompts), ...built.needs];

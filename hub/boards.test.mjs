@@ -744,6 +744,13 @@ test('a board whose stopped session the hub can wake is asleep, then waking once
   assert.deepEqual((await checkListening({ manifest: manifest(), running: none, wakes: {} })).pushed, []);
   assert.equal(listenState(listBoards(manifest({ ...owner, repo: undefined }))[0], { running: none, wakes: {} }), 'deaf');
   const resumed = { nap: { down_since: ago(1), resumed_at: ago(1) } };
+  // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: a running session on a board that
+  // never had a watcher is its orchestrator booting, through the hub's restart of it too, and pushes nothing.
+  assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'starting');
+  assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
+  assert.deepEqual((await checkListening({ manifest: manifest(), running: napRuns, wakes: {} })).pushed, []);
+  assert.equal(linksOf(nap, { faults: {}, listen: 'starting' }).find((l) => l.link === 'events').ok, true, 'its events reach the orchestrator once it joins');
+  write(site('nap', 'data', 'watcher.json'), { pid: 1, exited_at: ago(60) });
   assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'deaf');
   assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'waking');
   assert.equal(listenState(nap, { running: none, wakes: resumed }), 'waking');
@@ -820,7 +827,7 @@ test('New course refuses over HTTP before any session starts, and a course page 
   } finally { await writeManifestFile(original); }
 });
 
-test("New board validates through HTTP, reports a failed clone and preserves repo and branch through pending join/timeout transitions", async () => {
+test("New board validates through HTTP, reports a failed clone with Retry and Dismiss, and a session that joins its route makes it a board", async () => {
   const manifestFile = claude('kickflip', 'manifest.json');
   const original = read(manifestFile);
   const canonicalHome = fs.realpathSync(home);
@@ -907,10 +914,8 @@ test("New board validates through HTTP, reports a failed clone and preserves rep
     const join = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['join', '--name', request.name, '--session', 's-backend', '--template', 'board', '--repo', repo, '--port', String(auditPort)]);
     assert.equal(join.status, 0, join.stderr);
     const joined = await sidebar();
-    assert.deepEqual(joined.starting.filter((s) => s.route === pending.route).map((s) => [s.step, s.joined]), [['landing', true]], 'a joined board is landing until it listens');
-    assert.equal(joined.sites.some((s) => s.route === pending.route), false, 'its board row waits behind the landing row');
-    assert.equal(read(manifestFile).sites[pending.route].github, request.github);
-    assert.equal(read(manifestFile).sites[pending.route].branch, request.branch);
+    assert.deepEqual(joined.starting.filter((s) => s.route === pending.route), [], 'a joined board is a board, not a Starting row');
+    assert.equal(joined.sites.some((s) => s.route === pending.route), true);
     const timed = read(manifestFile);
     timed.starting.reserved.since = ago(16);
     await writeManifestFile(timed);
@@ -1037,8 +1042,8 @@ test('object property names work as page routes and as new boards through HTTP a
       await serving(route);
       assert.equal((await fetch(`${base}/${route}/_claude/health`)).ok, true);
       const side = await get('/_hub/sidebar.json?fresh=1');
-      assert.deepEqual(side.starting.filter((s) => s.route === route).map((s) => s.step), ['landing']);
-      assert.equal(side.sites.some((s) => s.route === route), false);
+      assert.deepEqual(side.starting.filter((s) => s.route === route), []);
+      assert.equal(side.sites.some((s) => s.route === route), true);
       const data = await get(`/${route}/api/board`);
       assert.equal(data.items.find((it) => it.key === `${route}/constructor`).title, 'Review');
       assert.deepEqual(data.items.find((it) => it.key === `${route}/constructor`).agents, []);
