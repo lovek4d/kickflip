@@ -23,7 +23,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 }
 
 const SCRIPTS = ['ui-icon-text.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
-  'dialogs.js', 'hub-kit.js', 'linear-key.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'hold.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js', 'app-selection.js', 'app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
+  'dialogs.js', 'hub-kit.js', 'linear-key.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js', 'app-selection.js', 'app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
@@ -1093,7 +1093,7 @@ async function closeBoardSheet({ closure, agree = () => false }) {
   s.openSheet = async () => { page.fire(root.querySelector('#closeBoard'), 'click'); await s.settle(); };
   s.press = () => page.fire(s.sheet, 'pointerdown', { target: s.confirm, button: 0 });
   s.release = () => page.fire(page.win.document, 'pointerup', { target: s.confirm });
-  s.hold = () => { s.press(); page.runTimers(page.win.BoardHold.HOLD_MS); };
+  s.hold = () => { s.press(); page.runTimers(page.win.BoardDialogs.HOLD_MS); };
   // The click assistive tech sends, which no pointer or key made.
   s.assistiveClick = async () => { page.fire(s.sheet, 'click', { target: s.confirm, detail: 0 }); await s.settle(); };
   return s;
@@ -1116,7 +1116,7 @@ test("Board Settings' Close board sheet warns about active work, takes no typed 
   assert.match(s.root.querySelector('#closeBoardWarning').innerHTML, /PR #42[\s\S]*Codex builder[\s\S]*PRs stay open on GitHub/);
   s.press();
   s.release();
-  s.page.runTimers(s.page.win.BoardHold.HOLD_MS);
+  s.page.runTimers(s.page.win.BoardDialogs.HOLD_MS);
   s.page.fire(s.sheet, 'click', { target: s.confirm, detail: 1 });
   await s.settle();
   assert.deepEqual([s.posts, s.confirms], [[], []]);
@@ -1146,7 +1146,7 @@ test('a Close board sheet shut while the button is still held closes nothing', a
   await s.openSheet();
   s.press();
   s.sheet.close();
-  s.page.runTimers(s.page.win.BoardHold.HOLD_MS);
+  s.page.runTimers(s.page.win.BoardDialogs.HOLD_MS);
   await s.settle();
   assert.deepEqual(s.posts, []);
   s.view.unmount();
@@ -5168,25 +5168,31 @@ test("Main's refresh icon pulls now and spins only itself until a board shows Ma
   b.view.unmount();
 });
 
-test('confirmations are the browser\'s own window.confirm, whatever labels a caller passes, and an aborted signal answers false without asking', async () => {
-  const page = fakePage(memoryStorage().localStorage);
-  const native = [];
-  let answer = true;
-  page.win.confirm = (message) => { native.push(message); return answer; };
-  page.win.alert = (message) => native.push(message);
-  vm.runInContext(fs.readFileSync(new URL('./public/dialogs.js', import.meta.url), 'utf8'), page.win);
-  const dialogs = page.win.BoardDialogs;
-  assert.equal(await dialogs.confirm('Hold INT-143?'), true);
-  assert.equal(await dialogs.confirm('Remove the key?', { ok: 'Remove' }), true);
-  answer = false;
-  assert.equal(await dialogs.confirm('Restart it?'), false);
-  await dialogs.notice('Saved');
-  assert.deepEqual(native, ['Hold INT-143?', 'Remove the key?', 'Restart it?', 'Saved']);
-  const controller = new AbortController();
-  controller.abort();
-  answer = true;
-  assert.equal(await dialogs.confirm('Never shown?', { signal: controller.signal }), false);
-  assert.equal(native.length, 4);
+// docs/adr/2026-12-08-0030-confirmations-are-the-pages-own.md: a card's Done asks in the page's own card, never the
+// browser's window.confirm, and sends only on its OK.
+test("a card's Done asks in the page's own confirm card, never the browser's, and sends card-done only on its OK", async () => {
+  const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1', { finishable: true, holdable: true })]), threads: { 'w/T1': [] }, realDialogs: true });
+  b.page.win.confirm = () => assert.fail('the browser’s confirm is never asked');
+  await b.settle();
+  const done = () => b.root.querySelector('details.item[data-key="w/T1"] .workflow [data-confirm="finish"]');
+  const card = () => b.doc.body.querySelector('dialog.confirm-modal');
+  const tap = async (selector) => { b.page.fire(card(), 'click', { target: card().querySelector(selector) }); await b.settle(); };
+  done().focus();
+  b.page.fire(b.root, 'click', { target: done() });
+  await b.settle();
+  assert.equal(card().open, true);
+  assert.equal(card().querySelector('.confirm-message').textContent, 'Done T1? It moves to Done and Claude stops work on it.');
+  assert.equal(b.doc.activeElement, card().querySelector('[data-confirm-yes]'), 'the card focuses its OK');
+  await tap('[data-confirm-no]');
+  assert.equal(card(), null, 'Cancel closes it');
+  assert.equal(b.doc.activeElement, done(), 'and gives the focus back to Done');
+  assert.deepEqual(sentNoIds(b), [], 'Cancel sends nothing');
+  b.page.fire(b.root, 'click', { target: done() });
+  await b.settle();
+  await tap('[data-confirm-yes]');
+  assert.equal(card(), null);
+  assert.deepEqual(sentNoIds(b), [['card-done', { key: 'w/T1' }]]);
+  b.view.unmount();
 });
 
 // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md: the bump sits in the card's "…" menu.

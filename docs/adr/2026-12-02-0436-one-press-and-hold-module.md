@@ -1,5 +1,7 @@
 # One press-and-hold module, a held Stop on the Host load sheet, and a 1hr to 24hr load window
 
+Superseded in part by [confirmations are the page's own](2026-12-08-0030-confirmations-are-the-pages-own.md): the module is `BoardDialogs.hold` in `board/public/dialogs.js`, confirm's second mode, and `hold.js` is gone. Stop's assistive-tech confirm is the page's own card, not the browser's.
+
 The Host load sheet's Stop on an orphan opened a confirm row in its row: the command, its pid, "It ends the process and anything it's doing.", then Keep and Stop it. Its load line showed one fixed hour: "<n> hour average" and a line from "60 min ago" to "now". The owner (#1324) asked for a cleaner stop and a window they can change, and picked a press and hold for Stop and the window's axis label as the control.
 
 - **One hold module.** `board/public/hold.js` `BoardHold.attach(root, {selector, words, fire, ask, toast})` is the only press and hold. The thread's script Run card (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md) moved onto it, and the sheet's Stop uses it; closing a board is to use it too. A button runs `fire` after 900 ms held, its `.hold-fill` growing meanwhile (the `holding` class and `--hold-ms`).

@@ -248,7 +248,7 @@
       }
     }
     // docs/adr/2026-12-02-1400-closing-a-board-is-a-press-and-hold-and-deleting-one-asks-its-name.md
-    B.own(BoardHold.attach(closeSheet, {
+    B.own(BoardDialogs.hold(closeSheet, {
       selector: '#closeBoardConfirm', words: 'Hold to close', fire: closeThisBoard,
       toast: (text) => (holdToasts ||= BoardToasts.create(closeSheet)).toast(text),
       ask: async () => await BoardDialogs.confirm([`Close ${closure.title}? Its session and server stop.`,

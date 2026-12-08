@@ -529,7 +529,7 @@ BoardView.part((B) => {
     post(f, slashOf(f.querySelector('textarea').value).flag, ev.submitter);
   });
   // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
-  // A script offer's Run is held (hold.js, docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
+  // A script offer's Run is held (dialogs.js hold,docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it sends only after
   // the hold, its bar filling meanwhile; letting go sooner sends nothing and toasts "Hold to run". A click assistive tech
   // makes asks a confirm instead. Run names the script's id and the sha of the text the page drew; Decline confirms
   // first. Neither goes through the outbox, so a reload never sends one again; each shows its line in the thread while it
@@ -541,7 +541,7 @@ BoardView.part((B) => {
     try { await BoardUI.waitOn(button, postTap(key, SCRIPT_WORDS[kind], B.send(kind, { key, ...data })), { quiet: true }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
   };
   const runOf = (b) => scriptTap(b, 'script-run', { id: b.dataset.scriptRun, sha: b.dataset.sha });
-  B.own(BoardHold.attach(B.root, {
+  B.own(BoardDialogs.hold(B.root, {
     selector: '[data-thread] button[data-script-run]', words: 'Hold to run', toast: B.toast, fire: runOf,
     ask: async () => await B.confirm('Run this script on the host? It can’t be undone.') && B.alive(),
   }));

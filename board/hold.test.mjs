@@ -1,4 +1,4 @@
-// docs/adr/2026-12-02-0436-one-press-and-hold-module.md: the press-and-hold module (public/hold.js) on a mini DOM.
+// docs/adr/2026-12-02-0436-one-press-and-hold-module.md: press and hold (public/dialogs.js hold) on a mini DOM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,11 +16,11 @@ function mounted({ ask = async () => false } = {}) {
   document.body.innerHTML = '<div id="root"><button type="button" class="go" data-pid="7"><span class="hold-fill"></span>Stop</button><button type="button" class="other">Other</button></div><button type="button" class="go" id="outside">Stop</button>';
   const win = { document, setTimeout, clearTimeout };
   vm.createContext(win);
-  vm.runInContext(fs.readFileSync(new URL('./public/hold.js', import.meta.url), 'utf8'), win);
+  vm.runInContext(fs.readFileSync(new URL('./public/dialogs.js', import.meta.url), 'utf8'), win);
   const root = document.body.querySelector('#root');
   const fired = [];
   const toasts = [];
-  const off = win.BoardHold.attach(root, { selector: 'button.go', words: 'Hold to stop', fire: (b) => fired.push(b.dataset.pid), ask, toast: (t) => toasts.push(t) });
+  const off = win.BoardDialogs.hold(root, { selector: 'button.go', words: 'Hold to stop', fire: (b) => fired.push(b.dataset.pid), ask, toast: (t) => toasts.push(t) });
   const fire = async (target, type, extra = {}) => {
     const ev = { type, target, button: 0, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...extra };
     for (let n = target; n; n = n.parentNode) for (const l of listeners.filter((x) => x.target === n && x.type === type)) await l.fn(ev);
@@ -34,7 +34,7 @@ function mounted({ ask = async () => false } = {}) {
 test('a held press runs the action after HOLD_MS and toasts nothing; letting go sooner runs nothing and toasts the hold words', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = mounted();
-  const ms = p.win.BoardHold.HOLD_MS;
+  const ms = p.win.BoardDialogs.HOLD_MS;
   assert.equal(ms, 900);
 
   const down = await p.fire(p.button, 'pointerdown');
@@ -77,7 +77,7 @@ test('a held press runs the action after HOLD_MS and toasts nothing; letting go 
 test('Space or Enter held holds it, a key repeat never restarts it, and an early key-up toasts', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = mounted();
-  const ms = p.win.BoardHold.HOLD_MS;
+  const ms = p.win.BoardDialogs.HOLD_MS;
   assert.ok((await p.fire(p.button, 'keydown', { key: 'Enter' })).defaultPrevented, 'Enter would click it');
   t.mock.timers.tick(ms - 100);
   await p.fire(p.button, 'keydown', { key: 'Enter', repeat: true });
@@ -113,7 +113,7 @@ test('a click no pointer or key made asks first; a pointer click does nothing; o
 test('a finger sliding off the button, or moving down as far as a sheet\'s drag starts, ends the hold; a smaller drift keeps it', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = mounted();
-  const ms = p.win.BoardHold.HOLD_MS;
+  const ms = p.win.BoardDialogs.HOLD_MS;
   p.button.getBoundingClientRect = () => ({ left: 100, right: 200, top: 100, bottom: 140 });
   const finger = (type, clientX, clientY, extra = {}) => p.fire(p.button, type, { pointerType: 'touch', pointerId: 4, clientX, clientY, ...extra });
   const held = async (moves, down) => {

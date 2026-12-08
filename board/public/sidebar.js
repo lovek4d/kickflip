@@ -274,7 +274,7 @@
     // docs/adr/2026-12-02-0436-one-press-and-hold-module.md): it reads /_hub/machine.json as it opens, every group shut,
     // and again after a Stop, keeping the groups open that were. Every TOP_MS, the page timer's beat, it reads again and
     // redraws its top alone (ui-sidebar.js loadTop), so a hold or a refusal in the rows stays put. A fold opens or
-    // shuts its group; the window's label redraws the top at the window it names. Stop is held (hold.js): held, it waits
+    // shuts its group; the window's label redraws the top at the window it names. Stop is held (dialogs.js hold): held, it waits
     // (ui.js waitOn) on /_hub/machine/stop, whose refusal shows in the row, and the re-read drops the stopped row; let go
     // sooner, it toasts "Hold to stop".
     function openLoad() {
@@ -331,9 +331,9 @@
           refused.hidden = false;
         }
       }
-      const offHold = BoardHold.attach(el, {
+      const offHold = BoardDialogs.hold(el, {
         selector: '[data-stop]', words: 'Hold to stop', toast, fire: stop,
-        ask: async (button) => confirm(`Stop ${button.closest('.ls-item').querySelector('.ls-cmd').textContent} (pid ${button.dataset.stop})? It ends the process and anything it's doing.`),
+        ask: async (button) => BoardDialogs.confirm(`Stop ${button.closest('.ls-item').querySelector('.ls-cmd').textContent} (pid ${button.dataset.stop})? It ends the process and anything it's doing.`),
       });
       el.addEventListener('click', (e) => {
         if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-load-close]')) { el.close(); return; }

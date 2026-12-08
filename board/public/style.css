@@ -317,6 +317,17 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .choose-sheet { padding: 14px 16px; }
 .choose-sheet h2 { font-size: 15px; margin: 0 0 6px; }
 .choose-sheet .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* BoardDialogs.confirm and notice: the page's own card, centred over the dimmed page at every width. The dialog is only
+   the card's box, so a tap outside the card lands on its backdrop; a long message scrolls inside the card. */
+.confirm-modal { padding: 0; border: 0; background: transparent; color: var(--text); width: calc(100% - 32px); max-width: 380px;
+  max-height: calc(100dvh - 32px); overflow: visible; }
+.confirm-modal::backdrop { background: rgba(0,0,0,.45); }
+.confirm-modal[open], .confirm-modal[open]::backdrop { animation: fade-in .15s ease-out; }
+.confirm-card { display: flex; flex-direction: column; box-sizing: border-box; max-height: calc(100dvh - 32px); padding: 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.confirm-message { margin: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; white-space: pre-line; overflow-wrap: anywhere; }
+.confirm-actions { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 12px; }
+.confirm-actions button { min-height: 40px; min-width: 88px; padding: 6px 16px; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
 .sheet-head h2 { font-size: 15px; margin: 0; }
 .sheet textarea { resize: none; min-height: 96px; }
@@ -662,7 +673,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .script-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .script-actions button { padding: 9px 14px; }
 .script-run { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-/* A press-and-hold button's fill (hold.js): it grows across the button over --hold-ms while the button is held. */
+/* A press-and-hold button's fill (dialogs.js hold): it grows across the button over --hold-ms while the button is held. */
 .hold-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255, 255, 255, .4); pointer-events: none; }
 .holding .hold-fill { width: 100%; transition: width var(--hold-ms, 900ms) linear; }
 .script-note { margin-top: 6px; }
@@ -922,7 +933,7 @@ main > * { transition: opacity .25s ease; }
 /* Rename board's name box: 16px, so a phone doesn't zoom into it. */
 .view-settings .close-board-sheet label { display: block; }
 .view-settings .close-board-sheet input { display: block; width: 100%; margin-top: 8px; font-size: 16px; }
-/* Held to close (hold.js): the red button fills while held. */
+/* Held to close (dialogs.js hold): the red button fills while held. */
 .view-settings .close-hold { position: relative; overflow: hidden; border-color: var(--color-danger); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .view-settings .close-hold .hold-fill { background: color-mix(in srgb, var(--color-danger) 28%, transparent); }
 .view-settings .close-hold > span:last-child { position: relative; }

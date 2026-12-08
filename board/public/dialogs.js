@@ -1,5 +1,8 @@
-// Every confirmation and notice is the browser's own window.confirm or window.alert; no page imitates a native dialog.
-// Load before any page script that asks (docs/adr/2026-11-03-0259-confirmations-are-the-browsers-own.md).
+// Every confirmation, notice and press and hold on a page goes through this module
+// (docs/adr/2026-12-08-0030-confirmations-are-the-pages-own.md). confirm and notice draw the page's own card, centred
+// over the dimmed page, never the browser's window.confirm or window.alert, which Chrome suppresses in a tab that isn't
+// the front window's active one. hold is their second mode, for an action a tap must not set off. Load before any page
+// script that asks.
 (function () {
   // linear: Hub's /_hub/api/linear answer, else loadLinear() fetches it once Linear is the source. Linear is picked only
   // while Hub's key works; tapping it without one opens Hub's key modal over the page (linear-key.js,
@@ -628,8 +631,135 @@
       .catch((e) => { if (!closed) { error.textContent = e.message; error.hidden = false; } });
     return () => { sending = false; el.close(); };
   }
-  const confirm = (message, { signal } = {}) => Promise.resolve(!signal?.aborted && window.confirm(message));
-  const notice = (message) => { window.alert(message); return Promise.resolve(); };
+  // The open card's finish: one card at a time, so a newer ask answers the open one no first.
+  let asking = null;
+  // The card: the message, then Cancel (none on a notice) and the primary button, named by the caller's labels. It opens
+  // with the focus on the primary button and gives it back to what had it on close. → true for the primary button or
+  // Enter off Cancel; false for Cancel, Escape, a tap on the dim area, the signal aborting or a newer ask. A signal
+  // already aborted answers false without drawing it. Its keys go no further than the card, so a sheet or drawer
+  // beneath never hears the Escape that closes it.
+  function showCard(message, { signal, ok = 'OK', cancel = 'Cancel', notice = false } = {}) {
+    if (signal?.aborted) return Promise.resolve(false);
+    asking?.(false);
+    const { esc } = BoardUI;
+    return new Promise((resolve) => {
+      const previous = document.activeElement;
+      const el = document.createElement('dialog');
+      el.setAttribute('class', 'confirm-modal');
+      el.setAttribute('role', notice ? 'alertdialog' : 'dialog');
+      el.setAttribute('aria-describedby', 'confirmMessage');
+      el.innerHTML = `<div class="confirm-card"><p class="confirm-message" id="confirmMessage">${esc(message)}</p><div class="confirm-actions">`
+        + (notice ? '' : `<button type="button" data-confirm-no>${esc(cancel)}</button>`)
+        + `<button type="button" class="primary" data-confirm-yes autofocus>${esc(ok)}</button></div></div>`;
+      const finish = (answer) => {
+        asking = null;
+        signal?.removeEventListener('abort', aborted);
+        el.close();
+        el.remove();
+        if (previous?.isConnected) previous.focus({ preventScroll: true });
+        resolve(answer);
+      };
+      const aborted = () => finish(false);
+      asking = finish;
+      signal?.addEventListener('abort', aborted);
+      el.addEventListener('click', (e) => {
+        if (e.target.closest?.('[data-confirm-yes]')) finish(true);
+        else if (e.target.closest?.('[data-confirm-no]') || BoardUI.onBackdrop(e, el)) finish(false);
+      });
+      el.addEventListener('keydown', (e) => {
+        e.stopPropagation();
+        // A held Enter that opened the card from its button repeats into it: only a fresh press answers.
+        if (e.key === 'Enter' && e.repeat) e.preventDefault();
+        else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        else if (e.key === 'Enter' && !e.target.closest?.('button')) { e.preventDefault(); finish(true); }
+      });
+      el.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });
+      document.body.appendChild(el);
+      el.showModal();
+      BoardUI.focusIn(el);
+    });
+  }
+  // confirm(message, {signal, ok, cancel}) → true or false; notice(message) → resolves once dismissed.
+  const confirm = (message, opts) => showCard(message, opts);
+  const notice = (message) => showCard(message, { notice: true }).then(() => {});
+  // Press and hold (docs/adr/2026-12-02-0436-one-press-and-hold-module.md), for an action a tap must not set off: the
+  // thread's script Run card (app-threads.js), the Host load sheet's orphan Stop (sidebar.js) and Board Settings' Close
+  // board (view-settings.js).
+  // hold(root, {selector, words, fire, ask, toast}) → off(), which removes every listener it added.
+  // A button under root matching selector runs fire(button) only after a press of HOLD_MS: the main pointer held down on
+  // it, or Space or Enter held while it has focus. Meanwhile it carries the class holding and --hold-ms, which its
+  // .hold-fill grows by (style.css). Letting go sooner, the pointer leaving the button, or a touch becoming a swipe runs
+  // nothing and toasts words.
+  // A click no pointer or key made, as assistive tech sends since it can't hold, runs fire only once ask(button) resolves
+  // true; ask is the caller's confirm above. The long-press menu stays shut on the button.
+  const HOLD_MS = 900;
+  const KEYS = new Set([' ', 'Enter']);
+  // How far down a finger moves before the press is a swipe: where a sheet's drag starts (ui.js SWIPE.slop).
+  const SWIPE_SLOP = 8;
+  function hold(root, { selector, words, fire, ask, toast }) {
+    let holding = null;
+    const offs = [];
+    const on = (target, type, fn) => {
+      target.addEventListener(type, fn);
+      offs.push(() => target.removeEventListener(type, fn));
+    };
+    const target = (ev) => {
+      const button = ev.target.closest?.(selector);
+      return button && root.contains(button) && !button.disabled ? button : null;
+    };
+    // Ends the hold; early is a let-go before it ran, which says how to run it.
+    const end = (early) => {
+      if (!holding) return;
+      clearTimeout(holding.timer);
+      holding.button.classList.remove('holding');
+      holding = null;
+      if (early) toast(words);
+    };
+    // press is the pointerdown that holds it; a key holds with none.
+    const start = (button, press) => {
+      end(false);
+      button.style.setProperty('--hold-ms', `${HOLD_MS}ms`);
+      button.classList.add('holding');
+      holding = { button, press, timer: setTimeout(() => { end(false); fire(button); }, HOLD_MS) };
+    };
+    on(root, 'pointerdown', (ev) => {
+      const button = target(ev);
+      if (!button || ev.button !== 0) return;
+      ev.preventDefault();
+      start(button, { id: ev.pointerId, type: ev.pointerType, y: ev.clientY });
+    });
+    for (const type of ['pointerup', 'pointercancel']) on(document, type, () => end(true));
+    on(root, 'pointerout', (ev) => { if (holding && ev.target.closest?.(selector) === holding.button && !holding.button.contains(ev.relatedTarget)) end(true); });
+    // A touch or pen is captured by the button it lands on: sliding off sends no pointerout, and under the button's
+    // touch-action: none a swipe sends no pointercancel (docs/adr/2026-12-04-0720-a-touch-hold-ends-by-where-the-finger-is.md).
+    on(document, 'pointermove', (ev) => {
+      const press = holding?.press;
+      if (!press || press.type === 'mouse' || ev.pointerId !== press.id) return;
+      const box = holding.button.getBoundingClientRect();
+      const off = ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom;
+      if (off || ev.clientY - press.y >= SWIPE_SLOP) end(true);
+    });
+    on(root, 'contextmenu', (ev) => { if (target(ev)) ev.preventDefault(); });
+    // Space and Enter would click the button; held, they hold it instead.
+    on(root, 'keydown', (ev) => {
+      const button = KEYS.has(ev.key) && target(ev);
+      if (!button) return;
+      ev.preventDefault();
+      if (!ev.repeat && !holding) start(button);
+    });
+    on(document, 'keyup', (ev) => {
+      if (!KEYS.has(ev.key)) return;
+      if (target(ev)) ev.preventDefault();
+      end(true);
+    });
+    on(root, 'click', async (ev) => {
+      const button = target(ev);
+      if (button && ev.detail === 0 && await ask(button)) fire(button);
+    });
+    return () => { end(false); for (const off of offs.splice(0)) off(); };
+  }
+
+
   // A question with more answers than confirm's two: a sheet with title, message, a button per choice ({value, label}),
   // the first the default, and Cancel. → the value tapped, or null for Cancel, Escape or a tap outside.
   function choose(title, message, choices) {
@@ -658,5 +788,5 @@
       el.querySelector('[data-choose]')?.focus({ preventScroll: true });
     });
   }
-  globalThis.BoardDialogs = { confirm, notice, choose, fitSheet, focusField, repoSheet, branchSheet, ticketsControl };
+  globalThis.BoardDialogs = { confirm, notice, hold, HOLD_MS, choose, fitSheet, focusField, repoSheet, branchSheet, ticketsControl };
 })();

@@ -176,7 +176,7 @@
   // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md), the sheet the Hub row's
   // status words open, from /_hub/machine.json (hub/machine-load.mjs machineLoad), or null while it loads: the load now
   // and its average and line over the window (docs/adr/2026-12-02-0436-one-press-and-hold-module.md) against the cores,
-  // then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run (hold.js).
+  // then each group folded to its count and total CPU, each orphan with its pid and a Stop held to run (dialogs.js hold).
   // open: the keys of the groups shown open, none as the sheet opens. hours: the window the owner tapped to, one of
   // LOAD_WINDOWS, drawn as the longest the samples reach when they reach less.
   const ageWords = (s) => (s >= 86400 ? `${Math.floor(s / 86400)}d` : s >= 3600 ? `${Math.floor(s / 3600)}h` : s >= 60 ? `${Math.floor(s / 60)}m` : `${s}s`);
