@@ -1189,6 +1189,25 @@ test('on a busy host the pull starts a bumped ready task and leaves the unbumped
   assert.deepEqual([b.item('R1').lane, b.item('R1').phase, b.thread('R1')], ['todo', 'ready', []]);
 });
 
+// docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
+test("a board copied under another HOME runs inert: its start pulls no ready task, and its Build, Merge, Serve and Run refuse, saying it is a copy", async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: ready', phase: 'ready', size: 'large' }]);
+  const cfg = path.join(b.site, 'board.json');
+  fs.writeFileSync(cfg, JSON.stringify({ ...JSON.parse(fs.readFileSync(cfg, 'utf8')), home: '/Users/someone-else' }));
+  const { board, send } = await b.start();
+  assert.equal(b.runs.length, 0, 'no builder launches');
+  assert.deepEqual([b.item('R1').lane, b.item('R1').phase], ['todo', 'ready']);
+  const line = `this board is a copy made under another HOME (its board.json home is /Users/someone-else, and it runs under ${b.home}): a copy builds, lands and runs nothing, and calls no hub`;
+  for (const kind of ['card-build', 'card-merge', 'script-run']) assert.deepEqual(await send(kind, { key: 't/R1', id: 'x' }), { error: line }, kind);
+  for (const p of ['/api/try', '/api/try/main/pull']) {
+    const r = await fetch(`${board.base}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(p === '/api/try' ? { key: 't/R1' } : {}) });
+    assert.deepEqual([r.status, await r.json()], [409, { error: line }], p);
+  }
+  assert.equal(b.runs.length, 0);
+  assert.deepEqual(b.thread('R1'), []);
+  assert.ok(!fs.existsSync(path.join(b.data, 'agents', 'R1.json')));
+});
+
 // docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md: a hold refuses nothing.
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md

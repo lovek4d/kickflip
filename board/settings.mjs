@@ -1,6 +1,8 @@
 // A board's settings: board.json's settings, pause, description and reviewers, its rules, the setup handshake,
 // and the board's own entry in the hub's manifest (boardTarget, boardRepoOf). Written through files.mjs
 // (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
+import { realpathSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, listBoards, readManifest, samePath, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { pauseEnd } from '../shared/usage-gate.mjs';
@@ -111,6 +113,21 @@ export function writeBoardJSON(site, change) {
   });
   boardWrites = write.catch(() => {});
   return write;
+}
+// docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
+// board.json `home` is the real path of the HOME the board was made or joined under (hub/board-site.mjs boardFiles,
+// the hub's home-stamp migration). A board running under another HOME is a copy, such as one a builder made to test
+// or profile the board: it pulls, builds, lands and runs nothing and calls no hub, and nothing switches that off.
+export const homeStamp = (home = os.homedir()) => realpathSync(home);
+// → the line a copy refuses with, or null for a board under its own HOME or with no stamp
+export async function copyLine(site, home = os.homedir()) {
+  const stamped = (await readJSON(path.join(site, 'board.json'), {})).home;
+  if (!stamped || stamped === homeStamp(home)) return null;
+  return `this board is a copy made under another HOME (its board.json home is ${stamped}, and it runs under ${homeStamp(home)}): a copy builds, lands and runs nothing, and calls no hub`;
+}
+export async function refuseCopy(site, home) {
+  const line = await copyLine(site, home);
+  if (line) fail(line);
 }
 const writeBoardRules = (site, change) => writeBoardJSON(site, (cfg) => {
   const result = ruleCall(() => change(rulesOf(cfg)));

@@ -421,7 +421,7 @@ import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON } from './settings.mjs';
+import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -482,6 +482,8 @@ const AGENT_PATHS = new Set(['GET /_claude/health', 'GET /_claude/needs', 'GET /
 // docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md: an agent session's MCP calls, by
 // its role (mcp.mjs), which a process on this host posts with no cookie as it does an event.
 const MCP_PATH = /^\/mcp\/([a-z]+)$/;
+// The taps a board copied under another HOME refuses: Build, Merge and Run (startServer's copy).
+const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // A read of a file that may be one of the app's or the site's own, never an API's or an upload; its page, an .html,
 // needs the sign-in still (the static branch refuses it).
 const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
@@ -701,6 +703,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   const route = prefix.slice(1) || path.basename(here);
+  // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: a board copied under another HOME
+  // (settings.mjs copyLine, read on each check, as board.json can be edited) pulls, launches planners and builders,
+  // resumes, rebases, lands and calls the hub never, and its Build, Merge and Run taps and its Serve, Kill and main pull refuse with the line.
+  const copy = () => copyLine(here, home);
 
   // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md
   // The version of the board's data: it steps on each write the watcher sees (changed), but not its report of the
@@ -1058,7 +1064,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       else if (effect.do === 'stage' && effect.as === 'implement') stopAgents(await stageImplement(here, key, body));
       else if (effect.do === 'stage' && effect.as === 'reply') await stageReply(here, key);
       else if (effect.do === 'record') await recordTap(key, kind, body, effect);
-      else if (effect.do === 'resume') heldIf(await runs.resume(here, key, runIo));
+      else if (effect.do === 'resume' && !(await copy())) heldIf(await runs.resume(here, key, runIo));
       else if (effect.do === 'merge' && effect.held) {
         await tapMerge(here, key);
         runHeldMerge(key);
@@ -1221,6 +1227,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           if (recorded) return json(res, 200, { id: recorded.id, board: await answerBoard(req, since) });
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
+          if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
           const plan = TAP_KINDS.has(kind) ? tapPlan((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
           if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
           delete body.version;
@@ -1448,6 +1455,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       }
       if (p === '/api/try/main/pull' && req.method === 'POST') {
         const body = await readBody(req);
+        const copied = await copy();
+        if (copied) return json(res, 409, { error: copied });
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) return json(res, 400, { error: 'Send an empty object.' });
         try {
           const response = await fetch(`http://127.0.0.1:${process.env.KICKFLIP_HUB_PORT || 4500}/_hub/pull`, {
@@ -1460,6 +1469,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if ((p === '/api/try' || p === '/api/try/kill') && req.method === 'POST') {
         const body = await readBody(req);
         const kill = p === '/api/try/kill';
+        const copied = await copy();
+        if (copied) return json(res, 409, { error: copied });
         if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some((k) => k !== 'key' && (kill || k !== 'anyway')) || typeof body.key !== 'string'
           || (kill && ['main', 'prototypes'].includes(body.key)) || !['undefined', 'boolean'].includes(typeof body.anyway)) return json(res, 400, { error: kill ? 'Send only the task key.' : 'Send only the task key and anyway.' });
         try {
@@ -1578,6 +1589,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const sent = due.length ? await readLog(events) : [];
       for (const { key, ownerBlock: { until } } of due) {
         await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
+        if (await copy()) continue;
         heldIf(await runs.resume(here, key, runIo));
         logCall({ call: 'pick-up', key, result: 'resumed', reason: 'Its block ended.', inputs: { until } });
       }
@@ -1634,6 +1646,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return checkingAuto;
   }
   async function runAuto() {
+    if (await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here), home))) await noteLoggedOut(here, key);
@@ -2125,7 +2138,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const archived = archiveReader(here);
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here, archived });
-  await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
+  if (!(await copy())) await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
   await fileNewAsks({ starting: true });
   await settleLanes();
   await checkArchive();
@@ -2152,7 +2165,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     dataVersion++;
     track(signalMissedWrites());
     track(checkPrototypeWaits());
-    track(runs.revive(here, async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items, runIo));
+    track(copy().then((copied) => copied || runs.revive(here, async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items, runIo)));
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
     // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
     track(publishUnscreened(here).then((keys) => { if (keys.length) dataVersion++; }, (err) => console.error('Screen publish failed:', err.message)));

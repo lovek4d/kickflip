@@ -7,6 +7,7 @@ import path from 'node:path';
 import { kickflipHas, onboardingCards, onboardingItems, onboardingTarget, repoHas } from '../board/onboarding.mjs';
 import { storedPath, nodeBin } from '../bin/install.mjs';
 import { cloneRoot } from '../shared/repos.mjs';
+import { homeStamp } from '../board/settings.mjs';
 
 const FIRST_SITE_PORT = 4600;
 
@@ -40,7 +41,8 @@ export async function freePort(m) {
   throw new Error('no free port found from ' + FIRST_SITE_PORT);
 }
 
-// The board template's files in dir: board.json with its title, items ("waves" or an item file, made when missing with
+// The board template's files in dir: board.json with its title, its home stamp, this HOME unless it has one
+// (docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: joining a copy keeps it inert), items ("waves" or an item file, made when missing with
 // the onboarding tasks in Todo, board/onboarding.mjs onboardingItems) and, when given, tickets. repo and ref are where main's test, build and release scripts, CONTEXT.md and ADRs are looked for;
 // dir's scripts/ holds the board's own in kickflip. A new board with one build target starts on it.
 // → the board server's cmd for dir, its server named as storedPath stores it, so the hub and a session that runs
@@ -52,6 +54,7 @@ export async function boardFiles(dir, { title, items, tickets, repo, ref }) {
   cfg.title = title;
   cfg.items = storedPath(items || cfg.items || 'waves');
   if (tickets) cfg.tickets = tickets;
+  cfg.home ??= homeStamp();
   const itemsFile = cfg.items === 'waves' ? null : path.resolve(dir, cfg.items);
   const onboarding = itemsFile && !fs.existsSync(itemsFile);
   const has = onboarding ? { ...repoHas(repo, ref), kickflip: kickflipHas(dir) } : null;

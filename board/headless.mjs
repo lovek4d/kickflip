@@ -120,6 +120,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     ...ruleLines(rules),
     `Write tests first, and run only the test files you write or change, with \`${b} test --dir ${worktree} --base ${base}\`, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, and don't rebase before you finish: the finish step rebases once and runs the tests your change affects once. Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
     "A process you start in the background (CPU load such as `yes` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached. builder done refuses while one still runs in your worktree, and names it.",
+    'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy.',
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape.`,
     '',
     `To finish, run \`${b} builder done ${key} --risk low|medium|high --summary "${SUMMARY_HINT}" --text "<what you checked>"${fix ? '' : ' --body-file <path>'}\`, picking one risk word.`,

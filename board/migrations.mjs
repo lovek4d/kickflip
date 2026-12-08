@@ -14,7 +14,7 @@ import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey,
 import { cardOfTopic, owe, owesImplement, resolveQuestion, splitSharedNotes, stagedFile, topicQuestionsAll } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { builtCards } from './snapshot.mjs';
-import { readBoardJSON, writeBoardJSON } from './settings.mjs';
+import { homeStamp, readBoardJSON, writeBoardJSON } from './settings.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { migrateBoardRepos, migrateHubBoard } from '../hub/board-repo.mjs';
@@ -517,6 +517,19 @@ export async function dropIdleDefault() {
   return ['settings.json: dropped the idle_notification Board default'];
 }
 
+// docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
+// Stamps each board of manifest whose board.json has no `home` with this HOME (settings.mjs homeStamp), so a copy made
+// of it from then on runs inert. A stamped board keeps its stamp. → the routes stamped
+async function stampHomes(manifest) {
+  const routes = [];
+  for (const { route, dir } of listBoards(manifest)) {
+    if ((await readBoardJSON(dir)).home) continue;
+    await writeBoardJSON(dir, () => ({ set: { home: homeStamp() } }));
+    routes.push(route);
+  }
+  return routes;
+}
+
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
@@ -530,6 +543,7 @@ export const MIGRATIONS = [
   { id: 'wave-names', scope: 'hub', run: async ({ manifest }) => routesLine(await migrateWaveNames(manifest), (r) => `boards: lineups renamed to waves and wave files to item files on ${r}`) },
   { id: 'drop-waves', scope: 'hub', run: async ({ manifest }) => routesLine(await migrateDropWaves(manifest), (r) => `boards: waves dropped on ${r}`) },
   { id: 'drop-idle-default', scope: 'hub', run: () => dropIdleDefault() },
+  { id: 'home-stamp', scope: 'hub', run: async ({ manifest }) => routesLine(await stampHomes(manifest), (r) => `boards: stamped with this HOME: ${r}`) },
   { id: 'followups', scope: 'board', run: ({ site }) => migrateFollowups(site) },
   { id: 'statuses', scope: 'board', run: ({ site, archived }) => migrateStatuses(site, archived) },
   { id: 'phases', scope: 'board', run: ({ site, archived }) => migratePhases(site, archived) },

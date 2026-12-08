@@ -264,7 +264,7 @@ test('kickflip join in a repo makes a local board named as asked, with its GitHu
     ['My app', 'owner/my-app', 'trunk', true, ['data/events.jsonl'], repo, session, 'My app'],
   );
   assert.deepEqual(entry.cmd.slice(1), [path.join(ROOT, 'board', 'server.mjs'), path.join(state, 'sites', 'my-app')]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'board.json'), 'utf8')), { title: 'My app', items: 'data/items.json' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'board.json'), 'utf8')), { title: 'My app', items: 'data/items.json', home });
   assert.equal(JSON.parse(fs.readFileSync(path.join(state, 'sites', 'my-app', 'data', 'items.json'), 'utf8')).title, 'My app');
   // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: the board's start files them in Todo.
   assert.deepEqual(onboardingOf('my-app').map((it) => [it.id, it.title, it.lane, it.phase, it.briefs.map((b) => b.kind)]), [

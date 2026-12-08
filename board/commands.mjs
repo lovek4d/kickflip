@@ -740,6 +740,9 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 // them) on the board at route (none: the waves), or on the board in the folder site, as its own server calls it.
 // Refuses bad arguments with UsageError and what the board won't take with store.BoardError. options are the run's own
 // (a test's clock or runner). → the lines it prints: the one naming the card and what it did (SAID), then the command's own
+// docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
+// hub, which a board copied under another HOME refuses (settings.mjs copyLine).
+const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'lander', 'merge']);
 export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
   const command = routeRecord(COMMANDS, name);
   if (!command) throw new UsageError(`unknown command "${name}"`);
@@ -750,6 +753,7 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   const opts = flagsOf(name, allowed, flags);
   checkInputs(allowed, opts);
   const site = dir ?? (route === undefined ? null : await store.siteDir(route));
+  if (site && COPY_REFUSES.has(name)) await store.refuseCopy(site);
   if (site && TO_OWNER[name] && (name !== 'thread' || (opts.who ?? 'claude') === 'claude')) await store.refuseQuestionIds(site, TO_OWNER[name].map((flag) => opts[flag]));
   if (name === 'thread' && (opts.who ?? 'claude') === 'claude') store.refuseLocalPaths([opts.text], args[0]);
   if (site && OUTSIDE[name]) await store.refuseCites(site, OUTSIDE[name].map((flag) => opts[flag]));
