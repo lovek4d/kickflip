@@ -360,8 +360,10 @@ test('builder start --worktree makes a worktree on a new branch from main, keeps
   assert.deepEqual([taken.code, taken.err], [1, `--worktree: ${worktree()} already exists and another open builder record uses it; land or remove it first\n`]);
   assert.equal(fs.existsSync(at('waves', 'w', 'agents', 'A1@two.json')), false);
   git(repo, 'worktree', 'remove', worktree());
+  git(repo, 'branch', '-D', 'A1');
+  git(repo, 'update-ref', 'refs/heads/A1', git(repo, 'commit-tree', '-m', 'work', '-p', 'main', git(repo, 'rev-parse', 'main^{tree}')));
   const branch = await board('builder', 'start', 'w/A1', '--agent', 'two', '--worktree', '--repo', repo);
-  assert.deepEqual([branch.code, branch.err], [1, `--worktree: branch A1 already exists in ${repo}\n`]);
+  assert.deepEqual([branch.code, branch.err], [1, `--worktree: branch A1 already exists in ${repo} and holds 1 commit beyond main; land or remove it first\n`]);
   assert.equal(fs.existsSync(worktree()), false);
   assert.equal((await board('builder', 'start', 'w/A1', '--repo', repo)).code, 2);
 });

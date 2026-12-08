@@ -66,7 +66,7 @@ test('a staged branch holding commits past its base is kept, so the next build r
   onHome(t);
   const dir = cutOffBuild(repo, 'A1', { onBranch: true });
   git(repo, 'update-ref', 'refs/heads/A1', git(repo, 'commit-tree', '-m', 'work', '-p', 'main', git(repo, 'rev-parse', 'main^{tree}')));
-  assert.throws(() => makeWorktree('A1', { repo }), /branch A1 already exists/);
+  assert.throws(() => makeWorktree('A1', { repo }), /branch A1 already exists .* holds 1 commit beyond main/);
   assert.equal(fs.existsSync(dir), false, 'the staging copy still goes');
 });
 
@@ -93,4 +93,36 @@ test('an add killed by a signal names it, leaves the real path empty and its sta
   assert.equal(fs.existsSync(worktreePath(undefined, 'A1')), false);
   assert.deepEqual(fs.readdirSync(staging()), []);
   assert.equal(makeWorktree('A1', { repo }).branch, 'A1');
+});
+
+test('a leftover branch with no commits and no worktree is remade', (t) => {
+  const repo = scratchRepo();
+  onHome(t);
+  git(repo, 'branch', 'A1');
+  const made = makeWorktree('A1', { repo });
+  assert.equal(git(made.path, 'rev-parse', '--abbrev-ref', 'HEAD'), 'A1');
+});
+
+test('a branch whose worktree folder is gone is pruned, then remade', (t) => {
+  const repo = scratchRepo();
+  onHome(t);
+  const first = makeWorktree('A1', { repo });
+  fs.rmSync(first.path, { recursive: true });
+  const made = makeWorktree('A1', { repo });
+  assert.equal(git(made.path, 'rev-parse', '--abbrev-ref', 'HEAD'), 'A1');
+});
+
+test('a leftover branch holding commits is refused, naming them', (t) => {
+  const repo = scratchRepo();
+  onHome(t);
+  git(repo, 'update-ref', 'refs/heads/A1', git(repo, 'commit-tree', '-m', 'work', '-p', 'main', git(repo, 'rev-parse', 'main^{tree}')));
+  assert.throws(() => makeWorktree('A1', { repo }), /branch A1 already exists .* holds 1 commit beyond main/);
+});
+
+test('a branch checked out in another worktree is refused, naming its path', (t) => {
+  const repo = scratchRepo();
+  onHome(t);
+  const elsewhere = path.join(home, 'elsewhere');
+  git(repo, 'worktree', 'add', '--quiet', '-b', 'A1', elsewhere, 'main');
+  assert.throws(() => makeWorktree('A1', { repo }), (e) => e.message.includes('checked out at') && e.message.includes('elsewhere'));
 });

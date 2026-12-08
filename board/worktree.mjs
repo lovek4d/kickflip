@@ -72,7 +72,7 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   const left = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
   if (left?.reattached) return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached };
   const remade = left?.remade ?? null;
-  if (git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`--worktree: branch ${branch} already exists in ${root}`);
+  remakeLeftoverBranch(root, branch, ref);
   refuseNesting(root, branch);
   const aside = buildAside({ id, repo: root, branch, ref });
   fs.mkdirSync(path.dirname(dir), { recursive: true });
@@ -80,6 +80,23 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   if (!moved.ok) { clearBuild(aside); fail(`--worktree: git worktree move failed: ${moved.err}`); }
   fs.rmSync(aside, { recursive: true, force: true });
   return { path: storedPath(dir), branch, repo: storedPath(root), remade, reattached: null };
+}
+
+// A branch an earlier build left with its worktree gone: git worktree prune drops the entries of worktrees whose folder
+// is gone, then a branch with no commits past ref and no worktree is deleted, for the build to make it again
+// (docs/adr/2026-12-08-0700-a-build-remakes-a-leftover-branch-whose-worktree-is-gone.md). A branch still checked out in
+// a worktree, or holding commits, refuses, naming its path or its commits.
+function remakeLeftoverBranch(root, branch, ref) {
+  git(root, 'worktree', 'prune');
+  const made = `refs/heads/${branch}`;
+  if (!git(root, 'rev-parse', '--verify', '--quiet', made).ok) return;
+  const entry = git(root, 'worktree', 'list', '--porcelain').out.split('\n\n').find((e) => e.split('\n').includes(`branch ${made}`));
+  const at = entry?.split('\n')[0].slice('worktree '.length);
+  if (at) fail(`--worktree: branch ${branch} already exists in ${root}, checked out at ${at}; remove that worktree first`);
+  const commits = Number(git(root, 'rev-list', '--count', `${ref}..${made}`).out);
+  if (commits) fail(`--worktree: branch ${branch} already exists in ${root} and holds ${count(commits, 'commit')} beyond ${ref.replace(/^refs\/(heads|remotes)\//, '')}; land or remove it first`);
+  const deleted = git(root, 'branch', '--quiet', '-D', branch);
+  if (!deleted.ok) fail(`--worktree: could not delete the leftover branch ${branch}: ${deleted.err}`);
 }
 
 // Where a worktree is built before it moves to its path: <uuid>/<id>, so git's entry for it is named by the card as
