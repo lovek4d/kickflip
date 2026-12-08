@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fillRefs, longForm, parseRef, refLink, refsFault, refUrl } from './refs.mjs';
+import { fillRefs, isRef, longForm, parseRef, refLink, refsFault, refUrl, ticketRef } from './refs.mjs';
 
 test('a ref is a checked {type, project, id}, written long as owner/repo#N or TEAM-N, opening its own page', () => {
   const pr = parseRef('{"type":"pr","project":"lovek4d/kickflip","id":1478}');
@@ -39,4 +39,15 @@ test('words and their refs agree: each {refN} has its ref, each ref a place, and
   assert.match(fault, /lovek4d\/other#7 as --ref '\{"type":"pr","project":"lovek4d\/other","id":7\}'.*\{ref4\}/);
   assert.equal(fillRefs('Landed {ref1}, closing {ref2}; {ref3} stays', [pr, issue]), 'Landed lovek4d/kickflip#12, closing lovek4d/other#7; {ref3} stays');
   assert.equal(fillRefs('see {ref1}', [issue], refLink), 'see [lovek4d/other#7](https://github.com/lovek4d/other/issues/7)');
+});
+
+test("a card's stored ticket is a ref: #N an issue in the card's repo, TEAM-N a Linear ticket; with no repo a #N names none", () => {
+  assert.deepEqual(ticketRef('#1502', 'lovek4d/kickflip'), { type: 'issue', project: 'lovek4d/kickflip', id: 1502 });
+  assert.deepEqual(ticketRef('ENG-12', 'lovek4d/kickflip'), { type: 'linear', project: 'ENG', id: 12 });
+  assert.deepEqual(ticketRef('ENG-12', null), { type: 'linear', project: 'ENG', id: 12 });
+  assert.equal(ticketRef('#1502', null), null);
+  assert.equal(ticketRef(null, 'lovek4d/kickflip'), null);
+  assert.equal(isRef({ type: 'pr', project: 'a/b', id: 1 }), true);
+  assert.equal(isRef('a/b#1'), false);
+  assert.equal(isRef(null), false);
 });

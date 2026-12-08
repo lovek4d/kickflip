@@ -1,6 +1,6 @@
 # Agents pass each PR, issue or ticket as a ref object
 
-Status: accepted (#1498, 12/08). Amends [outside text cites only external refs, and a subject ends with its ticket](2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md), which named PRs and tickets in agents' words as written (`#12`, `owner/repo#12`) and read them back by parsing.
+Status: accepted (#1498, 12/08); amended by [the board's own lines and commits name each ref in full](2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), which gives titles `--ref` and the board's own lines and outside text the full form. Amends [outside text cites only external refs, and a subject ends with its ticket](2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md), which named PRs and tickets in agents' words as written (`#12`, `owner/repo#12`) and read them back by parsing.
 
 ## Context
 

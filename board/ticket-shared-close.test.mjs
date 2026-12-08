@@ -23,7 +23,7 @@ test('a done card leaves a ticket another open card shares, and the last card to
   assert.deepEqual([closes().length, thread('S1').length], [0, 0]);
   assert.equal(await close('S2', 'Done.'), 0);
   assert.deepEqual(closes(), [['issue', 'close', '50', '--repo', 'o/r']]);
-  assert.equal(out.at(-1), 'Closed #50 on GitHub');
+  assert.equal(out.at(-1), 'Closed o/r#50 on GitHub');
 });
 
 test('a card whose PR closed unmerged leaves its ticket open', async (t) => {

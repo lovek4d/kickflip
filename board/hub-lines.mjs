@@ -12,6 +12,7 @@
 // inputs reads whole; any other input, such as an error or a path, is unbounded, so the words lead with the reason and
 // fit the input into the room the rest leaves (fit). hub-lines.test.mjs runs every kind at those lengths.
 import os from 'node:os';
+import { fillRefs, isRef, longForm } from '../shared/refs.mjs';
 
 export const BRIEF_LINE_LIMIT = 100;
 export const MESSAGE_LIMIT = 2000;
@@ -57,9 +58,11 @@ const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', 
 const REMINDER = 'Reminder';
 const REMIND_WORDS = { done: "it's done", 'needs-you': 'it needs you' };
 const BUILD = 'Implementation requested', PROTOTYPE = 'Prototype requested', DONE = 'Marked done';
-// The longest of a few inputs several kinds take: a planner kind, a PR in another repo and a time.
-const KIND = 'prototype', PR = 'owner/a-long-repo-name#10000', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc.100';
-const TICKET = 'ABCDEFGHIJ-1000000';
+// The longest of a few inputs several kinds take: a planner kind, a time, a PR and a ticket, each a ref whose long form
+// is as long as another repo's makes it.
+const KIND = 'prototype', AT = 'Wed, 11/30, 12:00 PM', VERSION = '10.100.1000-rc.100';
+const PR = { type: 'pr', project: 'owner/a-long-repo-name', id: 100000 };
+const TICKET = { type: 'issue', project: 'owner/a-long-repo-name', id: 1000000 };
 // The most of a PR comment's writer a line names.
 const WHO_ROOM = 40;
 // The place a ticket line says its ticket is, by the ticket source (tickets/tickets.mjs).
@@ -107,9 +110,9 @@ export const HUB_LINES = {
   unblocked: { tone: 'orange', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
   'unblocked-done': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },
   'unblocked-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing') },
-  // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR the card waited on, owner/repo#n.
-  'unblocked-merged': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' merged') },
-  'unblocked-pr-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without merging') },
+  // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR the card waited on, its ref.
+  'unblocked-merged': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' merged'), longest: { card: PR } },
+  'unblocked-pr-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without merging'), longest: { card: PR } },
   // Blocks.
   'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
   'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },
@@ -131,14 +134,15 @@ export const HUB_LINES = {
   'discussing-start': { tone: 'blue', mark: 'Marked as discussing', text: ({ from }) => (from ? fit('Filed from ', from, ': it starts discussing') : 'Filed with no phase: it starts discussing') },
   'ticket-made': { tone: 'blue', mark: 'Created ticket', text: ({ ticket, source }) => fit('Created ticket ', ticket, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-19-1430-a-ticket-moves-when-it-is-yours-and-says-so-in-its-thread.md: what a card's move did to its
-  // ticket (tickets/tickets.mjs moveTicket), state being the Linear state it moved to. A ticket id is #n or TEAM-n, source the place it is: each of these
-  // lines links the ticket to its issue (cards.mjs appendStatus), as no other mention of a ref does.
+  // ticket (tickets/tickets.mjs moveTicket), state being the Linear state it moved to. A ticket is its ref (tickets.mjs ticketInputs), or #n as stored on a
+  // GitHub board with no repo, source the place it is: each of these lines links the ticket to its issue (cards.mjs
+  // appendStatus).
   'ticket-assigned': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Assigned ${ticket} to you on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   'ticket-moved': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state, assigned }) => fit(assigned ? `Assigned ${ticket} to you and moved it to ` : `Moved ${ticket} to `, state, ` on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', assigned: true } },
   'ticket-left': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Left ${ticket} as it is on ${SOURCES[source]}: assigned to someone else`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-12-08-0500-a-board-files-a-ticket-in-another-boards-project-or-repo.md: on the filing task's thread,
-  // the ticket it filed in another board's project or repo (asks.mjs fileTicketFor); ticket is owner/repo#n on GitHub.
-  'ticket-filed': { tone: 'blue', mark: MOVE, text: ({ ticket, source, route }) => fit('Filed ', ticket, ` on ${SOURCES[source]} for /${route}`), longest: { ticket: 'an-owner/a-long-repo-name#1000000', source: 'linear', route: 'a-long-board-route-name' } },
+  // the ticket it filed in another board's project or repo (asks.mjs fileTicketFor), as its ref.
+  'ticket-filed': { tone: 'blue', mark: MOVE, text: ({ ticket, source, route }) => fit('Filed ', ticket, ` on ${SOURCES[source]} for /${route}`), longest: { ticket: TICKET, source: 'linear', route: 'a-long-board-route-name' } },
   'ticket-commented': { tone: 'blue', mark: MOVE, text: ({ ticket, source }) => `Commented on ${ticket} on ${SOURCES[source]}`, longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: the first line of a task the hub's
   // poll filed from an open issue (tickets/issue-pull.mjs).
@@ -178,12 +182,12 @@ export const HUB_LINES = {
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: on the ask's thread, the card it
   // became merged into another (asks.mjs relateAsk), which hides the ask's own row and feeds the top banner.
   'card-merged': { tone: 'grey', mark: MOVE, text: ({ card }) => fit('Merged into ', card) },
-  'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR #${pr} on branch `, branch), longest: { pr: 100000 } },
+  'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR ${pr} on branch `, branch), longest: { pr: PR } },
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a waiting PR comment's end, linking the
   // reply, or the comment for a skip. who is a GitHub login or a reviewer's name, cut to WHO_ROOM.
   'pr-comment-answered': { tone: 'green', mark: DONE, text: ({ who }) => `Answered the PR comment from ${String(who).slice(0, WHO_ROOM)}`, longest: { who: 'x'.repeat(WHO_ROOM) } },
   'pr-comment-skipped': { tone: 'grey', mark: MOVE, text: ({ who, why }) => fit(`Skipped the PR comment from ${String(who).slice(0, WHO_ROOM)}: `, why), longest: { who: 'x'.repeat(WHO_ROOM) } },
-  'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR #${pr} is marked ready for review`, longest: { pr: 100000 } },
+  'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR ${pr} is marked ready for review`, longest: { pr: PR } },
   'worktree-remade': { tone: 'grey', mark: MOVE, text: () => 'Remade its leftover worktree: it held no commits or changes' },
   // docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md
   'worktree-kept': { tone: 'grey', mark: MOVE, text: ({ why }) => fit('Kept its worktree, removed in 14 days: ', why) },
@@ -191,8 +195,9 @@ export const HUB_LINES = {
   'refusal-cleared': { tone: 'grey', mark: MOVE, text: () => 'Cleared the refused start: the next pull may take it' },
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md
   'nothing-landed': { tone: 'blue', mark: MOVE, text: () => 'Nothing landed: its branch has nothing to land, so it waits for your Done' },
-  merged: { tone: 'purple', mark: DONE, text: ({ words }) => fit('', words) },
-  'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { many: true } },
+  // The PRs a merge merged, each a ref (cards.mjs prsInputs); "Merged" with none.
+  merged: { tone: 'purple', mark: DONE, text: ({ prs, many }) => (prs.length ? fit(`Merged PR${many ? 's' : ''} `, prs) : 'Merged'), longest: { prs: [PR, PR], many: true } },
+  'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { prs: [PR, PR], many: true } },
   'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board) },
   'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`) },
   'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found) },
@@ -202,7 +207,7 @@ export const HUB_LINES = {
   'findings-settled': { tone: 'green', mark: DONE, text: ({ filed }) => fit('Every finding is settled: ', filed ? `filed ${filed}` : 'none filed') },
   'branch-merged': { tone: 'green', mark: DONE, text: ({ branch, into, host }) => fit('', `${branch} is merged into ${into} on ${host}`, ', so this task is Done') },
   'branch-gone': { tone: 'green', mark: DONE, text: ({ branch, host }) => fit('', `${branch} is gone from ${host}`, ', so this task is Done') },
-  'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: `${PR}, ${PR}` } },
+  'prs-closed': { tone: 'grey', mark: DONE, text: ({ prs }) => fit('Closed: ', prs, ' closed unmerged'), longest: { prs: [PR, PR] } },
   // A land's push to origin: base fast-forwarded when this land moved it, and the release that shipped after it.
   pushed: { tone: 'green', mark: DONE, text: ({ base, fastForwarded, release }) => fit(fastForwarded ? 'Fast-forwarded and pushed ' : 'Pushed ', base, ` to origin${release ? `, shipped release ${release}` : ''}`), longest: { fastForwarded: true, release: VERSION } },
   'landed-on-merge': { tone: 'green', mark: DONE, text: ({ base }) => fit('Landed on ', base, ' on your Merge') },
@@ -212,8 +217,8 @@ export const HUB_LINES = {
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: a card In Progress with nothing building it (runs.mjs restartStuckBuilds).
   'builder-restarted': { tone: 'orange', mark: BUILD, text: () => 'Restarted its builder in place: nothing was building it' },
   // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: the fix run on a red PR (runs.mjs launchFixes).
-  'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => fit(`PR #${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: 100000 } },
-  'fix-run-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR #${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: 100000 } },
+  'fix-run-started': { tone: 'orange', mark: BUILD, text: ({ pr, failing }) => fit(`PR ${pr} has red CI, so its builder starts a fix: `, failing), longest: { pr: PR } },
+  'fix-run-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR ${pr} has red CI, but its fix run couldn't start: `, error), longest: { pr: PR } },
   // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md: the orchestrator's
   // builder resume, to a running builder (told) or a handed-back one the board resumed (rerun).
   'builder-told': { tone: 'orange', mark: BUILD, detail: ({ text }) => text, text: ({ text }) => fit('Passed to the builder: ', text) },
@@ -240,7 +245,7 @@ export const HUB_LINES = {
   'resume-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't resume the builder headless: ", error) },
   'relaunch-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't relaunch the builder headless: ", error) },
   'lander-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't launch the lander; land it by hand: ", error) },
-  'rebase-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR #${pr} conflicts, but the rebase run couldn't start: `, error), longest: { pr: 100000 } },
+  'rebase-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ pr, error }) => fit(`PR ${pr} conflicts, but the rebase run couldn't start: `, error), longest: { pr: PR } },
   'rebase-launch-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Couldn't launch the rebase run; it reads stopped: ", error) },
   // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: a merge or a finish's PR that GitHub's limit refused.
   'gh-limited': { mark: FAULT, fault: true, detail: ({ words }) => words, text: ({ what, words }) => fit(`${what}: `, words), longest: { what: 'No PR opened' } },
@@ -263,15 +268,40 @@ export function ranFor(ms) {
   if (minutes < 1) return `${Math.floor(ms / 1000)} s`;
   return minutes < 60 ? `${minutes} m` : `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
 }
-// A kind's words from its inputs, refused when the kind is unknown or the words are empty or break lineFault.
-export function hubText(line, inputs = {}) {
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
+// A line naming a PR, issue or ticket takes it as a ref object (shared/refs.mjs), alone or in a list, and holds it as
+// {refN} in its words with the ref stored beside them, as an agent's line does; the page and every reader write it out.
+// kind's words from inputs → {text, refs}: each ref is read into the words as a run of one private-use character as
+// long as its long form, so fit leaves the room the written-out line takes, and the run becomes its {refN} after.
+const SLOT = 0xe000;
+const SLOTS = /([-])\1*/g;
+const sameRef = (a, b) => a.type === b.type && a.project === b.project && a.id === b.id;
+export function lineOf(kind, inputs = {}) {
+  const refs = [];
+  const slot = (ref) => {
+    const at = refs.findIndex((r) => sameRef(r, ref));
+    return String.fromCharCode(SLOT + (at < 0 ? refs.push(ref) - 1 : at)).repeat(longForm(ref).length);
+  };
+  const value = (v) => (isRef(v) ? slot(v) : Array.isArray(v) && v.some(isRef) ? v.map((e) => (isRef(e) ? slot(e) : e)).join(', ') : v);
+  const words = kind.text(new Proxy(inputs, { get: (t, k) => value(Reflect.get(t, k)) }));
+  return { text: words.replace(SLOTS, (run, c) => `{ref${c.charCodeAt(0) - SLOT + 1}}`), refs };
+}
+// A kind's line from its inputs, {text with {refN} placeholders, refs}, refused when the kind is unknown or the words,
+// each ref written out, are empty or break lineFault.
+export function hubLine(line, inputs = {}) {
   const kind = HUB_LINES[line];
   if (!kind) throw new Error(`no status line kind "${line}"`);
-  const words = kind.text(inputs);
+  const { text, refs } = lineOf(kind, inputs);
+  const words = fillRefs(text, refs);
   const fault = words ? lineFault(words) : 'is empty';
   if (fault) throw new Error(`the "${line}" status line ${fault}: ${words}`);
-  return words;
+  return { text, refs };
 }
+// A kind's words from its inputs as they read, each ref written out in its long form.
+export const hubText = (line, inputs = {}) => {
+  const { text, refs } = hubLine(line, inputs);
+  return fillRefs(text, refs);
+};
 // The whole error behind a fault line's short words, kept past BRIEF_LINE_LIMIT up to MESSAGE_LIMIT (its end, where a
 // command's last words sit, when longer); the thread draws it inside a folded section under the line's words.
 export function detailOf(line, inputs = {}) {

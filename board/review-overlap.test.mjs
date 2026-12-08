@@ -92,7 +92,7 @@ test('review overlap prints the PR against open worktrees and tasks landed since
   assert.deepEqual(lines.slice(1), [
     "Overlap with this board's work (lead the review with it):",
     '- open, In Progress: audit/T-1 "feat: a" also changes a.txt; expect a conflict at whichever lands second',
-    `- landed since the PR branched (${sh(repo, 'rev-parse', '--short=7', 'HEAD~2')}): audit/T-2 (#41) "feat: b" changed b.txt; check the PR builds on it and doesn't undo it`,
+    `- landed since the PR branched (${sh(repo, 'rev-parse', '--short=7', 'HEAD~2')}): audit/T-2 (o/r#41) "feat: b" changed b.txt; check the PR builds on it and doesn't undo it`,
     `- landed since the PR branched (${sh(repo, 'rev-parse', '--short=7', 'HEAD~1')}): audit/T-3 "feat: c" changed c.txt; check the PR builds on it and doesn't undo it`,
     'Their notes on those files (a decision the PR may contradict):',
     '- audit/T-1: a.txt stays one line.',

@@ -26,7 +26,8 @@ test('ticket file creates an issue in the other board’s GitHub repo and names 
   assert.deepEqual(gh, [['issue', 'create', '--repo', 'o/audit', '--title', 'fix: header', '--body', signed('The header is broken.'), '--assignee', '@me']]);
   assert.equal(out.at(-1), 'filed o/audit#42 https://github.com/o/audit/issues/42');
   const [line] = thread();
-  assert.deepEqual([line.line, line.text, line.ticket], ['ticket-filed', 'Filed o/audit#42 on GitHub for /audit', { id: 'o/audit#42', url: 'https://github.com/o/audit/issues/42' }]);
+  // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md: the ticket stored as its ref.
+  assert.deepEqual([line.line, line.text, line.refs, line.ticket], ['ticket-filed', 'Filed {ref1} on GitHub for /audit', [{ type: 'issue', project: 'o/audit', id: 42 }], { id: 'o/audit#42', url: 'https://github.com/o/audit/issues/42' }]);
 });
 
 test('ticket file creates an issue in the other board’s Linear project and names it by its team key', async (t) => {
@@ -38,7 +39,7 @@ test('ticket file creates an issue in the other board’s Linear project and nam
   assert.deepEqual(gh, []);
   assert.equal(out.at(-1), 'filed ENG-101 https://linear.app/acme/issue/ENG-101');
   const [line] = thread();
-  assert.deepEqual([line.text, line.ticket], ['Filed ENG-101 on Linear for /audit', { id: 'ENG-101', url: 'https://linear.app/acme/issue/ENG-101' }]);
+  assert.deepEqual([line.text, line.refs, line.ticket], ['Filed {ref1} on Linear for /audit', [{ type: 'linear', project: 'ENG', id: 101 }], { id: 'ENG-101', url: 'https://linear.app/acme/issue/ENG-101' }]);
 });
 
 test('ticket file refuses a board with no ticket source, this board, an unknown board and a missing title, filing nothing', async (t) => {

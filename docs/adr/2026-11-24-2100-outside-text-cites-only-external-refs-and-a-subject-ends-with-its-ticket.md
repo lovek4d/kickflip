@@ -1,6 +1,6 @@
 # Outside text cites only external refs, and a subject ends with its ticket
 
-Status: accepted (#1193, 11/24); amended by [agents pass each PR, issue or ticket as a ref object](2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md), which takes PRs and tickets in agents' board words as ref objects. Amends [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md), which kept every ref out of the subject and gave every card a `Refs:` trailer.
+Status: accepted (#1193, 11/24); amended by [agents pass each PR, issue or ticket as a ref object](2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md), which takes PRs and tickets in agents' board words as ref objects, and by [the board's own lines and commits name each ref in full](2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), which ends a subject with its ticket in full and refuses a short #N in outside text. Amends [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md), which kept every ref out of the subject and gave every card a `Refs:` trailer.
 
 ## Context
 

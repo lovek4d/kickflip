@@ -3,19 +3,23 @@
 // body) cites earlier work only by what outside readers can open: its ticket, its PR, its landed commit. A task key
 // (T-12, an old INT-3) is the board's own, and work that never left the board isn't cited at all.
 //
-// tasks are the board's cards, open and archived: [{key, id, ticket, prs: [{repo, number}], landed}], id the card's
-// internal key (T-12), ticket its ticket from the board's source or null, prs cardPRs', landed its landed commit's sha.
+// tasks are the board's cards, open and archived: [{key, id, ticket, cited, prs: [{repo, number}], landed}], id the card's
+// internal key (T-12), ticket its ticket from the board's source or null, cited that ticket's long form
+// (cards.mjs boardTasks), prs cardPRs', landed its landed commit's sha.
 
 // A token shaped like a card key, a word of capitals, a dash and a number, with its board file when given (hub/T-12),
 // and not inside a URL or a longer word.
 const KEY = /(?<![\w/#.-])(?:[a-z][\w-]*\/)?([A-Z][A-Z0-9]*-[1-9]\d*)(?![\w-])/g;
 
-// The task's external form: its ticket with its PR ("#12, PR #15"), else its PR, else its landed commit, else null when
-// nothing of it left the board. repo is the board's GitHub repo, whose PRs read "#n" and others' "owner/name#n".
-export function externalRef(task, repo) {
-  const prs = (task.prs || []).map((p) => (p.repo && p.repo !== repo ? `${p.repo}#${p.number}` : `#${p.number}`));
+// The task's external form: its ticket with its PR ("o/r#12, PR o/r#15"), else its PR, else its landed commit, else null
+// when nothing of it left the board. A ticket and a PR read in full, as GitHub links them wherever the text lands
+// (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md): cited, the ticket's long form,
+// else the ticket as stored.
+export function externalRef(task) {
+  const prs = (task.prs || []).map((p) => `${p.repo}#${p.number}`);
   const pr = prs.length ? `PR ${prs.join(', ')}` : null;
-  if (task.ticket) return pr ? `${task.ticket}, ${pr}` : task.ticket;
+  const ticket = task.cited ?? task.ticket;
+  if (ticket) return pr ? `${ticket}, ${pr}` : ticket;
   if (pr) return pr;
   return task.landed ? `commit ${task.landed.slice(0, 7)}` : null;
 }
@@ -33,21 +37,31 @@ function named(tasks, texts) {
 }
 
 // Why texts can't leave the board, naming each task key in them and what to cite instead, or null when they can.
-export function citeFault(tasks, texts, repo) {
+export function citeFault(tasks, texts) {
   const cited = named(tasks, texts);
   if (!cited.length) return null;
   const each = cited.map((t) => {
-    const ref = externalRef(t, repo);
+    const ref = externalRef(t);
     return ref ? `cite ${t.id} as ${ref}` : `leave ${t.id} out, as it never left the board`;
   });
   return `the text leaves the board, where a task key means nothing: ${each.join('; ')}. Outside text cites only tickets, PRs and commits`;
 }
 
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
+// Why texts can't leave the board for naming a PR or issue short (#n, GH-<n>), each written in repo's full form, or null
+// when they name none or the board has no repo to name them by.
+export function shortRefFault(texts, repo) {
+  if (!repo) return null;
+  const short = [...new Set(texts.filter((t) => typeof t === 'string').flatMap((t) => refsIn(t, { repo })).filter((r) => r.number).map((r) => r.number))];
+  if (!short.length) return null;
+  return `the text leaves the board, where a short #N can read as another repo's: write ${short.map((n) => `#${n} as ${repo}#${n}`).join(', ')}`;
+}
+
 // text with each task key in it written as its external form, and a task that never left the board as "an earlier
 // task": for a ticket's body made from a card's notes, which are the board's own and so rendered, not refused.
-export function renderCites(tasks, text, repo) {
+export function renderCites(tasks, text) {
   const byId = new Map(named(tasks, [text]).map((t) => [t.id, t]));
-  return text.replace(KEY, (whole, id) => (byId.has(id) ? externalRef(byId.get(id), repo) ?? 'an earlier task' : whole));
+  return text.replace(KEY, (whole, id) => (byId.has(id) ? externalRef(byId.get(id)) ?? 'an earlier task' : whole));
 }
 
 // docs/adr/2026-12-04-2350-a-slack-reply-draws-only-on-its-own-task.md

@@ -22,6 +22,12 @@ test('a subject ends with its ticket once, and with none stays as it is', () => 
   assert.equal(withTicket('feat(board): x', 'ENG-3'), 'feat(board): x (ENG-3)');
   assert.equal(withTicket('feat(board): x', null), 'feat(board): x');
   assert.equal(subjectFault(withTicket('feat(board): x', '#7')), null);
+  // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md: a subject written to the old
+  // standard, ending with its ticket short, ends with it in full instead, once.
+  assert.equal(withTicket('feat(board): x', 'o/r#7'), 'feat(board): x (o/r#7)');
+  assert.equal(withTicket('feat(board): x (#7)', 'o/r#7'), 'feat(board): x (o/r#7)');
+  assert.equal(withTicket('feat(board): x (o/r#7)', 'o/r#7'), 'feat(board): x (o/r#7)');
+  assert.equal(withTicket('feat(board): x (#8)', 'o/r#7'), 'feat(board): x (#8) (o/r#7)');
 });
 
 test('a subject is Conventional: one of the Angular types, an optional lowercase scope, an optional "!", a summary, 100 characters at most', () => {

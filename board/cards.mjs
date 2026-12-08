@@ -17,17 +17,17 @@ import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
-import { citeFault, renderCites } from './cites.mjs';
-import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
+import { citeFault, renderCites, shortRefFault } from './cites.mjs';
+import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
-import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs } from '../shared/card-prs.mjs';
+import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
 import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
@@ -182,13 +182,20 @@ export function refuseLocalPaths(texts, key) {
   if (found) fail(`the text names a path the owner can't open (${found}…); put a report in an artifact (board.mjs artifact add ${key || '<task>'} --file <report.md> --title <t>, or item brief ${key || '<task>'} --kind artifact) and keep the line to a summary and its link`);
 }
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
-// The board's cards, open and archived, as cites.mjs reads them: {key, id, ticket, prs, landed}, with linear, its legacy
-// Linear ids, and repo, the repo its #n names; and repo, the board's
-// GitHub repo, whose PRs a cite names as #n.
+// The board's cards, open and archived, as cites.mjs reads them: {tasks: [{key, id, ticket, cited, prs, landed}]},
+// ticket as stored and cited its long form, as text that leaves the board names it (owner/repo#n on GitHub, TEAM-n on
+// Linear; as stored on a GitHub board with no repo), with linear, its legacy Linear ids, and repo, the repo its #n names.
 export async function boardTasks(site) {
   const { tickets } = settingsOf(await boardConfig(site));
   const repo = boardRepoOf(site, {}) || null;
-  const taskOf = (key, item, itemRepo) => ({ key, id: refOf(null, item, null), ticket: ticketIn(tickets, item.ticket) ? item.ticket : null, linear: item.linear || [], repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null });
+  const citedOf = (ticket, itemRepo) => {
+    const ref = ticketRef(ticket, itemRepo);
+    return ref ? longForm(ref) : ticket;
+  };
+  const taskOf = (key, item, itemRepo) => {
+    const ticket = ticketIn(tickets, item.ticket) ? item.ticket : null;
+    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), linear: item.linear || [], repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
+  };
   const tasks = [];
   for (const s of await itemSources(site)) {
     const itemFile = await readJSON(s.file, null);
@@ -196,25 +203,26 @@ export async function boardTasks(site) {
   }
   const open = new Set(tasks.map((t) => t.key));
   for (const a of await readArchive(site)) if (a.item && !open.has(a.key)) tasks.push(taskOf(a.key, a.item, repo));
-  return { tasks, repo };
+  return { tasks };
 }
-// Refuses texts bound off the board that name a card by its task key, naming what to cite instead (cites.mjs citeFault).
+// Refuses texts bound off the board that name a card by its task key, or a PR or issue of the board's repo short,
+// naming what to write instead (cites.mjs citeFault, shortRefFault).
 export async function refuseCites(site, texts) {
   if (!site || !texts.some((t) => typeof t === 'string' && t)) return;
-  const { tasks, repo } = await boardTasks(site);
-  const fault = citeFault(tasks, texts, repo);
+  const fault = citeFault((await boardTasks(site)).tasks, texts) || shortRefFault(texts, boardRepoOf(site, {}));
   if (fault) fail(fault);
 }
 // What a land's commit names for the card key: ticket, the card's, which ends its subject, refs, the Refs trailers (its
-// ticket, then each related card's, either way round, that has one), cites(message), why the message can't land, and
-// upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
+// ticket, then each related card's, either way round, that has one), each in its long form (boardTasks cited,
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), cites(message), why the message
+// can't land, and upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
 // (worktree.mjs landUpstreamMerge), else null.
 export async function commitRefs(site, key) {
-  const { tasks, repo } = await boardTasks(site);
+  const { tasks } = await boardTasks(site);
   const card = tasks.find((t) => t.key === key);
   const related = tasks.filter((t) => t.key !== key && (card?.related.includes(t.key) || t.related.includes(key)));
-  const refs = [...new Set([card?.ticket, ...related.map((t) => t.ticket)].filter(Boolean))];
-  return { ticket: card?.ticket ?? null, refs, cites: (message) => citeFault(tasks, [message], repo), upstream: card?.upstream ?? null };
+  const refs = [...new Set([card?.cited, ...related.map((t) => t.cited)].filter(Boolean))];
+  return { ticket: card?.cited ?? null, refs, cites: (message) => citeFault(tasks, [message]), upstream: card?.upstream ?? null };
 }
 
 // The cards owner.json's questions ids are asked on, for the question commands' ACTS entries.
@@ -464,9 +472,12 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
   needSite(site);
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text: hubText(kind, inputs), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: inputs.ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
+  const { text, refs } = hubLine(kind, inputs);
+  const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
-  return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, line.text) : [] };
+  return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }
 // docs/adr/2026-12-07-2300-a-hold-or-skip-writes-a-line-when-it-starts-and-when-it-ends.md
 // A hold's start line (HOLD_STARTS) is written when none stands open on the task or the newest open one reads other
@@ -989,15 +1000,15 @@ export async function setMainInstall(site, { install, installSha }) {
   return { file, lines: ['main install set'] };
 }
 
-// "Merged PR #6." or "Merged PRs #6, owner/site#1.", naming the PRs as prNames does; "Merged." with none.
-export const mergedLine = (prs, repo) => (prs.length ? `Merged PR${prs.length > 1 ? 's' : ''} ${prNames(prs, repo)}.` : 'Merged.');
+// A status line's inputs naming prs, a card's stored PRs: each its ref (prRefOf), and many when there are several.
+export const prsInputs = (prs, repo) => ({ prs: prs.map((p) => prRefOf(p, repo)), many: prs.length > 1 });
 
 // docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md
 // The thread line closing a card writes as its last: --text, the orchestrator's message, which a close on a site
-// needs; or the board's status line, closing ([kind, inputs]) or for a merge mergedLine's. → {text} or {status}, or null.
+// needs; or the board's status line, closing ([kind, inputs]) or for a merge the merged line. → {text} or {status}, or null.
 function closingLine(site, key, merged, text, repo, closing) {
   if (closing) return { status: closing };
-  if (merged && text === undefined) return { status: ['merged', { words: mergedLine(merged, repo) }] };
+  if (merged && text === undefined) return { status: ['merged', prsInputs(merged, repo)] };
   if (text === undefined && site) fail(`closing ${key} needs its closing text, which becomes the task's last thread line`);
   return text === undefined ? null : { text };
 }
@@ -1270,14 +1281,17 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // and a block write their own lines, the rest a move line.
   const repo = boardRepoOf(site, itemFile);
   let moveLine = null;
+  // The PRs the move line names, which its words hold as {refN}.
+  const moveRefs = [];
   let pulledMoved = false;
   const laneAtBefore = item.lane_at;
   const moveTo = (to, why) => { if (item.lane !== to && placeIn(item, to, undefined, movedPhase(item, to, landed)) !== undefined && why) moveLine = `Moved to ${LANES[to]}: ${why}`; };
+  const placed = (ref) => (isRef(ref) ? `{ref${moveRefs.push(ref)}}` : ref);
   if (done) moveTo('done', null);
   // Its own status line (finish.mjs waitUnlanded) says why, whatever lane the card was in.
   else if (nothingLanded) moveTo('review', null);
   else if (handover && item.lane !== 'done') {
-    moveTo('review', pr !== undefined ? `PR ${prNames([].concat(pr).map(parsePRRef), repo)} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
+    moveTo('review', pr !== undefined ? `PR ${[].concat(pr).map((v) => placed(prRefOf(parsePRRef(v), repo))).join(', ')} opened` : pushed !== undefined ? `${pushed} pushed for its merge` : 'verified, it waits for your Merge');
   } else if (start && !wasFinished) {
     // docs/adr/2026-11-15-1500-a-pull-and-its-build-start-are-one-status-line.md: the pull's start writes the pull's line
     // after this move, in place of a move line.
@@ -1309,7 +1323,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
-  if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
+  if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine, ...(moveRefs.length ? { refs: moveRefs } : {}) });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
@@ -1374,7 +1388,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const moved = target && await moveTicket(await boardSource(site), item, target, { ...options, repo });
   if (moved) {
     const { line, lines } = await appendStatus(site, key, moved.kind, moved.inputs);
-    resolved.push(...lines, line.text);
+    resolved.push(...lines, fillRefs(line.text, line.refs));
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
   return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...resolved] };
@@ -1877,8 +1891,10 @@ export async function endOutsideDep(site, key, name, how) {
   await writeJSON(source.file, itemFile);
   const now = await shownCard(site, key);
   if (was.blocked && !now.blocked && !now.finished) {
-    const kind = parseDep(name, parseKey(key).file).kind;
-    const { line } = await appendStatus(site, key, END_LINES[kind][how], { card: name });
+    const dep = parseDep(name, parseKey(key).file);
+    // A PR it waited on is named by its ref; another board's task by its route and key.
+    const card = dep.kind === 'pr' && dep.repo ? prRefOf(dep, null) : name;
+    const { line } = await appendStatus(site, key, END_LINES[dep.kind][how], { card });
     await blockEnded(site, key, line.ts, { closedBy: how === 'closed' ? name : null });
   }
   return true;
@@ -2308,7 +2324,7 @@ export async function mergeCard(site, key, { afterApproval, confirmed, tapped } 
   const states = fetched.map(({ view }) => view);
   if (allLanded(states)) {
     const merged = prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
-    return setItem(site, key, { merged, closing: ['already-merged', { prs: prNames(merged, repo), many: merged.length > 1 }] });
+    return setItem(site, key, { merged, closing: ['already-merged', prsInputs(merged, repo)] });
   }
   const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
@@ -2405,10 +2421,7 @@ async function assignTicket(site, itemFile, item, ticket, options, dir, body) {
   try {
     body ??= ticket === undefined && item.plan ? await fs.readFile(await planPath(dir, item.plan), 'utf8') : item.notes || '';
     // A made ticket's body leaves the board, so the notes' task keys go as their external forms (cites.mjs renderCites).
-    if (ticket === undefined && site) {
-      const { tasks, repo } = await boardTasks(site);
-      body = renderCites(tasks, body, repo);
-    }
+    if (ticket === undefined && site) body = renderCites((await boardTasks(site)).tasks, body);
     const r = await resolveTicket(source, { ticket, title: item.title, body, repo: boardRepoOf(site, itemFile) }, options);
     item.ticket = r.ticket;
     if (r.created) item.ticket_created = true; else delete item.ticket_created;
@@ -2494,16 +2507,17 @@ export const fileUpstreamMerge = (site, slug, { version, ready }) => ticketWrite
 // build has started closes Done, its ticket left alone; a started one gets a thread line, once. → 'closed', 'noted', or
 // null when there was nothing to do.
 export async function issueClosedUpstream(site, key, ticket) {
-  const { source, item } = await loadItem(site, key);
+  const { source, itemFile, item } = await loadItem(site, key);
   if (item.lane === 'done' || item.ticket !== ticket) return null;
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
   const started = item.lane !== 'todo' || records.some((r) => r && builds(r)) || item.branch || hasPR(item) || item.pushed || item.merge_ready;
+  const named = { ticket: ticketRef(ticket, boardRepoOf(site, itemFile)) ?? ticket };
   if (!started) {
-    await setItem(site, key, { done: true, force: true, closing: ['issue-closed', { ticket }] });
+    await setItem(site, key, { done: true, force: true, closing: ['issue-closed', named] });
     return 'closed';
   }
   if ((await readThreadLog(threadFile(site, key))).some((m) => m.line === 'issue-closed-started')) return null;
-  await appendStatus(site, key, 'issue-closed-started', { ticket });
+  await appendStatus(site, key, 'issue-closed-started', named);
   return 'noted';
 }
 
@@ -2591,13 +2605,16 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (intake && site && phase === undefined && !hold) fail('item add files a task on a board: pass --phase discussing, grilling, prototyping or researching, or --blocked to file it for later');
   // A card an agent files stands alone from the start; an ask-born card starts from the ask's text instead.
   if (intake && site && !ask && !(notes ?? '').trim() && notesFrom === undefined) fail('item add files a task with notes: pass --notes "<text>" or --notes-from <draft.md>, so the card stands alone; a split takes its slice of the parent\'s proposed split');
-  const proposes = await refuseSecondProposal(site, title);
+  // A title is a PR's title and a commit's subject, so its refs are written in full
+  // (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md).
+  const titled = refs && title !== undefined ? fillRefs(title, refs) : title;
+  const proposes = await refuseSecondProposal(site, titled);
   const tags = tag === undefined ? [] : await liveTagsNamed(needSite(site, 'item add --tag'), tag);
   const { source, itemFile } = await loadItemFile(site, slug);
   if (id !== undefined && itemFile.items.some((it) => it.id === id)) fail(`item file "${slug}" already has an item "${id}"`);
   const created = new Date().toISOString();
   // An agent's card is titled Conventionally; the board's own (an architecture review's) waits for a retitle before its build.
-  const item = { id, title: intake ? cardTitle(title) : text(title, '--title'), created, lane: 'todo', lane_at: created };
+  const item = { id, title: intake ? cardTitle(titled) : text(titled, '--title'), created, lane: 'todo', lane_at: created };
   if (parent !== undefined) item.parent = await parentKey(site, slug, null, parent) || fail('--parent takes a task, such as <file>/<id>');
   if (stagedSplit) await refuseUnstagedSplit(site, slug, item.parent);
   // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
@@ -2607,9 +2624,9 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)
     : notes === undefined ? '' : text(notes, '--notes');
   if (notesFrom !== undefined && !drafted.trim()) fail(`--notes-from ${notesFrom} is empty`);
-  // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: item add's words, its first line
-  // and its notes, place its --ref values (refs, which only item add passes); the notes get each written as a link.
-  const fault = refs && refsFault([said, drafted], refs);
+  // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: item add's words, its title, first
+  // line and notes, place its --ref values (refs, which only item add passes); the notes get each written as a link.
+  const fault = refs && refsFault([title, said, drafted], refs);
   if (fault) fail(fault);
   const body = fillRefs(drafted, refs, refLink);
   setBuildChoice(item, { size, model });

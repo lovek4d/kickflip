@@ -4,18 +4,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubText, detailOf, fit, lineFault, ranFor } from './hub-lines.mjs';
+import { HUB_LINES, TONES, hubLineOf, BRIEF_LINE_LIMIT, MESSAGE_LIMIT, hubLine, hubText, detailOf, fit, lineFault, lineOf, ranFor } from './hub-lines.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 
 // Every input a kind doesn't bound in its longest is as long as an error, a path or a title can be. unbounded, when
 // given, collects the inputs a kind read that its longest leaves unbounded.
 const UNBOUNDED = 'x'.repeat(5000);
 const longestInputs = (kind, unbounded = new Set()) => new Proxy(kind.longest || {}, { get: (t, k) => (k in t ? t[k] : (unbounded.add(k), UNBOUNDED)), has: () => true });
+// A kind's words at its longest inputs as the thread reads them, each ref written out in its long form.
+const longestWords = (kind, unbounded) => {
+  const { text, refs } = lineOf(kind, longestInputs(kind, unbounded));
+  return fillRefs(text, refs);
+};
 
 test('every status line kind fits BRIEF_LINE_LIMIT at its longest inputs, so a long outcome is caught here and never at a write', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
     const unbounded = new Set();
-    const words = kind.text(longestInputs(kind, unbounded));
+    const words = longestWords(kind, unbounded);
     assert.equal(lineFault(words), null, `${name}: ${words}`);
     assert.ok(words.length > 0, name);
     assert.equal(typeof kind.mark, 'string', name);
@@ -28,7 +34,7 @@ test('every status line kind fits BRIEF_LINE_LIMIT at its longest inputs, so a l
 // CONTEXT.md: a status line is never punctuated.
 test('no status line kind ends with a period, at its longest inputs', () => {
   for (const [name, kind] of Object.entries(HUB_LINES)) {
-    const words = kind.text(longestInputs(kind));
+    const words = longestWords(kind);
     assert.ok(!words.endsWith('.'), `${name} ends with a period: ${words}`);
     assert.ok(!words.includes('. '), `${name} joins two sentences with a period: ${words}`);
   }
@@ -45,19 +51,42 @@ test('the lines that once joined two sentences read as one', () => {
   assert.equal('cant-start-yet' in HUB_LINES, false);
 });
 
-test('each ticket line names the source its ticket is in, GitHub or Linear', () => {
-  const github = { ticket: '#1243', source: 'github' }, linear = { ticket: 'ENG-12', source: 'linear' };
-  assert.equal(hubText('ticket-made', github), 'Created ticket #1243 on GitHub');
-  assert.equal(hubText('ticket-assigned', github), 'Assigned #1243 to you on GitHub');
+test('each ticket line names the source its ticket is in, GitHub or Linear, and the ticket in full', () => {
+  const github = { ticket: { type: 'issue', project: 'o/r', id: 1243 }, source: 'github' }, linear = { ticket: { type: 'linear', project: 'ENG', id: 12 }, source: 'linear' };
+  assert.equal(hubText('ticket-made', github), 'Created ticket o/r#1243 on GitHub');
+  assert.equal(hubText('ticket-assigned', github), 'Assigned o/r#1243 to you on GitHub');
   assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress' }), 'Moved ENG-12 to In Progress on Linear');
   assert.equal(hubText('ticket-moved', { ...linear, state: 'In Progress', assigned: true }), 'Assigned ENG-12 to you and moved it to In Progress on Linear');
-  assert.equal(hubText('ticket-left', github), 'Left #1243 as it is on GitHub: assigned to someone else');
-  assert.equal(hubText('ticket-commented', github), 'Commented on #1243 on GitHub');
-  assert.equal(hubText('ticket-closed', github), 'Closed #1243 on GitHub');
+  assert.equal(hubText('ticket-left', github), 'Left o/r#1243 as it is on GitHub: assigned to someone else');
+  assert.equal(hubText('ticket-commented', github), 'Commented on o/r#1243 on GitHub');
+  assert.equal(hubText('ticket-closed', github), 'Closed o/r#1243 on GitHub');
   assert.equal(hubText('ticket-closed', { ...linear, state: 'Done' }), 'Closed ENG-12: moved to Done on Linear');
-  assert.equal(hubText('ticket-failed', { ...github, why: 'boom' }), "Couldn't close #1243 on GitHub: boom");
+  assert.equal(hubText('ticket-failed', { ...github, why: 'boom' }), "Couldn't close o/r#1243 on GitHub: boom");
   assert.equal(hubText('ticket-failed', { ...linear, to: 'In Progress', why: 'boom' }), "Couldn't move ENG-12 to In Progress on Linear: boom");
-  assert.equal(hubText('ticket-failed', { ...github, comment: true, why: 'boom' }), "Couldn't comment on #1243 on GitHub: boom");
+  assert.equal(hubText('ticket-failed', { ...github, comment: true, why: 'boom' }), "Couldn't comment on o/r#1243 on GitHub: boom");
+  // A GitHub board with no repo has no full form for its ticket, so its line names it as stored.
+  assert.equal(hubText('ticket-closed', { ticket: '#1243', source: 'github' }), 'Closed #1243 on GitHub');
+});
+
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
+test("a line naming a PR, issue or ticket holds it as {refN} with the ref stored beside it, as an agent's line does", () => {
+  const pr = { type: 'pr', project: 'o/r', id: 7 }, other = { type: 'pr', project: 'x/y', id: 61 };
+  assert.deepEqual(hubLine('pr-found', { pr, branch: 'kickflip/A1' }), { text: 'Found PR {ref1} on branch kickflip/A1', refs: [pr] });
+  assert.deepEqual(hubLine('ci-passed', { pr }), { text: 'CI passed, so PR {ref1} is marked ready for review', refs: [pr] });
+  assert.equal(hubText('fix-run-started', { pr, failing: 'test' }), 'PR o/r#7 has red CI, so its builder starts a fix: test');
+  assert.equal(hubText('fix-run-failed', { pr, error: 'boom' }), "PR o/r#7 has red CI, but its fix run couldn't start: boom");
+  assert.equal(hubText('rebase-failed', { pr, error: 'boom' }), "PR o/r#7 conflicts, but the rebase run couldn't start: boom");
+  assert.deepEqual(hubLine('unblocked-merged', { card: other }), { text: 'Unblocked: {ref1} merged', refs: [other] });
+  assert.deepEqual(hubLine('unblocked-pr-closed', { card: other }), { text: 'Unblocked: {ref1} closed without merging', refs: [other] });
+  assert.deepEqual(hubLine('merged', { prs: [pr, other], many: true }), { text: 'Merged PRs {ref1}, {ref2}', refs: [pr, other] });
+  assert.deepEqual(hubLine('merged', { prs: [pr] }), { text: 'Merged PR {ref1}', refs: [pr] });
+  assert.deepEqual(hubLine('merged', { prs: [] }), { text: 'Merged', refs: [] });
+  assert.deepEqual(hubLine('prs-closed', { prs: [pr] }), { text: 'Closed: {ref1} closed unmerged', refs: [pr] });
+  // A ref read twice is placed once; a line with none stores none.
+  assert.deepEqual(hubLine('ticket-closed', { ticket: pr, source: 'github' }), { text: 'Closed {ref1} on GitHub', refs: [pr] });
+  assert.deepEqual(hubLine('held-ended'), { text: 'Hold ended', refs: [] });
+  // The length rule reads the words with each ref in full.
+  assert.throws(() => hubLine('ci-passed', { pr: { type: 'pr', project: `o/${'r'.repeat(60)}`, id: 1 } }), /runs to 1\d\d characters, past 100/);
 });
 
 test('a run that died reads "ended after", how long it ran, and a launch that never ran reads "Couldn\'t start"', () => {

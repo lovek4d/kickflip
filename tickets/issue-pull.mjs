@@ -10,6 +10,7 @@ import { appendEvent, listBoards } from '../hub/boards.mjs';
 import { appendStatus, fileIssues, issueClosedUpstream, namedTickets } from '../board/cards.mjs';
 import { cardIdOf, ticketIn } from './tickets.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
+import { ticketRef } from '../shared/refs.mjs';
 import { overridesOf, readBoardJSON, storedTickets } from '../board/settings.mjs';
 
 // The repo a board can pull issues from: its own, while its ticket source is GitHub and its tasks live in one item file.
@@ -139,7 +140,7 @@ export async function pullIssues(board, listed, login, failed) {
   for (const why of refused) failed.push(`${board.route}: ${why}`);
   for (const { key, entry } of filed) {
     try {
-      await appendStatus(board.dir, key, 'issue-pulled', { ticket: entry.ticket, ...(source === 'linear' ? { from: 'Linear' } : {}) });
+      await appendStatus(board.dir, key, 'issue-pulled', { ticket: ticketRef(entry.ticket, issueRepo(board)) ?? entry.ticket, ...(source === 'linear' ? { from: 'Linear' } : {}) });
       await appendEvent(board, 'issue-pulled', { key, ticket: entry.ticket, title: entry.title, url: entry.url, ...(source === 'linear' ? { source } : {}) });
     } catch (e) { failed.push(`${board.route}: could not tell the orchestrator of ${key} (${e.message})`); }
   }

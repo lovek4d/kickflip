@@ -1,8 +1,9 @@
 // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md, amended by
-// docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
+// docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md and
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
 // The commit message standard: a Conventional subject of at most 100 characters, ending " (<ticket>)" when the card has
 // a ticket, and `Refs: <ref>` trailers for the card's ticket and its related cards' tickets, none for a card with no
-// ticket. Land writes its squash commit to it and checks the subject, finish checks a PR title by it, and the briefs
+// ticket, each ticket in full (owner/repo#n, TEAM-n; store.commitRefs). Land writes its squash commit to it and checks the subject, finish checks a PR title by it, and the briefs
 // and the release script write to it.
 
 export const TYPES = ['feat', 'fix', 'refactor', 'docs', 'test', 'chore', 'perf', 'build', 'ci', 'style', 'revert'];
@@ -11,9 +12,15 @@ const SUBJECT_MAX = 100;
 const SCOPE = '\\([a-z][a-z0-9-]*(?:, ?[a-z][a-z0-9-]*)*\\)';
 const SHAPE = new RegExp(`^(${TYPES.join('|')})(${SCOPE})?!?: \\S`);
 
-// A subject ending " (<ticket>)", the card's ticket, as a landed commit's and a PR's title do; subject as it is with
-// no ticket or when it ends so already.
-export const withTicket = (subject, ticket) => (!ticket || subject.endsWith(` (${ticket})`) ? subject : `${subject} (${ticket})`);
+// A subject ending " (<ticket>)", the card's ticket in full, as a landed commit's and a PR's title do; subject as it is
+// with no ticket or when it ends so already. A subject ending with the ticket short, " (#n)" for owner/repo#n, ends with
+// it in full instead (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md).
+export function withTicket(subject, ticket) {
+  if (!ticket || subject.endsWith(` (${ticket})`)) return subject;
+  const short = /#\d+$/.exec(ticket)?.[0];
+  const stem = short && subject.endsWith(` (${short})`) ? subject.slice(0, -` (${short})`.length) : subject;
+  return `${stem} (${ticket})`;
+}
 
 // The standard as one sentence, for a brief or a refusal; ticket is the card's, null for a card with no ticket.
 export const standardWords = (ticket) =>

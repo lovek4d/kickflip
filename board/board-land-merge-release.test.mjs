@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fakeGh, prView, writePR, writeReviews, writeMerge, writeLimit, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 import { boardWith, bin, home, at, site, write, read, lines, run, board, wave, git, commit, scratchRepo, worktree, land, onOrch, launched, itemOf, threadOf } from './board-fixture.mjs';
 
 // merge of a card's PRs on GitHub, and lands that check and ship a repo's release. board-land.test.mjs keeps the land
@@ -14,7 +15,7 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
-  const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.text) : []);
+  const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => fillRefs(m.text, m.refs)) : []);
   const merges = () => calls(dir).filter((a) => a[1] === 'merge');
   const approved = (commit) => writeReviews(dir, 7, [{ id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: '2026-11-01T10:00:00Z', commit_id: commit }]);
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, lane: 'progress', manual_steps: ['Run the backfill'] }, { id: 'A2', title: 'Two', pr: 8 }, { id: 'A3', title: 'Three' }] });
@@ -48,10 +49,11 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   const merged = read(at('waves', 'w', 'wave.json')).items[0];
   assert.deepEqual([merged.lane, merged.prs.map((p) => [p.number, typeof p.merged_at])], ['done', [[7, 'string']]]);
   // The board's merged line, then the orchestrator's words on the merge as its message.
-  assert.deepEqual(thread().slice(-2), ['Merged PR #7.', 'After the approval: Only a rebase onto main. The owner\'s word on the manual steps: "the backfill ran on prod"']);
+  assert.deepEqual(thread().slice(-2), ['Merged PR o/r#7','After the approval: Only a rebase onto main. The owner\'s word on the manual steps: "the backfill ran on prod"']);
   writePR(dir, 8, prView({ state: 'MERGED' }));
   assert.equal((await merge('w/A2')).code, 0);
-  assert.equal(lines(site('orch', 'data', 'threads', 'w__A2.jsonl')).at(-1).text, 'PR #8 was already merged');
+  const [already] = lines(site('orch', 'data', 'threads', 'w__A2.jsonl')).slice(-1);
+  assert.deepEqual([already.text, already.refs], ['PR {ref1} was already merged', [{ type: 'pr', project: 'o/r', id: 8 }]]);
   assert.equal(merges().length, 2);
 });
 
@@ -89,7 +91,7 @@ test("merge counts commits after the approval as trivial when the board's rebase
   rebased(['aaa', 'bbb'], ['bbb', 'ccc']);
   const done = await merge('w/A1');
   assert.equal(done.code, 0, done.err);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).slice(-2).map((m) => [m.kind ?? null, m.text]), [['hub', 'Merged PR #7.'], [null, "After the approval: only the board's rebase onto main."]]);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).slice(-2).map((m) => [m.kind ?? null, fillRefs(m.text, m.refs)]), [['hub', 'Merged PR o/r#7'], [null, "After the approval: only the board's rebase onto main."]]);
 });
 
 test("merge takes every PR on a card across repos in its order, refusing while any open one isn't ready and leaving a merged or closed one be", async () => {
@@ -97,7 +99,7 @@ test("merge takes every PR on a card across repos in its order, refusing while a
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
   const merges = () => calls(dir).filter((a) => a[1] === 'merge').map((a) => `${a[4]}#${a[2]}`);
-  const thread = (id) => lines(site('orch', 'data', 'threads', `w__${id}.jsonl`)).map((m) => m.text);
+  const thread = (id) => lines(site('orch', 'data', 'threads', `w__${id}.jsonl`)).map((m) => fillRefs(m.text, m.refs));
   const ready = prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' });
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [
     { id: 'A1', title: 'Two repos', prs: [{ number: 6 }, { repo: 'o/site', number: 1 }] },
@@ -116,13 +118,13 @@ test("merge takes every PR on a card across repos in its order, refusing while a
   assert.deepEqual(merges(), ['o/r#6', 'o/site#1']);
   const merged = read(at('waves', 'w', 'wave.json')).items[0];
   assert.deepEqual([merged.lane, merged.prs.map((p) => typeof p.merged_at)], ['done', ['string', 'string']]);
-  assert.equal(thread('A1').at(-1), 'Merged PRs #6, o/site#1.');
+  assert.equal(thread('A1').at(-1), 'Merged PRs o/r#6, o/site#1');
   writePR(dir, 'o/site#2', prView({ state: 'MERGED' }));
   writePR(dir, 'o/r#9', prView({ state: 'CLOSED' }));
   writePR(dir, 'o/r#10', ready);
   assert.equal((await merge('w/A2')).code, 0);
   assert.deepEqual(merges().slice(2), ['o/r#10']);
-  assert.equal(thread('A2').at(-1), 'Merged PR #10.');
+  assert.equal(thread('A2').at(-1), 'Merged PR o/r#10');
   writePR(dir, 'o/r#11', ready);
   writePR(dir, 'o/site#3', ready);
   writeMerge(dir, 'o/site#3', { error: 'Base branch was modified.' });
@@ -131,7 +133,7 @@ test("merge takes every PR on a card across repos in its order, refusing while a
   writePR(dir, 'o/r#11', prView({ state: 'MERGED' }));
   writePR(dir, 'o/site#3', prView({ state: 'CLOSED' }));
   assert.equal((await merge('w/A3')).code, 0);
-  assert.equal(thread('A3').at(-1), 'PR #11 was already merged');
+  assert.equal(thread('A3').at(-1), 'PR o/r#11 was already merged');
 });
 
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md

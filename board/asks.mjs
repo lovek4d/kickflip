@@ -14,7 +14,7 @@ import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef, prKeyOf } from '../shared/card-prs.mjs';
 import { refsIn } from './cites.mjs';
-import { fillRefs, refLink } from '../shared/refs.mjs';
+import { fillRefs, longForm, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
@@ -821,7 +821,7 @@ export async function fileTicketFor(site, key, { to, title, body }, options = {}
   const source = await boardSource(target.dir) || fail(`/${to} has no ticket source, so there is nowhere to file a ticket; hand it a task with handoff instead`);
   const filed = await fileTicket(source, { title: words, body, repo: target.github }, options).catch((e) => fail(e.message));
   await appendStatus(site, key, 'ticket-filed', { ticket: filed.ref, source: source.source, route: to, url: filed.url });
-  return { lines: [`filed ${filed.ref} ${filed.url}`] };
+  return { lines: [`filed ${longForm(filed.ref)} ${filed.url}`] };
 }
 
 // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md

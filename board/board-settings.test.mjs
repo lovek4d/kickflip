@@ -8,6 +8,7 @@ import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
 import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, digestCommand, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 
 // ticketCli's close: the card closes inside the board, with the fake gh runner and Linear fetch ticketCli's cli passes, and
 // what setItem says goes to out as the CLI printed it (a refusal to err), the exit code returned.
@@ -113,7 +114,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   // A ticket kickflip makes is the owner's from the start.
   assert.deepEqual(world.issues['ENG-101'].input, { teamId: 'team-eng', projectId: 'proj-audit', title: 'feat: two', description: '# Why it matters', assigneeId: 'user-me' });
   assert.equal(world.issues['ENG-101'].assignee, 'user-me');
-  const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? '')).map((m) => [m.line, m.text]);
+  const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? '')).map((m) => [m.line, fillRefs(m.text, m.refs)]);
   world.issues['ENG-8'] = { team: 'OPS', assignee: 'user-me', state: 'o-todo' };
   world.issues['ENG-9'] = { team: 'ENG', assignee: 'someone', state: 's-todo' };
   world.issues['ENG-10'] = { team: 'ENG', assignee: 'user-me', state: 's-todo' };
@@ -174,7 +175,7 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   globalThis.fetch.mock.mockImplementation(offline);
   assert.equal(await start('E5'), 0);
   assert.ok(said("Couldn't move ENG-102 to In Progress on Linear: Could not reach Linear: offline"), out.slice(-4).join('\n'));
-  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__E5.jsonl')).filter((m) => m.line === 'ticket-failed').map((m) => [m.text, m.detail]),
+  assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__E5.jsonl')).filter((m) => m.line === 'ticket-failed').map((m) => [fillRefs(m.text, m.refs), m.detail]),
     [["Couldn't move ENG-102 to In Progress on Linear: Could not reach Linear: offline", 'Could not reach Linear: offline']]);
   assert.equal(item('E5').lane, 'progress');
 
@@ -200,22 +201,22 @@ test("a Linear board creates and checks issues through Hub's key, and each card 
   t.after(() => { process.env.PATH = oldPath; });
   assert.equal(await cli('item', 'add', 'audit/I9', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: nine', '--ticket', '#44'), 0);
   assert.equal(await start('I9'), 0);
-  assert.equal(out.at(-1), 'Assigned #44 to you on GitHub');
+  assert.equal(out.at(-1), 'Assigned o/r#44 to you on GitHub');
   assert.deepEqual(calls(fake).filter((a) => a[0] === 'issue'), [['issue', 'view', '44', '--repo', 'o/r', '--json', 'state,assignees'], ['issue', 'edit', '44', '--repo', 'o/r', '--add-assignee', '@me']]);
-  assert.deepEqual(thread('I9'), [['ticket-assigned', 'Assigned #44 to you on GitHub']]);
+  assert.deepEqual(thread('I9'), [['ticket-assigned', 'Assigned o/r#44 to you on GitHub']]);
   process.env.PATH = oldPath;
   assert.equal(await close('F6', 'Done.'), 0);
-  assert.equal(out.at(-1), 'Closed #42 on GitHub');
+  assert.equal(out.at(-1), 'Closed o/r#42 on GitHub');
   assert.deepEqual(gh.at(-1), ['issue', 'close', '42', '--repo', 'o/r']);
-  assert.deepEqual(thread('F6'), [['ticket-closed', 'Closed #42 on GitHub']]);
+  assert.deepEqual(thread('F6'), [['ticket-closed', 'Closed o/r#42 on GitHub']]);
   // The line on the card it unblocked names the finished card by its ticket, not its id.
   assert.deepEqual(lines(site('audit', 'data', 'threads', 'audit__H8.jsonl')).map((m) => m.text).slice(-1), ['Unblocked: #42 closed without landing']);
   assert.equal(await close('G7', 'Merged.'), 0);
-  assert.equal(out.at(-1), 'Left #41 as it is on GitHub: assigned to someone else');
+  assert.equal(out.at(-1), 'Left o/r#41 as it is on GitHub: assigned to someone else');
   assert.equal(gh.some((argv) => argv[1] === 'close' && argv[2] === '41'), false);
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'Love' }] };
   assert.equal(await close('G7', 'Done.'), 0);
-  assert.equal(out.at(-1), 'Closed #41 on GitHub');
+  assert.equal(out.at(-1), 'Closed o/r#41 on GitHub');
   assert.deepEqual(gh.at(-1), ['issue', 'close', '41', '--repo', 'o/r']);
   // An unassigned issue whose task never started stays open, and its skipped close writes no line.
   ghAnswers.view = { state: 'OPEN', assignees: [] };
@@ -268,7 +269,7 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   assert.equal((await cli('settings', 'set', 'github-login', 'owner')).code, 0);
   assert.equal((await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--new-ticket')).code, 0);
   assert.equal((await cli('item', 'add', 'audit/C3', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: three', '--ticket', '#9')).code, 0);
-  assert.equal(lastLine(await closeCard('audit', 'audit/B2', { text: 'Done', env })), 'Closed #1 on GitHub');
+  assert.equal(lastLine(await closeCard('audit', 'audit/B2', { text: 'Done', env })), 'Closed someone/fork#1 on GitHub');
   assert.equal((await cli('item', 'set', 'audit/C3', '--pr', '7')).code, 0);
   const report = await cli('pr', 'audit/C3');
   assert.equal(report.code, 0, report.err);
@@ -284,7 +285,7 @@ test("the hub board files its cards as issues in its entry's GitHub repo, as any
   const issueCalls = () => calls(dir).filter((a) => a[0] === 'issue').length;
   const before = issueCalls();
   assert.deepEqual(await cli('item', 'add', 'audit/D4', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: four', '--new-ticket'), { code: 1, out: '', err: 'gh has no nobody account; run gh auth login\n' });
-  assert.equal(lastLine(await closeCard('audit', 'audit/C3', { text: 'Done.', env })), "Couldn't close #9 on GitHub: gh has no nobody account; run gh auth login");
+  assert.equal(lastLine(await closeCard('audit', 'audit/C3', { text: 'Done.', env })), "Couldn't close someone/fork#9 on GitHub: gh has no nobody account; run gh auth login");
   assert.equal(issueCalls(), before);
   assert.equal((await cli('settings', 'set', 'tickets', '{"source":"github","account":"-bad"}')).code, 1);
 });
@@ -329,12 +330,15 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
   assert.deepEqual(read(site('orch', 'data', 'pr-slack.json')), slackRecord);
   assert.equal((await cli('settings', 'set', 'github-login', 'owner')).code, 0);
   assert.equal((await cli('pr', 'reply', '7', '901', '--body', 'Not changed: the owner kept it.')).code, 0);
-  const elsewhere = await cli('pr', 'comment', 'o/site#1', '--body', 'Linked from #7.');
+  // On o/site's PR, #7 would read as o/site#7 (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md).
+  const short = await cli('pr', 'comment', 'o/site#1', '--body', 'Linked from #7.');
+  assert.deepEqual([short.code, short.err], [1, 'the text leaves the board, where a short #N can read as another repo\'s: write #7 as o/r#7\n']);
+  const elsewhere = await cli('pr', 'comment', 'o/site#1', '--body', 'Linked from o/r#7.');
   assert.equal(elsewhere.out, 'posted on PR o/site#1: https://github.com/o/site/issues/1/comments\n');
   assert.deepEqual(posts(), [
     ['repos/o/r/issues/7/comments', 'body=Fixed in abc1234.\n- 🛹\n\n<!-- claude-bridge -->', null],
     ['repos/o/r/pulls/7/comments/901/replies', 'body=Not changed: the owner kept it.\n- 🛹\n\n<!-- claude-bridge -->', 'token-owner'],
-    ['repos/o/site/issues/1/comments', 'body=Linked from #7.\n- 🛹\n\n<!-- claude-bridge -->', 'token-owner'],
+    ['repos/o/site/issues/1/comments', 'body=Linked from o/r#7.\n- 🛹\n\n<!-- claude-bridge -->', 'token-owner'],
   ]);
 
   for (const [args, err] of [
@@ -929,7 +933,7 @@ test("a PR's comment goes on a Linear ticket whoever it is assigned to, and a fa
   const source = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p' };
   world.issues['ENG-9'] = { team: 'ENG', assignee: 'someone', state: 's-todo' };
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
-  assert.deepEqual(await commentTicket(source, { ticket: 'ENG-9' }, pr, { linearFetch: linear.fetch }), { kind: 'ticket-commented', inputs: { ticket: 'ENG-9', source: 'linear', url: 'https://linear.app/acme/issue/ENG-9' } });
+  assert.deepEqual(await commentTicket(source, { ticket: 'ENG-9' }, pr, { linearFetch: linear.fetch }), { kind: 'ticket-commented', inputs: { ticket: { type: 'linear', project: 'ENG', id: 9 }, source: 'linear', url: 'https://linear.app/acme/issue/ENG-9' } });
   assert.deepEqual(world.issues['ENG-9'].comments, ['PR opened: [feat(board): one](https://github.com/o/r/pull/3)']);
   assert.equal(await commentTicket(source, {}, pr, { linearFetch: linear.fetch }), null);
   const down = await commentTicket(source, { ticket: 'ENG-9' }, pr, { linearFetch: async () => { throw new Error('offline'); } });
@@ -942,7 +946,7 @@ test("a GitHub ticket's comment goes through the ticket layer's gh calls, and a 
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
   const calls = [];
   const run = async (command, argv) => { calls.push([command, ...argv]); return { status: 0, stdout: '', stderr: '' }; };
-  assert.deepEqual(await commentTicket(source, { ticket: '#7' }, pr, { repo: 'o/r', run }), { kind: 'ticket-commented', inputs: { ticket: '#7', source: 'github', url: 'https://github.com/o/r/issues/7' } });
+  assert.deepEqual(await commentTicket(source, { ticket: '#7' }, pr, { repo: 'o/r', run }), { kind: 'ticket-commented', inputs: { ticket: { type: 'issue', project: 'o/r', id: 7 }, source: 'github', url: 'https://github.com/o/r/issues/7' } });
   const unnamed = await commentTicket(source, { ticket: '#7' }, pr, { run });
   assert.equal(unnamed.inputs.url, null, 'a board with no repo has no issue url to link');
   assert.deepEqual(calls, [['gh', 'issue', 'comment', '7', '--repo', 'o/r', '--body', signed('PR opened: [feat(board): one](https://github.com/o/r/pull/3)')]]);

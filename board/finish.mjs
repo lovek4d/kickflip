@@ -31,8 +31,11 @@ import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
 import { subjectFault, withTicket } from './commit-message.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
+// A thread line's words as they read, each ref written out.
+const wordsOf = (line) => fillRefs(line.text, line.refs);
 const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : fail('--text must be non-empty text'));
 
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
@@ -195,7 +198,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
   if (github) {
     const subject = git(repo, 'log', '-1', '--format=%s', commit).out;
     const posted = await commentTicket(await boardSource(site), (await loadItem(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
-    if (posted) lines.push((await appendStatus(site, key, posted.kind, posted.inputs)).line.text);
+    if (posted) lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   // One line on the task for the push: whether this land fast-forwarded base, and a release that shipped.
   const shipped = release ? shipRelease(repo, release, permissions, site) : null;
@@ -289,7 +292,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   if (created.status === 0) {
     const { item } = await loadItem(site, key);
     const posted = await commentTicket(await boardSource(site), item, { lead: 'PR opened', title, url: `https://github.com/${github}/pull/${number}` }, { repo: github });
-    if (posted) set.lines.push((await appendStatus(site, key, posted.kind, posted.inputs)).line.text);
+    if (posted) set.lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   return { said: `draft PR #${number} opened`, lines: set.lines };
 }

@@ -12,10 +12,12 @@ import * as store from './store.mjs';
 import { buildBoard, blockWordsOf } from './domain.mjs';
 import { parseDep } from './deps.mjs';
 import { endOutsideDep } from './cards.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 
 const auditFile = () => site('audit', 'data', 'items.json');
 const auditItem = () => read(auditFile()).items.find((i) => i.id === 'A1');
-const auditThread = () => lines(site('audit', 'data', 'threads', 'audit__A1.jsonl'));
+// The card's lines, each ref in its words written out.
+const auditThread = () => lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).map((m) => ({ ...m, text: fillRefs(m.text, m.refs) }));
 const auditEvents = () => eventLog(site('audit'));
 const onAudit = (...args) => boardWith(['--site', 'audit', ...args]);
 const onOrch = (...args) => boardWith(['--site', 'orch', ...args]);

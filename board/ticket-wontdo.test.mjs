@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 
 async function pulledBoard(t) {
   const { saveBoardSettings, ghAnswers, cli, err } = await ticketCli(t);
@@ -19,7 +20,7 @@ async function pulledBoard(t) {
     calls.push(argv);
     return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' };
   };
-  const thread = () => lines(site('audit', 'data', 'threads', 'audit__GH-61.jsonl')).filter((m) => /^ticket-/.test(m.line ?? '')).map((m) => m.text);
+  const thread = () => lines(site('audit', 'data', 'threads', 'audit__GH-61.jsonl')).filter((m) => /^ticket-/.test(m.line ?? '')).map((m) => fillRefs(m.text, m.refs));
   return { setItem, calls, run, thread };
 }
 
@@ -27,7 +28,7 @@ test('a pulled task closed Done with no build closes its unassigned issue as not
   const { setItem, calls, run, thread } = await pulledBoard(t);
   await setItem(site('audit'), 'audit/GH-61', { done: true, force: true, text: 'Not doing this.' }, { run });
   assert.deepEqual(calls.find((a) => a[1] === 'close'), ['issue', 'close', '61', '--repo', 'o/r', '--reason', 'not planned']);
-  assert.deepEqual(thread(), ['Closed #61 as not planned on GitHub']);
+  assert.deepEqual(thread(), ['Closed o/r#61 as not planned on GitHub']);
 });
 
 test('a pulled task that landed a build keeps the usual assignee rule: an unassigned issue is left', async (t) => {

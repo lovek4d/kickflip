@@ -44,7 +44,7 @@ import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { editJSON, itemSources, readEvents, readJSON, readLog, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, refOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
@@ -56,12 +56,12 @@ import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
-import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
+import { cardPRs, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -615,7 +615,7 @@ async function launchRebases(site, items, due, stopped, io, pass) {
         } catch (e) {
           if (!(e instanceof BoardError)) throw e;
           io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-          await appendStatus(site, d.key, 'rebase-failed', { pr: d.pr, error: e.message });
+          await appendStatus(site, d.key, 'rebase-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
           return null;
         } finally { io.stale(); }
         try {
@@ -640,6 +640,13 @@ async function launchRebases(site, items, due, stopped, io, pass) {
   }
 }
 
+// The ref of card key's PR number pr, in the repo the card holds it in, for a line that names it.
+async function cardPRRef(site, key, pr) {
+  const { itemFile, item } = await loadItem(site, key);
+  const repo = boardRepoOf(site, itemFile);
+  return prRefOf(cardPRs(item, repo).find((p) => p.number === pr) ?? { number: pr }, repo);
+}
+
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
 // Each card whose open PR has red CI and no builder (due, launchesDue's fix entries from domain.mjs fixesDue) gets its builder launched on the PR's branch,
 // in the worktree its last build kept or one made from the PR's branch (startFix), once per red head and failing set,
@@ -662,11 +669,11 @@ async function launchFixes(site, due, io, pass) {
       } catch (e) {
         if (!(e instanceof BoardError)) throw e;
         io.log({ ...entry, result: 'refused', reason: `${entry.reason} The start refused: ${e.message}` });
-        await appendStatus(site, d.key, 'fix-run-failed', { pr: d.pr, error: e.message });
+        await appendStatus(site, d.key, 'fix-run-failed', { pr: await cardPRRef(site, d.key, d.pr), error: e.message });
         continue;
       } finally { io.stale(); }
       io.log({ ...entry, result: 'started', inputs: { ...entry.inputs, kind: started.kind, model: started.model, worktree: started.worktree } });
-      await appendStatus(site, d.key, 'fix-run-started', { pr: d.pr, failing: d.failing.join(', ') || 'a check' });
+      await appendStatus(site, d.key, 'fix-run-started', { pr: await cardPRRef(site, d.key, d.pr), failing: d.failing.join(', ') || 'a check' });
       await handOff(site, started, io);
     }
   } finally {
@@ -2146,7 +2153,7 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note }) {
 }
 
 // docs/adr/2026-11-04-0306-builders-launch-headless-check-their-notes-and-land-on-their-own.md
-// What a headless builder's brief is built from: {key, ref, ticket: its ticket or null, title, notes: the notes file's path or null, worktree: the
+// What a headless builder's brief is built from: {key, ref, ticket: its ticket as its commits name it (commitRefs) or null, title, notes: the notes file's path or null, worktree: the
 // newest record's worktree path or null, answers: the owner's answer to each deferred ask put to them, [{ask, question,
 // answer}], links: its cardLinks, prototype: its kept prototype answer, gates.prototype, or null}.
 export async function briefFacts(site, key) {
@@ -2154,7 +2161,7 @@ export async function briefFacts(site, key) {
   const said = (q, a) => [(q.options || []).find((o) => o.id === a.choice)?.label, a.note].filter(Boolean).join(': ') || 'answered';
   const answers = (await cardQuestions(site, key)).asked.filter((q) => q.ask && q.answers.length).map((q) => ({ ask: q.ask, question: q.question, answer: said(q, q.answers.at(-1)) }));
   const ref = await cardName(site, key);
-  return { key, ref, ticket: ref === refOf(null, item, null) ? null : ref, title: item.title || key, notes: item.plan ? path.join(source.dir, item.plan) : null, thread: threadFile(site, key), worktree: (await recordedWorktree(site, key))?.path ?? null, answers, links: await cardLinks(site, key),
+  return { key, ref, ticket: (await commitRefs(site, key)).ticket, title: item.title || key, notes: item.plan ? path.join(source.dir, item.plan) : null, thread: threadFile(site, key), worktree: (await recordedWorktree(site, key))?.path ?? null, answers, links: await cardLinks(site, key),
     rebasePR: item.rebase_run?.pr ?? null, fixRun: item.fix_run ?? null, prototype: item.gates?.prototype ?? null };
 }
 

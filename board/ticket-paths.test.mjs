@@ -370,7 +370,8 @@ test('a card going ready with no ticket gets one, with the board-made line; one 
   assert.match(world.issues[card.ticket].input.description, /Lands code in package\.json/);
   const thread = fs.readFileSync(path.join(made.site, 'data', 'threads', 'made__T-1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const madeLine = thread.find((l) => l.line === 'ticket-made');
-  assert.equal(madeLine.text, `Created ticket ${card.ticket} on Linear`);
+  // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md: the ticket stored as its ref.
+  assert.deepEqual([madeLine.text, madeLine.refs], ['Created ticket {ref1} on Linear', [{ type: 'linear', project: 'ENG', id: Number(card.ticket.split('-')[1]) }]]);
   assert.deepEqual(madeLine.ticket, { id: card.ticket, url: `https://linear.app/acme/issue/${card.ticket}` });
   const had = await ready('had', LINEAR, { ticket: 'ENG-9' });
   assert.equal(await cli('had', 'item', 'set', 'had/T-1', '--phase', 'ready', '--text', 'checked'), 0);

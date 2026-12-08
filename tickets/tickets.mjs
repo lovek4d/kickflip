@@ -6,6 +6,7 @@
 import { runRepo, validateGithub } from '../hub/repos.mjs';
 import { signed } from '../hub/pr-report.mjs';
 import { savedClient } from './linear.mjs';
+import { ticketRef } from '../shared/refs.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 // A board's ticket source: GitHub issues, Linear, or none, which returns null; with none every card is a task
@@ -61,9 +62,9 @@ export function ticketBadge(source, id, { repo } = {}) {
   return { id: ref, url: `https://linear.app/${source.workspace}/issue/${ref}`, source: 'linear' };
 }
 
-// What a ticket line (board/hub-lines.mjs ticket-*) is written from: the ticket, the source it is in and the url of its issue,
-// null where the source can't name one (a GitHub board with no repo).
-export const ticketInputs = (source, ticket, repo) => ({ ticket, source: source.source, url: ticketBadge(source, ticket, { repo })?.url ?? null });
+// What a ticket line (board/hub-lines.mjs ticket-*) is written from: the ticket as its ref, the source it is in and the
+// url of its issue; a GitHub board with no repo has neither ref nor url, so its line names the ticket as stored.
+export const ticketInputs = (source, ticket, repo) => ({ ticket: ticketRef(ticket, repo) ?? ticket, source: source.source, url: ticketBadge(source, ticket, { repo })?.url ?? null });
 
 // A card's ticket as its branch names it (board/worktree.mjs boardBranch): the issue's number, or TEAM-n; else null.
 export function ticketSlug(source, id) {
@@ -200,10 +201,10 @@ export async function resolveTicket(source, { ticket, title, body = '', repo }, 
 }
 
 // Files a new ticket in the source's project or repo, assigned to the owner, for a board other than the one filing it.
-// → {ticket, ref, url}: the stored id, the id in full (owner/repo#n on GitHub, TEAM-n on Linear) and its issue's url.
+// → {ticket, ref, url}: the stored id, its ref (owner/repo#n on GitHub, TEAM-n on Linear in full) and its issue's url.
 export async function fileTicket(source, { title, body = '', repo }, ctx) {
   const { ticket } = await resolveTicket(source, { title, body, repo }, ctx);
-  return { ticket, ref: source.source === 'github' ? `${repo}${ticket}` : ticket, url: ticketBadge(source, ticket, { repo }).url };
+  return { ticket, ref: ticketRef(ticket, repo), url: ticketBadge(source, ticket, { repo }).url };
 }
 
 // → {title, body, url} of a ticket already linked, its body's line ends as \n.
@@ -240,7 +241,7 @@ export async function moveTicket(source, item, target, ctx = {}) {
   const failed = (why) => ({ kind: 'ticket-failed', inputs: { ...ticketInputs(source, item.ticket, ctx.repo), ...(target === 'done' ? {} : { to: TARGET_WORDS[target] }), why: String(why?.message || why).split('\n')[0] } });
   try {
     const calls = await provider.open(source, ctx);
-    return calls ? await arbitrate(provider, calls, ticketInputs(source, item.ticket, ctx.repo), created, target) : failed(provider.unreached.move);
+    return calls ? await arbitrate(provider, calls, item.ticket, ticketInputs(source, item.ticket, ctx.repo), created, target) : failed(provider.unreached.move);
   } catch (e) { return failed(e); }
 }
 
@@ -264,10 +265,9 @@ export async function commentTicket(source, item, { lead, title, url }, { repo, 
 // gh's user). A build's start makes an unassigned ticket the owner's first; at review or done an unassigned one stays as
 // it is, with no line. A closed ticket never reopens. A source with no state for the target (a GitHub issue has no In
 // Progress or In Review) only assigns, on start, so acts says whether it needs reading at all.
-// → moveTicket's status line, or null
+// ticket is the stored id, line the inputs its line is written from (ticketInputs). → moveTicket's status line, or null
 const acts = (provider, created, target) => provider.targets.includes(target) || (target === 'started' && !created);
-async function arbitrate(provider, calls, line, created, target) {
-  const ticket = line.ticket;
+async function arbitrate(provider, calls, ticket, line, created, target) {
   const moves = provider.targets.includes(target);
   const issue = await calls.read(ticket);
   if (!issue.open) return null;
@@ -327,7 +327,7 @@ export async function followPRs(cards, ctx = {}) {
       if (!opened.has(provider)) opened.set(provider, await provider.open(ticket.source, ctx));
       const calls = opened.get(provider);
       if (!calls) continue;
-      const line = await arbitrate(provider, calls, ticketInputs(ticket.source, id, ctx.repo), ticket.created, target);
+      const line = await arbitrate(provider, calls, id, ticketInputs(ticket.source, id, ctx.repo), ticket.created, target);
       if (!line?.inputs.state) continue;
       result.moved.push({ id, state: line.inputs.state });
       outcome = { result: `moved to ${line.inputs.state}`, reason };

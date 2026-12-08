@@ -27,12 +27,12 @@ import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
-import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep } from '../board/cards.mjs';
+import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep, prsInputs } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../tickets/tickets.mjs';
 import { storedTickets } from '../board/settings.mjs';
-import { allLanded, cardPRs, leastReady, prNames } from '../shared/card-prs.mjs';
+import { allLanded, cardPRs, leastReady, prRefOf } from '../shared/card-prs.mjs';
 
 const PR_ENDED = ['MERGED', 'CLOSED'];
 import { runOwnerChecks } from './owner-checks.mjs';
@@ -267,7 +267,7 @@ async function linkHandPRs(board, open, failed) {
       const pr = heads.get(branch);
       try {
         await setItem(board.dir, card, { pr });
-        await appendStatus(board.dir, card, 'pr-found', { pr, branch });
+        await appendStatus(board.dir, card, 'pr-found', { pr: prRefOf({ number: pr }, repo), branch });
         out.push({ file: slug, id: item.id, pr, repo, changes: ['linked'] });
       } catch (err) { failed.push(`${board.route}: could not link PR #${pr} to ${card} (${err.message})`); }
     }
@@ -327,7 +327,7 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
     const prs = siblings.filter((c) => c.next.state === 'MERGED').map((c) => ({ repo: c.p.repo, number: c.p.pr }));
     const closedPRs = siblings.map((c) => ({ repo: c.p.repo, number: c.p.pr }));
     // A merge closes with the board's merged line (board/cards.mjs closingLine).
-    const closing = landed ? undefined : ['prs-closed', { prs: prNames(closedPRs, repo) }];
+    const closing = landed ? undefined : ['prs-closed', prsInputs(closedPRs, repo)];
     try { await setItem(board.dir, card, { merged: prs, force: true, closing }); merged.set(file, landed); }
     catch (err) { failed.push(`${board.route}: could not record ${card} ${landed ? 'merged' : 'closed'} (${err.message})`); merged.set(file, false); }
   }
@@ -350,7 +350,7 @@ async function readyGreenDraft(board, { p, key }, view, readied, failed) {
     failed.push(`${board.route}: could not mark ${key} ready for review (${err.message})`); return;
   }
   await appendRecord(board.dir, card, { ...entry, result: 'marked ready' });
-  try { await appendStatus(board.dir, `${p.file}/${p.id}`, 'ci-passed', { pr: p.pr }); }
+  try { await appendStatus(board.dir, `${p.file}/${p.id}`, 'ci-passed', { pr: prRefOf({ repo: p.repo, number: p.pr }) }); }
   catch (err) { failed.push(`${board.route}: could not write ${p.file}/${p.id}'s ready line (${err.message})`); }
 }
 

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, prView, writePR, writeReviews, calls } from '../shared/fake-gh.mjs';
 import { startBoard } from '../shared/start-board.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
 // docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md: a refusal is the board's answer to the tap (409), which the outbox drops
@@ -24,7 +25,7 @@ test("the Merge tap merges the card in the board server, and a refusal answers t
   const { base } = await startBoard(t, { site });
   const tap = (key) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-merge', key }) });
   const items = () => JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items;
-  const thread = (key) => fs.readFileSync(path.join(data, 'threads', `${key.replace('/', '__')}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).map((l) => l.text);
+  const thread = (key) => fs.readFileSync(path.join(data, 'threads', `${key.replace('/', '__')}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).map((l) => fillRefs(l.text, l.refs));
   const events = () => (fs.existsSync(path.join(data, 'events.jsonl')) ? fs.readFileSync(path.join(data, 'events.jsonl'), 'utf8') : '');
 
   const refused = await tap('t/A2');
@@ -38,6 +39,6 @@ test("the Merge tap merges the card in the board server, and a refusal answers t
   assert.equal(merged.status, 200);
   assert.deepEqual(calls(home).filter((a) => a[1] === 'merge'), [['pr', 'merge', '7', '--repo', 'o/r', '--squash', '--subject', 'feat: the work', '--body', 'Checked it.\n\nCo-Authored-By: Claude <noreply@anthropic.com>']]);
   assert.deepEqual([items()[0].lane, items()[0].prs.map((p) => [p.number, typeof p.merged_at])], ['done', [[7, 'string']]]);
-  assert.equal(thread('t/A1').at(-1), 'Merged PR #7.');
+  assert.equal(thread('t/A1').at(-1), 'Merged PR o/r#7');
   assert.doesNotMatch(events(), /card-merge/);
 });

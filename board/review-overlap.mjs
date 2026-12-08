@@ -118,7 +118,7 @@ export async function reviewOverlap(site, ref) {
   const readAt = new Date().toISOString();
   const pr = { number: parsed.number, ...await prForReview({ repo, pr: parsed.number, login: settingsOf(await boardConfig(site)).github_login }).catch((e) => fail(e.message)) };
 
-  const { tasks, repo: github } = await boardTasks(site);
+  const { tasks } = await boardTasks(site);
   const items = [];
   for (const source of await itemSources(site)) {
     const list = (await readJSON(source.file, null))?.items || [];
@@ -131,7 +131,8 @@ export async function reviewOverlap(site, ref) {
   });
 
   const main = builderRepo(site);
-  const byName = new Map(tasks.flatMap((t) => [[t.ticket, t], [t.id, t], ...(t.landed ? [[t.landed, t]] : [])]).filter(([name]) => name));
+  // A commit names its ticket in full (owner/repo#n), or as stored before it did (#n).
+  const byName = new Map(tasks.flatMap((t) => [[t.ticket, t], [t.cited, t], [t.id, t], ...(t.landed ? [[t.landed, t]] : [])]).filter(([name]) => name));
   const landedBy = new Map();
   for (const c of commitsSince(main.repo, pr.mergeBase, main.remote ? `origin/${main.base}` : main.base, main)) {
     const task = byName.get(c.sha) || commitNames(c).map((n) => byName.get(n)).find(Boolean);
@@ -149,6 +150,6 @@ export async function reviewOverlap(site, ref) {
     const found = items.find((i) => i.key === t.key);
     if (found) notes[t.key] = await itemNotes(found.dir, found.it);
   }
-  const cite = (key) => externalRef(tasks.find((t) => t.key === key), github);
+  const cite = (key) => externalRef(tasks.find((t) => t.key === key));
   return { lines: overlapLines({ pr, overlap: overlapOf({ files: pr.files, live, landed, notes }), cite, readAt }) };
 }

@@ -109,6 +109,9 @@ function refsWith(f, texts) {
   if (fault) throw new store.BoardError(fault);
   return refs;
 }
+// A --title with each placeholder written in full: a title is a PR's title and a commit's subject
+// (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md). undefined stays undefined.
+const titleWith = (title, refs) => (title === undefined ? undefined : fillRefs(title, refs));
 // A question file's words: each question and option label, one line, and each context and option detail, markdown.
 const questionWords = (input) => [input].flat().filter((q) => q && typeof q === 'object')
   .flatMap((q) => [q.question, q.context, ...(Array.isArray(q.options) ? q.options.flatMap((o) => [o?.label, o?.detail]) : [])]);
@@ -291,10 +294,11 @@ export const COMMANDS = {
     await store.refuseUnborn(site, words);
     await store.refuseUnreadEdit(site, id);
     const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
-    const refs = refsWith(f, [md, ...notes.map((n) => n.answer), ...questionWords(asked)]);
+    const refs = refsWith(f, [md, f.title, ...notes.map((n) => n.answer), ...questionWords(asked)]);
+    const title = titleWith(f.title, refs);
     // A reply to an event is a markdown file, which may post to Slack or Linear: its placeholders are written as links.
-    const event = () => replyToEvent(site, id, fillRefs(md, refs, refLink), f.title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
-    return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
+    const event = () => replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
+    return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
   }],
   thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script', '...ref'], async (site, [key], f) => {
     const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
@@ -331,7 +335,7 @@ export const COMMANDS = {
   'item set': [['file/id'], ITEM_SET_FLAGS, async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);
     await store.refuseUnborn(site, f.text);
-    const refs = refsWith(f, [f.text]);
+    const refs = refsWith(f, [f.text, f.title]);
     if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
     // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: --tag and --untag are the card's tags alone, set
     // before the rest of the call's changes.
@@ -341,7 +345,7 @@ export const COMMANDS = {
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
-      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
+      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
   'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
@@ -380,8 +384,8 @@ export const COMMANDS = {
   'item triage': [['file/id'], ['title', 'phase', 'summary', 'relate', 'parent', 'split', 'blocked-by', 'ticket', '...tag', 'text', 'fold-into', 'reply-on', '...ref'], async (site, [key], f, options) => {
     await store.refuseUnreadEdit(needSite(site, 'item triage'), key);
     await store.refuseUnborn(site, f.text);
-    const refs = refsWith(f, [f.text, f.summary]);
-    return store.triageItem(site, key, { title: f.title, phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs }, options);
+    const refs = refsWith(f, [f.text, f.summary, f.title]);
+    return store.triageItem(site, key, { title: titleWith(f.title, refs), phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs }, options);
   }],
   'item relate-ask': [['eventId', 'file/id'], ['summary'], async (site, [id, key], f) => {
     await store.refuseUnreadEdit(site, id);

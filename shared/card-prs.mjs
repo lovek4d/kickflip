@@ -24,8 +24,12 @@ export const hasPR = (item) => storedPRs(item).length > 0;
 
 export const prKeyOf = ({ repo, number }) => `${repo}#${number}`;
 export const prURL = ({ repo, number }) => `https://github.com/${repo}/pull/${number}`;
-// How a thread line names the card's PRs: #n in the board's repo, owner/repo#n in another.
+// How a refusal names the card's PRs: #n in the board's repo, owner/repo#n in another.
 export const prNames = (prs, boardRepo) => prs.map((p) => (p.repo && p.repo !== boardRepo ? prKeyOf(p) : `#${p.number}`)).join(', ');
+// docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md
+// How a thread line names a card's PR: as its ref (shared/refs.mjs), in its own repo or else boardRepo's; one in no repo,
+// on a board with none, as #n, the most it can say.
+export const prRefOf = (p, boardRepo) => (p.repo || boardRepo ? { type: 'pr', project: p.repo || boardRepo, id: p.number } : `#${p.number}`);
 
 // item set --pr's value, owner/repo#n or a bare n in the board's repo → the stored {repo?, number}, or null.
 export function parsePRRef(value) {

@@ -31,6 +31,18 @@ export function parseRef(value) {
   return { type, project, id };
 }
 
+// Whether value is a ref object, as a status line's inputs hold one (board/hub-lines.mjs hubLine).
+export const isRef = (value) => Boolean(value) && typeof value === 'object' && REF_TYPES.includes(value.type);
+
+// A card's stored ticket as a ref: #N an issue in repo, the card's GitHub repo, and TEAM-N a Linear ticket; null for a
+// #N with no repo, which names no issue anyone can open, or for no ticket.
+export function ticketRef(ticket, repo) {
+  const issue = /^#([1-9]\d*)$/.exec(ticket ?? '');
+  if (issue) return repo ? { type: 'issue', project: repo, id: Number(issue[1]) } : null;
+  const linear = /^([A-Z][A-Z0-9]*)-([1-9]\d*)$/.exec(ticket ?? '');
+  return linear ? { type: 'linear', project: linear[1], id: Number(linear[2]) } : null;
+}
+
 // The ref written out: owner/repo#N for a PR or issue, TEAM-N for a Linear ticket.
 export const longForm = (ref) => (ref.type === 'linear' ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`);
 

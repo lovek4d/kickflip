@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fakeGh, writeUser, writeIssues, calls } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { fillRefs } from '../shared/refs.mjs';
 import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 
 const home = tempDir('issue-pull-');
@@ -33,7 +34,8 @@ function fileBoard(route, cfg, items, { archive = [] } = {}) {
     dir, manifest,
     poll: () => checkGitHub({ every: 15, manifest }),
     items: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')).items,
-    thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
+    // A card's lines, each ref in its words written out.
+    thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)).map((m) => ({ ...m, text: fillRefs(m.text, m.refs) })),
     events: () => eventLog(dir).filter((e) => e.kind === 'issue-pulled'),
   };
 }
@@ -71,7 +73,7 @@ test('the poll files an unnamed open issue once as a discussing GH-<n> task and 
   assert.deepEqual([pulled.title, pulled.ticket, pulled.lane, pulled.phase], ['Crash on start', '#14', 'todo', 'discussing']);
   assert.deepEqual(board.items().map((i) => i.id), ['T-1', 'T-2', 'GH-14']);
   assert.match(fs.readFileSync(path.join(board.dir, 'data', pulled.plan), 'utf8'), /https:\/\/github\.com\/o\/r\/issues\/14/);
-  assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue #14']);
+  assert.deepEqual(board.thread('pull-all/GH-14').map((l) => l.text), ['Pulled in from GitHub issue o/r#14']);
   assert.deepEqual(board.events().map((e) => e.data), [{ key: 'pull-all/GH-14', ticket: '#14', title: 'Crash on start', url: 'https://github.com/o/r/issues/14' }]);
   await board.poll();
   assert.equal(board.items().filter((i) => i.id === 'GH-14').length, 1, 'never filed again');
@@ -110,8 +112,8 @@ test('an issue gone from the open list closes its unstarted task Done, notes a s
   assert.deepEqual(first.failed, []);
   const lane = (id) => board.items().find((i) => i.id === id).lane;
   assert.deepEqual(['T-1', 'T-2', 'T-3', 'T-4', 'T-5'].map(lane), ['done', 'todo', 'todo', 'done', 'todo']);
-  assert.deepEqual(board.thread('gone/T-1').map((l) => l.text).filter((t) => /upstream/.test(t)), ['Issue #61 closed upstream, so this task closed']);
-  assert.deepEqual(board.thread('gone/T-2').map((l) => l.text), ['Issue #62 closed upstream; this task was already started']);
+  assert.deepEqual(board.thread('gone/T-1').map((l) => l.text).filter((t) => /upstream/.test(t)), ['Issue o/r#61 closed upstream, so this task closed']);
+  assert.deepEqual(board.thread('gone/T-2').map((l) => l.text), ['Issue o/r#62 closed upstream; this task was already started']);
   assert.equal(calls(home).slice(before).some((a) => a[0] === 'issue'), false, 'closing the task does not call the closed issue back');
   await board.poll();
   assert.equal(board.thread('gone/T-2').length, 1, 'said once');

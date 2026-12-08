@@ -209,16 +209,20 @@ test("opening a card's draft PR comments it on the card's GitHub ticket once, th
   const bodyFile = path.join(home, 'pr-body.md');
   write(bodyFile, '## Summary\n\nFollows T-3.\n');
   const cited = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked.', '--title', 'feat(board): the work, as one PR', '--body-file', bodyFile);
-  assert.deepEqual([cited.code, cited.err], [1, 'the text leaves the board, where a task key means nothing: cite T-3 as #5, PR #6. Outside text cites only tickets, PRs and commits\n']);
+  assert.deepEqual([cited.code, cited.err], [1, 'the text leaves the board, where a task key means nothing: cite T-3 as owner/project#5, PR owner/project#6. Outside text cites only tickets, PRs and commits\n']);
   assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked.', '--title', 'feat(board): after T-3')).code, 1);
   write(bodyFile, '## Summary\n\nFollows #5.\n');
+  const short = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked.', '--title', 'feat(board): the work, as one PR', '--body-file', bodyFile);
+  assert.deepEqual([short.code, short.err], [1, 'the text leaves the board, where a short #N can read as another repo\'s: write #5 as owner/project#5\n']);
+  write(bodyFile, '## Summary\n\nFollows owner/project#5.\n');
   const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked.', '--title', 'feat(board): the work, as one PR', '--body-file', bodyFile);
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual(calls(ghDir).filter((a) => a[1] === 'create').map((a) => a[a.indexOf('--title') + 1]), ['feat(board): the work, as one PR (#7)']);
+  assert.deepEqual(calls(ghDir).filter((a) => a[1] === 'create').map((a) => a[a.indexOf('--title') + 1]), ['feat(board): the work, as one PR (owner/project#7)']);
   const [comment] = calls(ghDir).filter((a) => a[1] === 'comment');
   assert.deepEqual(comment.slice(0, 6), ['issue', 'comment', '7', '--repo', 'owner/project', '--body']);
-  assert.ok(comment[6].startsWith('PR opened: [feat(board): the work, as one PR (#7)](https://github.com/owner/project/pull/100)\n') && comment[6].endsWith('<!-- claude-bridge -->'));
-  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => [m.line, m.text]), [['ticket-commented', 'Commented on #7 on GitHub']]);
+  assert.ok(comment[6].startsWith('PR opened: [feat(board): the work, as one PR (owner/project#7)](https://github.com/owner/project/pull/100)\n') && comment[6].endsWith('<!-- claude-bridge -->'));
+  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => [m.line, m.text, m.refs]),
+    [['ticket-commented', 'Commented on {ref1} on GitHub', [{ type: 'issue', project: 'owner/project', id: 7 }]]]);
   commit(worktree(), 'more.txt', 'more\n', 'feat: more\n\nRefs: A1');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Again.', '--text', 'Checked.')).code, 0);
@@ -434,8 +438,8 @@ test('PRs off on a GitHub board needs Push main granted; then a finish lands in 
   const landedSha = git(origin, 'rev-parse', 'main');
   const posted = calls(ghDir).filter((a) => a[1] === 'comment');
   assert.deepEqual(posted.map((a) => a.slice(0, 6)), [['issue', 'comment', '7', '--repo', 'owner/project', '--body']]);
-  assert.ok(posted[0][6].startsWith(`Landed on main: [feat: work (#7)](https://github.com/owner/project/commit/${landedSha})\n`) && posted[0][6].endsWith('<!-- claude-bridge -->'), 'a ticket comment is signed and marked, so the poll never reads it as the owner’s');
-  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => m.text), ['Commented on #7 on GitHub']);
+  assert.ok(posted[0][6].startsWith(`Landed on main: [feat: work (owner/project#7)](https://github.com/owner/project/commit/${landedSha})\n`) && posted[0][6].endsWith('<!-- claude-bridge -->'), 'a ticket comment is signed and marked, so the poll never reads it as the owner’s');
+  assert.deepEqual(threadOf().filter((m) => m.line === 'ticket-commented').map((m) => m.text), ['Commented on {ref1} on GitHub']);
   assert.ok(r.out.includes('\npushed main to origin\n'), r.out);
   assert.equal(git(origin, 'show', 'main:work.txt'), 'built');
   assert.equal(git(origin, 'show', 'main:later.txt'), 'origin moved');
