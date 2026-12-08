@@ -295,10 +295,6 @@ export function landRetry(thread) {
   return end?.phase === 'landing' && end.failed > 0;
 }
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// thread is a card's stored lines. → the lines without the RECORDS, and the ts of the wait lines among them whose wait
-// is over.
-export function waitsOf(thread) {
-  const ended = new Set(thread.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
-  const lines = thread.filter((m) => !RECORDS.includes(m.kind));
-  return { lines, over: new Set(lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (ended.has(m.ts) || !pidAlive(m.pid))).map((m) => m.ts)) };
-}
+// thread is a card's lines as cards.mjs readThreadLog reads them, a wait line whose land recorded its end marked over.
+// → the ts of the wait lines whose wait is over, by that mark or by the land's process gone.
+export const waitsOver = (thread) => new Set(thread.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (m.over || !pidAlive(m.pid))).map((m) => m.ts));

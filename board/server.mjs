@@ -418,7 +418,7 @@ import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
@@ -589,7 +589,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!sendId) return null;
     const event = (await readEvents(here)).find((e) => e.data?.sendId === sendId);
     if (event) return { id: event.id };
-    return key && (await readLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
+    return key && (await readThreadLog(threadFile(key))).some((m) => m.sendId === sendId) ? { id: null } : null;
   }
   // Hidden events leave every list a page reads (snapshot.mjs shownEvents).
   const shownEvents = () => readShownEvents(here);
@@ -944,7 +944,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const askIds = [askId, ...moved].filter(Boolean);
     const keys = new Set([key, ...askIds.map((id) => `ask:${id}`)]);
     const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
-    const lines = (await Promise.all([...keys].map((k) => readLog(threadFile(k))))).flat();
+    const lines = (await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat();
     const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
     return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), actedAt: routeRecord(await readActedOn(here), key) || '', listening: !boardAt(here) || (listenState(boardAt(here)) === 'listening' && sessionBusy(boardAt(here))), turn: turnOf(await readJSON(path.join(data, 'watcher.json'), null)), clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });

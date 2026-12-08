@@ -10,8 +10,8 @@ import { spawn } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { VISUAL } from './domain.mjs';
 import { fail, needSite, VISUAL_PAGE } from './checks.mjs';
-import { appendStatus, parseKey, threadFile } from './cards.mjs';
-import { editJSON, readJSON, readLog } from './files.mjs';
+import { appendStatus, parseKey, readThreadLog, threadFile } from './cards.mjs';
+import { editJSON, readJSON } from './files.mjs';
 
 const recordsFile = (site) => path.join(site, 'data', 'artifacts.json');
 // The pages publishing now, by file, for this server's life.
@@ -73,7 +73,7 @@ export async function publishArtifact(site, key, link, { run = runClaude } = {})
   const file = path.join(site, 'public', link);
   if (!fs.existsSync(file)) fail(`no artifact at ${link}`);
   if (publishing.has(file)) fail(`${link} is already publishing`);
-  const title = [...(await readLog(threadFile(site, key)))].reverse().find((m) => m.kind === VISUAL && m.link === link)?.text || path.basename(link, '.html');
+  const title = [...(await readThreadLog(threadFile(site, key)))].reverse().find((m) => m.kind === VISUAL && m.link === link)?.text || path.basename(link, '.html');
   const before = (await readJSON(recordsFile(site), { pages: {} })).pages?.[link];
   publishing.add(file);
   await appendStatus(site, key, 'artifact-publishing', { title });

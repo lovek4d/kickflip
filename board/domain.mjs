@@ -21,7 +21,7 @@ import { cardPRs, hasPR, leastReady, prComments, prKeyOf, prURL } from '../share
 import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOf } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOver } from './hub-lines.mjs';
 import { actorWord } from './actor.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -280,9 +280,8 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
 function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, topicItems, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
-  // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOf).
-  const waits = waitsOf(thread);
-  thread = waits.lines;
+  // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
+  const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
   // read without its url (a Done card's PR) keeps the one its repo and number give.
   const views = prs.map((p) => ({ repo: p.repo, number: p.number, ...(p.gh || p.kept || {}), url: (p.gh || p.kept)?.url || prURL(p), status: prStateOf(p.gh, p.merged_at) }));
@@ -331,7 +330,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
   // A builder status line is progress, not a message: it is never unread and answers no owner message.
-  const othersAt = [...thread.filter((m) => countsUnread({ ...m, who: m.who || 'claude' })).map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
+  const othersAt = [...thread.filter((m) => countsUnread(m)).map((m) => m.ts), ...events.map((e) => e.reply?.at)].filter(Boolean).sort();
   // A branch pushed to a plain git remote, which has no PR (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
   const pushed = !hasPR(it) && it.pushed?.branch ? { branch: it.pushed.branch, at: it.pushed.at || null, host: remote?.host || null } : null;
   // A verified branch waiting for the owner's Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
@@ -382,12 +381,12 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const bumpStands = Boolean(bumpedAt) && !(doneAt && String(bumpedAt) <= doneAt);
   // The owner's Merge waits on the session until it merges or writes in the thread, such as why it can't merge yet.
   // A held Merge handed to a lander (finish.mjs landHeld) is still merging; the card stays In Review while it runs.
-  const lastClaudeAt = thread.filter((m) => (m.who || 'claude') === 'claude' && !['status', 'command', MOVE].includes(m.kind) && !STILL_MERGING.includes(m.line)).map((m) => String(m.ts)).sort().pop() || '';
+  const lastClaudeAt = thread.filter((m) => m.who === 'claude' && !['status', 'command', MOVE].includes(m.kind) && !STILL_MERGING.includes(m.line)).map((m) => String(m.ts)).sort().pop() || '';
   // A held card's tap is recorded on it (cards.mjs tapMerge), and the board server's land writes its outcome there.
   const tappedAt = [mergeAt, mergeReady && it.merge_ready.tapped].filter(Boolean).map(String).sort().pop();
   const merging = waitsOn === 'merge' && Boolean(tappedAt) && tappedAt > lastClaudeAt;
   // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a tap queued behind another land says so in a status line.
-  const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waits.over.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
+  const lastStatus = thread.filter((m) => (m.kind === 'status' || m.kind === HUB) && String(m.ts) > String(tappedAt) && !waitsEnded.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   const mergingNext = WAIT_LINES.includes(lastStatus?.line) ? `${OWNER_MERGE_NEXT.merging} · ${lastStatus.text[0].toLowerCase()}${lastStatus.text.slice(1)}` : OWNER_MERGE_NEXT.merging;
   // A Build tap the board refused: its reason stays on a Todo card while it is the card's newest line
   // (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md). A line giving a hold's words is no
@@ -497,7 +496,7 @@ export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(clo
 // staged, readied, pulled) included, since an action that answers the owner always leaves one; never a builder's
 // progress line, agent line or ask.
 // A command line (Related to, Marked as …) is the board's own and answers nobody.
-const answersOwner = (m) => (m.who || 'claude') === 'claude' && !m.command && !['status', 'agent', BUILDER_ASK.ask].includes(m.kind);
+const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'agent', BUILDER_ASK.ask].includes(m.kind);
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
 // A card's Slack messages (threadOf's, via slack) still owed a reply: waiting or working, since only a reply, a no-reply
 // mark or the card's close answers one. The orchestrator owes each a reply carrying the outcome (SLACK_NEXT).
@@ -542,7 +541,7 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
   const answered = new Set(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => m.ask));
   const ask = thread.filter((m) => m.kind === BUILDER_ASK.ask && !answered.has(m.ask)).sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
   const requestAt = (kind) => events.filter((e) => isRequest(e, kind)).pop()?.ts || null;
-  const lines = thread.filter((m) => (m.who || 'claude') === 'claude' && !m.command && !['status', 'agent', MOVE].includes(m.kind) && m.line !== BUILD_REFUSED).map((m) => m.ts);
+  const lines = thread.filter((m) => m.who === 'claude' && !m.command && !['status', 'agent', MOVE].includes(m.kind) && m.line !== BUILD_REFUSED).map((m) => m.ts);
   return {
     handedBackAt: handedBackAt(agents), next: it.next || null, ask: ask ? { at: ask.ts, id: ask.ask, text: ask.text } : null,
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
@@ -572,7 +571,7 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     // A "Triaged:" line is no reply: item triage no longer writes one, but a thread from before still holds it. A task
     // triaged into staging owes its staging wait instead (docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md).
     triagedAt: it.triaged && !it.triaged.investigated_at && it.triaged.phase === it.phase && it.phase !== 'staging'
-      && !thread.some((m) => String(m.ts) > it.triaged.at && (m.who || 'claude') === 'claude' && !m.kind && !m.command && !m.line && !String(m.text ?? '').startsWith('Triaged:'))
+      && !thread.some((m) => String(m.ts) > it.triaged.at && m.who === 'claude' && !m.kind && !m.command && !m.line && !String(m.text ?? '').startsWith('Triaged:'))
       ? it.triaged.at : null,
     writes: [...lines, ...agents.flatMap((a) => [a.verified?.at, a.started])].filter(Boolean).map(String).sort(),
   };
@@ -873,7 +872,7 @@ export const builds = (agent) => !plans(agent);
 export const RUN_WAITS_FROM = '2026-12-07T01:00:00.000Z';
 // Whether raw thread line m answers an agent run that ended before it: the orchestrator's own message, a command it ran,
 // its answer to a builder's ask, or the questions it published. The board's own lines and the owner's words answer none.
-const answersRun = (m) => (m.who || 'claude') === 'claude' && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
+const answersRun = (m) => m.who === 'claude' && (m.command ? true : !m.kind || m.kind === BUILDER_ASK.answer || m.line === 'questions-added');
 // When the orchestrator replied to the card's events (reply <event id>), which live on the events, not in the thread.
 const repliedAt = (events) => events.flatMap((e) => [e?.reply, ...(e?.replies || [])]).map((r) => r?.at).filter(Boolean).map(String);
 // Whether planner run a, among the card's agents, waits on the orchestrator: ended since RUN_WAITS_FROM with no answering
@@ -995,7 +994,7 @@ const LAND_WAITS = {
   'land-waiting': (m) => ['Waiting to land', `Waiting to land · ${m.waitFor} lands first`],
 };
 function landingOf(lines, line) {
-  const { over } = waitsOf(lines);
+  const over = waitsOver(lines);
   const wait = lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && !over.has(m.ts)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).pop();
   if (wait) {
     const [word, words] = LAND_WAITS[wait.line](wait);
@@ -1493,9 +1492,8 @@ export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? w
 const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true } : {});
 export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, turn = '', actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
-  // A wait line draws grey once its wait is over (hub-lines.mjs waitsOf).
-  const waits = waitsOf(lines);
-  lines = waits.lines;
+  // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
+  const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
   const keys = [...new Set([key, ...askIds.map((id) => `ask:${id}`)])];
   const asked = new Map((index.questions.get(`item:${key}`) || []).map((q) => [q.id, q]));
@@ -1535,7 +1533,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who || 'claude', ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...(m.fault ? { fault: true, tone: 'red' } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waits.over.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...(m.fault ? { fault: true, tone: 'red' } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text || '', html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, as the page's "by" reads it; a line
       // written before the actor field has none.
@@ -2054,7 +2052,7 @@ function checksOf({ checked, watcher, replyAt, threads = {}, working = {}, files
   const every = Number(checked?.every) || 30;
   const writes = [
     replyAt, watcher?.since, ...Object.values(working),
-    ...Object.values(threads).flat().filter((l) => (l.who || 'claude') === 'claude').map((l) => l.ts),
+    ...Object.values(threads).flat().filter((l) => l.who === 'claude').map((l) => l.ts),
     ...files.flatMap((w) => Object.values(w.agents || {}).flatMap((byAgent) => Object.values(byAgent || {})).map((r) => r?.done || r?.started)),
   ].filter((t) => typeof t === 'string' && !Number.isNaN(Date.parse(t)));
   const claudeAt = writes.reduce((latest, t) => (latest && Date.parse(latest) > Date.parse(t) ? latest : t), null);

@@ -3,7 +3,6 @@
 // stores. A task's life, from created to closed_at (or now), is cut at each moment that changes whose turn it is, and
 // each piece gets one label: a builder's or planner's run over a hold or block over whose turn it is.
 import { ITEM_EVENTS } from './domain.mjs';
-import { RECORDS } from './hub-lines.mjs';
 
 // Status lines without a run belong to one span while each comes within this of the last (builders report every 10 minutes).
 const RUN_GAP = 10 * 60000;
@@ -77,8 +76,7 @@ export function cardTiming({ key, ref, item, lines, events, questions, now }) {
   const closed = item.lane === 'done' && item.closed_at ? item.closed_at : null;
   const end = closed ? Date.parse(closed) : now.getTime();
   const runs = runsOf(lines);
-  // A record (hub-lines.mjs RECORDS) is data no one speaks, so it changes no one's turn.
-  const moments = [...lines.filter((m) => !RECORDS.includes(m.kind)), ...events]
+  const moments = [...lines, ...events]
     .map((m) => ({ t: Date.parse(m.ts), effect: effectOf(m, key, questions) }))
     .filter((m) => m.effect && m.t < end)
     .sort((a, b) => a.t - b.t);

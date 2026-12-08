@@ -3772,10 +3772,9 @@ test('a wait line draws orange while its wait is on, whatever is written after i
   const later = { ts: '2026-11-18T10:05:00.000Z', who: 'claude', kind: 'hub', line: 'unblocked-done', text: 'Added questions', card: '#5' };
   // Still waiting, though other lines follow it.
   assert.deepEqual(toneOf([wait(1, 'test-waiting', process.pid), later]), { 'Waiting 1': 'orange', later: 'orange' });
-  // Its land recorded the end, which draws no line of its own.
-  const ended = [wait(1, 'test-waiting', process.pid), { ts: '2026-11-18T10:02:00.000Z', who: 'claude', kind: 'wait-over', of: wait(1).ts }, wait(3, 'land-waiting', process.pid)];
+  // Its land recorded the end, which the thread reader (cards.mjs readThreadLog) marks on the wait line.
+  const ended = [{ ...wait(1, 'test-waiting', process.pid), over: true }, wait(3, 'land-waiting', process.pid)];
   assert.deepEqual(toneOf(ended), { 'Waiting 1': 'grey', 'Waiting 3': 'orange' });
-  assert.equal(threadOf('w/A1', { lines: ended }).some((m) => m.kind === 'wait-over'), false);
   // Its land was killed mid-wait: no end recorded, no process.
   assert.deepEqual(toneOf([wait(1, 'land-waiting', gone)]), { 'Waiting 1': 'grey' });
 });
@@ -3788,7 +3787,7 @@ test("a merging card's Next names its newest wait only while that wait is on", a
     files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'A1', title: 'One', branch: 'A1', merge_ready: tapped }] } }] }).items[0].next;
   const wait = { ts: '2026-11-04T11:00:30Z', who: 'claude', kind: 'hub', line: 'land-waiting', text: 'Waiting for #210 to land', pid: process.pid };
   assert.equal(next([wait]), 'Merging · waiting for #210 to land');
-  assert.equal(next([wait, { ts: '2026-11-04T11:01:00Z', who: 'claude', kind: 'wait-over', of: wait.ts }]), 'Merging');
+  assert.equal(next([{ ...wait, over: true }]), 'Merging');
   assert.equal(next([{ ...wait, pid: gone }]), 'Merging');
 });
 
@@ -3812,8 +3811,7 @@ test("a landing card's live line names an open test or land wait with its age, o
   const read = (b) => [b.words, b.at, b.word ?? null, b.phase, Boolean(b.failed)];
   assert.deepEqual(read(builder([landing, testWait, taking])), ['Waiting to test · #1068 is testing first', testWait.ts, 'Waiting to test', 'landing', false],
     "the lander's line taking up the build doesn't hide the wait, and the wait's age counts from when it began");
-  const over = { ts: '2026-11-18T10:14:00.000Z', who: 'claude', kind: 'wait-over', of: testWait.ts };
-  assert.deepEqual(read(builder([landing, testWait, taking, over])), ['Landing · taking up the verified build', taking.ts, null, 'landing', false]);
+  assert.deepEqual(read(builder([landing, { ...testWait, over: true }, taking])), ['Landing · taking up the verified build', taking.ts, null, 'landing', false]);
   assert.equal(builder([landing, { ...testWait, pid: gone }]).word, undefined, "a wait whose land is gone is over");
   // The land lock's wait, the newest open wait winning.
   const landWait = { ts: '2026-11-18T10:15:00.000Z', who: 'claude', kind: 'hub', line: 'land-waiting', text: 'Waiting for #12 to land', waitFor: '#12', pid: process.pid };

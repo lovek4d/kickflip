@@ -12,8 +12,7 @@ import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
-import { AUDIT } from './hub-lines.mjs';
-import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readWorking, replyFilesOf, threadFile } from './cards.mjs';
+import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readThreadLog, readWorking, replyFilesOf, threadFile } from './cards.mjs';
 import { itemNotes, readScreening } from './questions.mjs';
 import { opensPRs, settingsOf } from './settings.mjs';
 import { boardAt, githubStateFile } from '../hub/boards.mjs';
@@ -163,7 +162,7 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
   const threadLines = Object.create(null);
   // A card's records of the calls that named it (cards.mjs appendRecord) are data the board never reads as a line.
   await Promise.all(files.flatMap(({ slug, itemFile }) => itemFile.items.map(async (it) => {
-    threadLines[`${slug}/${it.id}`] = (await readLog(threadFile(site, `${slug}/${it.id}`))).filter((m) => m.kind !== AUDIT);
+    threadLines[`${slug}/${it.id}`] = await readThreadLog(threadFile(site, `${slug}/${it.id}`));
   })));
   const settings = settingsOf(cfg);
   return { github, remote, branch, reviewers: opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? cfg.reviewers || [] : [], fromWaves: cfg.items === 'waves',
@@ -212,7 +211,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   const replyIndex = await readReplyIndex(repliesOf(here));
   const pageEvents = await Promise.all((await shownEvents(here)).map((e) => (NEEDS_REPLY.has(e.kind) || routeRecord(working, e.id) ? withReply(here, e, replyIndex) : { ...e, reply: null, replies: [] })));
   await Promise.all(pageEvents.filter((e) => e.kind === 'ask').map(async (e) => {
-    const lines = await readLog(threadFile(here, `ask:${e.id}`));
+    const lines = await readThreadLog(threadFile(here, `ask:${e.id}`));
     if (lines.length) threadLines[`ask:${e.id}`] = lines;
   }));
 

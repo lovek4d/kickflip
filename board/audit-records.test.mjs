@@ -4,8 +4,9 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { board, home, lines, site } from './board-fixture.mjs';
-import { appendRecord, appendStatus, readRecords, threadFile } from './cards.mjs';
+import { appendRecord, appendStatus, appendWaitOver, readRecords, readThreadLog, threadFile } from './cards.mjs';
 import { clearRefusal } from './runs.mjs';
 import { threadOf } from './domain.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -38,7 +39,7 @@ test("a call naming a task is a record on its thread with its actor and no voice
     ['10:04', 'audit', 'pull', 'started', BOARD, undefined],
   ], 'a repeat of the newest outcome writes nothing; a change, or a return to an earlier one, writes a record');
   assert.deepEqual(thread('w/A1')[0].inputs, { cap: 2 });
-  assert.deepEqual(threadOf('w/A1', { lines: thread('w/A1') }), [], 'the page draws no record');
+  assert.deepEqual(threadOf('w/A1', { lines: await readThreadLog(threadFile(orch(), 'w/A1')) }), [], 'the page draws no record');
   assert.equal(fs.existsSync(boardAudit(orch())), false, 'no copy in the audit log');
   assert.equal((await readRecords(orch(), 'w/A1')).length, 4);
 });
@@ -61,18 +62,30 @@ test("a refused start's record after its refusal line still lets builder pick re
   assert.equal(thread('w/A1').at(-1).line, 'refusal-cleared');
 });
 
-test("report timing reads no record as a turn: neither a task's call nor a wait's end hands the task to the owner", () => {
+test("report timing reads no record as a turn: neither a task's call nor a wait's end hands the task to the owner", async () => {
   const t0 = Date.parse('2026-12-08T10:00:00Z');
   const at = (minutes) => new Date(t0 + minutes * 60000).toISOString();
-  const base = [{ ts: at(0), who: 'love', text: 'Build it' }];
-  const records = [
-    { ts: at(10), kind: 'audit', call: 'pull', result: 'started', reason: 'x', inputs: {}, actor: BOARD },
-    { ts: at(20), who: 'claude', kind: 'wait-over', of: at(5), actor: BOARD },
-  ];
-  const timing = (extra) => cardTiming({ key: 'w/A1', ref: 'A1', item: { created: at(0), lane: 'todo' }, lines: [...base, ...extra], events: [], questions: new Set(), now: new Date(t0 + 60 * 60000) }).totals;
-  assert.deepEqual(timing(records), timing([]));
+  const file = threadFile(orch(), 'w/A1');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ ts: at(0), who: 'love', text: 'Build it' })}\n`);
+  const timing = async () => cardTiming({ key: 'w/A1', ref: 'A1', item: { created: at(0), lane: 'todo' }, lines: await readThreadLog(file), events: [], questions: new Set(), now: new Date(t0 + 60 * 60000) }).totals;
+  const before = await timing();
+  fs.appendFileSync(file, [{ ts: at(10), kind: 'audit', call: 'pull', result: 'started', reason: 'x', inputs: {}, actor: BOARD },
+    { ts: at(20), who: 'claude', kind: 'wait-over', of: at(5), actor: BOARD }].map((l) => `${JSON.stringify(l)}\n`).join(''));
+  assert.deepEqual(await timing(), before);
 });
 
+test('the one thread reader strips records, so a record changes no unread count, turn, answer or ask state', async () => {
+  const file = threadFile(orch(), 'w/A1');
+  const before = await readThreadLog(file);
+  await asActor(BOARD, async () => {
+    await appendRecord(orch(), 'w/A1', pull);
+    await appendWaitOver(orch(), 'w/A1', new Date().toISOString());
+  });
+  assert.deepEqual(await readThreadLog(file), before, 'no record reaches a reader of the thread');
+  assert.equal((await readRecords(orch(), 'w/A1')).length, 1);
+  assert.equal(lines(file).some((m) => m.kind === 'wait-over'), true, 'the file keeps the wait end');
+});
 
 test("a record never answers the owner nor counts as a line: the card still waits on the orchestrator's reply", async () => {
   fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'e2', ts: new Date(Date.now() - 60000).toISOString(), kind: 'item-message', data: { key: 'w/A1', text: 'Why?' } }) + '\n');

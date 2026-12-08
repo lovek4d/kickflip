@@ -17,9 +17,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
-import { readLog } from './files.mjs';
 import { landRetry } from './hub-lines.mjs';
-import { threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites } from './cards.mjs';
+import { readThreadLog, threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites } from './cards.mjs';
 import { checkClose } from './questions.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, recordCall, isVerified, waitOnMainFix, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
@@ -92,7 +91,7 @@ function waitLines(site, key, kind) {
   };
   const onWait = async (card) => {
     await over();
-    const retry = kind === 'test-waiting' && landRetry(await readLog(threadFile(site, key)));
+    const retry = kind === 'test-waiting' && landRetry(await readThreadLog(threadFile(site, key)));
     open = (await appendStatus(site, key, kind, { card, retry }, { pid: process.pid, wait: { for: card, retry } })).line.ts;
   };
   return { onWait, over };

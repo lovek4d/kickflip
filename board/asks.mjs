@@ -17,7 +17,7 @@ import { refsIn } from './cites.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
-import { appendThreadLine, threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
+import { appendThreadLine, readThreadLog, threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -316,10 +316,10 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
   const filed = [];
   let target;
   for (const ask of asks) {
-    const thread = await readLog(threadFile(site, `ask:${ask.id}`));
+    const thread = await readThreadLog(threadFile(site, `ask:${ask.id}`));
     if (thread.some((m) => m.line === 'ask-moved')) continue;
     const replies = await Promise.all((await replyFilesOf(data('replies'), ask.id)).map((f) => fs.stat(data('replies', f.name)).then((st) => st.mtime.toISOString())));
-    const said = thread.filter((m) => (m.who || 'claude') === 'claude' && m.kind !== 'status').map((m) => String(m.ts));
+    const said = thread.filter((m) => m.who === 'claude' && m.kind !== 'status').map((m) => String(m.ts));
     const answeredAt = [...replies, ...said].sort().pop() || [routeRecord(marks, ask.id)?.at, dones.get(ask.id)].filter(Boolean).sort().pop();
     target ||= await askFile(site);
     const item = await newAskCard(site, target.source, ask, routeRecord(titles, ask.id) || askTitle(ask, events), events);
@@ -422,7 +422,7 @@ async function unansweredOn(site, key, item) {
   const links = await readAskLinks(site);
   const events = (await readEvents(site))
     .filter((e) => (e.kind === 'ask' && (e.id === item.from_ask || routeRecord(links, e.id) === key) && !e.data?.asked) || (e.kind === 'item-message' && e.data?.key === key && !e.data?.intent));
-  const said = (await readLog(threadFile(site, key))).filter((m) => (m.who || 'claude') === 'claude' && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
+  const said = (await readThreadLog(threadFile(site, key))).filter((m) => m.who === 'claude' && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
   const open = [];
   for (const e of events) {
     const slack = slackSourced(e);
@@ -548,7 +548,7 @@ export async function unfoldAsk(site, eventId) {
 
 // The ask-moved line moveAsk wrote in ask eventId's thread when it sent the ask to another board, or undefined: the
 // ask lives there now, at the line's link.
-const movedLine = async (site, eventId) => (await readLog(threadFile(site, `ask:${eventId}`))).find((m) => m.line === 'ask-moved');
+const movedLine = async (site, eventId) => (await readThreadLog(threadFile(site, `ask:${eventId}`))).find((m) => m.line === 'ask-moved');
 export async function refuseMoved(site, eventId) {
   const moved = await movedLine(site, eventId);
   if (moved) fail(`ask "${eventId}" was moved to ${moved.link}; it lives there now`);

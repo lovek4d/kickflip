@@ -16,7 +16,7 @@ import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyK
 import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
-import { ownerFile, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
 // data/staged-questions.json {<file>/<id>: [question]}: questions added to a card while a planner of it runs, held back from
 // owner.json until it finishes (docs/adr/2026-11-06-0100-a-grills-questions-appear-together-once-the-grill-is-done.md).
@@ -250,7 +250,7 @@ export async function addQuestions(site, input, renderCheck = async () => {}) {
 async function checkPageLinked(site, q, name) {
   if (!q.context || !q.topic.startsWith('item:')) return;
   const key = q.topic.slice(5);
-  const visuals = (await readLog(threadFile(site, key))).filter((m) => m.kind === 'visual' && m.link).map((m) => m.link);
+  const visuals = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'visual' && m.link).map((m) => m.link);
   const prototypes = (await readPrototypes(site)).filter((p) => p.card === key);
   const visual = visuals.at(-1);
   if (visual && (/\bvisual\b/i.test(q.context) || visuals.some((v) => q.context.includes(path.posix.basename(v))))) {

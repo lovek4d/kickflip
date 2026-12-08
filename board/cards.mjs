@@ -23,7 +23,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs } from '../shared/card-prs.mjs';
@@ -472,7 +472,7 @@ export async function appendStatus(site, key, kind, inputs = {}, { link, questio
 // words; its end line when one stands open. The thread's newest hold line says which, so a pass that finds the same
 // hold again writes nothing. → the line as appendStatus gives it, or null when nothing changed.
 const HOLD_STARTS = ['held', 'planner-held', 'host-busy'];
-const newestHold = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === HUB && (HOLD_STARTS.includes(m.line) || m.line === 'held-ended')).pop();
+const newestHold = async (site, key) => (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === HUB && (HOLD_STARTS.includes(m.line) || m.line === 'held-ended')).pop();
 export async function appendHold(site, key, kind, inputs = {}) {
   const last = await newestHold(site, key);
   if (last && last.line !== 'held-ended' && last.text === hubText(kind, inputs)) return null;
@@ -501,11 +501,19 @@ export async function appendRecord(site, key, { call, result, reason, inputs }, 
   await appendThreadLine(file, { ts: now.toISOString(), kind: AUDIT, call, result, reason, inputs }, { told: false });
 }
 export const readRecords = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === AUDIT);
+// The one reader of a thread file for everything that reads it as speech, status and state: its lines without the
+// data-only RECORDS, which carry no who, each wait line a wait's end names marked over (hub-lines.mjs waitsOver). Only
+// readRecords, appendRecord and a thread's move read the file whole.
+export async function readThreadLog(file) {
+  const all = await readLog(file);
+  const ended = new Set(all.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
+  return all.filter((m) => !RECORDS.includes(m.kind)).map((m) => (ended.has(m.ts) ? { ...m, over: true } : m));
+}
 // The line a resumed builder posts, "Builder resumed", when something else came after the builder's section: a plain
 // message on the thread or an owner event on the card, newer than the newest status or hub line (the builder's, the
 // lander's, the board's). Resumes in a row, or right after the builder, post none.
 export async function appendBuilderResumed(site, key) {
-  const lines = await readLog(threadFile(site, key));
+  const lines = await readThreadLog(threadFile(site, key));
   const events = (await readEvents(site)).filter((e) => e.data?.key === key && ITEM_EVENTS.includes(e.kind));
   const section = lines.filter((m) => m.kind === 'status' || m.kind === HUB).map((m) => String(m.ts)).sort().pop() ?? '';
   const other = [...lines.filter((m) => !m.kind && !m.command), ...events].map((m) => String(m.ts));
@@ -536,7 +544,7 @@ export async function appendMessage(site, key, { text: body, link, log, who = 'c
   const file = threadFile(site, key);
   if (page !== undefined && VISUAL_PAGE.test(page)) {
     const shown = page.replace(/[?#].*$/, '');
-    if ((await readLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
+    if ((await readThreadLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
   const line = { ts: new Date().toISOString(), who: who.trim(), text: words, link: page, log, via, script };
   if (close) await refuseCloseWhileAsking(site, key);
@@ -562,7 +570,7 @@ function scriptOf(file) {
 }
 // The script offer id on card key as the board reads it (domain.mjs scriptStateOf): {offer: the line's script, state}.
 export async function readScriptOffer(site, key, id) {
-  const offers = (await readLog(threadFile(site, key))).filter((m) => m.script);
+  const offers = (await readThreadLog(threadFile(site, key))).filter((m) => m.script);
   const offer = offers.find((m) => m.script.id === id)?.script;
   if (!offer) fail(`${key} has no script ${id}`);
   const events = (await readEvents(site)).filter((e) => e.data?.key === key && e.data?.id === id);
@@ -571,7 +579,7 @@ export async function readScriptOffer(site, key, id) {
 // Closing card key declines the offer still waiting on its Run (the card's newest, never run or declined), so a Done
 // card never asks for a run. A script offered after the close waits again.
 async function declineWaitingScript(site, key) {
-  const offers = (await readLog(threadFile(site, key))).filter((m) => m.script);
+  const offers = (await readThreadLog(threadFile(site, key))).filter((m) => m.script);
   if (!offers.length) return;
   const id = offers.at(-1).script.id;
   const { state } = await readScriptOffer(site, key, id);
@@ -622,7 +630,7 @@ async function cardThread(site, key) {
   const asked = new Set((owner.items || []).filter((q) => q.topic === `item:${key}`).map((q) => q.id));
   const events = (await shownEvents(site)).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind))
     || (e.kind === 'owner-answer' && asked.has(e.data?.id)) || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
-  const lines = (await Promise.all([...keys].map((k) => readLog(threadFile(site, k))))).flat();
+  const lines = (await Promise.all([...keys].map((k) => readThreadLog(threadFile(site, k))))).flat();
   return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
     cards: await refsOf(site, threadNames(key, lines, events)) });
 }
@@ -2006,7 +2014,7 @@ async function awaitsReply(site, key) {
   const wait = ((await readJSON(path.join(site, 'data', 'orchestrator-waits.json'), {})).waits || []).find((w) => w.key === key && w.kind === 'reply');
   if (!wait) return false;
   const since = String(wait.since);
-  if ((await readLog(threadFile(site, key))).some((m) => (m.who || 'claude') === 'claude' && !m.kind && !m.command && String(m.ts) > since)) return false;
+  if ((await readThreadLog(threadFile(site, key))).some((m) => m.who === 'claude' && !m.kind && !m.command && String(m.ts) > since)) return false;
   const said = (await readEvents(site)).filter((e) => e.kind === 'item-message' && e.data?.key === key && String(e.ts) >= since);
   for (const e of said) if ((await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) return false;
   return true;
@@ -2036,7 +2044,7 @@ async function postHeldLinks(site, key) {
   const filed = ask?.data?.asked?.by === 'orchestrator' ? filedFromOf(ask.data.asked, ask.data.links) : undefined;
   for (const other of (await linksOf(site, key)).related) {
     const command = other === filed ? 'filed' : 'related';
-    const last = (await readLog(threadFile(site, other))).filter((m) => ['related', 'unrelated', 'filed'].includes(m.command) && m.card === key).at(-1);
+    const last = (await readThreadLog(threadFile(site, other))).filter((m) => ['related', 'unrelated', 'filed'].includes(m.command) && m.card === key).at(-1);
     if (last?.command !== command) await appendCommand(site, other, { command, card: key });
   }
 }
@@ -2480,7 +2488,7 @@ export async function issueClosedUpstream(site, key, ticket) {
     await setItem(site, key, { done: true, force: true, closing: ['issue-closed', { ticket }] });
     return 'closed';
   }
-  if ((await readLog(threadFile(site, key))).some((m) => m.line === 'issue-closed-started')) return null;
+  if ((await readThreadLog(threadFile(site, key))).some((m) => m.line === 'issue-closed-started')) return null;
   await appendStatus(site, key, 'issue-closed-started', { ticket });
   return 'noted';
 }

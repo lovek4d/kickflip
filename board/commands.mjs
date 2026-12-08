@@ -402,7 +402,7 @@ export const COMMANDS = {
     const now = new Date();
     const refs = await store.refsOf(dir, cards.map((c) => c.key));
     const timings = await Promise.all(cards.map(async ({ key, item }) => cardTiming({
-      key, ref: keyRef(key, refs), item, lines: await store.readLog(store.threadFile(dir, key)), events, now,
+      key, ref: keyRef(key, refs), item, lines: await store.readThreadLog(store.threadFile(dir, key)), events, now,
       questions: new Set(questions.filter((q) => q.topic === `item:${key}`).map((q) => q.id)),
     })));
     return { lines: keys.length ? cardTimingLines(timings[0]) : timingDaysLines(timingDays(timings, { from })) };

@@ -58,10 +58,10 @@ import { appendEvent } from '../hub/boards.mjs';
 import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
 import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
-import { DETAIL_CAP, RECORDS, lineFault, ranFor } from './hub-lines.mjs';
+import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -985,7 +985,7 @@ async function statusToThread(site, key, agent = 'main', builder, { phase, detai
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
   const file = threadFile(site, key);
-  if ((await readLog(file)).filter((m) => m.kind === 'status').pop()?.text === body) return;
+  if ((await readThreadLog(file)).filter((m) => m.kind === 'status').pop()?.text === body) return;
   await appendThreadLine(file, { ts, who: 'claude', kind: 'status', run: builder.started, ...(phase ? { phase } : {}), ...(planner ? { planner: true } : {}), ...(live ? { live: true } : {}), ...(test ? { test } : {}), ...(failed !== undefined ? { failed } : {}), text: body });
 }
 
@@ -1385,7 +1385,7 @@ export async function markPaused(site, key) {
   const pause = open?.record.pause;
   if (!pause || pause.paused) return pause ?? null;
   const at = new Date().toISOString();
-  const phase = (await readLog(threadFile(site, key))).filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= String(open.record.started)).pop()?.phase;
+  const phase = (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status' && m.phase && !m.planner && String(m.ts) >= String(open.record.started)).pop()?.phase;
   const paused = { ...pause, paused: at, ...(phase ? { phase } : {}) };
   await writeJSON(open.file, { ...open.record, pause: paused });
   await appendStatus(site, key, 'paused', { words: pause.words });
@@ -1674,7 +1674,7 @@ export async function bumpCard(site, key, on) {
 
 // Whether the card's latest status line is the finish step's landing line.
 export async function isLanding(site, key) {
-  return (await readLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
+  return (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
 }
 // A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or closed.
 const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started);
@@ -1944,7 +1944,7 @@ export async function auditLog(site, key) {
 // A Todo card whose newest line is a refused start gets a line after it, which the pull reads as the refusal cleared
 // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). A retitle clears the title refusal too.
 export async function clearRefusal(site, key) {
-  const newest = (await readLog(threadFile(site, key))).filter((m) => !['status', MOVE, ...RECORDS].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
+  const newest = (await readThreadLog(threadFile(site, key))).filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   if (newest?.line === BUILD_REFUSED) await appendStatus(site, key, 'refusal-cleared');
 }
 const PICKED = ['codex', 'claude'];
@@ -1991,7 +1991,7 @@ export async function builderProgress(site, key, progress, { phase, dir, agent =
 // The finish step's own landing line, so the card's fifth bar lights while it rebases and lands, whoever finishes it.
 export async function landingLine(site, key) {
   const file = threadFile(site, key);
-  if ((await readLog(file)).filter((m) => m.kind === 'status').pop()?.phase === 'landing') return;
+  if ((await readThreadLog(file)).filter((m) => m.kind === 'status').pop()?.phase === 'landing') return;
   await appendThreadLine(file, { ts: new Date().toISOString(), who: 'claude', kind: 'status', phase: 'landing', text: 'Landing: rebasing onto main and landing', run: (await newestBuild(site, key)).started });
 }
 
@@ -2053,7 +2053,7 @@ export async function recordCall(site, key, call, { dir, agent = 'main' }) {
 // the owner as a question naming the ask ("ask": "ask<n>") before `builder verified`.
 // → [{id, agent, text, at, answer: {text, at} | null, deferred}], oldest first.
 async function builderAsks(site, key) {
-  const thread = await readLog(threadFile(site, key));
+  const thread = await readThreadLog(threadFile(site, key));
   const replies = new Map(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => [m.ask, m]));
   return thread.filter((m) => m.kind === BUILDER_ASK.ask).map((m) => {
     const reply = replies.get(m.ask);
@@ -2225,7 +2225,7 @@ async function unpushedOf(site, key, tree) {
   // A settings file that can't be read grants no push; the finish refuses on it with the reason.
   const permissions = await readPermissions(tree.repo, site).catch(() => ({}));
   if (!permissions.pushMain) return null;
-  return { base, error: (await readLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
+  return { base, error: (await readThreadLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
 }
 
 // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
@@ -2504,7 +2504,7 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
 }
 
 // Whether a page (artifact add) went on the card's thread since started.
-const placedSince = async (site, key, started) => (await readLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
+const placedSince = async (site, key, started) => (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
 
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open,
 // staged or screening for it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
