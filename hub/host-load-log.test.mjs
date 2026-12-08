@@ -18,7 +18,9 @@ const lines = (file) => fs.readFileSync(file, 'utf8').trim().split('\n').map((l)
 
 test('each tick writes one line with its load, groups and every row', () => {
   const dir = scratch();
-  logHostLoad(data, { dir, now: new Date('2026-11-16T12:00:00') });
+  const firstTick = new Date('2026-11-16T12:00:00');
+  logHostLoad(data, { dir, now: firstTick });
+  fs.utimesSync(path.join(dir, 'host-load.jsonl'), firstTick, firstTick); // the file's day is its mtime, the real clock's
   logHostLoad({ ...data, busy: null, groups: null }, { dir, now: new Date('2026-11-16T12:00:15') });
   const [first, second] = lines(path.join(dir, 'host-load.jsonl'));
   assert.deepEqual(Object.keys(first), ['ts', 'load', 'cores', 'busy', 'groups', 'rows']);
@@ -29,12 +31,26 @@ test('each tick writes one line with its load, groups and every row', () => {
   assert.deepEqual([second.busy, second.groups, second.rows], [null, [], []], 'ps gave no answer: empty groups');
 });
 
-test('a new day moves the file to its day and the days past 14 are deleted', () => {
+test('a new day moves the file to its mtime day without reading it, and the days past 7 are deleted', (t) => {
   const dir = scratch();
-  logHostLoad(data, { dir, now: new Date('2026-11-15T23:59:00') });
-  fs.writeFileSync(path.join(dir, 'host-load-2026-10-31.jsonl'), '{}\n');
-  fs.writeFileSync(path.join(dir, 'host-load-2026-11-02.jsonl'), '{}\n');
+  const file = path.join(dir, 'host-load.jsonl');
+  // Not JSON: a read that parsed the file would throw.
+  fs.writeFileSync(file, 'not json\n');
+  const lastWrite = new Date('2026-11-15T23:59:00');
+  fs.utimesSync(file, lastWrite, lastWrite);
+  for (const day of ['2026-11-01', '2026-11-08', '2026-11-09']) fs.writeFileSync(path.join(dir, `host-load-${day}.jsonl`), '{}\n');
+  const read = t.mock.method(fs, 'readFileSync');
   logHostLoad(data, { dir, now: new Date('2026-11-16T00:00:15') });
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['host-load-2026-11-02.jsonl', 'host-load-2026-11-15.jsonl', 'host-load.jsonl']);
-  assert.equal(lines(path.join(dir, 'host-load.jsonl')).length, 1);
+  assert.equal(read.mock.callCount(), 0, 'the day file is never read');
+  read.mock.restore();
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['host-load-2026-11-09.jsonl', 'host-load-2026-11-15.jsonl', 'host-load.jsonl']);
+  assert.equal(lines(file).length, 1);
+});
+
+test('a write on the same day as the file keeps appending to it', () => {
+  const dir = scratch();
+  logHostLoad(data, { dir, now: new Date() });
+  logHostLoad(data, { dir, now: new Date() });
+  assert.equal(lines(path.join(dir, 'host-load.jsonl')).length, 2);
+  assert.equal(fs.readdirSync(dir).length, 1);
 });

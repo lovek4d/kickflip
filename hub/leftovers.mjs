@@ -8,7 +8,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { isBoardSite, readManifest } from './boards.mjs';
-import { KEEP_DAYS } from './host-load-log.mjs';
 import { liveLogs } from '../board/runs.mjs';
 import { itemSources, readJSON } from '../board/files.mjs';
 import { readArchive } from '../board/cards.mjs';
@@ -17,6 +16,7 @@ import { LAND_LOG, gitAsync, removeClosedWorktree, worktreesDir } from '../board
 import { storedPRs } from '../shared/card-prs.mjs';
 
 const DAY = 86400_000;
+const KEEP_DAYS = 14;
 const KEEP = KEEP_DAYS * DAY;
 const LOG_KEEP = 7 * DAY;
 const list = (dir) => fs.readdir(dir).catch(() => []);

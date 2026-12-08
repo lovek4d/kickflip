@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const KEEP_DAYS = 14;
+export const KEEP_DAYS = 7;
 const ROTATED = /^host-load-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 const localDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
@@ -14,11 +14,9 @@ const localDay = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).
 export function logHostLoad(data, { dir = path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now = new Date() } = {}) {
   const file = path.join(dir, 'host-load.jsonl');
   fs.mkdirSync(dir, { recursive: true });
-  if (fs.existsSync(file)) {
-    const first = fs.readFileSync(file, 'utf8').split('\n', 1)[0];
-    const day = localDay(new Date(JSON.parse(first).ts));
-    if (day !== localDay(now)) fs.renameSync(file, path.join(dir, `host-load-${day}.jsonl`));
-  }
+  // Every line in the file is one local day's, the day of its last write, since the next day's first write moves it aside.
+  const written = fs.statSync(file, { throwIfNoEntry: false })?.mtime;
+  if (written && localDay(written) !== localDay(now)) fs.renameSync(file, path.join(dir, `host-load-${localDay(written)}.jsonl`));
   const groups = data.groups ?? [];
   const line = {
     ts: now.toISOString(), load: data.load, cores: data.cores, busy: data.busy,
