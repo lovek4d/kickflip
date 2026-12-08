@@ -286,12 +286,16 @@
   // docs/adr/2026-12-05-1414-questions-alone-read-open-items-not-action-needed.md).
   function actionWords(it) {
     if (!it.action) return '';
-    const external = it.action.kind === ACTION_KIND.ready ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
+    const external = [ACTION_KIND.ready, ACTION_KIND.respond].includes(it.action.kind) ? Object.entries(EXTERNAL).map(([k, v]) => ` ${k}="${esc(v)}"`).join('') : '';
     const open = ASKS.has(it.action.kind);
     const count = it.action.kind === ACTION_KIND.pick ? 1 : it.questions?.open;
     const word = open ? `${count} open item${count === 1 ? '' : 's'}` : 'Action needed';
-    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>`;
+    return `<a class="card-action${open ? ' card-open-items' : ''}" href="${esc(it.action.url)}" title="${esc(it.action.label)}" aria-label="${esc(`${word}: ${it.action.label}`)}"${external}>${word}</a>${dismissWords(it)}`;
   }
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+  // A recommended reply's Action needed links the message it answers, and its Dismiss clears it (app-cards.js).
+  const dismissWords = (it) => (it.action.kind === ACTION_KIND.respond
+    ? `<button type="button" class="ghost icon card-dismiss" data-recommend-dismiss="${esc(it.action.id)}" data-key="${esc(it.key)}" aria-label="Dismiss ${esc(it.action.label)}" title="Dismiss">${globalThis.BoardUI.DISMISS}</button>` : '');
   // The card's open questions beside an owed action: the blue open items link to the first question, which the owed
   // action's Action needed no longer replaces (docs/adr/2026-11-12-0630-action-needed-and-new-messages-get-their-own-row.md).
   function besideOpenWords(it) {

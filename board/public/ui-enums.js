@@ -3,13 +3,14 @@
 // badge shows (docs/adr/2026-11-03-1843-a-merged-card-reopens-and-its-pr-badge-shows-the-prs-state.md). Each value is its name,
 // since cards carry it in the board's JSON. Needs nothing else: board/domain.mjs runs this file in a vm context (docs/adr/2026-10-30-1309-an-unstarted-card-waits-on-its-questions-in-todo.md).
 (function () {
-  const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run' });
-  const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script' });
+  const BUTTON = Object.freeze({ openQuestions: 'openQuestions', github: 'github', merge: 'merge', reply: 'reply', implement: 'implement', done: 'done', run: 'run', openMessage: 'openMessage' });
+  const ACTION_KIND = Object.freeze({ pick: 'pick', questions: 'questions', ready: 'ready', steps: 'steps', merge: 'merge', stalled: 'stalled', implement: 'implement', close: 'close', script: 'script', respond: 'respond' });
   // The open card's button that resolves each action kind, which the board page colours orange: an action button, the
-  // PR's Review on GitHub, Merge, or a script offer's Run in its thread (public/ui-threads.js scriptCard).
+  // PR's Review on GitHub, Merge, a script offer's Run in its thread (public/ui-threads.js scriptCard), or a recommended
+  // reply's Open message in the open card's links (app-cards.js).
   const RESOLVED_BY = Object.freeze({
     [ACTION_KIND.pick]: BUTTON.openQuestions, [ACTION_KIND.questions]: BUTTON.openQuestions, [ACTION_KIND.ready]: BUTTON.github,
-    [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run,
+    [ACTION_KIND.steps]: BUTTON.github, [ACTION_KIND.merge]: BUTTON.merge, [ACTION_KIND.stalled]: BUTTON.reply, [ACTION_KIND.implement]: BUTTON.implement, [ACTION_KIND.close]: BUTTON.done, [ACTION_KIND.script]: BUTTON.run, [ACTION_KIND.respond]: BUTTON.openMessage,
   });
   const resolvedByOf = (action) => RESOLVED_BY[action?.kind] ?? null;
   const BUILDER_KIND = Object.freeze({ install: 'install' });

@@ -23,7 +23,7 @@ test('each queued PR comment is its own orchestrator wait, from when it was writ
   const waits = orchestratorWaits(built([card()])).filter((w) => w.kind === 'pr-comment');
   assert.deepEqual(waits.map(({ key, since, who, words, url: link, next }) => ({ key, since, who, words, url: link, next })), [
     { key: 'w/A1', since: t(3), who: 'Ann', words: 'Why this name?', url: url('issuecomment-5'),
-      next: 'Handle Ann\'s comment on PR #53: act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 5 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 5 --verb removed|fixed|added --commit <sha>; it names no kickflip, so nothing posts back to it' },
+      next: 'Handle Ann\'s comment on PR #53: act on it (a fix, a question for the owner, or nothing), then pr skip w/A1 5 --why "<what you did>", or, when it wants the owner\'s answer, item recommend w/A1 5 --text "<the reply you recommend>"; a pushed fix ends it with pr fixed w/A1 5 --verb removed|fixed|added --commit <sha>; it names no kickflip, so nothing posts back to it' },
     { key: 'w/A1', since: t(7), who: 'bea', words: '@kickflip split the file.', url: url('pullrequestreview-23'),
       next: 'Handle bea\'s review on PR #53, which names kickflip: answer it where it was written with pr comment 53 --answers 23 --body "<answer>", or act on it and pr skip w/A1 23 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 23 --verb removed|fixed|added --commit <sha>' },
     // A reply in an inline thread is answered in that thread, which GitHub names by its first comment.

@@ -480,6 +480,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
     queuedComments: prComments(it).length,
+    // [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md):
+    // the recommended replies waiting on the owner, oldest first.
+    recommends: it.recommends || [],
     waitFacts: waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened) }),
   };
 }
@@ -508,6 +511,9 @@ const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId &&
 // with the message marked, posting nothing.
 const HANDLE = 'act on it (a fix, a question for the owner, or nothing)';
 const UNNAMED = 'it names no kickflip, so nothing posts back to it';
+// [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md):
+// one that wants the owner's answer ends with the reply recommended to them instead.
+const RECOMMEND = (key, id) => `, or, when it wants the owner's answer, item recommend ${key} ${id} --text "<the reply you recommend>"`;
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a reply goes where its comment was
 // written, an inline one in its thread, which GitHub names by its first comment.
 const PR_COMMENT = 'pr-comment';
@@ -520,13 +526,13 @@ function PR_COMMENT_NEXT(c, it) {
   // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
   const fixed = `a pushed fix ends it with pr fixed ${it.key} ${c.id} --verb removed|fixed|added --commit <sha>`;
   return c.kickflip ? `Handle ${comment}, which names kickflip: answer it where it was written with ${answer} --body "<answer>", or act on it and ${skip}; ${fixed}`
-    : `Handle ${comment}: ${HANDLE}, then ${skip}; ${fixed}; ${UNNAMED}`;
+    : `Handle ${comment}: ${HANDLE}, then ${skip}${RECOMMEND(it.key, c.id)}; ${fixed}; ${UNNAMED}`;
 }
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
   ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Implement`;
-const SLACK_NEXT = (s) => (s.kickflip
+const SLACK_NEXT = (s, it) => (s.kickflip
   ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
-  : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply; ${UNNAMED}`);
+  : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply${RECOMMEND(it.key, s.id)}; ${UNNAMED}`);
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
 // own event (which answers only that message), as {at, picked}: picked is the latest working mark once every such
@@ -640,12 +646,13 @@ function ownerWaitOf(it) {
 // steps on an approved PR, which the session never merges on its own) or merge (the open card's Merge, while the board's
 // auto-merge is off, and always on a verified branch held for it), or, ahead of all of them, stalled (a card the
 // orchestrator stalled, cleared by a message in its thread), then script (an offered script waiting on the owner's Run
-// or Decline in its thread). The owner's block only stops the automatic pull, so a blocked card has actions
+// or Decline in its thread). respond, a recommended reply waiting on the owner's answer at its source, comes after
+// every other owner action and before open items, so the card's own taps stay first. The owner's block only stops the automatic pull, so a blocked card has actions
 // like any other (docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md).
 function actionOf(it, questionById, autoMerge) {
   const thread = `#selectedCard=${encodeURIComponent(it.key)}`;
   // An offered script waits on the owner even on a Done card: a script posted after the merge still needs its Run or Decline.
-  if (closedLane(it)) return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' } : null;
+  if (closedLane(it)) return it.scriptWaiting ? { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' } : respondOf(it);
   if (it.stalled) return { kind: ACTION_KIND.stalled, url: thread, label: `stalled: ${it.stalled}` };
   if (it.scriptWaiting) return { kind: ACTION_KIND.script, url: thread, label: 'Run or decline the script' };
   const merge = mergeOwed(it, autoMerge) ? { kind: ACTION_KIND.merge, url: thread, label: 'Merge' } : null;
@@ -655,10 +662,17 @@ function actionOf(it, questionById, autoMerge) {
   if ((it.ownerWait === 'close' || it.doneWait) && !asking(it)) return closeOf(it);
   // docs/adr/2026-11-16-1000-a-blocked-card-owes-the-owner-nothing.md: past Implement and Done, a blocked card has no
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
-  if (it.blocked) return merge ?? openItemsOf(it, questionById);
+  if (it.blocked) return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
   if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
-  return merge ?? openItemsOf(it, questionById);
+  return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
+}
+
+// The card's oldest recommended reply as its action, linking the message it answers, with its id for the Dismiss.
+export const respondLabel = (r) => `Reply to ${{ slack: 'Slack', github: 'GitHub', linear: 'Linear' }[r.source]} message`;
+function respondOf(it) {
+  const [r] = it.recommends;
+  return r ? { kind: ACTION_KIND.respond, url: r.url, label: respondLabel(r), id: r.id } : null;
 }
 
 // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md
@@ -681,7 +695,7 @@ const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 &&
 // in the order actionOf picks them, a script, their Done (an owner step in its own words), the manual steps or the
 // Merge, then open questions or a pick, and how many more wait behind it. Null for any other action, whose card keeps
 // its Next.
-const NAMED_ACTIONS = new Set([ACTION_KIND.pick, ACTION_KIND.questions, ACTION_KIND.script, ACTION_KIND.steps, ACTION_KIND.merge, ACTION_KIND.close]);
+const NAMED_ACTIONS = new Set([ACTION_KIND.pick, ACTION_KIND.questions, ACTION_KIND.script, ACTION_KIND.steps, ACTION_KIND.merge, ACTION_KIND.close, ACTION_KIND.respond]);
 function ownerNextOf(it, autoMerge) {
   if (!NAMED_ACTIONS.has(it.action?.kind)) return null;
   const open = !closedLane(it);
@@ -690,6 +704,7 @@ function ownerNextOf(it, autoMerge) {
     open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
     open && !it.blocked && stepsOwed(it) && 'Run the steps',
     open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && 'Merge',
+    ...it.recommends.map(respondLabel),
     asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
   ].filter(Boolean);
   return more.length ? `${first} +${more.length}` : first;
@@ -822,8 +837,8 @@ function placeOwnerWait(it, questionById, autoMerge) {
     return;
   }
   const ownerOnly = it.lane === 'todo' || it.waitsOn === 'ready' || (it.lane === 'progress' && it.waitsOn === 'owner');
-  // A stalled card stays in the lane it stalled in, and so does one with a script waiting on Run.
-  if (!it.action || !ownerOnly || it.stalled || it.action.kind === ACTION_KIND.script) return;
+  // A stalled card stays in the lane it stalled in, and so does one with a script waiting on Run or a recommended reply.
+  if (!it.action || !ownerOnly || it.stalled || it.action.kind === ACTION_KIND.script || it.action.kind === ACTION_KIND.respond) return;
   const lane = it.lane === 'todo' && (ASKING.has(it.action.kind) || it.action.kind === ACTION_KIND.implement || it.action.kind === ACTION_KIND.close) ? 'todo' : 'review';
   Object.assign(it, { lane, waitsOn: it.waitsOn === 'ready' ? 'ready' : 'owner', next: it.action.label });
 }
@@ -1283,6 +1298,9 @@ export const COMMANDS = {
   // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: a blocker taken off by hand, the line on the
   // blocker's own card, and a condition set or cleared, its line naming it.
   'blocker-removed': 'Removed blocker', 'blocks-removed': 'No longer blocks', 'blocked-until': 'Blocked until', 'until-cleared': 'Cleared blocked until',
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: a recommended
+  // reply the owner's own message at its source cleared, or their Dismiss; each line names which.
+  'recommend-cleared': 'Recommended reply cleared', 'recommend-dismissed': 'Dismissed the recommended reply',
 };
 // Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's own lines.
 export const COMMAND_TONES = {
@@ -1291,7 +1309,7 @@ export const COMMAND_TONES = {
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'grey', unblocks: 'grey',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
   tagged: 'grey', untagged: 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
-  'blocker-removed': 'grey', 'blocks-removed': 'grey', 'blocked-until': 'grey', 'until-cleared': 'grey',
+  'blocker-removed': 'grey', 'blocks-removed': 'grey', 'blocked-until': 'grey', 'until-cleared': 'grey', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
 };
 export const REQUEST_COMMANDS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': 'visual', 'review-request': REVIEWER, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
@@ -1552,7 +1570,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
       ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
     ]),
     ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...(m.fault ? { fault: true, tone: 'red' } : {}), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
-      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}),
+      ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, as the page's "by" reads it; a line
       // written before the actor field has none.
       ...(m.actor ? { actedBy: actorWord(m.actor, key) } : {}) })),
@@ -2894,7 +2912,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     facts.ownerWord && { kind: 'reply', since: facts.ownerWord.at, picked: facts.ownerWord.picked, next: replyNext(it) },
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message on the card, until
     // its reply or its no-reply mark, whatever else the card waits on.
-    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s) })),
+    ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it) })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
     // from when it was written, until it is answered or skipped.
     ...facts.prComments.map((c) => ({ kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: PR_COMMENT_NEXT(c, it) })),

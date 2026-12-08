@@ -2472,7 +2472,7 @@ test("a thread-file line a button wrote is a request line carrying its command k
   assert.deepEqual(linked.map((m) => [m.text, m.words, m.link, m.card, m.mark]), [['Related to #12', 'Related to', '#selectedCard=w%2FA2', 'w/A2', 'Related to']]);
   assert.deepEqual(Object.keys(COMMANDS), ['prototype', 'grill', 'visual', 'reviewer', 'prototype-started', 'grill-started', 'visual-started', 'reviewer-started', 'research-started', 'reask', 'hold', 'resume', 'done', 'reopened', 'cancelled', 'discussing', 'staged', 'readied', 'related', 'unrelated', 'followup', 'followup-of', 'filed', 'created', 'created-from', 'blocked-by', 'unblocks',
     'bumped', 'unbumped', 'merge', 'served', 'killed', 'script-ran', 'script-declined', 'tagged', 'untagged', 'tag-archived', 'tag-restored', 'belled', 'unbelled',
-    'blocker-removed', 'blocks-removed', 'blocked-until', 'until-cleared']);
+    'blocker-removed', 'blocks-removed', 'blocked-until', 'until-cleared', 'recommend-cleared', 'recommend-dismissed']);
 });
 
 test('only a running build keeps the board from being idle: a running planner leaves Pull free to start the next ready card', () => {

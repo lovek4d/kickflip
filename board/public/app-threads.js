@@ -550,6 +550,13 @@ BoardView.part((B) => {
     if (decline && await B.confirm('Decline this script? Nothing runs.') && B.alive()) scriptTap(decline, 'script-decline', { id: decline.dataset.scriptDecline });
   });
 
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+  // A recommended reply's Copy puts its words on the clipboard.
+  B.on(B.root, 'click', (ev) => {
+    const copy = ev.target.closest('[data-thread] button[data-copy-recommend]');
+    if (copy) navigator.clipboard?.writeText(copy.dataset.copyRecommend).then(() => B.toast('Copied'), () => B.toast('Couldn’t copy'));
+  });
+
   Object.assign(B, {
     thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },

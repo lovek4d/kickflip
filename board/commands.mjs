@@ -26,6 +26,7 @@ import { boardRepo } from '../hub/board-repo.mjs';
 import { checkArtifactReads, checkTakesRender } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
 import { readEvents, readWaitsRecords } from './files.mjs';
+import { recommendReply } from './recommend.mjs';
 import { briefLines, memoryFile } from './brief.mjs';
 import { prototypeBase } from './prototype-base.mjs';
 import { detachedIn } from './detached.mjs';
@@ -633,6 +634,12 @@ export const COMMANDS = {
     return ran.joined ? { lines: [`joined the land already running for ${ref ?? key}`] } : ran;
   }],
   'builder stop': [['file/id'], [], (site, [key], f, { ps, grace }) => runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace })],
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+  'item recommend': [['file/id', 'message-id'], ['text', 'file', '...ref'], (site, [key, id], f) => {
+    if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('item recommend takes --text or --file: the reply you recommend to the owner');
+    const md = f.text ?? readInput(f.file);
+    return recommendReply(needSite(site, 'item recommend'), key, id, fillRefs(md, refsWith(f, [md]), refLink));
+  }],
   'item stall': [['file/id'], ['reason'], (site, [key], f, { ps, grace }) => stallCard(needSite(site, 'item stall'), key, f.reason, { ps, grace })],
   'land stop': [['file/id'], [], (site, [key], f, { ps, grace }) => stopLand(needSite(site, 'land stop'), key, { ps, grace })],
   'land queue': [[], [], () => queueLines()],
@@ -760,7 +767,7 @@ const SAID = {
 // name: (site, args, flags, result) → [card key]
 const onCard = (site, [key]) => [key];
 const ACTS = {
-  'item set': onCard, 'item notes': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard, 'item unbump': onCard,
+  'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard, 'item unbump': onCard,
   'item relate-ask': (site, [, key]) => [key],
   'item triage': (site, [key], f) => (f['fold-into'] !== undefined ? [f['fold-into']] : [key]),
   reply: (site, [id]) => (id.includes('/') ? [id] : []),

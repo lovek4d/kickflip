@@ -190,6 +190,7 @@
     'Bumped to top of lane': shape('move'), Unbumped: shape('move'), 'Merge requested': shape('move'),
     'Serve started': shape('play'), 'Serve killed': shape('pause'),
     'Ran the script': shape('play'), 'Declined the script': shape('x'),
+    'Recommended reply cleared': shape('check'), 'Dismissed the recommended reply': shape('x'),
     Tagged: shape('tag'), Untagged: shape('tag'), 'Archived tag': shape('tag'), 'Restored tag': shape('tag'),
     Reminder: shape('bell'), 'Bell on': shape('bell'), 'Bell off': shape('bell'),
     Reply: shape('reply'),

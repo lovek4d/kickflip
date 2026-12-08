@@ -275,6 +275,28 @@ test("the poll queues on its card each new PR comment with words, once, anyone's
   assert.deepEqual(queued().map((c) => c.id), [3, 4, 5, 23, 30, 31, 40]);
 });
 
+// docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+test("the owner's own PR comment clears the recommended replies it answers: an inline reply its thread's, a conversation comment the PR's", async () => {
+  const rec = (id, thread) => ({ id, source: 'github', at: '2026-10-23T10:30:00Z', url: 'https://github.com/o/r/pull/53', message: id, repo: 'o/r', pr: 53, thread });
+  const board = fileBoard('recs', { slug: 'q' }, [{ id: 'A1', pr: 53, gh_since: '2026-10-23T10:00:00Z', recommends: [rec('r1', 30), rec('r2', 40), rec('r3', null)] }]);
+  const url = (anchor) => `https://github.com/o/r/pull/53#${anchor}`;
+  writePR(home, 53, prView());
+  // PR 53's comments and reviews are this test's alone.
+  writeIssueComments(home, 53, []);
+  writeReviews(home, 53, []);
+  writeReviewComments(home, 53, [
+    { id: 30, user: { login: 'bea' }, created_at: '2026-10-23T10:20:00Z', body: 'Typo here?', path: 'a.mjs', line: 3, html_url: url('discussion_r30') },
+    { id: 32, user: { login: 'owner' }, created_at: '2026-10-23T11:00:00Z', body: 'Fixed it.', path: 'a.mjs', line: 3, in_reply_to_id: 30, html_url: url('discussion_r32') },
+  ]);
+  const left = () => (board.wave().items[0].recommends || []).map((r) => r.id);
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(left(), ['r2', 'r3'], "the owner's inline reply clears its own thread's alone");
+  writeIssueComments(home, 53, [{ id: 7, user: { login: 'owner' }, created_at: '2026-10-23T11:05:00Z', body: 'Answered above.', html_url: url('issuecomment-7') }]);
+  assert.deepEqual((await board.poll()).failed, []);
+  assert.deepEqual(left(), [], "a conversation comment clears every one on the PR");
+  assert.equal(board.thread('q/A1').filter((l) => l.command === 'recommend-cleared').length, 3);
+});
+
 test('a merged PR closes its card as merged, frees the card waiting on it and still wakes the session', async () => {
   const board = fileBoard('merges', { slug: 'm' }, [{ id: 'A1', pr: 51 }, { id: 'A2', deps: ['A1'] }]);
   writePR(home, 51, prView({ state: 'MERGED' }));

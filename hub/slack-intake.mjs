@@ -21,6 +21,7 @@ import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
 import { appendStatus } from '../board/cards.mjs';
+import { clearRecommends } from '../board/recommend.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, markSlackWait, recordSlackStatus, slackOutbox, slackStatusDue, WAIT_LINE } from '../board/slack-store.mjs';
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
@@ -91,7 +92,8 @@ export async function followReads(boards = listBoards()) {
 // item-message event that wakes the orchestrator, drawn under the sender's name with Slack and the reply's permalink
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // The owner's naming kickflip has no sender name, so it is the owner's word; their other replies carry their name, as a
-// teammate's do. A file in a reply is its name and permalink.
+// teammate's do. A file in a reply is its name and permalink. The owner's own reply clears each recommended reply
+// waiting on a message of that thread ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 // Not copied: the boards' own posts, the owner's signed-off ones (the hub's), a bot's, and an empty one. Each reply is
 // marked read once it is in, so a failure part way copies none twice. follows: followReads' follows; threads: the call's
 // threads. → {copied: ['<route> <key>: <name>'], failed: [why]}
@@ -112,6 +114,7 @@ export async function followSlackAsks({ follows, threads }) {
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
           const theirs = m.user === owner && namesKickflip(m.text) ? null : m.name || m.user;
           await appendEvent(board, 'item-message', { key: thread.key, text, sendId: `slack:${thread.channel}:${m.ts}`, slack: { ...(theirs ? { by: theirs } : {}), link, thread: { channel: thread.channel, thread_ts: thread.thread_ts } } });
+          if (m.user === owner) await clearRecommends(board.dir, thread.key, { source: 'slack', at: new Date(Number(m.ts) * 1000).toISOString(), channel: thread.channel, thread_ts: thread.thread_ts });
           copied.push(`${board.route} ${thread.key}: ${m.name || m.user}`);
         }
         await markSlackThreadHeard(board.dir, thread, m.ts);

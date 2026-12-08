@@ -201,6 +201,11 @@ export const TOOLS = {
     properties: { key: KEY, comment: TEXT('the comment\'s id'), why: TEXT('what you did, or why it needs nothing') },
     required: ['key', 'comment', 'why'],
   }),
+  item_recommend: tool('item recommend', "Recommends the owner a reply to a Slack, GitHub or Linear message that names no kickflip but wants their answer: a private line in the thread, never posted, with Copy and Open message, and the task reads Action needed, Reply to <source> message, until the owner answers there or taps Dismiss. Ends the message's wait.", {
+    args: ['key', 'message'],
+    properties: { key: KEY, message: TEXT("the message's event id, or the PR comment's id, as its wait names it"), text: TEXT('the reply you recommend, markdown'), file: PATH('the reply, markdown, in place of text'), ref: REF },
+    required: ['key', 'message'],
+  }),
   reply: tool('reply', "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Implement or Done is refused without implement or close; kickflip board --site <route> reply --help has every rule.", {
     args: ['event'],
     properties: {

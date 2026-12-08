@@ -417,6 +417,7 @@ import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
+import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
@@ -489,8 +490,8 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
 // The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
 // one when it carries Reply's or Implement's intent, while the hub's Slack intake posts a plain one), a script's Run
-// or Decline, answers, a held review's Post it or Skip, and the reviewers Save.
-const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
+// or Decline, a recommended reply's Dismiss, answers, a held review's Post it or Skip, and the reviewers Save.
+const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, RECOMMEND_DISMISS, 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
 const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
@@ -1256,6 +1257,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               if (kind === SCRIPT_EVENTS.run) runOfferedScript(key, id, cwd, read.offer.body);
               return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
             } finally { scriptTaps.delete(id); }
+          }
+          // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the
+          // owner's Dismiss of a recommended reply takes it off the card with its line, and records no event.
+          if (kind === RECOMMEND_DISMISS) {
+            try { await dismissRecommend(here, String(body.key || ''), String(body.id || ''), { sendId }); }
+            catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
+            return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }
           // docs/adr/2026-11-13-2045-an-exact-repeat-within-30-seconds-is-skipped.md: a message whose text and card match one
           // recorded in the last 30 seconds answers as recorded, and writes nothing. A message with a sendId is a

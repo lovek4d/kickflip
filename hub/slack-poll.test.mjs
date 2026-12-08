@@ -217,6 +217,27 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });
 
+// docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+test("the owner's own later reply in a Slack-filed task's thread clears the recommended reply waiting there; a teammate's doesn't", async () => {
+  const p = poller();
+  const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
+  const rec = (id, thread_ts) => ({ id, source: 'slack', at: '2026-01-01T00:00:00.000Z', url: 'https://acme.slack.com/x', message: 's1', channel: 'D2', thread_ts });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing', recommends: [rec('r1', asked), rec('r2', '9.9')] }] });
+  addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
+    routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
+  await p.poll.run();
+  const left = () => (read(path.join(site, 'items.json')).items[0].recommends || []).map((r) => r.id);
+  p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'Any news?', thread_ts: asked });
+  await p.tick();
+  assert.deepEqual(left(), ['r1', 'r2']);
+  p.connector.say({ channel: 'D2', user: 'U0', name: 'Love', text: 'Friday.', thread_ts: asked });
+  await p.tick();
+  assert.deepEqual(left(), ['r2'], 'only the one on that thread');
+  const lines = fs.readFileSync(path.join(site, 'data', 'threads', 'items__T-1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(lines.filter((l) => l.command === 'recommend-cleared').map((l) => l.text), ['Reply to Slack message cleared: you answered there']);
+});
+
 test("a call the connector can't answer reads red with why, is pushed once, and the next answer clears it; nothing it was handed counts as sent", async () => {
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });

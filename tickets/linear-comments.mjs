@@ -9,13 +9,15 @@
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
 // lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted by the ids
-// it recorded.
+// it recorded. The owner's own comment on an issue clears each recommended reply waiting on a comment there
+// ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 import { appendEvent } from '../hub/boards.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
+import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
 
 // A post's words: its text, then the signature on a line of its own.
@@ -73,6 +75,7 @@ async function hearIssueComments(boards, failed, now) {
           const theirs = mine && (board.linearMirror || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
           if (board.linearMirror || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
           else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', link: c.url });
+          if (mine) await clearRecommends(board.dir, task.key, { source: 'linear', at: c.createdAt, issue: c.issue });
         }
         await markLinearHeard(board.dir, c.createdAt);
       }

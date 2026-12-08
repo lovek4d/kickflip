@@ -5975,6 +5975,7 @@ test("every owner action kind the board derives makes exactly one of the open ca
       { id: 'I', title: 'Implement', phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-10-30T09:00:00Z' } },
       { id: 'C', title: 'Close', waits_on_owner: { on: 'close', at: '2026-10-30T09:00:00Z' } },
       { id: 'Z', title: 'Script', lane: 'progress' },
+      { id: 'Y', title: 'Respond', recommends: [{ id: 'r1', source: 'slack', at: '2026-10-30T09:00:00Z', url: 'https://acme.slack.com/x', message: 's1', channel: 'D2', thread_ts: '1.1' }] },
     ] } }],
     threads: { 'w/Z': [{ ts: '2026-10-30T09:00:00Z', who: 'claude', text: 'Kills the stuck builder.', script: { id: 's1', body: 'kill 1', sha: 'abc', host: 'mac', user: 'love' } }] },
   });

@@ -623,6 +623,13 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       worktree stays, and it keeps its implementer slot. Its thread reads "stalled by orchestrator: <why>". A message
       on the task clears it. Refuses a reason that names a wait for a condition (waiting for, until, once the host is
       quiet): that is item set <key> --blocked-until "<condition>", which waits on nobody and lights no Reply
+  item recommend <file>/<id> <message id> (--text <md> | --file <path>)   a Slack, GitHub or Linear message on the
+      task that names no kickflip but wants the owner's answer: the reply you recommend, as a private line in its thread
+      (never posted; Copy and Open message), and the task reads Action needed, Reply to <Slack|GitHub|Linear> message,
+      linking it; several read the first with +N. The message id is its event's, or the PR comment's its wait names. It
+      ends that message's wait as reply --no-reply or pr skip would; a second one for the same message replaces the
+      first. It clears when the hub reads the owner's own later message there (the Slack thread, the PR's inline thread
+      or conversation, the Linear issue) or on their Dismiss, each with a grey line. A task key in it is refused
   land stop <file>/<id>   the orchestrator's stop of the task's land and its suite: one a headless builder or lander
       runs stops that agent as builder stop does; the land a held task's Merge tap started stops alone, leaving the
       land queue, and the task's Merge shows again, reading "land stopped by orchestrator". Refuses while the land

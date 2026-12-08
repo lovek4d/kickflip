@@ -27,6 +27,8 @@ export const RECORD_ONLY = ['main-pulled', 'settings', 'reviewers-removed', 'rev
   'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-unbump', 'card-unblocked', 'review-answer', 'brief-written', 'grill-more', 'prototype-request', 'visual-request', 'review-request', 'usage-resumed',
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md: the orchestrator's own answer.
   'board-ask-answered',
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the owner's Dismiss, which the board applies itself.
+  'recommend-dismiss',
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: a slack command's record.
   'slack-handled',
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md: the waits that cleared,

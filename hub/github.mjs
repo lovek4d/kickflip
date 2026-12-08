@@ -30,6 +30,7 @@ import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep, prsInputs } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
+import { clearRecommends } from '../board/recommend.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../tickets/tickets.mjs';
 import { storedTickets } from '../board/settings.mjs';
@@ -300,7 +301,8 @@ function queued(e, { who, link, p }) {
 // included, with its summary as next; once every one has merged or closed the card moves to Done, each merged PR marked
 // with its merge (docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md), its line naming the
 // merged ones, or the closed ones when none merged. → true when this check recorded the card merged (shared/card-prs.mjs
-// allLanded), on any board showing it.
+// allLanded), on any board showing it. The owner's own comment clears each recommended reply it answers: one in an
+// inline thread that thread's, one on the PR's conversation every one on that PR ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 async function recordOnCard(board, { p, key, recipient }, report, siblings, { state, merged, failed }) {
   const card = `${p.file}/${p.id}`;
   const written = new Set(state.threaded[key]?.[recipient] || []);
@@ -316,6 +318,7 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
       // Queued before its line, so a failed write retries both next check and the queue keeps it once.
       if (waitsOnUs(e)) await queuePRComment(board.dir, card, queued(e, { who, link, p }));
       if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
+      if (e.who === 'user') await clearRecommends(board.dir, card, { source: 'github', at: e.at, repo: p.repo, pr: p.pr, thread: e.kind === 'review_comment' ? e.in_reply_to ?? e.id : null });
       written.add(id);
     } catch (err) { failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`); }
   }

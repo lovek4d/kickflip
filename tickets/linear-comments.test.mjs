@@ -185,3 +185,19 @@ test("Mirror Linear issues on: every comment wakes, kickflip named or not, and t
   assert.deepEqual((await b.poll()).failed, []);
   assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'turned off then on, the lines written while off never post');
 });
+
+// docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+test("the owner's own later comment on a Linear issue clears the recommended reply waiting on a comment there; another's doesn't", async (t) => {
+  const rec = { id: 'r1', source: 'linear', at: new Date().toISOString(), url: 'https://linear.app/acme/issue/ENG-1#comment-c1', message: 'l1', issue: 'ENG-1' };
+  const b = await linearBoard(t, 'lin-rec', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo', recommends: [rec] }, { id: 'T-2', title: 'feat: two', ticket: 'ENG-2', lane: 'todo', recommends: [{ ...rec, issue: 'ENG-2' }] }]);
+  for (const id of ['ENG-1', 'ENG-2']) b.open(id);
+  await b.poll();
+  const left = () => JSON.parse(fs.readFileSync(path.join(b.dir, 'data/items.json'), 'utf8')).items.map((i) => (i.recommends || []).length);
+  b.say('ENG-1', 'Any news?');
+  await b.poll();
+  assert.deepEqual(left(), [1, 1]);
+  b.say('ENG-1', 'Friday.', b.world.viewer);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(left(), [0, 1], 'only the issue the owner wrote on');
+  assert.deepEqual(b.thread('lin-rec/T-1').filter((l) => l.command).map((l) => l.text), ['Reply to Linear message cleared: you answered there']);
+});

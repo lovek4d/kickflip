@@ -230,6 +230,8 @@ BoardView.part((B) => {
       installButton(it),
       pr?.state === 'OPEN' ? `<a${classes(it, BUTTON.github)} href="${esc(pr.url)}" target="_blank" rel="noopener">${pr.isDraft ? 'Review draft on GitHub' : 'Review on GitHub'} ${LINK_ARROW}</a>` : '',
       it.pushed ? pushedLink(it) : '',
+      // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the message a recommended reply answers, while it is the card's action.
+      it.action?.kind === BoardUI.ACTION_KIND.respond ?`<a${classes(it, BUTTON.openMessage)} href="${esc(it.action.url)}" target="_blank" rel="noopener">Open message ${LINK_ARROW}</a>` : '',
     ].filter(Boolean);
     const externalRow = external.length ? `<dt class="external-links-label">Links</dt><dd class="external-links">${external.map((html, i) => `<span class="external-link">${i ? '<span class="external-separator" aria-hidden="true"> · </span>' : ''}${html}</span>`).join('')}</dd>` : '';
 
@@ -385,7 +387,7 @@ BoardView.part((B) => {
   // what counts, not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-confirm]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-confirm], button[data-recommend-dismiss]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.select(card.dataset.key, { board: false });
     B.followCardNotes(card.dataset.key);
@@ -663,6 +665,15 @@ BoardView.part((B) => {
     if (!b) return;
     ev.preventDefault();
     B.enqueue(b.dataset.cardBell, { kind: 'card-bell', fields: { on: !b.hasAttribute('data-on') } });
+  });
+
+  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
+  // A recommended reply's Dismiss: it needs no answer from the owner. The button waits until the board answers.
+  B.on(B.root, 'click', (ev) => {
+    const b = ev.target.closest('button[data-recommend-dismiss]');
+    if (!b) return;
+    ev.preventDefault();
+    BoardUI.waitOn(b, B.send('recommend-dismiss', { key: b.dataset.key, id: b.dataset.recommendDismiss })).catch(B.failed);
   });
 
   B.on(B.root, 'click', (ev) => {

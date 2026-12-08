@@ -19,7 +19,7 @@ const line = (minute) => ({ ts: at(minute), who: 'claude', text: 'Posted the rev
 // Only a message naming kickflip takes words back; any other is handled and marked, posting nothing.
 const NEXT = (id) => (id === 'ea'
   ? `Handle Sam's Slack message, which names kickflip: reply ${id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${id} --no-reply when it needs no words (a thanks)`
-  : `Handle Sam's Slack message: act on it (a fix, a question for the owner, or nothing), then reply ${id} --no-reply; it names no kickflip, so nothing posts back to it`);
+  : `Handle Sam's Slack message: act on it (a fix, a question for the owner, or nothing), then reply ${id} --no-reply, or, when it wants the owner's answer, item recommend w/A1 ${id} --text "<the reply you recommend>"; it names no kickflip, so nothing posts back to it`);
 
 test('each Slack message on a task opens its own slack wait, which no thread line ends: only its reply (one naming kickflip), its no-reply mark or the card closing', () => {
   assert.deepEqual(waits({ items: [card()], events: [ask, copied(5)] }), [['w/A1', 'slack', at(1), NEXT('ea')], ['w/A1', 'slack', at(5), NEXT('s5')]]);
