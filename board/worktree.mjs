@@ -52,11 +52,13 @@ const killedWords = ({ signal, status }) => {
 };
 const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
 
-// → {path, branch, repo, remade}: a builder branch from base, checked out outside the shared clone. A worktree an earlier
-// build left at the path is remade when it holds no work (removeLeftover), and remade is the line saying so, else null.
+// → {path, branch, repo, remade, reattached}: a builder branch from base, checked out outside the shared clone. A worktree
+// an earlier build left at the path is remade when it holds no work (removeLeftover), and remade is the line saying so,
+// else null. With reattach (a task one of whose builds made it), one holding work is kept as it stands, on its branch,
+// and reattached is the line saying so, else null.
 // The worktree is built under staging and moved to its path whole (buildAside), so the path holds nothing or all of it
 // (docs/adr/2026-11-28-0359-a-worktree-is-built-aside-and-moved-into-place-whole.md).
-export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, busy = [], branch = id } = {}) {
+export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remote = false, busy = [], branch = id, reattach = false } = {}) {
   const root = path.resolve(repo);
   if (!git(root, 'rev-parse', '--git-dir').ok) fail(`--repo ${root} is not a git repo`);
   if (!git(root, 'check-ref-format', '--branch', branch).ok) fail(`--worktree: "${branch}" can't be a branch name`);
@@ -67,7 +69,9 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   if (!git(root, 'rev-parse', '--verify', '--quiet', ref).ok) fail(`--worktree: ${root} has no ${base} branch`);
   const dir = worktreePath(site, id);
   clearCutOffBuilds();
-  const remade = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy }) : null;
+  const left = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
+  if (left?.reattached) return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached };
+  const remade = left?.remade ?? null;
   if (git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok) fail(`--worktree: branch ${branch} already exists in ${root}`);
   refuseNesting(root, branch);
   const aside = buildAside({ id, repo: root, branch, ref });
@@ -75,7 +79,7 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   const moved = git(root, 'worktree', 'move', path.join(aside, id), dir);
   if (!moved.ok) { clearBuild(aside); fail(`--worktree: git worktree move failed: ${moved.err}`); }
   fs.rmSync(aside, { recursive: true, force: true });
-  return { path: storedPath(dir), branch, repo: storedPath(root), remade };
+  return { path: storedPath(dir), branch, repo: storedPath(root), remade, reattached: null };
 }
 
 // Where a worktree is built before it moves to its path: <uuid>/<id>, so git's entry for it is named by the card as
@@ -146,8 +150,11 @@ function refuseNesting(root, name) {
 
 // The worktree at dir, on one of branches (the card id of an earlier build, or the branch this one names) of root, that an earlier build left: removed with its branch when it holds no commits
 // beyond ref and no changes and no path in busy (the other open builder records' worktrees) names it; anything else at
-// dir refuses, naming the work it holds (docs/adr/2026-11-03-1653-a-build-remakes-a-leftover-worktree-that-holds-no-work.md).
-function removeLeftover(root, dir, branches, { ref, base, busy }) {
+// dir refuses, naming the work it holds (docs/adr/2026-11-03-1653-a-build-remakes-a-leftover-worktree-that-holds-no-work.md),
+// unless reattach keeps one holding work for the task's next build
+// (docs/adr/2026-12-08-0129-a-tasks-next-build-re-attaches-its-worktree-that-holds-work.md).
+// → {remade: the line saying so} or {reattached: the line saying so, branch}
+function removeLeftover(root, dir, branches, { ref, base, busy, reattach }) {
   const refuse = (why) => fail(`--worktree: ${dir} ${why}; land or remove it first`);
   if (busy.includes(storedPath(dir))) refuse('already exists and another open builder record uses it');
   const real = fs.realpathSync(dir);
@@ -160,13 +167,14 @@ function removeLeftover(root, dir, branches, { ref, base, busy }) {
   const commits = Number(git(root, 'rev-list', '--count', `${ref}..refs/heads/${id}`).out);
   const changed = git(dir, 'status', '--porcelain').out.split('\n').filter(Boolean).length;
   const work = workWords(commits, changed, `beyond ${base}`);
+  if (work && reattach) return { reattached: `Re-attached the worktree ${storedPath(dir)} on ${id}: it holds ${work}.`, branch: id };
   if (work) refuse(`holds ${work}`);
   // --force takes the ignored files (node_modules and the like) with it; status has shown nothing else is there.
   const removed = git(root, 'worktree', 'remove', '--force', dir);
   if (!removed.ok) fail(`--worktree: could not remove the leftover ${dir}: ${removed.err}`);
   const deleted = git(root, 'branch', '--quiet', '-D', id);
   if (!deleted.ok) fail(`--worktree: could not delete the leftover branch ${id}: ${deleted.err}`);
-  return `Remade the leftover worktree ${storedPath(dir)} from ${base}: it held no commits or changes.`;
+  return { remade: `Remade the leftover worktree ${storedPath(dir)} from ${base}: it held no commits or changes.` };
 }
 
 const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
@@ -225,7 +233,7 @@ export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) 
 }
 
 // The worktree of card id on the board at site, from builderRepo. → as makeWorktree
-export const boardWorktree = (site, id, { repo, busy } = {}) => makeWorktree(id, { ...builderRepo(site, { repo, id }), site, busy, branch: branchName(site, id) });
+export const boardWorktree = (site, id, { repo, busy, reattach } = {}) => makeWorktree(id, { ...builderRepo(site, { repo, id }), site, busy, reattach, branch: branchName(site, id) });
 
 // gh's signed-in user, read once per process: it can't change while a hub or board server runs. Null while gh has none,
 // which isn't kept, so a login made later is found.

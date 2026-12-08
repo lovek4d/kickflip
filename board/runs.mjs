@@ -1048,7 +1048,7 @@ const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
 // worktree, when given, makes the builder's worktree once every flag has passed (board/worktree.mjs makeWorktree), told
 // the worktrees the card's other open builder records keep ({busy: [path]}), and returns {path, branch, repo}, which the
 // record keeps for `board.mjs land`, and remade, the line saying it remade a leftover worktree, which goes in the output
-// and the card's thread. A build (--kind build, claude or codex) on an
+// and the card's thread, or reattached, the line saying it kept one holding work, which goes in the output. A build (--kind build, claude or codex) on an
 // open card marks it building first, refusing what item set --status building refuses
 // (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
 // dispatch marks the record open before its agent runs, as dispatched: 'tap' for the owner's Build tap
@@ -1139,16 +1139,18 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const marked = marking ? await setItem(site, key, { start: true, pulled: pull }) : { lines: [] };
   let wt;
   let remade = null;
-  // A build started again on the card keeps the worktree its last record left, while that is still there.
-  // So does one kept on the item file entry, which no record keeps.
-  const left = ownWorktree && build && agent === 'main' ? [before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
+  let reattached = null;
+  // Any start over the card's main record, a build or not (a --dispatch with no --kind), keeps the worktree its last
+  // record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
+  const left = agent === 'main' ? [before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
   const kept = (takeUp ?? resumed)?.worktree ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
   try {
     if (make) {
       const others = await builderFiles(path.dirname(path.dirname(file)), parseKey(key).id);
       const busy = (await Promise.all(others.filter((f) => f !== file).map((f) => readJSON(f, null)))).filter((r) => r?.worktree?.path && !r.done).map((r) => r.worktree.path);
-      ({ remade, ...wt } = await make({ busy }));
+      // A main build on a task one of whose builds already started re-attaches the worktree still holding its work.
+      ({ remade, reattached, ...wt } = await make({ busy, reattach: agent === 'main' && Boolean(before?.started) }));
     } else wt = kept;
   } catch (e) {
     // A worktree that can't be made leaves the card unstarted, as it was.
@@ -1174,7 +1176,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (site && build) await clearNext(site, key);
   return {
     file, kind: k ?? null, model: claude ?? null, reason: pick?.reason ?? null, worktree: wt?.path ?? null,
-    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...(remade ? [remade] : []), ...marked.lines, ...resolved],
+    lines: [...(asked === 'build' ? [`kind: ${k}. ${pick.reason}`] : []), ...(modelName(record) ? [`model: ${modelName(record)}`] : []), ...(site ? [`ref: ${await cardName(site, key)}`] : []), ...(wt ? [`worktree: ${wt.path}`] : []), ...[remade, reattached].filter(Boolean), ...marked.lines, ...resolved],
   };
 }
 

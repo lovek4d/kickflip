@@ -542,7 +542,8 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
     [--worktree [--repo <dir>]]   --worktree: a git worktree for the builder at ~/.claude/kickflip/worktrees/<id> on a
       new branch <gh user>/<board>/<ticket> (<id> without a board) from the board's branch of its clone (--repo
       overrides the clone), kept on the record and printed as "worktree: <path>". Refuses when that path or branch
-      exists, unless it is a leftover holding no work, which it remakes. A build's main record on a board makes it
+      exists, unless it is a leftover holding no work, which it remakes, or, for the main build of a task that has
+      built before, one on the task's branch holding work, which it re-attaches. A build's main record on a board makes it
       without --worktree when it keeps none (a taken-up or resumed record's, or the worktree the task's last record
       left while it is still there)
   builder progress <file>/<id> --phase <phase> (<detail> | --text <d>) [--agent <name>]

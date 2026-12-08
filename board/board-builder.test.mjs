@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
+import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
 
 test('agent.mjs still writes builder records, beside the wave file it names', async () => {
   assert.equal(run('agent.mjs', ['start', 'w/A1', '--label', 'Opus builder']).code, 0);
@@ -411,6 +412,75 @@ test('builder start --worktree remakes a leftover worktree that holds no work fr
   assert.equal(git(worktree(), 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'main'));
   assert.equal(fs.existsSync(path.join(worktree(), 'node_modules')), false);
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')).worktree, { path: worktree(), branch: 'A1', repo });
+});
+
+// #1285: a builder's own start takes up the record its launch opened and keeps the worktree that launch made, and a
+// task whose worktree still holds its work on its branch gets that worktree back instead of a refusal.
+const onBoardRepo = () => {
+  const repo = scratchRepo();
+  write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, cmd: [process.execPath, '/skill/board/server.mjs', site('orch')], owner: { repo } } } });
+  write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), github_login: 'Me' });
+  return repo;
+};
+const tree = (repo) => ({ path: boardWorktree(), branch: 'me/orch/a1', repo });
+const skipOf = async () => (await store.landable(site('orch'))).find((c) => c.key === 'w/A1')?.skip;
+
+test("an agent's own start with its kind and model keeps the worktree the tap or the session's dispatch made", async (t) => {
+  onHome(t);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] });
+  const repo = onBoardRepo();
+  const tapped = await store.startTappedBuild(site('orch'), 'w/A1', (opts) => makeBoardWorktree(site('orch'), 'A1', opts));
+  assert.equal(tapped?.worktree, boardWorktree(), JSON.stringify(tapped));
+  const sonnet = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'sonnet');
+  assert.equal(sonnet.code, 0, sonnet.err);
+  assert.deepEqual(record().worktree, tree(repo));
+
+  commit(boardWorktree(), 'work.txt', 'built');
+  assert.equal((await board('--site', 'orch', 'builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
+  assert.match((await board('--site', 'orch', 'builder', 'done', 'w/A1', '--summary', 'Built it.')).out, /^handed back: /m);
+  assert.doesNotMatch((await board('--site', 'orch', 'builder', 'verified', 'w/A1')).out, /worktree is gone/);
+  assert.equal(await skipOf(), null);
+
+  for (const [dispatch, own] of [[['--kind', 'claude'], ['--kind', 'claude', '--model', 'opus']], [[], ['--kind', 'claude', '--model', 'opus']]]) {
+    const opened = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', ...dispatch);
+    assert.equal(opened.code, 0, opened.err);
+    // The dispatch's own record keeps the worktree the build left, a --dispatch with no --kind included.
+    assert.deepEqual(record().worktree, tree(repo), `--dispatch ${dispatch.join(' ')}`);
+    const started = await board('--site', 'orch', 'builder', 'start', 'w/A1', ...own);
+    assert.equal(started.code, 0, started.err);
+    assert.deepEqual(record().worktree, tree(repo), dispatch.join(' '));
+    assert.equal(fs.readFileSync(path.join(boardWorktree(), 'work.txt'), 'utf8'), 'built');
+    assert.equal((await board('--site', 'orch', 'builder', 'done', 'w/A1', '--next', 'Check the build')).code, 0);
+  }
+});
+
+test("a rework on a task In Review re-attaches the worktree still on its branch, and the worktree-gone wait clears", async (t) => {
+  onHome(t);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] });
+  const repo = onBoardRepo();
+  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'claude')).code, 0);
+  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(boardWorktree(), 'work.txt', 'built');
+  assert.equal((await board('--site', 'orch', 'builder', 'call', 'w/A1', 'Kept the old name')).code, 0);
+  assert.match((await board('--site', 'orch', 'builder', 'done', 'w/A1', '--summary', 'Built it.')).out, /^handed back: /m);
+  // The record an earlier start left without its worktree, which is still on disk holding the build's commit.
+  const { worktree: _, ...lost } = record();
+  write(at('waves', 'w', 'agents', 'A1.json'), lost);
+  assert.equal((await board('--site', 'orch', 'builder', 'verified', 'w/A1')).code, 0);
+  assert.deepEqual(await skipOf(), { step: 'worktree-gone' });
+
+  const opened = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch');
+  assert.equal(opened.code, 0, opened.err);
+  const started = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'opus');
+  assert.equal(started.code, 0, started.err);
+  assert.match(started.out, new RegExp(`^Re-attached the worktree ${boardWorktree()} on me/orch/a1: it holds 1 commit beyond main\\.$`, 'm'));
+  assert.deepEqual(record().worktree, tree(repo));
+  assert.equal(fs.readFileSync(path.join(boardWorktree(), 'work.txt'), 'utf8'), 'built');
+  commit(boardWorktree(), 'more.txt', 'reworked');
+  assert.equal((await board('--site', 'orch', 'builder', 'call', 'w/A1', 'Reworked the name')).code, 0);
+  assert.match((await board('--site', 'orch', 'builder', 'done', 'w/A1', '--summary', 'Reworked it.')).out, /^handed back: /m);
+  assert.doesNotMatch((await board('--site', 'orch', 'builder', 'verified', 'w/A1')).out, /worktree is gone/);
+  assert.equal(await skipOf(), null);
 });
 
 test("builder start stores the installed link for the kickflip fallback repo, and the hub board builds from its own folder's local main like any local board", async () => {
