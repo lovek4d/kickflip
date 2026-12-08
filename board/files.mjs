@@ -11,7 +11,6 @@ import { isBoardSite, readManifest } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { merge3 } from './merge3.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
-import { audit, boardAudit } from '../shared/audit.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
 export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
@@ -174,9 +173,6 @@ export async function appendLine(file, value, { told = true } = {}) {
 export const eventsLog = (site) => path.join(site, 'data', 'events.jsonl');
 export const waitsLog = (site) => path.join(site, 'data', 'waits-history.jsonl');
 export const WAITS_KINDS = ['orchestrator-waits', 'waits-history'];
-// The events tied to no task the board's audit keeps as well (shared/audit.mjs): settings, a lifted pause, the overnight
-// triage, the GitHub wakes and the day's long waits.
-export const AUDITED_KINDS = ['settings', 'usage-resumed', 'overnight-triage', 'check-github', 'github-change', 'long-waits'];
 export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Array.from(crypto.randomBytes(5), (b) => (b % 36).toString(36)).join('');
 // The lines of a log kept by day, each file through readLog: the single file base, which a board's log is until its
 // server's start splits it by day (migrations.mjs splitEventDays), then base's day files, oldest first.
@@ -186,7 +182,7 @@ export const readEvents = (site) => readDays(eventsLog(site));
 // The board's orchestrator-waits and waits-history records, every day kept, oldest first.
 export const readWaitsRecords = (site) => readDays(waitsLog(site));
 // [[kind, data, id?]] → their ids, every line in one append at `at` to its log's day file, which tells the board as each
-// write does; an AUDITED_KINDS one is written to the board's audit too.
+// write does.
 export async function appendEvents(site, list, at = new Date()) {
   const lines = list.map(([kind, data, id = eventId(at)]) => ({ id, ts: at.toISOString(), kind, data }));
   await fs.mkdir(path.join(site, 'data'), { recursive: true });
@@ -196,9 +192,6 @@ export async function appendEvents(site, list, at = new Date()) {
     const file = dayFile(base, at);
     await fs.appendFile(file, mine.map((e) => JSON.stringify(e) + '\n').join(''));
     wrote(file);
-  }
-  for (const e of lines.filter((x) => AUDITED_KINDS.includes(x.kind))) {
-    audit(boardAudit(site), { call: 'event', result: e.kind, reason: 'recorded in the event log', inputs: { id: e.id, ...e.data } }, { now: at });
   }
   return lines.map((e) => e.id);
 }

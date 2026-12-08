@@ -6,7 +6,6 @@ import path from 'node:path';
 import { appendEvent as hubAppendEvent } from '../hub/boards.mjs';
 import { appendEvent, appendEvents, editJSON, eventsLog, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
 import { dayFile } from '../shared/retention.mjs';
-import { boardAudit, readAudit } from '../shared/audit.mjs';
 import { restartLander } from './runs.mjs';
 
 // docs/adr/2026-11-17-0521-every-process-writes-site-data-through-one-files-module.md
@@ -67,7 +66,7 @@ test('every event append has one id scheme and tells the board it was written, b
 });
 
 // docs/adr/2026-12-08-0300-a-boards-event-log-and-waits-records-are-day-files.md
-test("an event goes to its day's file, the waits records to their own, and a no-task one to the audit as well", async () => {
+test("an event goes to its day's file, the waits records to their own", async () => {
   const site = siteOf('event-days');
   const day1 = new Date(2026, 11, 6, 23, 59);
   const day2 = new Date(2026, 11, 7, 0, 1);
@@ -79,8 +78,7 @@ test("an event goes to its day's file, the waits records to their own, and a no-
   assert.deepEqual(names, ['events-2026-12-06.jsonl', 'events-2026-12-07.jsonl', 'events.jsonl', 'waits-history-2026-12-06.jsonl', 'waits-history-2026-12-07.jsonl']);
   assert.deepEqual((await readEvents(site)).map((e) => e.kind), ['ask', 'ask', 'settings', 'item-message']);
   assert.deepEqual((await readWaitsRecords(site)).map((e) => e.kind), ['orchestrator-waits', 'waits-history']);
-  const audited = readAudit(boardAudit(site), { now: day2 });
-  assert.deepEqual(audited.map((e) => [e.call, e.result, e.inputs.auto_merge]), [['event', 'settings', 'on']]);
+  assert.equal(fs.readdirSync(path.join(site, 'data')).some((n) => n.startsWith('audit')), false, 'the audit gets no copy');
 });
 
 test('restartLander drops its card from landers.json under the lock, keeping an entry written meanwhile', async () => {
