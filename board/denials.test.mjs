@@ -20,7 +20,10 @@ beforeEach(() => { savedHome = process.env.HOME; process.env.HOME = home; });
 afterEach(() => { process.env.HOME = savedHome; });
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'permission-denied-hook.mjs');
-const thread = (key) => { try { return lines(site('orch', 'data', 'threads', `${key.replace('/', '__')}.jsonl`)); } catch { return []; } };
+const stored = (key) => { try { return lines(site('orch', 'data', 'threads', `${key.replace('/', '__')}.jsonl`)); } catch { return []; } };
+// A card's lines, and apart from them its records of the calls that named it (cards.mjs appendRecord).
+const thread = (key) => stored(key).filter((m) => m.kind !== 'audit');
+const records = (key) => stored(key).filter((m) => m.kind === 'audit');
 const denied = (tool_name, tool_input, reason = 'Undermining Oversight: rewrites a test file') => ({ hook_event_name: 'PermissionDenied', session_id: 's', tool_name, tool_input, reason });
 const items = () => write(homeAt('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }, { id: 'A2', title: 'feat: two', lane: 'todo' }] });
 
@@ -45,6 +48,7 @@ test("a headless agent's denial is a red status line on its open run, which fold
   const msgs = threadOf('w/A1', { lines: thread('w/A1'), agents: { bench: record } });
   const shown = msgs.find((m) => m.fault);
   assert.deepEqual([shown.kind, shown.run, shown.tone], ['status', record.started, 'red']);
+  assert.deepEqual(records('w/A1').map((m) => [m.call, m.inputs.agent]), [['permission-denied', 'bench']], 'and a record on the card');
   const progress = (threadLines) => buildBoard({ now: Date.now(), owner: {}, events: [], threads: { 'w/A1': threadLines }, working: {}, delivered: {},
     files: [{ slug: 'w', agents: { A1: { main: { ...record, kind: 'claude', model: 'opus' } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] } }] }).items[0].builder.progress;
   const building = { ts: record.started, who: 'claude', kind: 'status', run: record.started, phase: 'building', text: 'Building: tests' };
@@ -102,7 +106,14 @@ test("the orchestrator's denial goes on the card its call named, else the card i
   const line = thread('w/A2').at(-1);
   assert.deepEqual([line.kind, line.line, line.text, line.detail], ['hub', 'tool-denied', 'Auto mode denied item set --done: Destructive or Unwanted Actions', 'mcp__kickflip__item_set {"key":"w/A2","done":true}']);
   assert.equal(threadOf('w/A2', { lines: thread('w/A2') }).at(-1).tone, 'red');
+  assert.equal(await noteDenial(orch, denied('mcp__kickflip__item_set', { key: 'w/A2', done: true }, 'Destructive or Unwanted Actions')), 'w/A2');
   assert.equal(await noteDenial(orch, denied('Bash', { command: 'git status' })), null);
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: a denial on a card is a record on
+  // its thread, every one however alike, naming who acted; one on no card goes in the board's audit log.
+  assert.deepEqual(records('w/A2').map((m) => [m.call, m.inputs.tool, m.reason, m.actor.role]), [
+    ['permission-denied', 'mcp__kickflip__item_set', 'Destructive or Unwanted Actions', 'board'],
+    ['permission-denied', 'mcp__kickflip__item_set', 'Destructive or Unwanted Actions', 'board'],
+  ], 'every denial on the card is recorded');
   const logged = readAudit(site('orch', 'data', 'audit.jsonl')).filter((e) => e.call === 'permission-denied');
-  assert.deepEqual(logged.map((e) => [e.key ?? null, e.inputs.tool, e.reason]), [['w/A2', 'mcp__kickflip__item_set', 'Destructive or Unwanted Actions'], [null, 'Bash', 'Undermining Oversight: rewrites a test file']], 'every denial is logged, a card or none');
+  assert.deepEqual(logged.map((e) => [e.key ?? null, e.inputs.tool, e.reason]), [[null, 'Bash', 'Undermining Oversight: rewrites a test file']], 'a denial on no card is logged board-wide');
 });

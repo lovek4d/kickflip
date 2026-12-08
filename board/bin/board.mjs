@@ -622,10 +622,11 @@ start → In Progress, --pr, --pushed or a verified build → In Review, the own
   builder pick <file>/<id>   who builds the task, from the hub's Codex share and the pause line, and for claude which
       model, from the hub's Claude model and the task's --size and --model: "codex: <reason>" or "claude sonnet:
       <reason>". Pass that kind to builder start --kind, and launch that model
-  audit [<file>/<id>]   the board's audit log of the last 30 days, data/audit-<day>.jsonl: each call the code made on its
-      own (builder-pick, pull, round-planner, launch-held, relaunch, lander, triage, pr-review, push, pick-up,
-      auto-merge, ready-draft, session-resume, compact) as "<at> <call> [<key>]: <result>. <reason>" and the inputs it
-      read; with a task, only that task's. The hub's own: kickflip audit
+  audit [<file>/<id>]   the board's audit log of the last 30 days, data/audit-<day>.jsonl: each board-wide call the code
+      made on its own (triage, pr-review, schedule, session-resume, compact) as "<at> <call>: <result>. <reason>" and
+      the inputs it read. With a task, the records on its thread of the calls that named it (builder-pick, pull,
+      launch, relaunch, lander, pick-up, push, auto-merge, ready-draft, linear-move, permission-denied), each as
+      "<at> <call> by <who acted>: <result>. <reason>". The hub's own: kickflip audit
   agent launch <file>/<id> --name <n> --task <t> [--writes] [--model <opus|sonnet>]
       any session's helper on an open task, an agent the board server launches headless with the task as its brief,
       under its own name (lowercase, "-", not main, visual-… or reviewer-…), its record <id>@<name> requested until

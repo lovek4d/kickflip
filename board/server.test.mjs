@@ -583,7 +583,7 @@ test("a Build tap starts the build in the board server, moving the card to In Pr
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const log = () => (fs.existsSync(path.join(site, 'data', 'events.jsonl')) ? fs.readFileSync(path.join(site, 'data', 'events.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
   const card = async (id) => (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.id === id);
-  const thread = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse);
+  const thread = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse).filter((m) => m.kind !== 'audit');
   const worktree = path.join(home, '.claude', 'kickflip', 'worktrees', 'site', 'B1');
   const before = log().length;
   try {

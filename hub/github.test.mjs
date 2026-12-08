@@ -7,7 +7,6 @@ import http from 'node:http';
 import { fakeGh, prView, writePR, writeReady, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeMerge, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
 import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
-import { readAudit, hubAudit } from '../shared/audit.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('github-');
@@ -173,12 +172,18 @@ function fileBoard(route, cfg, items) {
   write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
   const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
   const manifest = { sites: { [route]: { dir, port: 1, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };
+  const threads = path.join(dir, 'data/threads');
+  const stored = (key) => lines(path.join(threads, `${key.replace('/', '__')}.jsonl`));
   return {
     poll: () => checkGitHub({ every: 15, manifest }),
-    thread: (key) => lines(path.join(dir, 'data/threads', `${key.replace('/', '__')}.jsonl`)),
+    // A card's lines, and apart from them the records of the calls that named a card (board/cards.mjs appendRecord),
+    // every card's, oldest first, each with its card's key.
+    thread: (key) => stored(key).filter((m) => m.kind !== 'audit'),
     events: () => lines(path.join(dir, 'data/events.jsonl')),
     wave: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')),
-    audit: () => readAudit(path.join(dir, 'data/audit.jsonl')),
+    records: () => (fs.existsSync(threads) ? fs.readdirSync(threads) : []).map((f) => f.replace('__', '/').replace(/\.jsonl$/, ''))
+      .flatMap((key) => stored(key).filter((m) => m.kind === 'audit').map((m) => ({ ...m, key })))
+      .sort((a, b) => a.ts.localeCompare(b.ts) || a.key.localeCompare(b.key)),
   };
 }
 
@@ -396,17 +401,18 @@ test("on a board with auto-merge on, the poll merges an approved, green, clean P
   const second = await auto.poll();
   assert.deepEqual(second.failed, ['auto: could not merge a/A3 (gh pr merge #92 failed: base branch policy prohibits the merge)']);
   assert.notEqual(auto.wave().items[2].lane, 'done');
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: each merge the
-  // poll tries goes in the board's audit log, with what it read; a board with auto-merge off logs none.
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: each merge the poll tries is a
+  // record on its card's thread, with what it read and the hub as its actor; a board with auto-merge off records none.
   const why = (pr) => `Auto-merge is on and PR #${pr} is approved, green and clean.`;
-  assert.deepEqual(auto.audit().map((e) => [e.call, e.key, e.result, e.reason]), [
+  const records = auto.records();
+  assert.deepEqual(records.map((e) => [e.call, e.key, e.result, e.reason]), [
     ['auto-merge', 'a/A1', 'merged', why(90)],
-    ['auto-merge', 'a/A2', 'not merged', `${why(91)} ${auto.audit()[1].reason.slice(why(91).length + 1)}`],
+    ['auto-merge', 'a/A2', 'not merged', `${why(91)} ${records[1].reason.slice(why(91).length + 1)}`],
     ['auto-merge', 'a/A3', 'not merged', `${why(92)} gh pr merge #92 failed: base branch policy prohibits the merge`],
   ]);
-  assert.match(auto.audit()[1].reason, /^Auto-merge is on and PR #91 is approved, green and clean\. Not merged:/);
-  assert.deepEqual(auto.audit()[0].inputs, { repo: 'o/r', pr: 90, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: 'passed' });
-  assert.deepEqual(manual.audit(), []);
+  assert.match(records[1].reason, /^Auto-merge is on and PR #91 is approved, green and clean\. Not merged:/);
+  assert.deepEqual(records[0].inputs, { repo: 'o/r', pr: 90, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: 'passed' });
+  assert.deepEqual(manual.records(), []);
 });
 
 test("the poll reads every PR on a card in its own repo, and closes the card only once all have merged or closed, one merged", async () => {
@@ -462,7 +468,12 @@ async function linearPoll(t, { key = true } = {}) {
   const updates = () => linear.calls.filter((c) => c.query.includes('issueUpdate'));
   // The calls the ticket mover makes: the poll's reads of the project's open issues and its team, for the upstream close, are left out.
   const mover = { get calls() { return linear.calls.filter((c) => /issue\(id|issueUpdate|issueCreate|commentCreate|viewer/.test(c.query)); } };
-  return { world, linear: mover, board, issue, updates, poll: () => checkGitHub({ every: 15, manifest }) };
+  // The records of the calls that named a card on the board at route (board/cards.mjs appendRecord).
+  const records = (route, key) => {
+    const file = path.join(root, route, 'data', 'threads', `${key.replace('/', '__')}.jsonl`);
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse).filter((m) => m.kind === 'audit') : [];
+  };
+  return { world, linear: mover, board, issue, updates, records, poll: () => checkGitHub({ every: 15, manifest }) };
 }
 
 test('the poll advances a draft to In Progress, a ready PR to In Review and a merge to Done, idempotently', async (t) => {
@@ -533,8 +544,7 @@ test('the poll never moves an In Review or Done ticket backwards for a draft PR'
 });
 
 test('a shared ticket waits for both cards across file boards to be ready and then merged', async (t) => {
-  const { board, issue, poll, world, updates } = await linearPoll(t);
-  const logged = readAudit(hubAudit()).length;
+  const { board, issue, poll, world, updates, records } = await linearPoll(t);
   // Linked Linear issues, not the cards' tickets, which the first card's own close at its merge would move.
   const first = board('shared-first', [{ id: 'A1', pr: 34, linear: ['ENG-5'] }]);
   board('shared-second', [{ id: 'A1', pr: 35, linear: ['ENG-5'] }, { id: 'dropped', lane: 'done', linear: ['ENG-5'] }]);
@@ -551,15 +561,18 @@ test('a shared ticket waits for both cards across file boards to be ready and th
   writePR(home, 35, prView({ state: 'MERGED' }));
   assert.deepEqual((await poll()).tickets.moved, [{ id: 'ENG-5', state: 'Done' }]);
   assert.equal(updates().length, 3);
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: each move goes
-  // in the hub's audit log, naming the cards on the ticket; a poll that moves nothing logs nothing.
-  const moves = readAudit(hubAudit()).slice(logged);
-  assert.deepEqual(moves.map((e) => [e.call, e.key, e.result, e.reason]), [
-    ['linear-move', 'ENG-5', 'moved to In Progress', 'A task on it has a PR.'],
-    ['linear-move', 'ENG-5', 'moved to In Review', 'Every task on it has merged or has a PR ready for review.'],
-    ['linear-move', 'ENG-5', 'moved to Done', 'Every task on it has merged.'],
-  ]);
-  assert.deepEqual(moves[0].inputs.cards, ['shared-first:linear/A1', 'shared-second:linear/A1', 'shared-second:linear/dropped']);
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: each move is a record on the thread
+  // of every card on the ticket, naming the ticket and its cards; a poll that moves nothing records nothing.
+  const moves = [
+    ['linear-move', 'moved to In Progress', 'A task on it has a PR.'],
+    ['linear-move', 'moved to In Review', 'Every task on it has merged or has a PR ready for review.'],
+    ['linear-move', 'moved to Done', 'Every task on it has merged.'],
+  ];
+  for (const [route, key] of [['shared-first', 'linear/A1'], ['shared-second', 'linear/A1'], ['shared-second', 'linear/dropped']]) {
+    assert.deepEqual(records(route, key).map((e) => [e.call, e.result, e.reason]), moves, `${route}:${key}`);
+  }
+  const [move] = records('shared-first', 'linear/A1');
+  assert.deepEqual([move.inputs.ticket, move.inputs.cards], ['ENG-5', ['shared-first:linear/A1', 'shared-second:linear/A1', 'shared-second:linear/dropped']]);
 });
 
 test('the poll combines Linear lists and Linear-source tickets once across waves boards, including created tickets', async (t) => {

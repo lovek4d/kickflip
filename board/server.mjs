@@ -418,7 +418,7 @@ import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON } from './settings.mjs';
@@ -515,9 +515,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const siteRoot = path.join(here, 'public');
   const roots = [path.join(template, 'public'), path.join(template, '..', 'starter', 'public'), path.join(template, '..', 'shared'), siteRoot];
   const data = path.join(here, 'data');
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: each call this
-  // server makes on its own goes in the board's audit log, {call, key?, result, reason, inputs}.
-  const logCall = (entry) => audit(boardAudit(here), entry);
   const events = path.join(data, 'events.jsonl');
   const replies = path.join(data, 'replies');
   // Each pass the server starts and doesn't await where it starts it (settled()).
@@ -527,6 +524,16 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     running.add(done);
     return work;
   }
+  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: each call this
+  // server makes on its own, {call, key?, result, reason, inputs}, goes in the board's audit log, or, naming a card, on
+  // its thread as a record (docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md). Records
+  // are written one after another, in the order they were made, so each reads the one before it; settled() waits for them.
+  let recorded = Promise.resolve();
+  const logCall = ({ key, ...entry }) => {
+    if (!key) return audit(boardAudit(here), entry);
+    recorded = recorded.then(() => appendRecord(here, key, entry)).catch((err) => console.error(`Record of ${entry.call} on ${key} failed:`, err.message));
+    track(recorded);
+  };
   async function settled() {
     while (running.size) await Promise.all(running);
   }

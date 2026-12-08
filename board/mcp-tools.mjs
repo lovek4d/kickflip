@@ -558,7 +558,7 @@ export const TOOLS = {
   builder_pick: tool('builder pick', 'Prints who builds the task and, for claude, which model: "codex: <reason>" or "claude sonnet: <reason>". Pass that kind to builder_start and launch that model.', {
     args: ['key'], properties: { key: KEY },
   }),
-  audit: tool('audit', "Prints the board's audit log of the last 30 days, each call the code made on its own with its reason and inputs; with a task, only that task's.", {
+  audit: tool('audit', "Prints the board's audit log of the last 30 days, each board-wide call the code made on its own with its reason and inputs; with a task, the records on its thread of the calls that named it, each naming who acted.", {
     args: ['key'], properties: { key: KEY }, required: [], read: true,
   }),
   builder_calls: tool('builder calls', "Prints the record's judgment calls, numbered, then whether they are verified.", {

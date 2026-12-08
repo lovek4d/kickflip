@@ -4,7 +4,6 @@
 import { runRepo, validateGithub } from '../hub/repos.mjs';
 import { signed } from '../hub/pr-report.mjs';
 import { savedClient } from '../hub/linear.mjs';
-import { audit, hubAudit } from '../shared/audit.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 // A board's ticket source: GitHub issues, Linear, or none, which returns null; with none every card is a task
@@ -277,26 +276,31 @@ const POLL_REASONS = { done: 'Every task on it has merged.', review: 'Every task
 
 // docs/adr/2026-11-02-0023-the-hubs-poll-moves-the-owners-linear-tickets.md
 // The hub's PR poll (hub/github.mjs checkGitHub) moves the tickets of each source whose tickets follow PRs, through
-// arbitrate's policy. cards: [{source, item, key, card, scoped, failed, merged, ready, hasPR}], one per card on each
-// board showing it, key naming the card once across those boards, card naming it for the audit log, and the rest its
-// PRs as the poll read them: scoped when any was read, failed when any wasn't. A ticket is weighed across every card
-// carrying it, its board's ticket and its legacy Linear links, and skipped unless one of its cards' PRs was read and
-// none failed: a PR starts it, every card merged or ready for review puts it in review, every card merged closes it.
-// A source the hub can't reach moves none. Each move and failure goes in the hub's audit log.
+// arbitrate's policy. cards: [{source, item, key, card, thread, scoped, failed, merged, ready, hasPR}], one per card on
+// each board showing it, key naming the card once across those boards, card naming it in a move's record, thread
+// {site, key} its thread on that board, and the rest its PRs as the poll read them: scoped when any was read, failed
+// when any wasn't. A ticket is weighed across every card carrying it, its board's ticket and its legacy Linear links,
+// and skipped unless one of its cards' PRs was read and none failed: a PR starts it, every card merged or ready for
+// review puts it in review, every card merged closes it. A source the hub can't reach moves none. Each move and failure
+// is a record on the thread of every card carrying the ticket
+// (docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md).
 // → {moved: [{id, state}], failed: [message]}
 export async function followPRs(cards, ctx = {}) {
+  // cards.mjs imports this module, so its writer is read once this runs, not as the modules load.
+  const { appendRecord } = await import('./cards.mjs');
   const result = { moved: [], failed: [] };
   const tickets = new Map();
-  for (const { source, item, key, card, ...carrying } of cards) {
+  for (const { source, item, key, card, thread, ...carrying } of cards) {
     const ids = (item.linear || []).map((id) => [id, linkedSource(id)]);
     if (ticketIn(source, item.ticket)) ids.push([item.ticket, source]);
     for (const [id, from] of ids) {
       if (!PROVIDERS[from.source].followsPRs) continue;
-      if (!tickets.has(id)) tickets.set(id, { source: from, items: new Map(), created: false, cards: [] });
+      if (!tickets.has(id)) tickets.set(id, { source: from, items: new Map(), created: false, cards: [], threads: [] });
       const ticket = tickets.get(id);
       ticket.items.set(key, { ...carrying, failed: carrying.failed || ticket.items.get(key)?.failed });
       ticket.created ||= item.ticket === id && Boolean(item.ticket_created);
       ticket.cards.push(card);
+      ticket.threads.push(thread);
     }
   }
   const opened = new Map();
@@ -308,8 +312,8 @@ export async function followPRs(cards, ctx = {}) {
       : items.some((item) => item.hasPR) ? 'started' : null;
     if (!target) continue;
     const provider = PROVIDERS[ticket.source.source];
-    // The audit log keeps the poll's linear-move entries as they were named (bin/kickflip.mjs audit).
-    const entry = { call: 'linear-move', key: id, reason: POLL_REASONS[target], inputs: { target, cards: ticket.cards, items } };
+    const reason = POLL_REASONS[target];
+    let outcome;
     try {
       if (!opened.has(provider)) opened.set(provider, await provider.open(ticket.source, ctx));
       const calls = opened.get(provider);
@@ -317,11 +321,12 @@ export async function followPRs(cards, ctx = {}) {
       const line = await arbitrate(provider, calls, ticketInputs(ticket.source, id, ctx.repo), ticket.created, target);
       if (!line?.inputs.state) continue;
       result.moved.push({ id, state: line.inputs.state });
-      audit(hubAudit(), { ...entry, result: `moved to ${line.inputs.state}` });
+      outcome = { result: `moved to ${line.inputs.state}`, reason };
     } catch (e) {
-      audit(hubAudit(), { ...entry, result: 'failed', reason: `${entry.reason} ${e.message}` }, { once: true });
+      outcome = { result: 'failed', reason: `${reason} ${e.message}` };
       result.failed.push(`ticket ${id}: ${e.message}`);
     }
+    for (const t of ticket.threads) await appendRecord(t.site, t.key, { call: 'linear-move', ...outcome, inputs: { ticket: id, target, cards: ticket.cards, items } });
   }
   return result;
 }

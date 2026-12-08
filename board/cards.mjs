@@ -23,7 +23,7 @@ import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, MESSAGE_LIMIT, hubLineOf, hubText, detailOf } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, storedPRs } from '../shared/card-prs.mjs';
@@ -450,8 +450,9 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 // orchestrator writes in its own words, as do the reviewers it names and GitHub's and Slack's comments brought in.
 // Nothing else writes a plain line to a thread; board-threads.test.mjs holds the code to it.
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
-// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself.
-export const appendThreadLine = (file, line) => appendLine(file, { ...line, actor: actorNow() });
+// stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself. options are
+// files.mjs appendLine's.
+export const appendThreadLine = (file, line, options) => appendLine(file, { ...line, actor: actorNow() }, options);
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
 // A ticket line's inputs carry the url of the ticket's issue, which the line keeps as ticket {id, url} for the thread to link.
@@ -487,6 +488,19 @@ export async function appendWaitOver(site, key, of) {
   await checkThreadKey(site, key);
   await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: WAIT_OVER, of });
 }
+// docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md
+// A call the code made on its own that names card key ({call, result, reason, inputs}, as the audit log took it), as a
+// data-only record on its thread: {ts, kind: AUDIT, call, result, reason, inputs, actor}, with no who, since no one
+// speaks it. A record is written when its call's outcome changes: while the call's newest record on the card reads
+// the same result and reason, a repeat writes nothing. once: false writes every call however alike, as a denial's.
+// Nothing draws a record, so the page isn't told.
+export async function appendRecord(site, key, { call, result, reason, inputs }, { now = new Date(), once = true } = {}) {
+  const file = threadFile(site, key);
+  const last = once && (await readLog(file)).findLast((m) => m.kind === AUDIT && m.call === call);
+  if (last && last.result === result && last.reason === reason) return;
+  await appendThreadLine(file, { ts: now.toISOString(), kind: AUDIT, call, result, reason, inputs }, { told: false });
+}
+export const readRecords = async (site, key) => (await readLog(threadFile(site, key))).filter((m) => m.kind === AUDIT);
 // The line a resumed builder posts, "Builder resumed", when something else came after the builder's section: a plain
 // message on the thread or an owner event on the card, newer than the newest status or hub line (the builder's, the
 // lander's, the board's). Resumes in a row, or right after the builder, post none.

@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { readAudit } from '../shared/audit.mjs';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
@@ -150,7 +149,8 @@ test('a held card resumes itself within a minute of its pick-up time, once per t
   ].map((e) => JSON.stringify(e) + '\n').join(''));
   const items = () => Object.fromEntries(JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.map((it) => [it.id, it]));
   const unblocked = () => lines(eventsFile).filter((e) => e.kind === 'card-unblocked').map((e) => e.data);
-  const threadLines = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).length;
+  // A card's lines, its records of the pick-up's calls (cards.mjs appendRecord) left out.
+  const threadLines = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).filter((l) => l.kind !== 'audit').length;
   const board = server(t, siteDir);
   await board.start();
   assert.deepEqual(unblocked(), []);
@@ -214,7 +214,9 @@ test('with auto implement on the board starts and launches the build of the top 
   fs.chmodSync(path.join(bin, 'codex'), 0o755);
   Object.assign(process.env, { PATH: `${bin}${path.delimiter}${process.env.PATH}`, KICKFLIP_CODEX: 'true', KICKFLIP_CLAUDE: claude });
   const pulls = () => launched('build');
-  const thread = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).map((l) => l.text);
+  // A card's lines' words, and apart from them its records of the calls that named it (cards.mjs appendRecord).
+  const thread = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).filter((l) => l.kind !== 'audit').map((l) => l.text);
+  const records = (id) => lines(path.join(dataDir, 'threads', `t__${id}.jsonl`)).filter((l) => l.kind === 'audit');
   // The server writes the wave file too, so a change reads it fresh.
   const closeCard = (id) => { const current = JSON.parse(fs.readFileSync(waveFile, 'utf8')); Object.assign(current.items.find((it) => it.id === id), { lane: 'done', closed_at: iso(clock.at) }); put(waveFile, JSON.stringify(current)); };
   const record = (id, extra) => { const file = path.join(dataDir, 'agents', `${id}.json`); put(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...extra })); };
@@ -226,21 +228,20 @@ test('with auto implement on the board starts and launches the build of the top 
   assert.deepEqual(thread('A5').slice(0, 2).map((t) => t.replace(/ in .*/, '')), ['Moved to In Progress: slot available']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'agents', 'A5.json'), 'utf8')).dispatched, 'hub');
   assert.ok(!fs.readFileSync(eventsFile, 'utf8').includes('card-pull'), 'no event wakes the session');
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: the pull and
-  // the pick it started on are in the board's audit log, with what each read.
-  const logged = readAudit(path.join(dataDir, 'audit.jsonl'));
-  const pull = logged.find((e) => e.call === 'pull' && e.key === 't/A5');
-  assert.deepEqual([pull.key, pull.result, pull.reason, pull.inputs.cap, pull.inputs.pullable.includes('t/A5')], ['t/A5', 'started', 'A hub build slot was free and the turn fell to this board\'s top ready task.', 2, true]);
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: the pull and the pick it started
+  // on are records on the card's thread, with what each read and who acted.
+  const logged = records('A5');
+  const pull = logged.find((e) => e.call === 'pull');
+  assert.deepEqual([pull.result, pull.reason, pull.inputs.cap, pull.inputs.pullable.includes('t/A5'), pull.actor], ['started', 'A hub build slot was free and the turn fell to this board\'s top ready task.', 2, true, { role: 'board' }]);
   const pick = logged.find((e) => e.call === 'builder-pick');
-  assert.deepEqual([pick.key, pick.result, pick.inputs.dispatch, pick.inputs.codex], ['t/A5', 'claude opus', 'hub', 'not logged in']);
-  assert.ok(logged.indexOf(pick) < logged.indexOf(pull), 'the pick is logged as the start makes it, the pull once the start returns');
-  // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a ready card whose title its PR can't take is refused
+  assert.deepEqual([pick.result, pick.inputs.dispatch, pick.inputs.codex], ['claude opus', 'hub', 'not logged in']);
+  assert.ok(logged.indexOf(pick) < logged.indexOf(pull), 'the pick is recorded as the start makes it, the pull once the start returns');  // docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: a ready card whose title its PR can't take is refused
   // once, naming the retitle, and stays in Todo.
   assert.equal(thread('A8').length, 1);
   assert.equal(thread('A8')[0], "Couldn't start implementing: its title isn't <type>(<scope>): <summary>; retitle it");
   const [refusal] = lines(path.join(dataDir, 'threads', 't__A8.jsonl'));
   assert.match(refusal.detail, /; retitle it with item set t\/A8 --title "<type>\(<scope>\): <summary>" before it goes into In Progress$/);
-  assert.deepEqual(logged.filter((e) => e.key === 't/A8').map((e) => [e.call, e.result]), [['pull', 'refused']]);
+  assert.deepEqual(records('A8').map((e) => [e.call, e.result]), [['pull', 'refused']]);
   await board.stop();
   fs.rmSync(pulledFile, { force: true });
   await board.start();

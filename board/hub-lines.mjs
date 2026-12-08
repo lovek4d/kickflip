@@ -282,6 +282,11 @@ export const HUB = 'hub';
 // process that waits, so one whose land died without recording an end reads as over too.
 export const WAIT_LINES = ['land-waiting', 'test-waiting'];
 export const WAIT_OVER = 'wait-over';
+// docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: a call the code made on its own that
+// names the task (cards.mjs appendRecord).
+export const AUDIT = 'audit';
+// The kinds of line a thread keeps as data, which no thread draws and no one reads as a voice.
+export const RECORDS = [WAIT_OVER, AUDIT];
 // docs/adr/2026-11-19-0559-a-landing-cards-live-line-says-what-its-land-waits-on.md
 // Whether a land's test wait on thread, a card's stored lines, is a retry: the newest test result there
 // (runs.mjs testReport's {test: 'end', failed}) is a land's, and it failed.
@@ -290,10 +295,10 @@ export function landRetry(thread) {
   return end?.phase === 'landing' && end.failed > 0;
 }
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-// thread is a card's stored lines. → the lines without the WAIT_OVER records, and the ts of the wait lines among them
-// whose wait is over.
+// thread is a card's stored lines. → the lines without the RECORDS, and the ts of the wait lines among them whose wait
+// is over.
 export function waitsOf(thread) {
   const ended = new Set(thread.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
-  const lines = thread.filter((m) => m.kind !== WAIT_OVER);
+  const lines = thread.filter((m) => !RECORDS.includes(m.kind));
   return { lines, over: new Set(lines.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (ended.has(m.ts) || !pidAlive(m.pid))).map((m) => m.ts)) };
 }

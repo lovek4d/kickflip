@@ -27,7 +27,7 @@ import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
-import { appendMessage, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep } from '../board/cards.mjs';
+import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep } from '../board/cards.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { boardBranch } from '../board/worktree.mjs';
 import { followPRs } from '../board/tickets.mjs';
@@ -39,7 +39,6 @@ import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from './issue-pull.mjs';
-import { audit, boardAudit } from '../shared/audit.mjs';
 
 const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
 
@@ -343,13 +342,14 @@ async function readyGreenDraft(board, { p, key }, view, readied, failed) {
   if (readied.has(key) || view?.state !== 'OPEN' || !view.isDraft || !checksPassed(view.statusCheckRollup)) return;
   if (blockWordsOf(await shownCard(board.dir, `${p.file}/${p.id}`))) return;
   readied.add(key);
-  const entry = { call: 'ready-draft', key: `${p.file}/${p.id}`, reason: `The board skips the draft and PR #${p.pr}'s CI passed.`, inputs: { repo: p.repo, pr: p.pr, isDraft: view.isDraft, checks: 'passed' } };
+  const card = `${p.file}/${p.id}`;
+  const entry = { call: 'ready-draft', reason: `The board skips the draft and PR #${p.pr}'s CI passed.`, inputs: { repo: p.repo, pr: p.pr, isDraft: view.isDraft, checks: 'passed' } };
   try { await markReady({ repo: p.repo, pr: p.pr }); }
   catch (err) {
-    audit(boardAudit(board.dir), { ...entry, result: 'failed', reason: `${entry.reason} gh failed: ${err.message}` }, { once: true });
+    await appendRecord(board.dir, card, { ...entry, result: 'failed', reason: `${entry.reason} gh failed: ${err.message}` });
     failed.push(`${board.route}: could not mark ${key} ready for review (${err.message})`); return;
   }
-  audit(boardAudit(board.dir), { ...entry, result: 'marked ready' });
+  await appendRecord(board.dir, card, { ...entry, result: 'marked ready' });
   try { await appendStatus(board.dir, `${p.file}/${p.id}`, 'ci-passed', { pr: p.pr }); }
   catch (err) { failed.push(`${board.route}: could not write ${p.file}/${p.id}'s ready line (${err.message})`); }
 }
@@ -363,12 +363,12 @@ async function mergeApproved(board, { p }, view, tried, failed) {
   const key = JSON.stringify([board.dir, card]);
   if (tried.has(key) || view?.state !== 'OPEN' || view.isDraft || view.reviewDecision !== 'APPROVED' || view.mergeStateStatus !== 'CLEAN' || !checksPassed(view.statusCheckRollup)) return;
   tried.add(key);
-  const entry = { call: 'auto-merge', key: card, reason: `Auto-merge is on and PR #${p.pr} is approved, green and clean.`, inputs: { repo: p.repo, pr: p.pr, reviewDecision: view.reviewDecision, mergeStateStatus: view.mergeStateStatus, checks: 'passed' } };
+  const entry = { call: 'auto-merge', reason: `Auto-merge is on and PR #${p.pr} is approved, green and clean.`, inputs: { repo: p.repo, pr: p.pr, reviewDecision: view.reviewDecision, mergeStateStatus: view.mergeStateStatus, checks: 'passed' } };
   try {
     await mergeCard(board.dir, card);
-    audit(boardAudit(board.dir), { ...entry, result: 'merged' });
+    await appendRecord(board.dir, card, { ...entry, result: 'merged' });
   } catch (err) {
-    audit(boardAudit(board.dir), { ...entry, result: 'not merged', reason: `${entry.reason} ${err.message}` }, { once: true });
+    await appendRecord(board.dir, card, { ...entry, result: 'not merged', reason: `${entry.reason} ${err.message}` });
     if (!err.message.startsWith('Not merged:')) failed.push(`${board.route}: could not merge ${card} (${err.message})`);
   }
 }
@@ -388,7 +388,7 @@ function ticketCards(boards, fetched, fetchKey) {
         const summary = summaries[leastReady(summaries)];
         const merged = item.lane === 'done' || allLanded(summaries);
         cards.push({
-          source, item, key: JSON.stringify([dir, slug, item.id]), card: `${board.route}:${slug}/${item.id}`,
+          source, item, key: JSON.stringify([dir, slug, item.id]), card: `${board.route}:${slug}/${item.id}`, thread: { site: board.dir, key: `${slug}/${item.id}` },
           scoped: summaries.some(Boolean), failed: summaries.some((s) => !s), merged, ready: summary?.state === 'OPEN' && !summary.isDraft,
           hasPR: summaries.length > 0 && (merged || summaries.some((s) => s?.state === 'OPEN')),
         });

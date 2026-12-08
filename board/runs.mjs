@@ -55,12 +55,13 @@ import { runLimit, runHeld } from '../hub/usage.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
-import { audit, auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
+import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
 import { cardPRs, storedPRs } from '../shared/card-prs.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
-import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
+import { DETAIL_CAP, RECORDS, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
-import { appendCommand, appendHold, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { actorWord } from './actor.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
@@ -1164,10 +1165,10 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (was?.rebase_run && agent === 'main' && ![REBASE_LABEL, LANDER].includes(record.label)) await endRebaseRun(site, key);
   // A fix run ends the same way: any other main build than the fix run or its lander briefs as a plain build.
   if (was?.fix_run && agent === 'main' && ![FIX_LABEL, LANDER].includes(record.label)) await endFixRun(site, key);
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: the pick a build
-  // started on, with what it read; a start taking up a dispatched record reuses the pick its dispatch recorded.
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: the pick a build started on, with
+  // what it read, as a record on the card; a start taking up a dispatched record reuses the pick its dispatch recorded.
   if (pick?.inputs && site) {
-    audit(boardAudit(site), { call: 'builder-pick', key, result: [k, k === 'claude' ? claude : null].filter(Boolean).join(' '), reason: pick.reason,
+    await appendRecord(site, key, { call: 'builder-pick', result: [k, k === 'claude' ? claude : null].filter(Boolean).join(' '), reason: pick.reason,
       inputs: { ...pick.inputs, ...(askedModel ? { askedModel } : {}), ...(dispatch ? { dispatch } : {}) } });
   }
   if (remade && site) await appendStatus(site, key, 'worktree-remade');
@@ -1929,17 +1930,21 @@ async function restoreLane(site, key, was) {
   await writeJSON(source.file, itemFile);
 }
 
-// `audit [<file/id>]`: the board's audit log (shared/audit.mjs), only that card's calls when given. → {lines}
+// `audit [<file/id>]`: the board's audit log of its board-wide calls (shared/audit.mjs), or, given a card, the records
+// of the calls that named it, from its thread (cards.mjs appendRecord), each naming who acted. → {lines}
 export async function auditLog(site, key) {
   if (!site) fail('audit reads a board: pass --site <route>');
-  if (key !== undefined) parseKey(key);
-  return { lines: auditLines(readAudit(boardAudit(site), { key })) };
+  if (key === undefined) return { lines: auditLines(readAudit(boardAudit(site))) };
+  parseKey(key);
+  const records = await readRecords(site, key);
+  if (!records.length) return { lines: [`No calls recorded on ${key}.`] };
+  return { lines: auditLines(records.map((m) => ({ at: m.ts, call: m.call, by: actorWord(m.actor, key), result: m.result, reason: m.reason, inputs: m.inputs }))) };
 }
 
 // A Todo card whose newest line is a refused start gets a line after it, which the pull reads as the refusal cleared
 // (docs/adr/2026-11-16-0500-a-refused-start-returns-the-card-to-ready.md). A retitle clears the title refusal too.
 export async function clearRefusal(site, key) {
-  const newest = (await readLog(threadFile(site, key))).filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
+  const newest = (await readLog(threadFile(site, key))).filter((m) => !['status', MOVE, ...RECORDS].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   if (newest?.line === BUILD_REFUSED) await appendStatus(site, key, 'refusal-cleared');
 }
 const PICKED = ['codex', 'claude'];

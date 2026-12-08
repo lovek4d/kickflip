@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { nodeBin } from '../bin/install.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { itemSources, readJSON } from './files.mjs';
-import { appendStatus, appendThreadLine, readActedOn, threadFile } from './cards.mjs';
+import { appendRecord, appendStatus, appendThreadLine, readActedOn, threadFile } from './cards.mjs';
 import { turnOf } from './domain.mjs';
 import { hubText } from './hub-lines.mjs';
 import { builderFile } from './runs.mjs';
@@ -24,13 +24,19 @@ export const denialHookSettings = (site, key, agent) => JSON.stringify({
 });
 
 const wordsOf = (input) => ({ tool: input.tool_name, input: input.tool_input, reason: input.reason });
-const auditDenial = (site, key, input, more = {}) => audit(boardAudit(site), { call: 'permission-denied', key, result: 'denied', reason: input.reason, inputs: { tool: input.tool_name, input: input.tool_input, ...more } });
+// A denial on a card is a record on its thread (cards.mjs appendRecord), every one, since each is a call of its own
+// however alike; one on no card goes in the board's audit log.
+async function auditDenial(site, key, input, more = {}) {
+  const entry = { call: 'permission-denied', result: 'denied', reason: input.reason, inputs: { tool: input.tool_name, input: input.tool_input, ...more } };
+  if (key) await appendRecord(site, key, entry, { once: false });
+  else audit(boardAudit(site), entry);
+}
 
 // A headless agent's denial (input, its hook's): a red status line on its open run, which folds into the run's row.
 export async function recordDenial(site, key, agent, input) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
   await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', wordsOf(input)) });
-  auditDenial(site, key, input, { agent });
+  await auditDenial(site, key, input, { agent });
 }
 
 // The card the orchestrator's denied call was about: the first <file>/<id> its input names that is a card on the board
@@ -54,6 +60,6 @@ export async function deniedCard(site, input) {
 export async function noteDenial(site, input) {
   const key = await deniedCard(site, input);
   if (key) await appendStatus(site, key, 'tool-denied', wordsOf(input));
-  auditDenial(site, key, input);
+  await auditDenial(site, key, input);
   return key;
 }

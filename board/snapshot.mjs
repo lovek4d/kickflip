@@ -12,6 +12,7 @@ import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
+import { AUDIT } from './hub-lines.mjs';
 import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readWorking, replyFilesOf, threadFile } from './cards.mjs';
 import { itemNotes, readScreening } from './questions.mjs';
 import { opensPRs, settingsOf } from './settings.mjs';
@@ -160,8 +161,9 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
   const data = dataOf(site);
   files ??= await liveFiles(site);
   const threadLines = Object.create(null);
+  // A card's records of the calls that named it (cards.mjs appendRecord) are data the board never reads as a line.
   await Promise.all(files.flatMap(({ slug, itemFile }) => itemFile.items.map(async (it) => {
-    threadLines[`${slug}/${it.id}`] = await readLog(threadFile(site, `${slug}/${it.id}`));
+    threadLines[`${slug}/${it.id}`] = (await readLog(threadFile(site, `${slug}/${it.id}`))).filter((m) => m.kind !== AUDIT);
   })));
   const settings = settingsOf(cfg);
   return { github, remote, branch, reviewers: opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? cfg.reviewers || [] : [], fromWaves: cfg.items === 'waves',

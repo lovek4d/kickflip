@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readAudit } from '../shared/audit.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
@@ -20,6 +19,11 @@ import { tempDir } from '../shared/temp-dir.mjs';
 // The server tests run the board server in this process (shared/test-helpers.mjs startBoard), so the board reads its
 // manifest, logs and worktrees under the file's scratch HOME (shared/scratch-home.mjs), and calls no hub.
 process.env.KICKFLIP_HUB_PORT = '1';
+
+// The records of the calls that named a card (cards.mjs appendRecord) on every thread in the board's data folder,
+// each with its card's key.
+const records = (data) => fs.readdirSync(path.join(data, 'threads')).flatMap((f) => fs.readFileSync(path.join(data, 'threads', f), 'utf8').trim().split('\n')
+  .map((l) => JSON.parse(l)).filter((m) => m.kind === 'audit').map((m) => ({ ...m, key: f.replace('__', '/').replace(/\.jsonl$/, '') })));
 
 // The scratch HOME, emptied of what an earlier test left, whose server has closed.
 function emptyHome() {
@@ -940,9 +944,9 @@ test("the server's minute check relaunches a tracked headless builder whose proc
   // The launch names its session, which goes on the card's builder record.
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'R1.json'), 'utf8')).session.id, runs[0].sessionId);
   assert.match(JSON.parse(fs.readFileSync(path.join(data, 'agents', 'R1.json'), 'utf8')).session.log, /^builder-R1-.*\.log$/);
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
-  const logged = readAudit(path.join(data, 'audit.jsonl')).find((e) => e.call === 'relaunch');
-  assert.deepEqual({ ...logged, at: undefined }, { at: undefined, call: 'relaunch', key: 't/R1', result: 'relaunched', reason: 'Its builder exited with its record open, for the first time.', inputs: { model: 'opus', pid: dead.pid, relaunched: false } });
+  // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md
+  const logged = records(data).find((e) => e.call === 'relaunch');
+  assert.deepEqual({ ...logged, ts: undefined }, { ts: undefined, kind: 'audit', call: 'relaunch', key: 't/R1', result: 'relaunched', reason: 'Its builder exited with its record open, for the first time.', inputs: { model: 'opus', pid: dead.pid, relaunched: false }, actor: { role: 'board' } });
 });
 
 // docs/adr/2026-11-05-2130-a-restarted-server-launches-the-build-its-pull-left-without-a-builder.md
@@ -1026,7 +1030,7 @@ test("a restarted server restarts in place a card In Progress with nothing build
     const thread = fs.readFileSync(path.join(data, 'threads', `t__${id}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(thread.some((m) => m.line === 'builder-restarted'), `${id}'s thread says it restarted`);
   }
-  const audit = readAudit(path.join(data, 'audit.jsonl'));
+  const audit = records(data);
   assert.deepEqual(audit.filter((e) => e.call === 'restart').map((e) => [e.key, e.result]).sort(), [['t/L1', 'restarted'], ['t/L5', 'restarted']]);
 });
 
@@ -1056,7 +1060,7 @@ test('of two board servers started on one site at once, one launches each cut-of
   assert.deepEqual([won.length, lost], [1, ['EADDRINUSE']]);
   await won[0].settled();
   assert.equal(runs.length, 1, 'one builder launches');
-  const audit = readAudit(path.join(data, 'audit.jsonl'));
+  const audit = records(data);
   assert.equal(audit.filter((e) => e.call === 'launch-cut-off').length, 1, 'one launch-cut-off line');
 });
 

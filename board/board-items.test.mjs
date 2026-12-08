@@ -667,7 +667,7 @@ test('item set refuses to start a blocked item, and finishing a dep prints, thre
   const merged = await closeCard('orch', 'd/A2', { text: 'Merged.' });
   assert.deepEqual(merged.out.split('\n').filter((l) => l.startsWith('unblocked')), ['unblocked: d/A3']);
   assert.deepEqual(events().map((e) => e.data.key), ['d/A2', 'd/A3']);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).map((m) => m.text), ['Unblocked: A1 closed without landing', 'Merged.']);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'd__A2.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Unblocked: A1 closed without landing', 'Merged.']);
   const dropped = await closeCard('orch', 'd/A3', { text: 'Dropped: A5 covers it.' });
   assert.equal(dropped.code, 0);
   assert.match(dropped.out, /unblocked: d\/A5/);
@@ -784,7 +784,7 @@ test("a build's start takes a prototype pick's note as guidance, and refuses whi
   answer('q4', null, 'Nor this');
   assert.equal((await start()).code, 0);
   assert.equal(lane(), 'progress');
-  assert.equal(fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')), false);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit'), [], 'the start writes only its records');
 
   // Back in Todo, unstarted, as a launch that failed leaves it.
   const back = read(at('waves', 'w', 'wave.json'));

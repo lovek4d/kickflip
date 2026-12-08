@@ -262,23 +262,25 @@ test('builder pick names the kind that builds now, builder start refuses the oth
   assert.equal(fs.existsSync(at('waves', 'w', 'agents', 'A2.json')), false);
 });
 
-// docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
-test("a build start records builder pick's choice, reason and inputs in the board's audit log, which board.mjs audit prints", async () => {
+// docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md
+test("a build start records builder pick's choice, reason and inputs on the card's thread, which board.mjs audit <key> prints", async () => {
   const noCodex = (...args) => boardWith(args, { PATH: path.join(home, 'bin') });
-  assert.equal((await board('--site', 'orch', 'audit')).out, 'No calls in the last 30 days.\n');
+  const file = site('orch', 'data', 'threads', 'w__A1.jsonl');
+  const records = () => (fs.existsSync(file) ? lines(file) : []).filter((m) => m.kind === 'audit');
+  assert.equal((await board('--site', 'orch', 'audit', 'w/A1')).out, 'No calls recorded on w/A1.\n');
   assert.equal((await noCodex('builder', 'pick', 'w/A1', '--site', 'orch')).code, 0);
-  assert.deepEqual(readAudit(site('orch', 'data', 'audit.jsonl')), [], 'a pick that starts nothing records nothing');
+  assert.deepEqual(records(), [], 'a pick that starts nothing records nothing');
   launched('orch', 'w/A1');
   const started = await noCodex('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'build');
   assert.equal(started.code, 0, started.err);
-  const [entry, ...more] = readAudit(site('orch', 'data', 'audit.jsonl'));
+  const [entry, ...more] = records();
   const reason = "Codex isn't installed on the host. Claude model is Auto and the task isn't small.";
-  assert.deepEqual([{ ...entry, at: typeof entry.at }, more], [{ at: 'string', call: 'builder-pick', key: 'w/A1', result: 'claude opus', reason, inputs: { codex: 'not installed', claudeModel: 'auto', size: null, cardModel: null } }, []]);
-  const printed = await board('--site', 'orch', 'audit');
+  assert.deepEqual([{ ...entry, ts: typeof entry.ts }, more], [{ ts: 'string', kind: 'audit', call: 'builder-pick', result: 'claude opus', reason, inputs: { codex: 'not installed', claudeModel: 'auto', size: null, cardModel: null }, actor: { role: 'orchestrator' } }, []]);
+  const printed = await board('--site', 'orch', 'audit', 'w/A1');
   assert.equal(printed.code, 0, printed.err);
-  assert.equal(printed.out, `${entry.at} builder-pick w/A1: claude opus. ${reason}\n  inputs: {"codex":"not installed","claudeModel":"auto","size":null,"cardModel":null}\n`);
-  assert.equal((await board('--site', 'orch', 'audit', 'w/A1')).out, printed.out);
-  assert.equal((await board('--site', 'orch', 'audit', 'w/B7')).out, 'No calls in the last 30 days.\n');
+  assert.equal(printed.out, `${entry.ts} builder-pick by orchestrator: claude opus. ${reason}\n  inputs: {"codex":"not installed","claudeModel":"auto","size":null,"cardModel":null}\n`);
+  assert.equal((await board('--site', 'orch', 'audit')).out, 'No calls in the last 30 days.\n', "the board's own log keeps only board-wide calls");
+  assert.deepEqual(readAudit(site('orch', 'data', 'audit.jsonl')), []);
   assert.equal((await board('audit')).code, 1, 'audit reads a board, so it needs --site');
 });
 
@@ -568,7 +570,8 @@ test("builder start and progress on --site write each new status line to the ite
   const unseen = await board('builder', 'progress', 'w/A1', 'Unseen', '--phase', 'checking', '--agent', 'bench');
   assert.deepEqual([unseen.code, /needs --site/.test(unseen.err)], [1, true]);
   assert.equal((await board('builder', 'start', 'w/A1', '--agent', 'lint', '--phase', 'checking', '--progress', 'Unseen')).code, 1);
-  const msgs = lines(site('orch', 'data', 'threads', 'w__A1.jsonl'));
+  // A build start's builder pick is a record beside these lines (cards.mjs appendRecord).
+  const msgs = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit');
   assert.deepEqual(msgs.map(({ who, kind, phase, text }) => [who, kind, phase, text]), [
     ['claude', 'status', 'reading', 'Reading: the plan'],
     ['claude', 'status', 'checking', 'Claude Opus checking: the benchmark'],
@@ -584,7 +587,7 @@ test("a status line drops a detail's repeat of its own phase label", async () =>
   assert.equal((await board('builder', 'progress', 'w/A1', '--phase', 'landing', '--site', 'orch', '--text', 'Landing: x')).code, 0);
   assert.equal((await board('builder', 'progress', 'w/A1', '--phase', 'landing', '--site', 'orch', '--text', 'landing rebase')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'bench', '--kind', 'claude', '--phase', 'landing', '--progress', 'Landing: y')).code, 0);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => m.text), ['Landing: x', 'Landing: rebase', 'Claude Opus landing: y']);
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map((m) => m.text), ['Landing: x', 'Landing: rebase', 'Claude Opus landing: y']);
 });
 
 test('builder progress and start --progress refuse a missing or unknown phase and a detail over 80 characters, writing nothing', async () => {
@@ -870,7 +873,7 @@ test('builder start saves a planner\'s model, Sonnet for a prototype and Opus fo
   assert.equal(bare.code, 0, bare.err);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'fix', '--kind', 'claude', '--phase', 'checking', '--progress', 'the fix')).code, 0);
   assert.equal((await board('builder', 'progress', 'w/A1', '--site', 'orch', '--agent', 'fix', 'no phase')).code, 1);
-  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map(({ text, planner, phase }) => [text, planner, phase]), [
+  assert.deepEqual(lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).filter((m) => m.kind !== 'audit').map(({ text, planner, phase }) => [text, planner, phase]), [
     ['Grilling: the notes', true, undefined], ['Prototyping: the takes', true, undefined], ['Prototyping: take B', true, undefined], ['Claude Opus checking: the fix', undefined, 'checking'],
   ]);
 });
