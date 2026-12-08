@@ -61,10 +61,12 @@ async function listed(dir) {
 // The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
 // (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) but for one a board's tracked live
 // run writes (board/runs.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
-// the last kickflip update's log. → their names
+// each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log all updates shared before).
+// → their names
 const SCRIPT_LOG = /^script-.+\.(?:log|pid)$/;
+const UPDATE_LOG = /^kickflip-update(?:-.+)?\.log$/;
 const runLogDays = (name) => (AGENT_LOG.test(name) || LAND_LOG.test(name) ? RETENTION['run-logs']
-  : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : name === 'kickflip-update.log' ? RETENTION['kickflip-update'] : null);
+  : SCRIPT_LOG.test(name) ? RETENTION['script-logs'] : UPDATE_LOG.test(name) ? RETENTION['kickflip-update'] : null);
 async function expireLogs(logs, now, manifest) {
   const live = new Set();
   for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) for (const name of await liveLogs(site.dir)) live.add(name);

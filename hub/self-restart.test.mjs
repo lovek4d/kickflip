@@ -23,7 +23,7 @@ const commit = (root, text) => { fs.writeFileSync(path.join(root, 'hub', 'hub.mj
 function setup(root, failure = null) {
   const calls = [];
   const logs = [];
-  const r = restarter({ root, files: ['hub/hub.mjs'], restart: () => { calls.push(1); return failure; }, log: (...a) => logs.push(a.join(' ')) });
+  const r = restarter({ root, files: ['hub/hub.mjs'], restart: (why) => { calls.push(why); return failure; }, log: (...a) => logs.push(a.join(' ')) });
   return { r, calls, logs };
 }
 
@@ -39,7 +39,7 @@ test('a moved HEAD with the hub files matching it restarts once per new HEAD', a
   commit(root, 'b');
   await r.check();
   await r.check();
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls, [`new code at ${git(root, 'rev-parse', '--short=7', 'HEAD').trim()}`], 'the restart says why');
   commit(root, 'c');
   await r.check();
   assert.equal(calls.length, 2);
@@ -87,7 +87,7 @@ test('a finished npm update restarts once idle, as at once with nothing running,
   await r.check();
   assert.equal(calls.length, 0);
   await r.restartNow();
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls, ['kickflip update finished']);
 });
 
 test('a git that cannot read HEAD logs once and never stops the hub or restarts it', async () => {

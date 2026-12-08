@@ -1,7 +1,7 @@
 // The hub's check for a newer kickflip on npm, and the pull that follows
 // (docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md). check() asks the registry for
 // @lovek4d/kickflip@latest and, when it is newer than the version in root's package.json (read on each call), pulls it at
-// once: run({signal}) → {ok, error} runs `kickflip update --no-restart`, which installs from npm and leaves the hub running. A pull
+// once: run({signal, from, to}) → {ok, error} runs `kickflip update --no-restart`, which installs from npm and leaves the hub running. A pull
 // that finishes OK calls pulled() only when the package.json on disk is newer than the version the hub started with, and the
 // hub answers by restarting itself (self-restart.mjs); an OK pull that left the version put logs both versions instead. A
 // failed pull is logged by run and kept for pull(), and the next check tries again. A clone (root has .git) never asks,
@@ -81,7 +81,7 @@ export function upgrader({ root, fetch = globalThis.fetch, run, merge, log = () 
     failure = null;
     const limit = new AbortController();
     const timer = setTimeout(() => { log('kickflip update killed after 10 minutes'); limit.abort(); }, PULL_MS).unref();
-    run({ signal: limit.signal }).then(({ ok, error }) => {
+    run({ signal: limit.signal, from: installed(), to: latest }).then(({ ok, error }) => {
       if (!ok) { failure = { latest, error }; return; }
       const now = installed();
       if (newer(now, running)) pulled();

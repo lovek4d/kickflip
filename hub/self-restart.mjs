@@ -13,7 +13,7 @@ import { execFileSync } from 'node:child_process';
 const OPERATION_MARKERS = ['index.lock', 'MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'CHERRY_PICK_HEAD', 'REVERT_HEAD'];
 
 // → {check(), restartNow()}, each resolving once it has restarted or not. files: the hub's code files from root
-// (boards.mjs hubCode); restart() → null | why it failed; idle() → what holds a restart, or null.
+// (boards.mjs hubCode); restart(why) → null | why it failed, where why is the stop's for the hub's audit; idle() → what holds a restart, or null.
 export function restarter({ root, files, restart, idle = async () => null, log = () => {}, git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }) }) {
   const clone = fs.existsSync(path.join(root, '.git'));
   let unreadable = false;
@@ -28,11 +28,11 @@ export function restarter({ root, files, restart, idle = async () => null, log =
   const startedAt = clone ? head() : null;
   let attempted = null;
 
-  function attempt(code, why) {
+  function attempt({ code, why, stop }) {
     if (attempted === code) return;
     attempted = code;
     log(`restarting the hub: ${why}`);
-    const failure = restart();
+    const failure = restart(stop);
     if (failure) log(`hub restart failed: ${failure}`);
   }
 
@@ -41,14 +41,14 @@ export function restarter({ root, files, restart, idle = async () => null, log =
     try { git('diff', '--quiet', 'HEAD', '--', ...files); return true; } catch { return false; }
   };
 
-  // The new code a restart is due for, {code, why}, or null.
+  // The new code a restart is due for, {code, why, stop}, or null: why for hub.log, stop for the hub's audit.
   let installed = null;
   function due() {
     if (installed) return installed;
     if (!clone || gitBusy()) return null;
     const now = head();
     if (now === null || startedAt === null || now === startedAt || !filesMatchHead()) return null;
-    return { code: now, why: `HEAD moved to ${now.slice(0, 7)} and the hub's files match it` };
+    return { code: now, why: `HEAD moved to ${now.slice(0, 7)} and the hub's files match it`, stop: `new code at ${now.slice(0, 7)}` };
   }
 
   let waitedFor = null;
@@ -62,11 +62,11 @@ export function restarter({ root, files, restart, idle = async () => null, log =
       return;
     }
     waitedFor = null;
-    attempt(next.code, next.why);
+    attempt(next);
   }
 
   function restartNow() {
-    installed = { code: `npm-${Date.now()}`, why: 'kickflip update finished' };
+    installed = { code: `npm-${Date.now()}`, why: 'kickflip update finished', stop: 'kickflip update finished' };
     return check();
   }
 

@@ -20,10 +20,12 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test('pull reports idle, then the version being pulled, then a failure with its reason until the next pull starts', async () => {
   let finish;
-  const up = upgrader({ root: install('0.7.1'), fetch, run: () => new Promise((resolve) => { finish = resolve; }) });
+  let asked;
+  const up = upgrader({ root: install('0.7.1'), fetch, run: ({ from, to }) => { asked = { from, to }; return new Promise((resolve) => { finish = resolve; }); } });
   assert.deepEqual(up.pull(), { state: 'idle' });
   await up.check();
   assert.deepEqual(up.pull(), { state: 'pulling', latest: '0.7.2' });
+  assert.deepEqual(asked, { from: '0.7.1', to: '0.7.2' }, 'the pull is told its versions, for its audit line');
   finish({ ok: false, error: 'npm exited 1' });
   await settle();
   assert.deepEqual(up.pull(), { state: 'failed', latest: '0.7.2', error: 'npm exited 1' });

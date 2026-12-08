@@ -330,6 +330,8 @@ import { LinearError, linearStatus, removeLinearKey, saveLinearKey, savedClient 
 import { slackStatus, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
+import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
+import { audit, boardAudit } from '../shared/audit.mjs';
 
 const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 const COLORS = path.join(HUB_DIR, '..', 'shared', 'colors.css');
@@ -418,6 +420,13 @@ function fromLoopback(req) {
     && !req.headers.origin && !Object.keys(req.headers).some((h) => h === 'forwarded' || h.startsWith('x-forwarded-'));
 }
 
+// The version of kickflip the hub runs, read from disk each call, and the commit of its clone, or null for an npm install.
+const hubVersion = () => JSON.parse(fs.readFileSync(path.join(cloneRoot(), 'package.json'), 'utf8')).version;
+function hubCommit() {
+  if (!fs.existsSync(path.join(cloneRoot(), '.git'))) return null;
+  return execFileSync('git', ['-C', cloneRoot(), 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+}
+
 // The grace a site the hub stops gets between SIGTERM and SIGKILL, and the restart backoff: 1 s, doubling to 60 s.
 const KILL_AFTER = 5000;
 const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
@@ -440,10 +449,10 @@ const restartBackoff = (n) => Math.min(60_000, 1000 * 2 ** Math.min(n, 6));
 //   killAfter: how long close() gives each site it stops to exit on SIGTERM before it sends SIGKILL;
 //   backoff(n) → the ms a server waits before its next start after its nth exit or failed start in a row;
 //   exit(code) ends the process once the hub has stopped (shutdown()).
-// → {port, reconcile(), hung(), tick(), poll(options), settled(), close(), shutdown()}: reconcile, hung, tick and
+// → {port, reconcile(), hung(), tick(), poll(options), settled(), close(), shutdown(why)}: reconcile, hung, tick and
 // poll run one pass and resolve when it is done; settled() resolves once every pass started so far, by a call, a timer or a
-// request, is done; close() stops every site and the server; shutdown() runs close(), at most STOP_WITHIN, then exit(0),
-// as the hub does on SIGTERM and to restart itself.
+// request, is done; close() stops every site and the server; shutdown(why) writes why to the hub's audit and runs
+// close(), at most STOP_WITHIN, then exit(0), as the hub does on SIGTERM and to restart itself.
 export async function startHub({ port: askedPort = 0, now: clock = Date.now, codeRestarts = process.env.KICKFLIP_CODE_RESTARTS !== 'off', log = stampedLog, probe = tcpProbe, answers = httpProbe, readMachine = readMac, gate = hubGate, signedIn = (req) => ownerSignedIn(req), identify = clientIdentity(), awake = caffeinate({ log }), ticks = true, killAfter = KILL_AFTER, backoff = restartBackoff, exit = (code) => process.exit(code) } = {}) {
   const HOME = path.join(os.homedir(), '.claude', 'kickflip');
   const MANIFEST = path.join(HOME, 'manifest.json');
@@ -486,7 +495,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // ---------- supervisor ----------
   // route -> { child, key, state, since, exitCode, restarts, nextStart, up, code, newCode, waitedOn, why }: code is a board
   // server's boardCode as it started, newCode the newer code in its files while it runs older code, waitedOn that code
-  // and what its restart last waited on, why 'code' from that restart's stop until the new server answers or crashes
+  // and what its restart last waited on, why 'code' from that restart's stop until the new server answers or crashes,
+  // pid the server's last, and restart {why, crashed} from a stop the hub will start it again after until that start
+  // writes it to the board's audit
   const procs = new Map();
   // Every child spawned and not yet exited, including one whose route has left procs.
   const children = new Set();
@@ -579,13 +590,15 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     procs.set(route, p);
     log(`started ${route} pid ${child.pid}`);
     if (child.pid) children.add(child);
+    auditRestart(route, site, p, child.pid);
     const ended = (code, sig) => {
       children.delete(child);
       if (p.child !== child) return;
       try { fs.unlinkSync(pidFile(route)); } catch {}
       const ranLong = clock() - p.since > 60_000;
       if (ranLong) p.restarts = 0;
-      Object.assign(p, { child: null, state: p.stopping ? 'stopped' : 'crashed', exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
+      if (!p.stopping) p.restart = { why: `crashed (${code ?? sig})`, crashed: true };
+      Object.assign(p, { child: null, pid: child.pid, state: p.stopping ? 'stopped' : 'crashed', exitCode: code ?? sig, nextStart: p.stopping ? 0 : clock() + backoff(p.restarts++), why: p.stopping ? p.why : undefined });
       p.stopping = false;
       log(`${route} exited (${code ?? sig})`);
       // A new server starts once the old one's group is gone and its port free (a start earlier would lose the port).
@@ -611,6 +624,16 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   const signal = (child, sig) => { try { process.kill(-child.pid, sig); } catch {} };
+
+  // A board server's start after a restart writes it to the board's audit: why, and the pids before and after. A crash
+  // is written once per change (shared/audit.mjs once), so a crash loop is one line.
+  function auditRestart(route, site, p, after) {
+    if (!p.restart) return;
+    if (isBoardSite(site)) {
+      audit(boardAudit(site.dir), { call: 'server-restart', result: 'restarted', reason: p.restart.why, inputs: { route, before: p.pid, after } }, { now: new Date(clock()), once: p.restart.crashed });
+    }
+    p.restart = null;
+  }
 
   let first = true;
   const closingResponses = new Set();
@@ -680,6 +703,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         log(`${route} entry changed; restarting it`);
         stop(route);
         p.restarts = 0;
+        // restart_at, the last of keyOf's fields, is what the Restart tap and kickflip restart change.
+        p.restart = { why: JSON.parse(p.key).at(-1) !== (site.restart_at || 0) ? 'asked by hand: Restart tap or kickflip restart' : 'entry changed' };
         continue;
       }
       // docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md
@@ -762,7 +787,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     log(`${route} hasn't answered for a minute; restarting it`);
     logRestart({ board: route, what: 'server', why: HUNG, outcome: 'restarted' }, { now: new Date(clock()) });
     stop(route);
-    p.restarts = 0;
+    Object.assign(p, { restarts: 0, restart: { why: HUNG } });
     p.hung.restartedAt = clock();
   }
   // The hub restarts itself for new code once it is whole on disk (self-restart.mjs), and a board server whose code
@@ -772,7 +797,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // Stops route's server for its new code; the reconcile starts it again, its page reading restarting · its code changed.
   function restartForCode(route) {
     stop(route);
-    Object.assign(procs.get(route), { restarts: 0, why: 'code' });
+    Object.assign(procs.get(route), { restarts: 0, why: 'code', restart: { why: 'new code' } });
   }
   const selfRestart = restarter({ root: cloneRoot(), files: hubCode().files, restart: restartSelf, idle: async () => codeRestartHeld(), log });
   const reconcileLogged = () => reconcile().catch((e) => log('reconcile failed:', e.message));
@@ -1057,9 +1082,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return closing;
   }
 
-  // Stops the hub through close(), waiting at most STOP_WITHIN, past a site's KILL_AFTER, then exits.
+  // Stops the hub through close(), waiting at most STOP_WITHIN, past a site's KILL_AFTER, then exits. The first call
+  // writes why to the hub's audit (hub-runs.mjs auditStop).
   let stopped = null;
-  function shutdown() {
+  function shutdown(why) {
+    if (!stopped) auditStop(why, { now: new Date(clock()), version: hubVersion() });
     stopped ||= Promise.race([close(), new Promise((resolve) => setTimeout(resolve, STOP_WITHIN).unref())]).finally(() => exit(0));
     return stopped;
   }
@@ -1068,11 +1095,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // its passes and sends finish and its board servers finish theirs, and the service that keeps it running (launchd's
   // KeepAlive, systemd's Restart=always) starts it again on the exit
   // (docs/adr/2026-11-17-1357-the-hub-restarts-itself-through-close.md). → null, or why it can't: with no service
-  // manager on the host, an exit would stop the hub for good.
-  function restartSelf() {
+  // manager on the host, an exit would stop the hub for good. why goes to the hub's audit with the stop.
+  function restartSelf(why) {
     const service = hubService();
     if (!service.manager) return service.restart();
-    shutdown();
+    shutdown(why);
     return null;
   }
 
@@ -1246,7 +1273,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   }
 
   // A newer kickflip on npm, checked as the hub starts and every 15 wall-clock minutes on the hub's 15-second tick, and pulled
-  // once the owner has been away 15 minutes (a version tap pulls at once), without a restart, logging to logs/kickflip-update.log
+  // once the owner has been away 15 minutes (a version tap pulls at once), without a restart, logging each pull to its own
+  // logs/kickflip-update-<time>.log, which its hub-update audit line names (hub-runs.mjs auditUpdate)
   // (docs/adr/2026-11-06-0800-the-update-row-shows-only-new-version-and-reload.md,
   // docs/adr/2026-11-12-0110-the-npm-check-rides-the-hubs-tick-every-15-wall-clock-minutes.md,
   // docs/adr/2026-11-12-0300-an-npm-hub-pulls-only-once-the-owner-has-been-away-15-minutes.md). A fork's checkout files a
@@ -1261,21 +1289,24 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     autoUpdate: readAutoUpdate,
     awayFor: () => { const { awaySince } = owner.state(); return awaySince === null ? 0 : clock() - awaySince; },
   });
-  // signal aborts a pull that hangs: the update and npm under it, its own process group, are killed.
-  function runUpdate({ signal }) {
-    const file = path.join(LOGS, 'kickflip-update.log');
-    fs.writeFileSync(file, `${new Date().toISOString()} kickflip update\n`);
+  // signal aborts a pull that hangs: the update and npm under it, its own process group, are killed. The update writes
+  // its own audit line, told its log by KICKFLIP_UPDATE_LOG; the hub writes the outcomes it can't: killed, or never run.
+  function runUpdate({ signal, from, to }) {
+    const started = new Date();
+    const file = path.join(LOGS, `kickflip-update-${started.toISOString().replace(/[:.]/g, '-')}.log`);
+    fs.writeFileSync(file, `${started.toISOString()} kickflip update\n`);
     const out = fs.openSync(file, 'a');
-    log('kickflip update: pulling the new kickflip');
+    log(`kickflip update: pulling the new kickflip, logging to ${file}`);
     return new Promise((resolve) => {
-      const child = spawn(nodeBin(), [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'update', '--no-restart'], { detached: true, stdio: ['ignore', out, out] });
+      const child = spawn(nodeBin(), [path.join(cloneRoot(), 'bin', 'kickflip.mjs'), 'update', '--no-restart'], { detached: true, stdio: ['ignore', out, out], env: { ...process.env, KICKFLIP_UPDATE_LOG: file } });
       fs.closeSync(out);
       child.unref();
+      const failed = (outcome, error) => { auditUpdate({ from, to, outcome, error, log: file }); resolve({ ok: false, error }); };
       signal.addEventListener('abort', () => {
         try { process.kill(-child.pid, 'SIGKILL'); } catch {}
-        resolve({ ok: false, error: 'killed after 10 minutes' });
+        failed('killed after 10 minutes', 'killed after 10 minutes');
       }, { once: true });
-      child.on('error', (e) => resolve({ ok: false, error: e.message }));
+      child.on('error', (e) => failed('failed', e.message));
       child.on('exit', (code) => {
         const last = fs.readFileSync(file, 'utf8').trim().split('\n').at(-1);
         log(`kickflip update exited ${code}: ${last}`);
@@ -1465,7 +1496,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         // The restart stops this process, so it runs once the answer is flushed.
         track(new Promise((resolve) => res.once('finish', () => {
           log('restarting the hub from the hub page');
-          const why = restartSelf();
+          const why = restartSelf('Restart hub tap');
           if (why) { hubRestarting = false; log(`hub restart failed: ${why}`); }
           resolve();
         })));
@@ -2176,9 +2207,16 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 // node hub/hub.mjs: the hub on KICKFLIP_HUB_PORT, else 4500, until SIGTERM or SIGINT.
 // Each thread line it writes, such as a comment its polls bring in, names the hub as its actor
 // (docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md).
+// Its start, each stop and a crash write to the hub's audit (hub-runs.mjs): a SIGTERM's why is the one kickflip restart or
+// kickflip update left, and an uncaught exception or rejection prints its stack, writes its error and exits 1 as Node does.
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   actAs(HUB_ACTOR);
+  process.on('uncaughtException', (error) => {
+    console.error(error);
+    try { crashed(error, { version: hubVersion() }); } finally { process.exit(1); }
+  });
+  auditStart({ version: hubVersion(), commit: hubCommit() });
   const hub = await startHub({ port: Number(process.env.KICKFLIP_HUB_PORT || 4500) });
-  process.on('SIGTERM', hub.shutdown);
-  process.on('SIGINT', hub.shutdown);
+  process.on('SIGTERM', () => hub.shutdown(askedStop() ?? 'a SIGTERM from outside the hub'));
+  process.on('SIGINT', () => hub.shutdown('a SIGINT'));
 }

@@ -241,6 +241,7 @@ import { liveSessions } from '../hub/live.mjs';
 import { isBoardSite, writeManifest } from '../hub/boards.mjs';
 import { currentRoute, joinName, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from '../hub/routes.mjs';
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
+import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
@@ -490,11 +491,13 @@ async function joinFolder() {
 // A folder that already has a board: names it, records branch (the folder's default branch now) when it changed, and,
 // on a yes, restarts its session as the Hub page's Restart does (../hub/restart-board.mjs), then attaches to the hub
 // board's tmux session, or starts one when none is recorded.
-// Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't.
-function restartHub(what) {
+// Restarts the hub through its service, failing with `what` and the command to run by hand when it doesn't. why is the
+// stop's in the hub's audit, left for the SIGTERM the service sends it (../hub/hub-runs.mjs askStop).
+function restartHub(what, why) {
   const service = hubService();
+  askStop(why);
   const error = service.restart();
-  if (error) fail(`${what}: ${error}; run ${service.restartCommand}`);
+  if (error) { dropStopAsk(); fail(`${what}: ${error}; run ${service.restartCommand}`); }
   out('restarted the hub');
 }
 
@@ -967,7 +970,7 @@ const commands = {
 
   async restart() {
     const route = args._[0];
-    if (!route) return restartHub('the hub did not restart');
+    if (!route) return restartHub('the hub did not restart', 'kickflip restart');
     await withLock(async () => {
       const m = readManifest();
       if (!routeRecord(m.sites, route)) fail('no site at /' + route);
@@ -1095,13 +1098,20 @@ const commands = {
     const folders = SKILL.split(path.sep);
     if (layout.some((name, i) => folders.at(i - layout.length) !== name)) fail(`${SKILL} is not under <prefix>/${layout.join('/')}, so the npm prefix that owns it is unknown`);
     const prefix = path.resolve(SKILL, ...layout.map(() => '..'));
+    // Each run writes its line in the hub's audit; the hub's pull names its log in KICKFLIP_UPDATE_LOG.
+    const audited = (outcome, to, error) => auditUpdate({ from: before, to, outcome, error, log: process.env.KICKFLIP_UPDATE_LOG ?? null });
     const result = spawnSync('npm', ['i', '-g', '--prefix', prefix, '@lovek4d/kickflip@latest'], { stdio: 'inherit' });
-    if (result.status !== 0) fail(`npm update failed${result.error ? ': ' + result.error.message : ''}`);
+    if (result.status !== 0) {
+      const error = `npm update failed${result.error ? ': ' + result.error.message : ''}`;
+      audited('failed', null, error);
+      fail(error);
+    }
     const after = installedVersion();
-    if (after === before) return out('no new version available');
+    if (after === before) { audited('left the old version', after); return out('no new version available'); }
+    audited('installed', after);
     out(`${before} > ${after}`);
     if (args['no-restart']) return;
-    restartHub('update finished but the hub did not restart');
+    restartHub('update finished but the hub did not restart', 'kickflip update finished');
   },
 
   async uninstall() {

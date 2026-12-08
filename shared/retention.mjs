@@ -13,9 +13,10 @@ export const RETENTION = {
   // Agent logs (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG), about 2 GB a week
   // (docs/adr/2026-12-01-2200-run-logs-and-land-taps-keep-7-days-and-a-live-run-keeps-its-log.md).
   'run-logs': 7,
-  // A script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName) and the last kickflip update's log.
+  // Each kickflip update's log (hub/hub.mjs runUpdate), one file per pull.
+  'kickflip-update': 7,
+  // A script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName).
   'script-logs': 30,
-  'kickflip-update': 30,
   // The hub's and each board's audit (shared/audit.mjs).
   audit: 30,
   // ~/.claude/kickflip/auto-restarts.jsonl (hub/auto-restarts.mjs).

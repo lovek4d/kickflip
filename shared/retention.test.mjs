@@ -10,8 +10,8 @@ const DAY = 86400_000;
 const now = new Date(2026, 11, 7, 12);
 const ago = (days) => new Date(now.getTime() - days * DAY);
 
-test('every hub log keeps 30 days but host-load, 7, and the agent and land logs, 7', () => {
-  assert.deepEqual(RETENTION, { 'host-load': 7, 'run-logs': 7, 'script-logs': 30, 'kickflip-update': 30, audit: 30, 'auto-restarts': 30, 'limbo-waits': 30, 'hub.log': 30 });
+test('every hub log keeps 30 days but host-load, 7, the agent and land logs, 7, and the update logs, 7', () => {
+  assert.deepEqual(RETENTION, { 'host-load': 7, 'run-logs': 7, 'kickflip-update': 7, 'script-logs': 30, audit: 30, 'auto-restarts': 30, 'limbo-waits': 30, 'hub.log': 30 });
 });
 
 test("a line log is one file per local day beside its name, and a read takes the days it asks for, oldest first", () => {

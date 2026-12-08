@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freePorts } from '../shared/test-helpers.mjs';
+import { hubAudit, readAudit } from '../shared/audit.mjs';
 
 test("Restart hub answers, then stops the hub through close() and exits for its service to start it again; the hub reads it while it runs older code than its files", async (t) => {
   write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {} });
@@ -43,6 +44,8 @@ test("Restart hub answers, then stops the hub through close() and exits for its 
   await exitedOnce;
   assert.ok(hub.lines.includes('hub stopping; stopping sites'));
   assert.deepEqual(exits, [0]);
+  const stops = readAudit(hubAudit(home)).filter((e) => e.call === 'hub-stop');
+  assert.deepEqual(stops.map((e) => [e.result, e.reason, e.inputs.pid]), [['stopping', 'Restart hub tap', process.pid]], 'the stop is audited with why');
 });
 
 // docs/adr/2026-11-17-1357-the-hub-restarts-itself-through-close.md
