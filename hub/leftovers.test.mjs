@@ -135,3 +135,27 @@ test("the sweep deletes the hub's and each board's line log days past 30, its ev
   }
   assert.equal(fs.readFileSync(hubLog, 'utf8'), `${ago(29).toISOString()} hub on\n`);
 });
+
+// docs/adr/2026-12-07-1647-every-hub-log-keeps-its-days-from-one-retention-table.md
+test("the sweep trims each board server's log to its days by the hub's start headers, and deletes a try serve's log past its days unless that serve is up", async (t) => {
+  onHome(t);
+  boardsManifest();
+  const ago = (days) => new Date(NOW - days * DAY);
+  const header = (days) => `\n--- ${ago(days).toISOString()} hub starting: node server.mjs (port 1)\n`;
+  const serverLog = at('kickflip', 'logs', 'orch.log');
+  write(serverLog, `${header(31)}old output\n${header(29)}site on http://127.0.0.1:1/\nmore output\n`);
+  const tryDir = site('orch', 'data', 'try');
+  const made = (name) => { const file = path.join(tryDir, name); write(file, 'serve output\n'); age(file, 40); return file; };
+  const closed = made('T-1.log');
+  const recent = made('T-2.log');
+  age(recent, 5);
+  const upCard = made('T-3.log');
+  const upMain = made('main.log');
+  write(site('orch', 'data', 'try.json'), { cards: { 'orch/T-3': { state: 'ready' }, 'orch/T-1': { state: 'failed' } }, main: { state: 'running' } });
+
+  const swept = await sweepLeftovers({ now: NOW });
+  assert.equal(fs.readFileSync(serverLog, 'utf8'), `${header(29).slice(1)}site on http://127.0.0.1:1/\nmore output\n`);
+  assert.equal(fs.existsSync(closed), false);
+  assert.equal(swept.logs.includes('T-1.log'), true);
+  for (const kept of [recent, upCard, upMain]) assert.equal(fs.existsSync(kept), true);
+});

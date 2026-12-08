@@ -96,7 +96,31 @@ async function expireDays(home, now, manifest) {
   const deleted = [];
   for (const [base, days, options] of logs) deleted.push(...await sweepDays(base, days, at, options));
   trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
+  for (const name of await list(path.join(home, '.claude', 'kickflip', 'logs'))) {
+    if (name.endsWith('.log') && !runLogDays(name) && manifest.sites?.[name.slice(0, -4)]) trimTimedLog(path.join(home, '.claude', 'kickflip', 'logs', name), RETENTION['board-server'], at);
+  }
   return deleted;
+}
+
+// The try serve logs in each board's data/try, deleted once last written over their days ago, but for one whose serve is
+// up: its entry in data/try.json (hub/try.mjs) is running or ready. → their names
+async function expireTryLogs(now, manifest) {
+  const expired = [];
+  for (const site of Object.values(manifest.sites || {}).filter(isBoardSite)) {
+    const dir = path.join(site.dir, 'data', 'try');
+    const saved = await readJSON(path.join(site.dir, 'data', 'try.json'), {});
+    const up = new Set();
+    for (const [key, entry] of [['main', saved.main], ['prototypes', saved.prototypes], ...Object.entries(saved.cards || {})]) {
+      if (['running', 'ready'].includes(entry?.state)) up.add(`${key.split('/').at(-1)}.log`);
+    }
+    for (const name of (await list(dir)).filter((n) => n.endsWith('.log') && !up.has(n))) {
+      const file = path.join(dir, name);
+      if (now - (await fs.stat(file)).mtimeMs <= RETENTION['try-serve'] * DAY) continue;
+      await fs.rm(file, { force: true });
+      expired.push(name);
+    }
+  }
+  return expired;
 }
 
 // The folders the sweep looks at: each under the worktrees folder, and each under a board's route folder
@@ -145,6 +169,6 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
   await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   const home = os.homedir();
-  const logs = [...await expireLogs(path.join(home, '.claude', 'kickflip', 'logs'), now, manifest), ...await expireDays(home, now, manifest)];
+  const logs = [...await expireLogs(path.join(home, '.claude', 'kickflip', 'logs'), now, manifest), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
   return { worktrees, logs, failed };
 }

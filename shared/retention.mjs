@@ -28,6 +28,11 @@ export const RETENTION = {
   'waits-history': 30,
   // ~/.claude/kickflip/hub.log, which launchd or systemd opens to append, so the sweep trims it in place.
   'hub.log': 30,
+  // ~/.claude/kickflip/logs/<route>.log, each board server's output, which the hub holds open to append, so the sweep trims
+  // it in place by the "--- <time> hub starting" line the hub writes at each start.
+  'board-server': 30,
+  // A board's data/try/<key>.log, one try serve's output: deleted past its days unless that serve is up.
+  'try-serve': 30,
 };
 
 const DAY = 86400_000;
@@ -117,10 +122,11 @@ export async function sweepDays(base, days, now = new Date(), { adopt = true } =
   return deleted;
 }
 
-// A line the hub logs with its time (hub/hub.mjs stampedLog): "2026-12-07T08:00:00.000Z …".
-const TIMED = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) /;
+// A line the hub logs with its time (hub/hub.mjs stampedLog): "2026-12-07T08:00:00.000Z …", or a board server's start
+// header (hub/hub.mjs start): "--- 2026-12-07T08:00:00.000Z hub starting: …".
+const TIMED = /^(?:--- )?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) /;
 
-// The daily trim of a free-text log such as hub.log, in place: the lines before the first timed line within days of now
+// The daily trim of a free-text log such as hub.log or a board server's log, in place: the lines before the first timed line within days of now
 // go, an untimed line going with the timed line before it, and every line when none is that recent. A log with no timed
 // line is left whole. The read and the write are one synchronous step, so no line the hub logs meanwhile is lost; the
 // log holds days of lines (about 50 KB a day). → the number of lines dropped.
