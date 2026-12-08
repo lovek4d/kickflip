@@ -13,6 +13,7 @@ import { reviewLinks, reviewTime, topicItems, reviewersOf } from './review.mjs';
 import { readiness } from '../hub/readiness.mjs';
 import { readSlack, slackDay, slackMrkdwn } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
 import { addItem, appendMessage, askTaskOf, refsOf } from './cards.mjs';
 import { cardWords, refsIn } from './domain.mjs';
@@ -478,10 +479,11 @@ export async function slackSkip(site, eventId) {
 }
 
 // `slack answer`: the answer queued for the hub, which posts it signed off as a reply in the event's day thread on its
-// next Slack call. Refuses an owner's message that names no @kickflip, which expects no reply, and words past WORDS_LIMIT.
+// next Slack call. Refuses a message that names no kickflip, anyone's, and words past WORDS_LIMIT
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 export async function slackAnswer(site, eventId, words) {
   const q = await slackQuestion(site, eventId);
-  if (!q.answer) fail("that message is the owner's and names no @kickflip, so it expects no reply");
+  if (!namesKickflip(q.text)) fail(`slack answer posts words back only to a message that names kickflip; ${q.from === 'owner' ? "the owner's message" : `${q.reviewer}'s`} names none: act on it (slack task for a request for work) or slack skip it instead`);
   const message = orchestratorWords(words);
   await queueSlack({ what: `an answer in ${q.reviewer}'s day thread`, channel: q.channel, thread_ts: q.thread_ts, text: slackMrkdwn(message) });
   await slackHandled(site, eventId, 'answer');

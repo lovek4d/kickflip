@@ -59,11 +59,12 @@ async function linearBoard(t, route, items, { mirror } = {}) {
 }
 
 test('the codeword is kickflip as a word, with or without the @, in any case', () => {
-  for (const words of ['kickflip, look', 'hey @kickflip', 'Ask KickFlip.', 'line one\n@Kickflip line two']) assert.equal(namesKickflip(words), true, words);
+  for (const words of ['kickflip, look', 'hey @kickflip', '!kickflip fix it', 'Ask KickFlip.', 'line one\n@Kickflip line two']) assert.equal(namesKickflip(words), true, words);
   for (const words of ['kickflips', 'kick flip', '', undefined]) assert.equal(namesKickflip(words), false, String(words));
 });
 
-test("a comment on a board's own Linear issue lands on its task's thread; one naming kickflip, the owner's included, wakes the orchestrator", async (t) => {
+// docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
+test("a person's comment on a board's own Linear issue wakes the orchestrator on its task, kickflip or not; the owner's without it under their name", async (t) => {
   const b = await linearBoard(t, 'lin-hear', [
     { id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' },
     { id: 'T-2', title: 'feat: two', ticket: 'ENG-2', lane: 'progress' },
@@ -78,8 +79,8 @@ test("a comment on a board's own Linear issue lands on its task's thread; one na
 
   const me = b.world.viewer;
   const asked = b.say('ENG-1', '@kickflip can you look at the crash?');
-  b.say('ENG-1', 'Seen it on Safari too.');
-  b.say('ENG-2', 'Note to self: check the logs.', me);
+  const seen = b.say('ENG-1', 'Seen it on Safari too.');
+  const note = b.say('ENG-2', 'Note to self: check the logs.', me);
   const mine = b.say('ENG-2', 'Kickflip, build this next.', me);
   b.say('ENG-1', 'A bot saw it.', null);
   b.say('ENG-3', 'kickflip, other project');
@@ -90,17 +91,18 @@ test("a comment on a board's own Linear issue lands on its task's thread; one na
   const url = (issue, id) => `https://linear.app/acme/issue/${issue}#comment-${id}`;
   assert.deepEqual(b.woken().map((e) => e.data), [
     { key: 'lin-hear/T-1', text: '@kickflip can you look at the crash?', sendId: `linear:${asked}`, linear: { by: 'Ann', link: url('ENG-1', asked), issue: 'ENG-1' } },
+    { key: 'lin-hear/T-1', text: 'Seen it on Safari too.', sendId: `linear:${seen}`, linear: { by: 'Ann', link: url('ENG-1', seen), issue: 'ENG-1' } },
+    { key: 'lin-hear/T-2', text: 'Note to self: check the logs.', sendId: `linear:${note}`, linear: { by: 'Love', link: url('ENG-2', note), issue: 'ENG-2' } },
     { key: 'lin-hear/T-2', text: 'Kickflip, build this next.', sendId: `linear:${mine}`, linear: { link: url('ENG-2', mine), issue: 'ENG-2' } },
-  ], "kickflip by anyone wakes, the owner's own with no by");
+  ], "every person's comment wakes; the owner's naming kickflip is their word, with no by, and their other comments read under their name");
   const said = (key) => b.thread(key).map(({ who, text, via, link }) => ({ who, text, via, link: link.replace(/.*#comment-/, '') }));
-  assert.deepEqual(said('lin-hear/T-1'), [{ who: 'Ann', text: 'Seen it on Safari too.', via: 'linear', link: 'c3' }, { who: 'Linear', text: 'A bot saw it.', via: 'linear', link: 'c6' }],
-    'a comment without kickflip is a line that wakes no one');
-  assert.deepEqual(said('lin-hear/T-2'), [{ who: 'love', text: 'Note to self: check the logs.', via: 'linear', link: 'c4' }], "the owner's own without kickflip wakes nothing");
+  assert.deepEqual(said('lin-hear/T-1'), [{ who: 'Linear', text: 'A bot saw it.', via: 'linear', link: 'c6' }], "an integration's comment is a line that wakes no one");
+  assert.deepEqual(said('lin-hear/T-2'), [], 'nothing else lands as a line');
   for (const key of ['lin-hear/T-3', 'lin-hear/T-4']) assert.deepEqual(b.thread(key), [], `${key}: another project's issue and a Done task's are never heard`);
 
   await b.poll();
-  assert.equal(b.woken().length, 2, 'heard once');
-  assert.equal(b.thread('lin-hear/T-1').length, 2);
+  assert.equal(b.woken().length, 4, 'heard once');
+  assert.equal(b.thread('lin-hear/T-1').length, 1);
 });
 
 test("the orchestrator's reply to a woken Linear comment posts back on its issue once, signed; a board line stays on the board", async (t) => {

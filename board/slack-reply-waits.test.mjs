@@ -1,4 +1,5 @@
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
+// docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
@@ -10,14 +11,17 @@ const waits = (snapshot) => orchestratorWaits(built(snapshot)).map(({ key, kind,
 const kinds = (snapshot) => waits(snapshot).map((w) => [w[1], w[2]]);
 const stateOf = (snapshot, id) => built(snapshot).threadViews['w/A1'].find((m) => m.eventId === id)?.state;
 // The @kickflip ask a teammate sent in Slack, and the card it became.
-const ask = { id: 'ea', ts: at(1), kind: 'ask', data: { text: 'can you take a look at https://github.com/o/r/pull/7', routed: { via: 'slack', at: at(1), by: 'Sam', link: 'https://acme.slack.com/a', slack: { channel: 'D1', ts: '1.1' } } } };
+const ask = { id: 'ea', ts: at(1), kind: 'ask', data: { text: 'Sam: @kickflip can you take a look at https://github.com/o/r/pull/7', routed: { via: 'slack', at: at(1), by: 'Sam', link: 'https://acme.slack.com/a', slack: { channel: 'D1', ts: '1.1' } } } };
 const card = (item = {}) => ({ id: 'A1', title: 'Review PR 7', created: at(1), from_ask: 'ea', phase: 'discussing', sorted_at: at(2), lane: 'todo', waits_on_owner: { on: 'implement', at: at(3), phase: 'discussing', lane: 'todo' }, ...item });
 // A later Slack reply the hub copied onto the task.
 const copied = (minute, rest = {}) => ({ id: `s${minute}`, ts: at(minute), kind: 'item-message', data: { key: 'w/A1', text: 'thanks!', sendId: `slack:D1:${minute}.0`, slack: { by: 'Sam', link: 'https://acme.slack.com/b', thread: { channel: 'D1', thread_ts: '1.1' } } }, reply: null, ...rest });
 const line = (minute) => ({ ts: at(minute), who: 'claude', text: 'Posted the review on the PR.' });
-const NEXT = (id) => `Answer Sam in Slack: reply ${id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${id} --no-reply`;
+// Only a message naming kickflip takes words back; any other is handled and marked, posting nothing.
+const NEXT = (id) => (id === 'ea'
+  ? `Handle Sam's Slack message, which names kickflip: reply ${id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${id} --no-reply when it needs no words (a thanks)`
+  : `Handle Sam's Slack message: act on it (a fix, a question for the owner, or nothing), then reply ${id} --no-reply; it names no kickflip, so nothing posts back to it`);
 
-test('each Slack message on a task opens its own slack wait, which no thread line ends: only its reply, its no-reply mark or the card closing', () => {
+test('each Slack message on a task opens its own slack wait, which no thread line ends: only its reply (one naming kickflip), its no-reply mark or the card closing', () => {
   assert.deepEqual(waits({ items: [card()], events: [ask, copied(5)] }), [['w/A1', 'slack', at(1), NEXT('ea')], ['w/A1', 'slack', at(5), NEXT('s5')]]);
   // A thread line, a status line or a later reply to the other message leaves each open.
   assert.deepEqual(kinds({ items: [card()], events: [ask, copied(5)], threads: { 'w/A1': [line(8)] } }), [['slack', at(1)], ['slack', at(5)]]);

@@ -85,7 +85,7 @@ test('state fields follow null fallthrough, and failing and pending read each ch
     { name: 'running', status: 'IN_PROGRESS' }, { name: 'blank status', status: '' }, { name: 'null status', status: null },
   ] });
   const report = reportOf({ view, issueComments: [], reviewComments: [], reviews: [] }, { pr: '7', since, me: 'owner' });
-  assert.deepEqual(report, { pr: 7, state: 'OPEN', isDraft: true, reviewDecision: '', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: '1234567890', failing: ['failure', 'error', 'legacy', 'null conclusion', 'empty conclusion', 'fallback'], pending: 2, events: [], threadOnly: [],
+  assert.deepEqual(report, { pr: 7, state: 'OPEN', isDraft: true, reviewDecision: '', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: '1234567890', failing: ['failure', 'error', 'legacy', 'null conclusion', 'empty conclusion', 'fallback'], pending: 2, events: [],
     title: null, additions: null, deletions: null, files: null, approved: false,
     url: null, mergedAt: null, headRefName: null, headRefOid: '1234567890abcdef', updatedAt: null, checks: { total: 10, fail: 6, pending: 2, state: 'fail' }, reviews: {} });
   const missing = reportOf({ view: {}, issueComments: [{ user: { login: 'ann' }, created_at: '2026-10-23T11:00:00Z' }], reviewComments: [{ created_at: '2026-10-23T12:00:00Z' }], reviews: [{ submitted_at: '2026-10-23T13:00:00Z' }] }, { ...input, me: 'owner' });
@@ -285,10 +285,11 @@ test("a repo's collaborators come as sorted logins, and a GitHub user is found b
   assert.equal(await githubUser('ghost'), null);
 });
 
-test('an owner comment needs a reply only with claude or kickflip as a whole word, any case; others always do', () => {
+// docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
+test("every comment is an event, the owner's with or without a codeword: none is set aside as a thread line only", () => {
   const at = '2026-10-23T11:00:00Z';
-  const bodies = ['claude', 'Hey KickFlip, fix', 'ask (Claude).', 'kickflip-board', 'kickflipping', 'claudes', 'nothing here', null];
+  const bodies = ['claude', 'Hey KickFlip, fix', 'nothing here', null];
   const report = reportOf({ view: {}, issueComments: [...bodies.map((body, i) => ({ id: i, user: { login: 'owner' }, created_at: at, body })), { id: 20, user: { login: 'ann' }, created_at: at, body: 'plain' }], reviewComments: [], reviews: [] }, { ...input, me: 'owner' });
   assert.deepEqual(report.events.map((e) => e.id), [0, 1, 2, 3, 20]);
-  assert.deepEqual(report.threadOnly.map((e) => e.id), [4, 5, 6, 7]);
+  assert.equal('threadOnly' in report, false);
 });

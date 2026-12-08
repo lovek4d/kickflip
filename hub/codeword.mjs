@@ -1,7 +1,7 @@
-// The one codeword that reaches the orchestrator from outside the board, in a Slack DM or thread (slack-intake.mjs) and
-// in a comment on a board's Linear issue (tickets/linear-comments.mjs): kickflip as a word, with or without the @, in any case,
-// anywhere in the message, from anyone, the owner included
-// (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
+// The one codeword, kickflip as a word, with or without the @ or !, in any case, anywhere in the message, from anyone,
+// the owner included: it files a Slack DM as an ask (slack-intake.mjs), and it is the only message, on Slack, a PR or
+// Linear, that the orchestrator's words may answer back where it came from
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 const NAMED = /\bkickflip\b/i;
 
 export const namesKickflip = (text) => NAMED.test(text || '');

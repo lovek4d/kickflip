@@ -63,7 +63,7 @@ test('a slack-question waits until a slack command records it handled: slack-han
     { key: 'e5', ref: 'Slack · Ann', kind: 'slack-question', since: AT, picked: null, link: '' },
   ]);
   assert.match(waits[0].next, /slack answer e4 --text .*slack task e4 <file>.*slack skip e4/);
-  assert.match(waits[1].next, /slack thread e5/);
+  assert.match(waits[1].next, /slack thread e5, then act on it .*; it names no kickflip, so nothing posts back to it$/);
   const handled = (id) => ({ id: `h-${id}`, ts: LATER, kind: 'slack-handled', data: { id, by: 'answer' } });
   assert.deepEqual(eventWaits([asked, quiet, handled('e4')]).map((w) => w.key), ['e5']);
   assert.deepEqual(eventWaits([asked, quiet, handled('e4'), handled('e5')]), []);

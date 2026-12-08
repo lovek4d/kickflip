@@ -9,6 +9,7 @@ import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mj
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
 import { notePassed } from '../hub/routed-log.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
 import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
@@ -100,6 +101,15 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md: so does one to a woken Linear
   // comment, onto its issue.
   const posts = Boolean(taskKey) && !taskKey.startsWith('ask:') && Boolean(outside) && (task?.item || (await loadItem(site, taskKey)).item).lane !== 'done';
+  // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
+  // a reply that would post goes only to a message naming kickflip, judged on its own. With Mirror Linear issues on,
+  // a Linear comment's reply is one more line the mirror copies, so it is exempt.
+  const linearMirrored = linearSourced(event) && await mirrorsLinear(site);
+  if (posts && !linearMirrored && !namesKickflip(event.data?.text)) {
+    const slack = slackSourced(event);
+    const who = (slack ? event.data.slack?.by || event.data.routed?.by : event.data.linear.by) || 'the owner';
+    fail(`reply posts words back to ${slack ? 'Slack' : 'Linear'} only for a message that names kickflip; ${who === 'the owner' ? "the owner's message" : `${who}'s`} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
+  }
   if (posts) await refuseOtherRefs(site, taskKey, md, allowRefs, outside);
   else if (allowRefs.length) fail(`--allow-ref goes on a reply that posts to a Slack thread; the reply to "${eventId}" doesn't`);
   if (card && answerable(card.item)) {

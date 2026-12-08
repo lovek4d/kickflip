@@ -12,6 +12,7 @@
 
 import { isHoldReason } from '../shared/usage-gate.mjs';
 import { routeRecord } from '../hub/routes.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import fs from 'node:fs';
 import { linkedTickets, ticketBadge, ticketIn } from '../tickets/tickets.mjs';
 import { prLinks, reviewLinks, reviewTime, reviewersOf } from './review.mjs';
@@ -498,21 +499,32 @@ export const closeBound = (closedAt, reopenedAt) => (!closedAt ? '' : String(clo
 // A command line (Related to, Marked as …) is the board's own and answers nobody.
 const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'agent', BUILDER_ASK.ask].includes(m.kind);
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
-// A card's Slack messages (threadOf's, via slack) still owed a reply: waiting or working, since only a reply, a no-reply
-// mark or the card's close answers one. The orchestrator owes each a reply carrying the outcome (SLACK_NEXT).
-const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'));
+// A card's Slack messages (threadOf's, via slack) the orchestrator hasn't handled: waiting or working, since only a
+// reply, a no-reply mark or the card's close ends one (SLACK_NEXT), and kickflip when it names the codeword.
+const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'))
+  .map((m) => ({ ...m, kickflip: namesKickflip(m.text) }));
+// [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
+// the orchestrator handles every message; only one naming kickflip takes words back, and anything else it does ends
+// with the message marked, posting nothing.
+const HANDLE = 'act on it (a fix, a question for the owner, or nothing)';
+const UNNAMED = 'it names no kickflip, so nothing posts back to it';
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a reply goes where its comment was
 // written, an inline one in its thread, which GitHub names by its first comment.
 const PR_COMMENT = 'pr-comment';
-const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
+export const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
 function PR_COMMENT_NEXT(c, it) {
   const ref = c.repo === it.repo ? `${c.pr}` : `${c.repo}#${c.pr}`;
   const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${c.in_reply_to ?? c.id}` : `pr comment ${ref} --answers ${c.id}`;
-  return `Answer ${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref} where it was written: ${answer} --body "<answer>", or pr skip ${it.key} ${c.id} --why "<reason>"`;
+  const comment = `${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref}`;
+  const skip = `pr skip ${it.key} ${c.id} --why "<what you did>"`;
+  return c.kickflip ? `Handle ${comment}, which names kickflip: answer it where it was written with ${answer} --body "<answer>", or act on it and ${skip}`
+    : `Handle ${comment}: ${HANDLE}, then ${skip}; ${UNNAMED}`;
 }
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
   ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Implement`;
-const SLACK_NEXT = (s) => `Answer ${s.by || 'the owner'} in Slack: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread; a message that needs no words (a thanks) takes reply ${s.id} --no-reply`;
+const SLACK_NEXT = (s) => (s.kickflip
+  ? `Handle ${s.by || 'the owner'}'s Slack message, which names kickflip: reply ${s.id} --text "<the outcome: the answer, the review link, the task filed>", which posts to its Slack thread, or reply ${s.id} --no-reply when it needs no words (a thanks)`
+  : `Handle ${s.by || 'the owner'}'s Slack message: ${HANDLE}, then reply ${s.id} --no-reply; ${UNNAMED}`);
 // The owner's word that became the newest on the card: the first of its messages since the card last closed (closed)
 // that no orchestrator line in thread follows once it was handed over (threadOf's handed), nor a reply to the message's
 // own event (which answers only that message), as {at, picked}: picked is the latest working mark once every such
@@ -552,7 +564,7 @@ function waitFactsOf(it, { agents, thread, events, scriptEvents, said, slackWord
     resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
-    slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, picked: m.state === 'working' ? m.since : null })),
+    slack: slackWords.map((m) => ({ at: String(m.ts), id: m.eventId, by: m.by || null, kickflip: m.kickflip, picked: m.state === 'working' ? m.since : null })),
     // docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md: each submission of
     // the owner's answers still owed its reply, by its first answer's event, with its notes.
     answers: said.filter((m) => owesReply(m) && (m.state === 'waiting' || m.state === 'working'))
@@ -2975,7 +2987,8 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
         next: `Review ${e.data.repo} on ${e.data.branch} by improve-codebase-architecture's SKILL.md (read it under ~/.claude/skills/)${e.data.scope ? `, staying inside ${e.data.scope.paths.join(', ')} and reading ${e.data.scope.data.join(', ')} for its shapes only` : ''}: the report as ${audit.ref}'s notes, each finding a question on topic item:${audit.key} in one question add, then builder done ${audit.key}; with no findings, close it; as the owner answers, arch file ${audit.key} files each pick` };
     },
     'slack-question': (e) => !handled.has(e.id) && { ref: `Slack · ${e.data?.reviewer}`, title: `${e.data?.from === 'owner' ? 'You' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread`, link: '',
-      next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks` : `Read slack thread ${e.id} for context; no reply` },
+      next: e.data?.answer ? `Read slack thread ${e.id}, then slack answer ${e.id} --text <answer>, slack task ${e.id} <file>, or slack skip ${e.id} for a thanks`
+        : `Read slack thread ${e.id}, then act on it (slack task ${e.id} <file> for a request for work); ${UNNAMED}` },
   };
   return events.flatMap((e) => {
     const wait = routeRecord(waitOf, e.kind)?.(e);

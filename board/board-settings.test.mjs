@@ -320,6 +320,10 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
   write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
   const cli = (...args) => boardWith(['--site', 'orch', ...args], env);
   const posts = () => tokens(dir).filter((c) => c.args[0] === 'api').map(({ args, token }) => [args[1], args[3], token]);
+  // Each post answers a comment naming kickflip that waits on a card: words go back to no other
+  // (docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md).
+  const asked = (id, kind, repo, pr) => ({ id, kind, repo, pr, at: '2026-11-24T10:00:00Z', who: 'Ann', words: 'kickflip?', url: `https://github.com/${repo}/pull/${pr}`, kickflip: true });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ ...wave().items[0], pr_comments: [asked(5, 'issue_comment', 'o/r', 7), asked(901, 'review_comment', 'o/r', 7), asked(6, 'issue_comment', 'o/site', 1)] }] });
 
   // A comment on a PR whose link a reviewer has stays on GitHub: nothing goes in that link's Slack thread.
   const slackRecord = { 'o/r#7': { links: { Ann: { channel: 'D1', ts: '1.1', reactions: [] } }, replies: [] } };

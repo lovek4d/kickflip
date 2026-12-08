@@ -1,10 +1,11 @@
 // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
 // A board whose tickets are in Linear hears the comments on its own issues: the hub's Linear comment poll reads, in one
 // query for every board, the comments on their Linear projects' issues since the oldest mark heard, and each on an issue
-// an open task of a board holds lands on that task's thread. One naming kickflip (hub/codeword.mjs), by anyone, the owner
-// included, is an item-message event, which wakes the orchestrator as the owner's own message does; any other is a
-// thread line via Linear under its writer's name, which wakes no one. The orchestrator's reply to a woken comment posts
-// back on its issue, signed as its GitHub posts are; its other lines stay on the board.
+// an open task of a board holds lands on that task's thread. A person's comment, anyone's, is an item-message event,
+// which wakes the orchestrator; an integration's is a thread line via Linear, which wakes no one. The orchestrator's
+// reply to a comment naming kickflip (hub/codeword.mjs) posts back on its issue, signed as its GitHub posts are; its
+// other lines stay on the board
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
 // lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted by the ids
@@ -66,9 +67,12 @@ async function hearIssueComments(boards, failed, now) {
         const task = tasks.find((t) => t.ticket === c.issue);
         if (posted.has(c.id)) await markLinearReadBack(board.dir, c.id);
         else if (task) {
-          const theirs = c.author?.id === me ? null : c.author?.name || 'Linear';
-          if (board.linearMirror || namesKickflip(c.body)) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
-          else await appendMessage(board.dir, task.key, { text: c.body, who: theirs || 'love', via: 'linear', link: c.url });
+          // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
+          // their name, as anyone's do. An integration's (no author) is a line that wakes no one.
+          const mine = c.author?.id === me;
+          const theirs = mine && (board.linearMirror || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
+          if (board.linearMirror || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
+          else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', link: c.url });
         }
         await markLinearHeard(board.dir, c.createdAt);
       }

@@ -207,6 +207,8 @@ test("the poll writes each new owner and reviewer comment or review into its car
   assert.deepEqual((await board.poll()).failed, []);
   const first = [
     { who: 'love', text: 'Please rename it.', link: url('issuecomment-2'), via: 'github' },
+    // Codex's comments get a line each, as everyone's do.
+    { who: 'chatgpt-codex-connector[bot]', text: 'P1: a finding.', link: url('issuecomment-4'), via: 'github' },
     { who: 'Ann', text: 'Looks fine.', link: url('issuecomment-5'), via: 'github' },
     { who: 'Ann', text: 'Approved.', link: url('pullrequestreview-2'), via: 'github' },
     { who: 'bea', text: 'Typo here.', link: url('discussion_r8'), via: 'github' },
@@ -222,7 +224,8 @@ test("the poll writes each new owner and reviewer comment or review into its car
 });
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
-test("the poll queues on its card each new PR comment that needs a reply, once: reviewers', Codex's and the owner's naming claude or kickflip", async () => {
+// docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
+test("the poll queues on its card each new PR comment with words, once, anyone's, marking the ones whose whole text names kickflip", async () => {
   const board = fileBoard('queue', { slug: 'q', reviewers: [{ name: 'Ann', github: 'ann-gh' }] }, [{ id: 'A1', pr: 53, gh_since: '2026-10-23T10:00:00Z' }]);
   const url = (anchor) => `https://github.com/o/r/pull/53#${anchor}`;
   const comment = (id, login, at, body) => ({ id, user: { login }, created_at: at, body, html_url: url(`issuecomment-${id}`) });
@@ -231,8 +234,8 @@ test("the poll queues on its card each new PR comment that needs a reply, once: 
     comment(1, 'owner', '2026-10-23T09:00:00Z', 'Kickflip: handled before gh_since.'),
     comment(2, 'owner', '2026-10-23T11:00:00Z', 'Note to self, no reply.'),
     comment(3, 'owner', '2026-10-23T11:01:00Z', 'kickflip, please rename it.'),
-    comment(4, 'chatgpt-codex-connector[bot]', '2026-10-23T11:02:00Z', `P1: ${'a finding '.repeat(20)}`),
-    comment(5, 'Ann-GH', '2026-10-23T11:03:00Z', 'Why\n  this   name?'),
+    comment(4, 'chatgpt-codex-connector[bot]', '2026-10-23T11:02:00Z', `P1: ${'a finding '.repeat(20)}kickflip?`),
+    comment(5, 'Ann-GH', '2026-10-23T11:03:00Z', 'Why\n  this   name? Claude?'),
     comment(6, 'owner', '2026-10-23T11:04:00Z', '🤖 Renamed.\n\n<!-- claude-bridge -->'),
   ]);
   writeReviews(home, 53, [
@@ -247,17 +250,19 @@ test("the poll queues on its card each new PR comment that needs a reply, once: 
   ]);
   assert.deepEqual((await board.poll()).failed, []);
   const queued = () => board.wave().items[0].pr_comments;
+  // The owner's own needs no codeword to queue, and "claude" is no codeword; one past the first words still counts.
   const first = [
-    { id: 3, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:01:00Z', who: 'You', words: 'kickflip, please rename it.', url: url('issuecomment-3') },
-    { id: 4, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:02:00Z', who: 'chatgpt-codex-connector[bot]', words: `P1: ${'a finding '.repeat(20)}`.slice(0, 119).trimEnd() + '…', url: url('issuecomment-4') },
-    { id: 5, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:03:00Z', who: 'Ann', words: 'Why this name?', url: url('issuecomment-5') },
+    { id: 2, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:00:00Z', who: 'You', words: 'Note to self, no reply.', url: url('issuecomment-2') },
+    { id: 3, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:01:00Z', who: 'You', words: 'kickflip, please rename it.', url: url('issuecomment-3'), kickflip: true },
+    { id: 4, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:02:00Z', who: 'chatgpt-codex-connector[bot]', words: `P1: ${'a finding '.repeat(20)}`.slice(0, 119).trimEnd() + '…', url: url('issuecomment-4'), kickflip: true },
+    { id: 5, kind: 'issue_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:03:00Z', who: 'Ann', words: 'Why this name? Claude?', url: url('issuecomment-5') },
     { id: 23, kind: 'review', repo: 'o/r', pr: 53, at: '2026-10-23T11:07:00Z', who: 'bea', words: 'Split the file.', url: url('pullrequestreview-23') },
     { id: 30, kind: 'review_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:08:00Z', who: 'bea', words: 'Typo here.', url: url('discussion_r30') },
     { id: 31, kind: 'review_comment', repo: 'o/r', pr: 53, at: '2026-10-23T11:09:00Z', who: 'Ann', words: 'Agreed.', url: url('discussion_r31'), in_reply_to: 30 },
   ];
   assert.deepEqual(queued(), first);
-  // Codex's comments queue without a thread line, as before; the rest keep theirs.
-  assert.deepEqual(board.thread('q/A1').map((l) => l.text), ['Note to self, no reply.', 'kickflip, please rename it.', 'Why\n  this   name?', 'Approved.', 'Approved. Nice, ship it.', 'Changes requested. Split the file.', 'Typo here.', 'Agreed.']);
+  // Codex's comments get a thread line, as the rest do.
+  assert.deepEqual(board.thread('q/A1').map((l) => l.text), ['Note to self, no reply.', 'kickflip, please rename it.', `P1: ${'a finding '.repeat(20)}kickflip?`, 'Why\n  this   name? Claude?', 'Approved.', 'Approved. Nice, ship it.', 'Changes requested. Split the file.', 'Typo here.', 'Agreed.']);
   // A later poll queues nothing twice, and one answered and cleared never comes back.
   await board.poll();
   assert.deepEqual(queued(), first);
@@ -267,7 +272,7 @@ test("the poll queues on its card each new PR comment that needs a reply, once: 
   fs.writeFileSync(file, JSON.stringify(wave));
   writeIssueComments(home, 53, [comment(3, 'owner', '2026-10-23T11:01:00Z', 'kickflip, please rename it.'), comment(40, 'Ann-GH', '2026-10-23T12:00:00Z', 'One more.')]);
   await board.poll();
-  assert.deepEqual(queued().map((c) => c.id), [4, 5, 23, 30, 31, 40]);
+  assert.deepEqual(queued().map((c) => c.id), [3, 4, 5, 23, 30, 31, 40]);
 });
 
 test('a merged PR closes its card as merged, frees the card waiting on it and still wakes the session', async () => {

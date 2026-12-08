@@ -90,11 +90,11 @@ test("a reviewer's message in the day thread wakes the board with its words; sla
   await p.poll.run();
   await p.tick();
   const opener = p.world.messages[0];
-  p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: 'Is the limit per key?', thread_ts: opener.ts });
+  p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: '@kickflip is the limit per key?', thread_ts: opener.ts });
   await p.tick();
   const [q] = eventLog(site).filter((e) => e.kind === 'slack-question');
-  assert.deepEqual([q.data.reviewer, q.data.from, q.data.answer, q.data.name, q.data.text], ['Ann', 'reviewer', true, 'Ann', 'Is the limit per key?']);
-  assert.deepEqual((await slackThread(site, q.id)).lines, ['→ Ann: Is the limit per key?']);
+  assert.deepEqual([q.data.reviewer, q.data.from, q.data.answer, q.data.name, q.data.text], ['Ann', 'reviewer', true, 'Ann', '@kickflip is the limit per key?']);
+  assert.deepEqual((await slackThread(site, q.id)).lines, ['→ Ann: @kickflip is the limit per key?']);
   assert.deepEqual((await slackAnswer(site, q.id, 'Yes, **per key**.')).lines, ["queued the answer for Ann's day thread; the hub posts it within a minute"]);
   await p.tick(15);
   assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Yes, *per key*.${SIGN}`, opener.ts]);
@@ -103,6 +103,13 @@ test("a reviewer's message in the day thread wakes the board with its words; sla
   assert.equal(eventLog(site).filter((e) => e.kind === 'slack-question').length, 1);
   const filed = await slackTask(site, q.id, 'waves', { title: 'per-key limits', notes: 'From Ann.' }).catch((e) => e);
   assert.ok(!(filed instanceof Error) || !/kept its words/.test(filed.message));
+  // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md:
+  // a reviewer's message naming no kickflip still wakes the board, but takes no words back.
+  p.connector.say({ channel: 'D1', user: 'U1', name: 'Ann', text: 'And per user?', thread_ts: opener.ts });
+  await p.tick();
+  const plain = eventLog(site).filter((e) => e.kind === 'slack-question').at(-1);
+  assert.deepEqual([plain.data.text, plain.data.answer], ['And per user?', false]);
+  await assert.rejects(slackAnswer(site, plain.id, 'Per key only.'), /slack answer posts words back only to a message that names kickflip; Ann's names none: act on it \(slack task for a request for work\) or slack skip it instead/);
 });
 
 test("slack say queues the words, signed off, for the reviewer's day thread once it is open, else their DM; the next call posts them verbatim", async () => {
@@ -194,11 +201,19 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   const inThread = () => p.world.messages.filter((m) => m.thread_ts === asked).map((m) => m.text);
   assert.deepEqual(inThread(), [`Looking: the export job times out at 30s.${SIGN}`]);
   p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'Still 500s', thread_ts: asked });
+  // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md:
+  // every reply wakes the orchestrator: a teammate's who didn't ask, and the owner's own naming no kickflip, under their name.
+  p.connector.say({ channel: 'D2', user: 'U3', name: 'Cat', text: 'Same here', thread_ts: asked });
+  p.connector.say({ channel: 'D2', user: 'U0', name: 'Love', text: 'Thanks both', thread_ts: asked });
+  p.connector.say({ channel: 'D2', user: 'U0', name: 'Love', text: 'kickflip, check the logs', thread_ts: asked });
   await p.tick();
   await p.tick();
-  assert.deepEqual(inThread().length, 2, 'posted once, and our own post is not copied back');
+  assert.deepEqual(inThread().length, 5, 'posted once, and our own post is not copied back');
   const copied = eventLog(site).filter((e) => e.kind === 'item-message');
-  assert.deepEqual(copied.map((e) => [e.data.key, e.data.text, e.data.slack.by]), [['items/T-1', 'Still 500s', 'Bob']]);
+  assert.deepEqual(copied.map((e) => [e.data.key, e.data.text, e.data.slack.by]), [['items/T-1', 'Still 500s', 'Bob'], ['items/T-1', 'Same here', 'Cat'], ['items/T-1', 'Thanks both', 'Love'], ['items/T-1', 'kickflip, check the logs', undefined]]);
+  // Words back go only to a message naming kickflip, each judged on its own: the ask, earlier in the thread, opens nothing.
+  await assert.rejects(store.writeReply(site, copied[0].id, 'Fixed now.'), /reply posts words back to Slack only for a message that names kickflip; Bob's names none: act on it and mark it with reply [\w-]+ --no-reply instead/);
+  assert.ok((await store.writeReply(site, copied[3].id, 'The logs show a timeout.')).slack);
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });
 

@@ -168,7 +168,7 @@ export const TOOLS = {
   pr: tool('pr', "Prints one JSON line per PR on the task, in its order: the PR's repo, state, checks and new events since the task's gh_since.", {
     args: ['key'], properties: { key: KEY }, read: true,
   }),
-  pr_comment: tool('pr comment', "Posts Claude's words on a PR through gh, as the board's github-login, signed and marked as Claude's own; prints the post's url. Refuses words that already carry the signature or marker.", {
+  pr_comment: tool('pr comment', "Posts Claude's words on a PR through gh, as the board's github-login, signed and marked as Claude's own; prints the post's url. Refuses words that already carry the signature or marker, and words back to a comment naming no kickflip: with answers, each it names must; without, one waiting on that PR must.", {
     args: ['pr'],
     properties: {
       pr: TEXT("the PR: a number in the board's repo or owner/repo#<n>"),
@@ -177,7 +177,7 @@ export const TOOLS = {
     },
     required: ['pr', 'body'],
   }),
-  pr_reply: tool('pr reply', "Replies in a review comment's thread on a PR, as pr_comment posts, and clears that waiting inline comment and the replies in its thread. Prints the post's url.", {
+  pr_reply: tool('pr reply', "Replies in a review comment's thread on a PR, as pr_comment posts, and clears that waiting inline comment and the replies in its thread. Refused unless a comment waiting in that thread names kickflip. Prints the post's url.", {
     args: ['pr', 'comment'],
     properties: {
       pr: TEXT("the PR: a number in the board's repo or owner/repo#<n>"),
@@ -186,12 +186,12 @@ export const TOOLS = {
     },
     required: ['pr', 'comment', 'body'],
   }),
-  pr_skip: tool('pr skip', 'Clears a waiting PR comment that needs no answer, with a thread line saying why.', {
+  pr_skip: tool('pr skip', 'Clears a waiting PR comment handled with no words back (a fix, a question for the owner, or nothing), with a thread line saying what was done.', {
     args: ['key', 'comment'],
-    properties: { key: KEY, comment: TEXT('the comment\'s id'), why: TEXT('why it needs no answer') },
+    properties: { key: KEY, comment: TEXT('the comment\'s id'), why: TEXT('what you did, or why it needs nothing') },
     required: ['key', 'comment', 'why'],
   }),
-  reply: tool('reply', "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Implement or Done is refused without implement or close; kickflip board --site <route> reply --help has every rule.", {
+  reply: tool('reply', "Answers the owner: on an ask's event, or on the discussing task an ask became (<file>/<id>), where it goes in the thread and the task reads the owner's turn. A reply goes where the message it answers came from (Slack included), only for a message naming kickflip, and is refused on a task still in New or an ask edited since you read it. Text asking the owner to tap Implement or Done is refused without implement or close; kickflip board --site <route> reply --help has every rule.", {
     args: ['event'],
     properties: {
       event: TEXT('the ask\'s event id, or the task, <file>/<id>'),
@@ -201,7 +201,7 @@ export const TOOLS = {
       implement: FLAG('the reply ends at "tap Implement": marks the task waiting on the owner\'s Implement'),
       close: FLAG('the reply leaves only the owner\'s Done: marks the task waiting on it'),
       questions: PATH('questions to ask after the message, a JSON file in question_add\'s shape; refused beside implement or close'),
-      'no-reply': FLAG('a Slack message that needs no words, such as a thanks: ends its wait and posts nothing'),
+      'no-reply': FLAG('a Slack message handled with no words back (a thanks, or one naming no kickflip): ends its wait and posts nothing'),
       note: LIST('"<question id>: <answer>" for each note in the owner\'s answers it replies to; the first reply under a submission needs one per note'),
       'allow-ref': LIST('a PR or ticket ref a Slack-bound reply may name though the task does not'),
       ref: REF,
@@ -446,7 +446,7 @@ export const TOOLS = {
   slack_thread: tool('slack thread', "Prints what the hub heard in a slack-question event's day thread, one message a line; on a message that expects no reply, ends the wait on it.", {
     args: ['event'], properties: { event: TEXT('the slack-question\'s event id') },
   }),
-  slack_answer: tool('slack answer', "Queues an answer for the hub to post, signed off, in that Slack thread, ending the wait on it. Refuses an owner's message that names no @kickflip.", {
+  slack_answer: tool('slack answer', "Queues an answer for the hub to post, signed off, in that Slack thread, ending the wait on it. Refuses a message, anyone's, that names no kickflip.", {
     args: ['event'],
     properties: { event: TEXT('the slack-question\'s event id'), text: TEXT('the answer, 250 characters at most') },
     required: ['event', 'text'],

@@ -24,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
+import { namesKickflip } from './codeword.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
@@ -282,14 +283,17 @@ function lineText(event) {
   return [verdict, body].filter(Boolean).join(' ');
 }
 
-// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: what a comment says, needing a reply,
-// unless it is an approval or a review with no body; its first words for the waits sheet.
-const needsReply = (e) => Boolean((e.body || '').trim()) && !(e.kind === 'review' && e.state === 'APPROVED');
+// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a comment that says something waits on
+// the orchestrator, unless it is an approval or a review with no body; its first words for the waits sheet, and
+// kickflip when its whole text names the codeword, the only comment words may go back to
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
+const waitsOnUs = (e) => Boolean((e.body || '').trim()) && !(e.kind === 'review' && e.state === 'APPROVED');
 const WORDS = 120;
 function queued(e, { who, link, p }) {
   const said = (e.body || '').replace(/\s+/g, ' ').trim();
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
-  return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}) };
+  return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}),
+    ...(namesKickflip(e.body) ? { kickflip: true } : {}) };
 }
 
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one
@@ -302,8 +306,7 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
   const written = new Set(state.threaded[key]?.[recipient] || []);
   const itemFile = board.files.find((w) => w.slug === p.file)?.itemFile;
   const names = { ...board.reviewerLogins, ...reviewerLogins(itemFile?.reviewers) };
-  const asked = new Set(report.events);
-  for (const e of [...report.events, ...report.threadOnly].sort((a, b) => (a.at < b.at ? -1 : 1))) {
+  for (const e of report.events) {
     const id = `${e.kind}:${e.id}`;
     if (!['user', 'reviewer', 'codex'].includes(e.who) || e.at <= p.since || written.has(id)) continue;
     const said = lineText(e);
@@ -311,9 +314,8 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
     const link = e.url || `https://github.com/${p.repo}/pull/${p.pr}`;
     try {
       // Queued before its line, so a failed write retries both next check and the queue keeps it once.
-      if (asked.has(e) && needsReply(e)) await queuePRComment(board.dir, card, queued(e, { who, link, p }));
-      // Codex's comments queue with no thread line: its findings become one Claude line per round.
-      if (said && e.who !== 'codex') await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
+      if (waitsOnUs(e)) await queuePRComment(board.dir, card, queued(e, { who, link, p }));
+      if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
       written.add(id);
     } catch (err) { failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`); }
   }

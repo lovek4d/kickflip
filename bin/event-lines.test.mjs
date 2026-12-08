@@ -83,20 +83,23 @@ test('a new task, a message in an ask thread and an agent-added card wake the se
   assert.equal(ON_CARD['card-added']('#7'), '#7 added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes');
   assert.equal(ON_CARD['item-message']('the ask', event('item-message', { key: 'ask:a1' })), "message received from the ask's thread: reply in its thread; ask open points with reply --questions <json>, not in prose");
   // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md
-  assert.equal(ON_CARD['item-message']('T-4', event('item-message', { key: 'w/T-4', text: 'Still 500s', slack: { by: 'Bob', link: 'https://acme.slack.com/x' } })), "Bob wrote in T-4's Slack thread, copied into its thread: reply to it, which posts into the Slack thread too; ask open points with reply --questions <json>, not in prose");
+  assert.equal(ON_CARD['item-message']('T-4', event('item-message', { key: 'w/T-4', text: 'kickflip, still 500s', slack: { by: 'Bob', link: 'https://acme.slack.com/x' } })), "Bob wrote in T-4's Slack thread, copied into its thread: reply to it, which posts into the Slack thread too; ask open points with reply --questions <json>, not in prose");
+  // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
+  assert.equal(ON_CARD['item-message']('T-4', event('item-message', { key: 'w/T-4', text: 'Still 500s', slack: { by: 'Bob', link: 'https://acme.slack.com/x' } })), "Bob wrote in T-4's Slack thread, copied into its thread: it names no kickflip, so act on it and mark it with reply e1 --no-reply; nothing posts back to it; ask open points with reply --questions <json>, not in prose");
   assert.equal(ON_CARD['item-message']('T-4', event('item-message', { key: 'w/T-4', text: '@kickflip logs?', slack: { link: 'https://acme.slack.com/x' } })), "the owner wrote @kickflip in T-4's Slack thread, copied into its thread: reply to it, which posts into the Slack thread too; ask open points with reply --questions <json>, not in prose");
   assert.equal(ON_CARD['item-message']('the ask', event('item-message', { key: 'ask:a1', text: '', intent: 'build' })), 'Implement asked on the ask: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task');
   assert.equal(Object.hasOwn(ON_CARD, 'intake-handoff'), false);
 });
 
-test("a slack-question wakes the session to read the thread, then answer or file it, unless it is the owner's with no @kickflip", () => {
+test("a slack-question wakes the session to read the thread, then answer or file it; one naming no kickflip, anyone's, takes no words back", () => {
   const where = { reviewer: 'Ann', channel: 'D1', thread_ts: '1.1', ts: '1.2' };
   assert.equal(recordOnly(JSON.stringify(event('slack-question', { ...where, from: 'reviewer', answer: true }))), false);
   assert.match(PLAIN['slack-question'](event('slack-question', { ...where, from: 'reviewer', answer: true })), /^Ann wrote to the board .*slack thread e1, then, only if it asks something, answer about this board alone with slack answer e1 --text \(250 characters at most\), or file a request for work with slack task e1 <file>; a thanks gets no reply: slack skip e1$/);
   // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md: the slack commands'
   // record of handling one wakes nobody.
   assert.equal(recordOnly(JSON.stringify(event('slack-handled', { id: 'e1', by: 'skip' }))), true);
-  assert.equal(PLAIN['slack-question'](event('slack-question', { ...where, from: 'owner', answer: false })), "the owner wrote in Ann's Slack review thread without @kickflip: slack thread e1 for context; no reply");
+  assert.equal(PLAIN['slack-question'](event('slack-question', { ...where, from: 'owner', answer: false })), "the owner wrote in Ann's Slack review thread without kickflip: slack thread e1, then act on it (slack task e1 <file> for a request for work) or let it be; nothing posts back to it");
+  assert.match(PLAIN['slack-question'](event('slack-question', { ...where, from: 'reviewer', answer: false })), /^Ann wrote in Ann's Slack review thread without kickflip: /);
 });
 
 test("an answer that picks no take on a prototype tells the session the card owes the next round's brief, any other answer to act on it", () => {

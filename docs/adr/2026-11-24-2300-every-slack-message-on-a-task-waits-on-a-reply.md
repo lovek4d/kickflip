@@ -31,3 +31,5 @@ stages, the owner picked the simpler shape: each incoming Slack message is a wai
   the link for the reply to carry, so the review is not posted to Slack twice.
 - A board question on a Slack task already posts "Waiting on owner" to its Slack thread (ADR 2026-11-22-0100), so a
   clarifying question that blocks implementation needs nothing new; any other goes to the Slack thread by the reply.
+
+Superseded in part by [Every message wakes the orchestrator; only a kickflip message gets LLM words back](2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md): every reply in the Slack thread, anyone's, wakes the orchestrator and opens a `slack` wait, which means handling the message, not owing it a reply; `reply <eventId>` posts only to a message naming kickflip, and any other ends with `--no-reply`.

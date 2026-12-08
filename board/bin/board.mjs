@@ -42,9 +42,10 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
     [--allow-ref <ref>]…   a reply that posts to a Slack thread draws only on its task: it is refused when it names a
       PR or ticket (#n, owner/repo#n, a Linear id or either's URL) that isn't the task's ticket or PR, or named in its
       ask or thread. Each --allow-ref '<ref>' keeps one such ref; no flag lets a task key through
-  reply <eventId> --no-reply   marks a Slack message on a task that needs no words (a thanks) on its card, ending its
-      slack wait as a reply would and posting nothing. Every other Slack message waits on its reply, which posts to
-      its Slack thread
+  reply <eventId> --no-reply   marks a Slack message on a task handled with no words back (a thanks, or one naming no
+      kickflip once acted on) on its card, ending its slack wait as a reply would and posting nothing. A reply that
+      would post to Slack or Linear is refused for a message naming no kickflip (Linear with Mirror Linear issues on
+      excepted)
     [--questions <json>]   the questions to ask with the message (thread takes it too), in question add's shape:
       checked first, then the message is posted and the questions asked after it, so the thread reads message then
       questions. Refused beside --implement or --close
@@ -179,9 +180,11 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       (else gh's account), ending them with the signature, a blank line and <!-- claude-bridge -->, the marker pr
       reads as Claude's own. Refuses words that already carry either. Prints the post's url. A reply clears the
       waiting inline comment it answers and the replies in its thread; --answers clears the waiting comments and
-      reviews it names, refusing one not waiting before anything posts
-  pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment that needs no answer, with a thread line
-      giving why
+      reviews it names, refusing one not waiting before anything posts. Words go back only to a comment naming
+      kickflip: a reply needs one waiting in its thread, --answers every one it names, and a comment with no
+      --answers one waiting on that PR
+  pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment once handled with no words back (a fix,
+      a question for the owner, or nothing), with a thread line giving what was done
   item set <file>/<id>   edits the item in its item file. A task has no status: it stores its lane, which a build's
       start, a handover and a block move, and the board server moves the rest, each with a thread line; --status is
       refused. No flag closes a task: Done is the owner's tap alone, and reply --close waits for it
@@ -415,8 +418,8 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       the reviewer; → marks the event's message. On a message that expects no reply, ends the orchestrator's wait on
       it
   slack answer <eventId> --text <t>   queues the answer, at most 250 characters, for the hub to post signed off as a
-      reply in that thread on its next Slack call, ending the orchestrator's wait on it. Refuses an owner's message
-      that names no @kickflip, which expects no reply
+      reply in that thread on its next Slack call, ending the orchestrator's wait on it. Refuses a message, anyone's,
+      that names no kickflip
   slack skip <eventId>   ends the orchestrator's wait on a slack-question that needs no answer, such as a thanks,
       posting nothing
   slack say <reviewer> --text <t>   queues the words, signed off, at most 250 characters, for the hub's next Slack

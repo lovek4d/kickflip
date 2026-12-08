@@ -7,6 +7,7 @@ import { askedBy, longWaitsLine, slackSourced, slashAsk, NOT_THE_OWNER, waitsAga
 import { cardName, editedAsks, markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/store.mjs';
 import { askCardOf } from '../board/cards.mjs';
 import { routeRecord } from '../hub/routes.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
 import { logParts } from '../shared/retention.mjs';
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
@@ -80,7 +81,7 @@ export const PLAIN = {
   // docs/adr/2026-11-12-0000-reviewers-ask-the-board-in-the-day-thread.md
   'slack-question': (e) => (e.data?.answer
     ? `${e.data.from === 'owner' ? 'the owner' : e.data?.reviewer} wrote to the board in ${e.data?.reviewer}'s Slack review thread: slack thread ${e.id}, then, only if it asks something, answer about this board alone with slack answer ${e.id} --text (250 characters at most), or file a request for work with slack task ${e.id} <file>; a thanks gets no reply: slack skip ${e.id}`
-    : `the owner wrote in ${e.data?.reviewer}'s Slack review thread without @kickflip: slack thread ${e.id} for context; no reply`),
+    : `${e.data?.from === 'owner' ? 'the owner' : e.data?.reviewer} wrote in ${e.data?.reviewer}'s Slack review thread without kickflip: slack thread ${e.id}, then act on it (slack task ${e.id} <file> for a request for work) or let it be; nothing posts back to it`),
 };
 // A script result's output as one line: its last 500 characters, its line breaks as " | ".
 const outputTail = (output = '') => String(output).trimEnd().slice(-500).replace(/\n+/g, ' | ') || '(none)';
@@ -88,11 +89,15 @@ const outputTail = (output = '') => String(output).trimEnd().slice(-500).replace
 // copied from card c's Slack thread (data.slack), or '' for a message on the board.
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md: a reply to it posts there too.
 const slackWriter = (c, e) => (e.data?.slack ? `${e.data.slack.by ? `${e.data.slack.by} wrote` : 'the owner wrote @kickflip'} in ${c}'s Slack thread, copied into its thread` : '');
+// [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
+// a Slack message naming no kickflip is handled and marked, posting nothing.
+const slackLine = (c, e) => (namesKickflip(e.data?.text) ? `${slackWriter(c, e)}: reply to it, which posts into the Slack thread too`
+  : `${slackWriter(c, e)}: it names no kickflip, so act on it and mark it with reply ${e.id} --no-reply; nothing posts back to it`);
 // The kinds whose line names the card the event is on.
 export const ON_CARD = {
   // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
   'item-message': (c, e) => (String(e.data?.key).startsWith('ask:') && e.data?.intent === 'build' ? `Implement asked on ${c}: item triage it with --title --summary and its links and no --phase, which stages it; then judge it as any staged task`
-    : e.data?.intent === 'build' ? `Implement asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? `${slackWriter(c, e)}: reply to it, which posts into the Slack thread too` : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`),
+    : e.data?.intent === 'build' ? `Implement asked on ${c}: it is staging, the message in its notes; judge it against the whole board, then item set --phase ready --text "<what you checked>", or --phase grilling or prototyping` : `${slackWriter(c, e) ? slackLine(c, e) : `message received from ${c}'s thread: reply in its thread`}; ask open points with reply --questions <json>, not in prose`),
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md
   'card-bump': (c) => `${c} bumped: handle its waits lines first; with none, leave it`,
   'ask-edited': (c) => `${c} edited: use the new text, and say what changed if you had started`,

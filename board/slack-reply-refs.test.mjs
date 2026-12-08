@@ -15,7 +15,7 @@ function boardWithTasks({ a1 = {}, others = [], events = [], config = {} } = {})
   ] });
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', tickets: { source: 'github' }, ...config });
   write(site('orch', 'data', 'events.jsonl'), [
-    message('s1', 'w/A1', 'Can you look? It is like o/r#51.', { slack }),
+    message('s1', 'w/A1', 'kickflip, can you look? It is like o/r#51.', { slack }),
     message('b2', 'w/A1', 'From the board'),
     ...events,
   ].map((e) => `${JSON.stringify(e)}\n`).join(''));
@@ -55,7 +55,7 @@ test('every written form of a PR or ticket is checked, one no task holds include
 test("a task's own ticket and PRs pass, as do the PRs and tickets named in its ask and thread", async () => {
   boardWithTasks({
     a1: { from_ask: 'a1', prs: [{ number: 12 }, { repo: 'o/lib', number: 8 }] },
-    events: [{ id: 'a1', ts: '2026-11-24T09:00:00Z', kind: 'ask', data: { text: 'Sam: review https://github.com/o/other/pull/7', routed: { via: 'slack', by: 'Sam', slack: { channel: 'D1', ts: '1.0' } } } }],
+    events: [{ id: 'a1', ts: '2026-11-24T09:00:00Z', kind: 'ask', data: { text: 'Sam: @kickflip review https://github.com/o/other/pull/7', routed: { via: 'slack', by: 'Sam', slack: { channel: 'D1', ts: '1.0' } } } }],
   });
   write(site('orch', 'data', 'threads', 'w__A1.jsonl'), `${JSON.stringify({ ts: '2026-11-24T10:00:00Z', who: 'claude', text: 'Builds on #60.' })}\n`);
   write(site('orch', 'data', 'replies', 'b2.md'), 'Also #61.');

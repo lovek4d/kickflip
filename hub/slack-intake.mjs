@@ -20,7 +20,7 @@ import { isSignedOff, readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
-import { appendMessage, appendStatus } from '../board/cards.mjs';
+import { appendStatus } from '../board/cards.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, markSlackWait, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
@@ -87,10 +87,11 @@ export async function followReads(boards = listBoards()) {
   return { reads, follows };
 }
 
-// Each new reply in the Slack thread an open task was filed from lands on the task, until the task is Done. The
-// @kickflip's sender's replies and the owner's naming @kickflip are item-message events, which wake the orchestrator as
-// the owner's own message does, drawn under the sender's name with Slack and the reply's permalink; every other reply is
-// a thread line under its writer's name, which wakes no one. A file in a reply is its name and permalink.
+// Each new reply in the Slack thread an open task was filed from lands on the task, until the task is Done, as an
+// item-message event that wakes the orchestrator, drawn under the sender's name with Slack and the reply's permalink
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
+// The owner's naming kickflip has no sender name, so it is the owner's word; their other replies carry their name, as a
+// teammate's do. A file in a reply is its name and permalink.
 // Not copied: the boards' own posts, the owner's signed-off ones (the hub's), a bot's, and an empty one. Each reply is
 // marked read once it is in, so a failure part way copies none twice. follows: followReads' follows; threads: the call's
 // threads. → {copied: ['<route> <key>: <name>'], failed: [why]}
@@ -109,10 +110,8 @@ export async function followSlackAsks({ follows, threads }) {
         if (!m.bot && text && !ours.has(m.ts) && !(m.user === owner && isSignedOff(m.text))) {
           const origin = domain ? `https://${domain}.slack.com` : new URL(thread.link).origin;
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
-          const theirs = m.user === owner ? null : m.name || m.user;
-          if (theirs === thread.by || (!theirs && namesKickflip(m.text))) {
-            await appendEvent(board, 'item-message', { key: thread.key, text, sendId: `slack:${thread.channel}:${m.ts}`, slack: { ...(theirs ? { by: theirs } : {}), link, thread: { channel: thread.channel, thread_ts: thread.thread_ts } } });
-          } else await appendMessage(board.dir, thread.key, { text, who: theirs || 'love', via: 'slack', link });
+          const theirs = m.user === owner && namesKickflip(m.text) ? null : m.name || m.user;
+          await appendEvent(board, 'item-message', { key: thread.key, text, sendId: `slack:${thread.channel}:${m.ts}`, slack: { ...(theirs ? { by: theirs } : {}), link, thread: { channel: thread.channel, thread_ts: thread.thread_ts } } });
           copied.push(`${board.route} ${thread.key}: ${m.name || m.user}`);
         }
         await markSlackThreadHeard(board.dir, thread, m.ts);
