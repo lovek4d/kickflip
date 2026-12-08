@@ -14,6 +14,7 @@ import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef, prKeyOf } from '../shared/card-prs.mjs';
 import { refsIn } from './cites.mjs';
+import { fillRefs, refLink } from '../shared/refs.mjs';
 import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs';
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
@@ -436,7 +437,7 @@ async function unansweredOn(site, key, item) {
 }
 // Whether the board's Mirror Linear issues is on (settings.mjs settingsOf linear_mirror).
 const mirrorsLinear = async (site) => settingsOf(await boardConfig(site)).linear_mirror;
-export async function answerCard(site, key, md, title, { waitsOn } = {}) {
+export async function answerCard(site, key, md, title, { waitsOn, refs } = {}) {
   needSite(site);
   const { source, itemFile, item } = await loadItem(site, key);
   // A reply by task key names no message, so it can't know whether to post to Slack: refused while a Slack message waits,
@@ -448,10 +449,10 @@ export async function answerCard(site, key, md, title, { waitsOn } = {}) {
   if (title !== undefined) cardTitle(title);
   if (waitsOn === 'close') await refuseCloseWhileAsking(site, key);
   await markAnswered(site, card, title, waitsOn);
-  return appendMessage(site, key, { text: md });
+  return appendMessage(site, key, { text: md, refs });
 }
 
-export async function relateAsk(site, eventId, key, summary) {
+export async function relateAsk(site, eventId, key, summary, refs) {
   needSite(site);
   domId(eventId, 'the event id');
   const known = (await readEvents(site)).some((e) => e.id === eventId && e.kind === 'ask');
@@ -476,7 +477,7 @@ export async function relateAsk(site, eventId, key, summary) {
   }
   const links = await readAskLinks(site);
   await writeJSON(askLinksFile(site), { links: { ...links, [eventId]: key } });
-  await appendMessage(site, key, { text: summary });
+  await appendMessage(site, key, { text: summary, refs });
   return askLinksFile(site);
 }
 
@@ -498,7 +499,9 @@ export async function refuseInIntake(site, keys) {
     if (inIntake(item)) fail(`${key} is still in New: sort it first with item triage ${key} --title "<type>(<scope>): <summary>" --phase ${TRIAGE_PHASES.join('|')} --summary "<your understanding of the task>", or --fold-into <task>; the owner's Implement (a Quick build ask) takes item triage ${key} --title with no --phase, which stages it`);
   }
 }
-export async function triageItem(site, key, { title, phase, summary, relate, parent, split, deps, ticket, tag, text: said, foldInto, replyOn }, options) {
+// refs are the agent's --ref values: the fold's line keeps them, and the summary, a notes section, has each placeholder
+// written as its link (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
+export async function triageItem(site, key, { title, phase, summary, relate, parent, split, deps, ticket, tag, text: said, foldInto, replyOn, refs = [] }, options) {
   needSite(site);
   const { item } = await loadItem(site, key);
   if (!inIntake(item)) fail(`${key} is sorted (${item.phase || LANES[item.lane]}), so item triage has nothing to do; change it with item set ${key}`);
@@ -507,7 +510,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
     if ([title, phase, summary, relate, parent, split, deps, ticket, tag, replyOn].some((v) => v !== undefined)) fail('--fold-into closes the task into another; it takes only --text');
     if (!item.from_ask) fail(`${key} is no New task an ask became, so there is nothing to fold; file it with item triage ${key} --title --phase, then mark it waiting on the owner's Done with reply ${key} --close`);
     const folded = `Triaged: folded in ${await cardName(site, key)} "${item.title}"${said === undefined ? '' : `; ${said}`}`;
-    await relateAsk(site, item.from_ask, foldInto, folded);
+    await relateAsk(site, item.from_ask, foldInto, folded, refs);
     return { lines: [] };
   }
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: the owner's Implement stages the task it asked for,
@@ -531,7 +534,7 @@ export async function triageItem(site, key, { title, phase, summary, relate, par
   if (tags.length) await tagItem(site, key, { tag: tags });
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
   const asked = item.from_ask && await originalAsk(site, item.from_ask);
-  await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary });
+  await leadNotes(site, key, { original: askedOriginal(asked || { asked: 'Added by an agent, with no ask; its title', words: item.title }), summary: fillRefs(summary, refs, refLink) });
   return sorted;
 }
 const IMPLEMENT_STAGES = (key) => `${key} came with the owner's Implement, which stages it: run item triage ${key} --title "<type>(<scope>): <summary>" --summary "<your understanding of the task>" with its links and no --phase, then judge it as any staged task: item set ${key} --phase ready --text "<what you checked>", or --phase grilling or prototyping with a thread line saying why`;

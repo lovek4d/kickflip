@@ -32,6 +32,7 @@ import { detachedIn } from './detached.mjs';
 import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
 import { readInbox, waitsAgain } from '../bin/event-lines.mjs';
 import { reviewOverlap } from './review-overlap.mjs';
+import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
 
 export class UsageError extends Error {}
 // The flags that take no value: argv's --<name> alone, an MCP tool's true.
@@ -96,6 +97,32 @@ const OUTSIDE = {
   'pr comment': ['body'], 'pr reply': ['body'], 'slack answer': ['text'], 'slack say': ['text'],
   'builder done': ['title'], 'builder verified': ['title'],
 };
+// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: an agent names each PR, issue or
+// ticket in its words with a --ref '<json>' and a {refN} placeholder where it goes. refsWith reads the --ref values and
+// refuses words whose placeholders and refs disagree, or that write a PR or issue bare. → [ref]
+const refsGiven = (f) => (f.ref || []).map((value) => {
+  try { return parseRef(value); } catch (e) { throw e instanceof RefError ? new UsageError(e.message) : e; }
+});
+function refsWith(f, texts) {
+  const refs = refsGiven(f);
+  const fault = refsFault(texts, refs);
+  if (fault) throw new store.BoardError(fault);
+  return refs;
+}
+// A question file's words: each question and option label, one line, and each context and option detail, markdown.
+const questionWords = (input) => [input].flat().filter((q) => q && typeof q === 'object')
+  .flatMap((q) => [q.question, q.context, ...(Array.isArray(q.options) ? q.options.flatMap((o) => [o?.label, o?.detail]) : [])]);
+// The question file input with each placeholder in its words written out: a line's as the long form, markdown's as a
+// link. Questions go to the owner's sheet and to Slack as written, so they keep no refs of their own.
+function questionsWithRefs(input, refs) {
+  if (!refs.length) return input;
+  const fill = (record, key, form) => (typeof record[key] === 'string' ? { [key]: fillRefs(record[key], refs, form) } : {});
+  const each = (q) => (!q || typeof q !== 'object' ? q : {
+    ...q, ...fill(q, 'question'), ...fill(q, 'context', refLink),
+    ...(Array.isArray(q.options) ? { options: q.options.map((o) => (!o || typeof o !== 'object' ? o : { ...o, ...fill(o, 'label'), ...fill(o, 'detail', refLink) })) } : {}),
+  });
+  return Array.isArray(input) ? input.map(each) : each(input);
+}
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
 const renderCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkTakesRender);
 const artifactCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkArtifactReads);
@@ -112,10 +139,10 @@ async function replyToEvent(site, id, md, title, notes, allowRefs) {
   if (linear) await queueLinearReply(site, linear);
   return written;
 }
-async function withQuestions(site, f, post, task) {
-  if (f.questions === undefined) return post();
+// input is the --questions file as read (questionsWithRefs), undefined with none.
+async function withQuestions(site, f, input, post, task) {
+  if (input === undefined) return post();
   if (f.implement || f.close) throw new store.BoardError('--questions asks open questions, so it takes no --implement or --close: the task is not waiting on that');
-  let input = readJSONInput(f.questions);
   if (task) {
     input = [input].flat().map((q) => (q?.topic === undefined ? { ...q, topic: `item:${task}` } : q));
     for (const q of input) {
@@ -219,8 +246,9 @@ export const ITEM_SET_SAYS = {
   'owner-step': (f) => `owner step ${f['owner-step'].trim()}`,
   check: (f) => (f.check.trim() ? `check ${f.check.trim().split(/\s+/).join(' ')}` : 'check removed'),
   'reply-on': null,
+  ref: null,
 };
-export const ITEM_SET_FLAGS = ['status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on'];
+export const ITEM_SET_FLAGS = ['status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', '...ref'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 // artifact add, and visual add, its old name.
@@ -239,9 +267,9 @@ export const COMMANDS = {
     if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
     return store.skipPRComment(site, key, id, f.why);
   }],
-  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note', '...allow-ref'], async (site, [id], f) => {
+  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
-      if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref']].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
+      if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
       return store.markNoReply(site, id);
     }
     // Notes' answers are words enough, so --note goes with neither.
@@ -262,22 +290,30 @@ export const COMMANDS = {
     store.refuseUnflaggedTap(words, f);
     await store.refuseUnborn(site, words);
     await store.refuseUnreadEdit(site, id);
-    return withQuestions(site, f, () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined }) : replyToEvent(site, id, md, f.title, notes, f['allow-ref'])), id.includes('/') ? id : undefined);
+    const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
+    const refs = refsWith(f, [md, ...notes.map((n) => n.answer), ...questionWords(asked)]);
+    // A reply to an event is a markdown file, which may post to Slack or Linear: its placeholders are written as links.
+    const event = () => replyToEvent(site, id, fillRefs(md, refs, refLink), f.title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
+    return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, f.title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
   }],
-  thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script'], async (site, [key], f) => {
+  thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script', '...ref'], async (site, [key], f) => {
+    const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
+    let refs = [];
     if ((f.who ?? 'claude') === 'claude' && f.via === undefined) {
       store.refuseUnflaggedTap(f.text, f);
       await store.refuseUnborn(site, f.text);
-    }
-    return withQuestions(site, f, () => store.appendMessage(site, key, f));
+      refs = refsWith(f, [f.text, ...questionWords(asked)]);
+    } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
+    return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
   }],
   'artifact add': ARTIFACT_ADD,
   'visual add': ARTIFACT_ADD,
   'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
   'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
   'topic add': [['id'], ['title', 'summary'], (site, [id], f) => store.addTopic(site, { id, ...f })],
-  'question add': [[], ['file'], async (site, _, f) => {
-    const input = readJSONInput(f.file);
+  'question add': [[], ['file', '...ref'], async (site, _, f) => {
+    const read = readJSONInput(f.file);
+    const input = questionsWithRefs(read, refsWith(f, questionWords(read)));
     await store.refuseInIntake(site, itemTopics(input));
     return { ...(await store.addQuestions(site, input, renderCheck())), asked: [input].flat() };
   }],
@@ -295,6 +331,7 @@ export const COMMANDS = {
   'item set': [['file/id'], ITEM_SET_FLAGS, async (site, [key], f, options) => {
     refuseNotesFile(f, `add to its notes with item notes ${key} --heading "<heading>" --file <draft.md>`);
     await store.refuseUnborn(site, f.text);
+    const refs = refsWith(f, [f.text]);
     if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
     // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: --tag and --untag are the card's tags alone, set
     // before the rest of the call's changes.
@@ -304,16 +341,19 @@ export const COMMANDS = {
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
-      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
+      install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: f.title, size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
-  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag'], async (site, [key], f, options) => {
+  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
     await store.refuseUnborn(site, f.text);
     // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
     if (f.ask !== undefined) {
       const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'from-ask', 'text', 'implement', 'tag'].find((k) => f[k] !== undefined);
       if (decided) throw new UsageError(`--ask files the orchestrator's request as an ask; triage titles, notes and sorts it, so drop --${decided}`);
-      return store.askItem(needSite(site, 'item add --ask'), key, { text: f.ask, request: f.request, parent: f.parent, split: f.split, relate: f.relate, deps: f['blocked-by'], before: f.blocks, from: f.from, by: f.by, replyOn: f['reply-on'] }, options);
+      const refs = refsWith(f, [f.ask]);
+      // An ask's words are an event's text, quoted into its task's notes: its placeholders are written as links, whose
+      // /issues/ URLs the ask's placing of each issue it names reads (cards.mjs refuseUnplaced).
+      return store.askItem(needSite(site, 'item add --ask'), key, { text: fillRefs(f.ask, refs, refLink), request: f.request, parent: f.parent, split: f.split, relate: f.relate, deps: f['blocked-by'], before: f.blocks, from: f.from, by: f.by, replyOn: f['reply-on'] }, options);
     }
     if (f.by !== undefined) throw new UsageError('--by names who asked, with --ask');
     if (f.request !== undefined) throw new UsageError('--request names the agent an ask is for, with --ask');
@@ -321,26 +361,27 @@ export const COMMANDS = {
     store.refuseUnflaggedTap(f.text, f);
     if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
   }],
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
-  'item split': [['file/id'], ['...into', 'chain'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain }, options)],
+  'item split': [['file/id'], ['...into', 'chain', '...ref'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain, refs: refsGiven(f) }, options)],
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-  'item notes': [['file/id'], ['heading', 'file', 'from', 'section'], (site, [key], f) => {
+  'item notes': [['file/id'], ['heading', 'file', 'from', 'section', '...ref'], (site, [key], f) => {
     if (f.section !== undefined && !['triage', 'working'].includes(f.section)) throw new UsageError('--section takes triage or working; Original task is the board\'s');
     if (f.section === 'triage' && f.heading !== undefined) throw new UsageError('--section triage adds to Orchestrator triage, which takes no --heading');
     if (f.section === 'triage' && f.from !== undefined) throw new UsageError('--from folds a task\'s notes into Working notes; drop --section triage');
     if (f.section !== 'triage' && f.heading === undefined && f.from === undefined) throw new UsageError('item notes needs --heading "<the section\'s title>"');
     if ((f.file === undefined) === (f.from === undefined)) throw new UsageError('item notes takes --file <draft.md> or --from <file>/<id>');
-    return store.addNotes(site, key, f);
+    return store.addNotes(site, key, { ...f, refs: refsGiven(f) });
   }],
   // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md
   'item thread': [['file/id'], [], async (site, [key]) => ({ lines: await store.readThread(needSite(site, 'item thread'), key) })],
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md
-  'item triage': [['file/id'], ['title', 'phase', 'summary', 'relate', 'parent', 'split', 'blocked-by', 'ticket', '...tag', 'text', 'fold-into', 'reply-on'], async (site, [key], f, options) => {
+  'item triage': [['file/id'], ['title', 'phase', 'summary', 'relate', 'parent', 'split', 'blocked-by', 'ticket', '...tag', 'text', 'fold-into', 'reply-on', '...ref'], async (site, [key], f, options) => {
     await store.refuseUnreadEdit(needSite(site, 'item triage'), key);
     await store.refuseUnborn(site, f.text);
-    return store.triageItem(site, key, { title: f.title, phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'] }, options);
+    const refs = refsWith(f, [f.text, f.summary]);
+    return store.triageItem(site, key, { title: f.title, phase: f.phase, summary: f.summary, relate: f.relate, parent: f.parent, split: f.split, deps: f['blocked-by'], ticket: f.ticket, tag: f.tag, text: f.text, foldInto: f['fold-into'], replyOn: f['reply-on'], refs }, options);
   }],
   'item relate-ask': [['eventId', 'file/id'], ['summary'], async (site, [id, key], f) => {
     await store.refuseUnreadEdit(site, id);
@@ -440,9 +481,9 @@ export const COMMANDS = {
     try { return { lines: [`recorded ${await recordSent(id, { channel: f.channel, ts: f.ts, ...(f['thread-ts'] ? { thread_ts: f['thread-ts'] } : {}) })}`] }; }
     catch (e) { throw new store.BoardError(e.message); }
   }],
-  'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from'], (site, [id, file], f) => {
+  'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from', '...ref'], (site, [id, file], f) => {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-    return slackStore.slackTask(needSite(site, 'slack task'), id, file, { title: f.title, notes: f.notes, notesFrom: f['notes-from'] });
+    return slackStore.slackTask(needSite(site, 'slack task'), id, file, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], refs: refsGiven(f) });
   }],
   integrations: [[], [], async () => ({ lines: [JSON.stringify(await readiness.rows())] })],
   'review record': [['pr'], ['state', 'text', 'file'], (site, [pr], f) => {
@@ -541,7 +582,11 @@ export const COMMANDS = {
   'builder answer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text)],
   'builder defer': [['file/id', 'ask'], ['text'], (site, [key, id], f) => store.answerBuilder(site, key, id, f.text, { deferred: true })],
   'builder asks': [['file/id'], ['wait', 'timeout'], (site, [key], f) => store.listAsks(site, key, f)],
-  'builder resume': [['file/id'], ['text', 'quote'], (site, [key], f) => store.builderResume(site, key, f.text, f.quote)],
+  // The words reach the builder as news, so their placeholders are written out.
+  'builder resume': [['file/id'], ['text', 'quote', '...ref'], (site, [key], f) => {
+    const refs = refsWith(f, [f.text]);
+    return store.builderResume(site, key, f.text === undefined ? undefined : fillRefs(f.text, refs), f.quote);
+  }],
   'builder verified': [['file/id'], ['dir', 'agent', 'note', 'title', 'body-file'], async (site, [key], f) => {
     await store.verifyCalls(site, key, f);
     if (f['body-file'] !== undefined) await keepBody(site, key, f['body-file'], f);

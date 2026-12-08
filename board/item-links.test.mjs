@@ -67,9 +67,11 @@ test("the owner's own tasks need no link: an ask through New, its --from-ask fil
 
 test('a request or notes naming a task must link it; the refusal names each one and --relate', async () => {
   card('T-2'); card('T-3', { ticket: '#43' });
-  const r = await ask('Like T-2 and #43, cache the config', '--parent', 'A1');
+  const file = site('audit', 'data', 'items.json');
+  write(file, { ...read(file), repo: 'o/audit' });
+  const r = await ask('Like T-2 and {ref1}, cache the config', '--parent', 'A1', '--ref', '{"type":"issue","project":"o/audit","id":43}');
   assert.notEqual(r.code, 0);
-  assert.match(r.err, /names T-2 \(audit\/T-2\) and #43 \(audit\/T-3\) without linking them: add --relate audit\/T-2,audit\/T-3, or link each as --parent, --blocked-by or --blocks/);
+  assert.match(r.err, /names T-2 \(audit\/T-2\) and o\/audit#43 \(audit\/T-3\) without linking them: add --relate audit\/T-2,audit\/T-3, or link each as --parent, --blocked-by or --blocks/);
   assert.equal(asks().length, 0);
   // Any link counts, and a name in quotes is the owner's words, which name nothing for you to link.
   assert.equal((await ask('Like T-2 and audit/T-3, after "the T-9 thing"', '--parent', 'A1', '--blocked-by', 'T-2', '--relate', 'T-3')).code, 0);

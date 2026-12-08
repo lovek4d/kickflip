@@ -451,6 +451,10 @@ _Avoid_: "#N: subject", ref prefix, Version X.Y.Z (as a release subject)
 Text that leaves the board: a commit message, a PR's title and body, a PR or review comment, a Slack post, a ticket's body. It cites earlier work only by what an outside reader can open, the task's ticket with its PR, else its PR, else its landed commit; a task key (T-N) is the board's own, and work that never left the board isn't cited at all ([outside text cites only external refs, and a subject ends with its ticket](docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md)).
 _Avoid_: T-N in a PR or commit, citing a task with no ticket, PR or commit
 
+**Ref**:
+One PR, issue or Linear ticket an agent's words name, the object `{type, project, id}`: type `pr`, `issue` or `linear`, project the GitHub owner/repo or the Linear team key. Agents pass each with `--ref` and write `{refN}` where it goes; its long form is `owner/repo#N` or `TEAM-N`. A task key (T-N) is no ref and stays as written ([agents pass each PR, issue or ticket as a ref object](docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md)).
+_Avoid_: a bare #N, repo#N or owner/repo#N in an agent's words
+
 **Release task**:
 An ordinary task whose commit is `chore(release): <x.y.z>`, made by `scripts/release.mjs <x.y.z> --ref <ref>`. Its land runs the repo's executable `.kickflip/release check <x.y.z> <commit>` before landing, refusing on a failure, and `.kickflip/release ship <x.y.z> <commit>` once main reached origin while the board's Run release script box is on. When the board holds its own `scripts/release` in kickflip, that runs instead, the same for every land (**Script home**). With neither, its land is refused: land has no release of its own. Kickflip's own script checks `package.json`'s version, then tags the commit `v<x.y.z>` and pushes the tag, which publishes to npm ([a repo's .kickflip/release replaces land's tag release](docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md)).
 _Avoid_: release step, tagging by hand

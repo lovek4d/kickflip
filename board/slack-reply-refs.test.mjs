@@ -23,24 +23,32 @@ function boardWithTasks({ a1 = {}, others = [], events = [], config = {} } = {})
 const queued = () => { try { return Object.keys(read(site('orch', 'data', 'slack-threads.json')).replies); } catch { return []; } };
 const replied = (id) => fs.existsSync(site('orch', 'data', 'replies', `${id}.md`));
 const say = (id, text, ...flags) => onOrch('reply', id, '--text', text, ...flags);
+// The --ref flags for each "<owner/repo>#<n>" (a PR) or "issue <owner/repo>#<n>", in order: a reply names each with
+// {ref1}, {ref2} … (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
+const refs = (...each) => each.flatMap((r) => {
+  const [, issue, project, id] = /^(issue )?(.+)#(\d+)$/.exec(r);
+  return ['--ref', JSON.stringify({ type: issue ? 'issue' : 'pr', project, id: Number(id) })];
+});
+// A reply's ref is written as a link to its page, which the check names it by.
+const [PR44, ISSUE40] = ['https://github.com/o/r/pull/44', 'https://github.com/o/r/issues/40'];
 const ok = async (id, text, ...flags) => { const r = await say(id, text, ...flags); assert.equal(r.code, 0, `${text}: ${r.err}`); };
 const refused = (refs, flags) => `the reply posts to w/A1's Slack thread, so it draws only on that task: ${refs}. Leave ${flags.length > 1 ? 'them' : 'it'} out, or keep ${flags.length > 1 ? 'them' : 'it'} with ${flags.map((f) => `--allow-ref '${f}'`).join(' ')}\n`;
 
 test("a Slack reply naming another task's PR is refused with nothing written, and the same text replied on the board posts", async () => {
   boardWithTasks();
-  assert.deepEqual(await say('s1', 'It is read in context, as #44 was.'), { code: 1, out: '', err: refused("#44 is w/T-3's", ['#44']) });
+  assert.deepEqual(await say('s1', 'It is read in context, as {ref1} was.', ...refs('o/r#44')), { code: 1, out: '', err: refused(`${PR44} is w/T-3's`, [PR44]) });
   assert.deepEqual([replied('s1'), queued()], [false, []]);
-  await ok('b2', 'It is read in context, as #44 was.');
+  await ok('b2', 'It is read in context, as {ref1} was.', ...refs('o/r#44'));
   assert.deepEqual([replied('b2'), queued()], [true, []]);
 });
 
 test('every written form of a PR or ticket is checked, one no task holds included', async () => {
   boardWithTasks();
-  for (const [text, ref] of [
-    ['See o/r#44.', 'o/r#44'], ['See https://github.com/o/r/pull/44.', 'https://github.com/o/r/pull/44'], ['See <https://github.com/o/r/issues/40|this>.', 'https://github.com/o/r/issues/40'],
-    ['See [it](https://github.com/o/r/pull/44#pullrequestreview-1).', 'https://github.com/o/r/pull/44'], ['PR#44 did it.', '#44'], ['GH-40 did it.', 'GH-40'],
-  ]) assert.deepEqual(await say('s1', text), { code: 1, out: '', err: refused(`${ref} is w/T-3's`, [ref]) }, text);
-  assert.deepEqual(await say('s1', 'See #99 and other/x#12.'), { code: 1, out: '', err: refused("#99 is not this task's; other/x#12 is not this task's", ['#99', 'other/x#12']) });
+  for (const [text, ref, flags = []] of [
+    ['See {ref1}.', PR44, refs('o/r#44')], ['See {ref1}.', ISSUE40, refs('issue o/r#40')], ['See https://github.com/o/r/pull/44.', 'https://github.com/o/r/pull/44'], ['See <https://github.com/o/r/issues/40|this>.', 'https://github.com/o/r/issues/40'],
+    ['See [it](https://github.com/o/r/pull/44#pullrequestreview-1).', 'https://github.com/o/r/pull/44'], ['GH-40 did it.', 'GH-40'],
+  ]) assert.deepEqual(await say('s1', text, ...flags), { code: 1, out: '', err: refused(`${ref} is w/T-3's`, [ref]) }, text);
+  assert.deepEqual(await say('s1', 'See {ref1} and {ref2}.', ...refs('o/r#99', 'other/x#12')), { code: 1, out: '', err: refused("https://github.com/o/r/pull/99 is not this task's; https://github.com/other/x/pull/12 is not this task's", ['https://github.com/o/r/pull/99', 'https://github.com/other/x/pull/12']) });
   await ok('s1', 'Colour #000, a page at https://example.com/docs#44 and step 44 are no refs.');
 });
 
@@ -51,9 +59,9 @@ test("a task's own ticket and PRs pass, as do the PRs and tickets named in its a
   });
   write(site('orch', 'data', 'threads', 'w__A1.jsonl'), `${JSON.stringify({ ts: '2026-11-24T10:00:00Z', who: 'claude', text: 'Builds on #60.' })}\n`);
   write(site('orch', 'data', 'replies', 'b2.md'), 'Also #61.');
-  await ok('s1', '#10, GH-10, #12, https://github.com/o/r/pull/12 and o/lib#8.');
-  await ok('a1', 'Reviewed #7: https://github.com/o/other/pull/7#pullrequestreview-1');
-  await ok('s1', 'With o/r#51, #60 and #61.');
+  await ok('s1', '{ref1}, GH-10, {ref2}, https://github.com/o/r/pull/12 and {ref3}.', ...refs('issue o/r#10', 'o/r#12', 'o/lib#8'));
+  await ok('a1', 'Reviewed {ref1}: https://github.com/o/other/pull/7#pullrequestreview-1', ...refs('o/other#7'));
+  await ok('s1', 'With {ref1}, {ref2} and {ref3}.', ...refs('issue o/r#51', 'o/r#60', 'o/r#61'));
 });
 
 test("the board's own lines name other tasks without making their PRs this task's", async () => {
@@ -63,30 +71,32 @@ test("the board's own lines name other tasks without making their PRs this task'
     { ts: '2026-11-24T10:00:01Z', who: 'claude', kind: 'status', phase: 'landing', text: 'Landing after #44' },
     { ts: '2026-11-24T10:00:02Z', who: 'claude', command: 'readied', text: 'Marked as ready · like #44' },
   ].map((l) => `${JSON.stringify(l)}\n`).join(''));
-  assert.equal((await say('s1', 'Waiting on #40 and #44.')).code, 1);
+  assert.equal((await say('s1', 'Waiting on {ref1} and {ref2}.', ...refs('issue o/r#40', 'o/r#44'))).code, 1);
 });
 
 test('--allow-ref keeps exactly the ref it names, once per ref', async () => {
   boardWithTasks();
-  assert.deepEqual(await say('s1', 'As #44 and #40 did.', '--allow-ref', '#44'), { code: 1, out: '', err: refused("#40 is w/T-3's", ['#40']) });
+  const both = refs('o/r#44', 'issue o/r#40');
+  assert.deepEqual(await say('s1', 'As {ref1} and {ref2} did.', ...both, '--allow-ref', '#44'), { code: 1, out: '', err: refused(`${ISSUE40} is w/T-3's`, [ISSUE40]) });
   // Another repo's PR of the same number is another ref.
-  assert.deepEqual(await say('s1', 'As #44 did.', '--allow-ref', 'other/x#44'), { code: 1, out: '', err: refused("#44 is w/T-3's", ['#44']) });
-  await ok('s1', 'As #44 and #40 did.', '--allow-ref', 'o/r#44', '--allow-ref', '40');
+  assert.deepEqual(await say('s1', 'As {ref1} did.', ...refs('o/r#44'), '--allow-ref', 'other/x#44'), { code: 1, out: '', err: refused(`${PR44} is w/T-3's`, [PR44]) });
+  await ok('s1', 'As {ref1} and {ref2} did.', ...both, '--allow-ref', 'o/r#44', '--allow-ref', '40');
   assert.deepEqual(queued(), ['s1']);
 });
 
 test('--allow-ref never lets a task key through, takes only a PR or ticket, and goes only on a reply that posts to Slack', async () => {
   boardWithTasks();
-  assert.match((await say('s1', 'As #44 did.', '--allow-ref', 'T-3')).err, /^--allow-ref takes a PR or ticket/);
+  const pr = refs('o/r#44');
+  assert.match((await say('s1', 'As {ref1} did.', ...pr, '--allow-ref', 'T-3')).err, /^--allow-ref takes a PR or ticket/);
   assert.match((await say('s1', 'As T-3 did.', '--allow-ref', '#44')).err, /^the text leaves the board, where a task key means nothing/);
-  assert.match((await say('b2', 'As #44 did.', '--allow-ref', '#44')).err, /^--allow-ref goes on a reply that posts to a Slack thread/);
-  assert.match((await onOrch('reply', 'w/A1', '--text', 'As #44 did.', '--allow-ref', '#44')).err, /--allow-ref/);
+  assert.match((await say('b2', 'As {ref1} did.', ...pr, '--allow-ref', '#44')).err, /^--allow-ref goes on a reply that posts to a Slack thread/);
+  assert.match((await onOrch('reply', 'w/A1', '--text', 'As {ref1} did.', ...pr, '--allow-ref', '#44')).err, /--allow-ref/);
   assert.equal(replied('s1'), false);
 });
 
 test('a Done task posts nothing to Slack, so its reply is not checked', async () => {
   boardWithTasks({ a1: { lane: 'done', phase: 'closed' } });
-  await ok('s1', 'As #44 did.');
+  await ok('s1', 'As {ref1} did.', ...refs('o/r#44'));
   assert.deepEqual(queued(), []);
 });
 

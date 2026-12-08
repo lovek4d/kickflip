@@ -15,6 +15,8 @@ const FLAG = (description) => ({ type: 'boolean', description });
 const LIST = (description) => ({ type: 'array', items: { type: 'string' }, description });
 const MINUTES = { type: 'integer', description: 'minutes before the wait gives up (9 by default): call again while it says still waiting' };
 const PATH = (description) => ({ type: 'string', description: `${description}; an absolute path` });
+// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md
+const REF = LIST('each PR, issue or Linear ticket the words name, as JSON: {"type":"pr"|"issue"|"linear","project":"owner/repo"|"ENG","id":12}; the words write {ref1}, {ref2} … where each goes, in this order, and a bare #12 is refused');
 
 // command: its words; description; args: its positionals' input names, in order; properties: every input; required;
 // read: whether it only reads (readOnlyHint).
@@ -125,7 +127,7 @@ export const TOOLS = {
   }),
   boards: tool('boards', "Lists this hub's boards as \"<route>: <title>\": the routes ask takes.", { read: true }),
   question_add: tool('question add', "Asks the owner one question or several, from a JSON file: {id, topic, question, options: [{id, label, recommended?, existing?, detail?}], context?, url?, …}, topic item:<file>/<id> for a task's. A question stands alone, and one about changing today's behaviour has one option with existing: true. kickflip board --site <route> question add --help has every field and refusal.", {
-    properties: { file: PATH('the JSON file: one question or an array of them') },
+    properties: { file: PATH('the JSON file: one question or an array of them'), ref: REF },
     required: ['file'],
   }),
   item_notes: tool('item notes', "Appends a section to the task's notes, \"## <heading>\" and the draft, or folds another task's notes in with from. The only way to write notes; draft the file outside the board's data.", {
@@ -136,6 +138,7 @@ export const TOOLS = {
       file: PATH('the draft'),
       from: TEXT('another task, <file>/<id>, whose notes fold in under "Folded from"'),
       section: TEXT('triage: add to the notes\' Orchestrator triage section'),
+      ref: REF,
     },
   }),
   prototype_add: tool('prototype add', "Records a prototype the board serves as prototype-<topic>.html: a title, its takes in order, and the task it is for. Prints each take file to write, public/prototypes/<topic>/<K>.js, exporting render(stage, kit). With served, a round framed from the board's base prototype worktree instead.", {
@@ -201,6 +204,7 @@ export const TOOLS = {
       'no-reply': FLAG('a Slack message that needs no words, such as a thanks: ends its wait and posts nothing'),
       note: LIST('"<question id>: <answer>" for each note in the owner\'s answers it replies to; the first reply under a submission needs one per note'),
       'allow-ref': LIST('a PR or ticket ref a Slack-bound reply may name though the task does not'),
+      ref: REF,
     },
     required: ['event'],
   }),
@@ -216,6 +220,7 @@ export const TOOLS = {
       close: FLAG('mark the task waiting on the owner\'s Done'),
       questions: PATH('questions to ask after the line, a JSON file in question_add\'s shape'),
       script: PATH('a shell script the board server runs in the repo on the owner\'s Run; text says what it does and why you couldn\'t'),
+      ref: REF,
     },
     required: ['key'],
   }),
@@ -274,6 +279,7 @@ export const TOOLS = {
       phase: TEXT('a Todo task\'s phase: ready, discussing, grilling, prototyping or researching; never staging'),
       title: TEXT('renames the task'),
       text: TEXT('with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
+      ref: REF,
       next: TEXT('its Next; "" clears it. On a landed task, what is left: it waits In Review on it'),
       'clear-next': FLAG('clear its Next'),
       'clear-status': FLAG('clear an old stored status'),
@@ -336,6 +342,7 @@ export const TOOLS = {
       by: TEXT('with ask: builder or planner, who asked'),
       from: TEXT('with ask: the task it was filed from, <file>/<id>'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
+      ref: REF,
     },
     required: ['key'],
   }),
@@ -345,6 +352,7 @@ export const TOOLS = {
       key: KEY,
       into: LIST('each slice as "<title>|<notes.md>", the notes an absolute path'),
       chain: FLAG('block each slice by the one before'),
+      ref: REF,
     },
     required: ['key', 'into'],
   }),
@@ -364,6 +372,7 @@ export const TOOLS = {
       'fold-into': TEXT('the task a duplicate merges into, <file>/<id>'),
       text: TEXT('with fold-into, a line after the fold'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
+      ref: REF,
     },
     required: ['key'],
   }),
@@ -469,6 +478,7 @@ export const TOOLS = {
       title: TEXT('its title'),
       notes: TEXT('its notes'),
       'notes-from': PATH('a draft of its notes'),
+      ref: REF,
     },
     required: ['event', 'file', 'title'],
   }),
@@ -589,7 +599,7 @@ export const TOOLS = {
   }),
   builder_resume: tool('builder resume', "Passes the session's words to the task's builder: a running one reads them at its next command; a handed-back one is resumed in its own session with them and every news since.", {
     args: ['key'],
-    properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them') },
+    properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them'), ref: REF },
   }),
   builder_verified: tool('builder verified', "Marks the record's calls checked; land refuses while a call is newer. On a handed-back build with every call verified it finishes the task as builder_done does; while a question on the task is open it waits.", {
     args: ['key'],

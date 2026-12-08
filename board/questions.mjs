@@ -13,6 +13,7 @@ import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
 import { BoardError, fail, needSite, text, optional, pageUrl, bool, domId, onlyKeys, PROTOTYPE_PAGE, VISUAL_PAGE } from './checks.mjs';
+import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
@@ -743,9 +744,12 @@ export const DRAFT_HINT = 'write a draft of your own outside the board\'s data f
 // (headed --heading, or "Folded from <ref> "<title>""), or `--section triage --file <draft>` to add to the card's
 // Orchestrator triage (appendNotes). Resolves the card's answered questions still waiting on Claude,
 // as recording their answers in the notes acts on them. → {file, heading, lines}
-export async function addNotes(site, key, { heading, file, from, section = 'working' }) {
+// refs, the agent's --ref values, go with a --file draft: its placeholders are written as their links, and a PR or issue
+// written bare in it is refused (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
+export async function addNotes(site, key, { heading, file, from, section = 'working', refs = [] }) {
   let body;
   if (from !== undefined) {
+    if (refs.length) fail('--ref goes with --file: notes folded with --from are the board\'s own');
     if (from === key) fail(`${key} can't fold its own notes into itself; pass --from <the other task>`);
     const [into, other] = await Promise.all([loadItem(site, key), loadItem(site, from)]);
     const [a, b] = await Promise.all([into, other].map(({ source, item }) => (item.plan ? fs.realpath(path.resolve(source.dir, item.plan)).catch(() => null) : null)));
@@ -754,6 +758,9 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
     heading ??= `Folded from ${await cardName(site, from)} "${other.item.title}"`;
   } else {
     body = await refuseCardNotes(site, file, '--file', (card) => (card.key === key ? `${DRAFT_HINT}, holding only the new section` : `${DRAFT_HINT}, or fold that task's notes in with item notes ${key} --from ${card.key}`));
+    const fault = refsFault([heading, body], refs);
+    if (fault) fail(fault);
+    [heading, body] = [heading === undefined ? undefined : fillRefs(heading, refs), fillRefs(body, refs, refLink)];
   }
   if (!body.trim()) fail(`${from ?? file} is empty`);
   const name = await appendNotes(site, key, heading, body, { section });

@@ -1,0 +1,82 @@
+// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md
+// A ref: one PR, issue or ticket an agent's words name, {type, project, id}. A GitHub PR or issue's project is its
+// owner/repo and a Linear ticket's its team key. Agents hand each ref with --ref '<json>' beside their words and write
+// {ref1}, {ref2} … where each goes, in --ref order; nothing is parsed from the words, so a bare #N, repo#N or
+// owner/repo#N in them is refused.
+
+export const REF_TYPES = ['pr', 'issue', 'linear'];
+const GITHUB_PROJECT = /^[\w.-]+\/[\w.-]+$/;
+const LINEAR_TEAM = /^[A-Z][A-Z0-9]*$/;
+const EXAMPLE = '{"type":"pr","project":"owner/repo","id":12}';
+
+export class RefError extends Error {}
+const refuse = (why) => { throw new RefError(why); };
+
+// A ref from its JSON (or the object itself), checked: type one of REF_TYPES, project owner/repo for a PR or issue and a
+// Linear team key for a ticket, id a whole number from 1. → {type, project, id}
+export function parseRef(value) {
+  let ref = value;
+  if (typeof value === 'string') {
+    try { ref = JSON.parse(value); } catch { refuse(`--ref takes a JSON object such as '${EXAMPLE}', not ${value}`); }
+  }
+  if (!ref || typeof ref !== 'object' || Array.isArray(ref)) refuse(`--ref takes a JSON object such as '${EXAMPLE}', not ${JSON.stringify(value)}`);
+  const extra = Object.keys(ref).filter((k) => !['type', 'project', 'id'].includes(k));
+  if (extra.length) refuse(`--ref holds type, project and id only, not ${extra.join(', ')}`);
+  const { type, project, id } = ref;
+  if (!REF_TYPES.includes(type)) refuse(`--ref's type is ${REF_TYPES.map((t) => `"${t}"`).join(', ')}, not ${JSON.stringify(type)}`);
+  if (type === 'linear' ? !LINEAR_TEAM.test(String(project)) : !GITHUB_PROJECT.test(String(project)) || typeof project !== 'string') {
+    refuse(`--ref's project for a ${type === 'linear' ? 'Linear ticket is its team key, such as "ENG"' : `${type === 'pr' ? 'PR' : 'GitHub issue'} is its owner/repo, such as "lovek4d/kickflip"`}, not ${JSON.stringify(project)}`);
+  }
+  if (!Number.isInteger(id) || id < 1) refuse(`--ref's id is the number, a whole number from 1, not ${JSON.stringify(id)}`);
+  return { type, project, id };
+}
+
+// The ref written out: owner/repo#N for a PR or issue, TEAM-N for a Linear ticket.
+export const longForm = (ref) => (ref.type === 'linear' ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`);
+
+// Where the ref opens: its GitHub PR or issue page, or its Linear ticket's in workspace linear (the workspace's URL
+// key), null for a Linear ticket with no workspace given.
+export function refUrl(ref, { linear } = {}) {
+  if (ref.type === 'pr') return `https://github.com/${ref.project}/pull/${ref.id}`;
+  if (ref.type === 'issue') return `https://github.com/${ref.project}/issues/${ref.id}`;
+  return linear ? `https://linear.app/${linear}/issue/${longForm(ref)}` : null;
+}
+
+// The ref as a markdown link to its page, its long form the link's text: for words written into a markdown file, where
+// the link keeps whether it is a PR or an issue.
+export function refLink(ref) {
+  const url = refUrl(ref);
+  return url ? `[${longForm(ref)}](${url})` : longForm(ref);
+}
+
+const PLACEHOLDER = /\{ref([1-9]\d*)\}/g;
+
+// text with each {refN} written as form(refs[N-1]), the long form by default; a placeholder with no ref stays.
+export const fillRefs = (text, refs = [], form = longForm) => String(text ?? '').replace(PLACEHOLDER, (whole, n) => (refs[n - 1] ? form(refs[n - 1]) : whole));
+
+// Fenced code and URLs, whose #N is no ref: blanked before the words are searched.
+const FENCED = /^(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1[^\n]*$|(?![\s\S]))/gm;
+const URL = /\b(?:https?:\/\/|www\.)[^\s<>()|\]]+/g;
+// A PR or issue written bare: #N, repo#N or owner/repo#N, not inside a longer word or an HTML entity (&#38;).
+const BARE = /(?<![\w&#/.-])(?:([\w.-]+(?:\/[\w.-]+)?))?#([1-9]\d*)(?![\w-])/g;
+
+// Why words with refs can't be written, or null when they can: a {refN} with no Nth ref, a ref no {refN} places, or a PR
+// or issue written bare, each named with what to pass instead. texts are the words, undefined ones skipped.
+export function refsFault(texts, refs = []) {
+  const words = texts.filter((t) => typeof t === 'string');
+  const placed = new Set(words.flatMap((t) => [...t.matchAll(PLACEHOLDER)].map((m) => Number(m[1]))));
+  const unbacked = [...placed].filter((n) => n > refs.length).sort((a, b) => a - b);
+  if (unbacked.length) return `${unbacked.map((n) => `{ref${n}}`).join(', ')} ${unbacked.length > 1 ? 'have' : 'has'} no --ref: ${refs.length} --ref ${refs.length === 1 ? 'was' : 'were'} given, and {refN} is the Nth; pass the ref or drop the placeholder`;
+  const unplaced = refs.map((ref, i) => [ref, i + 1]).filter(([, n]) => !placed.has(n));
+  if (unplaced.length) return `${unplaced.map(([ref, n]) => `--ref ${n} (${longForm(ref)})`).join(', ')} ${unplaced.length > 1 ? 'are' : 'is'} placed nowhere: write ${unplaced.map(([, n]) => `{ref${n}}`).join(', ')} where ${unplaced.length > 1 ? 'each goes' : 'it goes'}, or drop the --ref`;
+  let next = refs.length;
+  const bare = [];
+  for (const t of words) {
+    for (const m of t.replace(FENCED, (s) => ' '.repeat(s.length)).replace(URL, (s) => ' '.repeat(s.length)).matchAll(BARE)) {
+      const project = m[1]?.includes('/') ? m[1] : 'owner/repo';
+      bare.push(`${m[0]} as --ref '{"type":"pr","project":"${project}","id":${m[2]}}' ("issue" for an issue) with {ref${++next}} in its place`);
+    }
+  }
+  if (bare.length) return `the words name ${bare.length > 1 ? 'PRs or issues' : 'a PR or issue'} bare, which can link to the wrong repo: pass ${bare.join('; ')}`;
+  return null;
+}

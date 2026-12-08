@@ -558,10 +558,10 @@ export const recordQueuedLink = ({ site, pr, reviewer }, { channel, ts }) => edi
 // to review (docs/adr/2026-11-12-0500-a-new-task-is-a-conversation.md); never ready, so never a Quick build. The Slack
 // message as the hub heard it is the card's first thread line, under its writer's name and linking to it when the
 // Slack identity has the workspace's domain.
-export async function slackTask(site, eventId, file, { title, notes, notesFrom }) {
+export async function slackTask(site, eventId, file, { title, notes, notesFrom, refs }) {
   const q = await slackQuestion(site, eventId);
   if (typeof q.text !== 'string') fail('the hub heard that Slack message before it kept its words; file the task with item add');
-  const filed = await addItem(site, file, { title, notes, notesFrom, phase: 'discussing', intake: true });
+  const filed = await addItem(site, file, { title, notes, notesFrom, refs, phase: 'discussing', intake: true });
   const domain = readSlack().slack_domain;
   const link = domain ? `https://${domain}.slack.com/archives/${q.channel}/p${q.ts.replace('.', '')}?thread_ts=${q.thread_ts}&cid=${q.channel}` : undefined;
   await appendMessage(site, filed.key, { text: q.text, who: q.from === 'owner' ? 'love' : q.reviewer, via: 'slack', link });

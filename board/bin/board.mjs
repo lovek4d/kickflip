@@ -21,6 +21,14 @@ make one fails the command. A ticket moves one way, and only one assigned to the
 start → In Progress, --pr, --pushed or a verified build → In Review, the owner's Done → Done. One that can't move prints
 "ticket <id>: …" and the change stands. docs/reference.md's Tickets has the rest.
 
+Your words name a PR, issue or Linear ticket only through --ref '<json>', repeated: thread, reply, item notes, item set
+--text, item add (--text, --notes, --notes-from, --ask), item split (one set for all its slices' notes), slack task,
+item triage (--text, --summary), builder resume and question add (and the --questions file of thread and reply) take one for each PR, issue or ticket the words name, {"type":"pr"|"issue"|"linear","project":
+"owner/repo"|"ENG","id":12}, with {ref1}, {ref2} … in the words where each goes, in --ref order. The words are refused
+with a placeholder no --ref backs, a --ref no placeholder places, or a PR or issue written bare (#12, repo#12,
+owner/repo#12) outside fenced code and URLs; the refusal names the --ref to pass. Task keys (T-12) and Linear ids stay
+as written. A thread line keeps its refs; notes, replies to an event and questions get each one written out.
+
   inbox read [<file>/<id>]   prints the owner's unread words, on that task or on every task, each with its sent time,
       age, plain line and event line, and stamps each picked up, so it reads thinking…: the watcher and the
       PostToolUse hook only signal them ("new reply on <task>: inbox read <key>")

@@ -66,3 +66,19 @@ test('--into reads "<title>|<notes file>", the notes file after the last bar', (
   assert.deepEqual(intoParts(['feat(board): one | two|/tmp/a.md', 'fix: x|b.md']), [{ title: 'feat(board): one | two', notesFrom: '/tmp/a.md' }, { title: 'fix: x', notesFrom: 'b.md' }]);
   assert.throws(() => intoParts(['no bar here']), /--into takes "<title>\|<notes file>"/);
 });
+
+// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md
+test("the slices' notes place one --ref set between them, each written as its link, and a bare ref files nothing", async (t) => {
+  const w = world(t);
+  const PR = { type: 'pr', project: 'o/r', id: 3 };
+  const ISSUE = { type: 'issue', project: 'o/other', id: 9 };
+  const into = [{ title: 'feat(board): one', notesFrom: w.draft('a.md', 'After {ref1}.\n') }, { title: 'feat(board): two', notesFrom: w.draft('b.md', 'Closes {ref2}.\n') }];
+  const before = w.items().length;
+  await assert.rejects(splitItem(w.site, 't/A1', { into, refs: [PR] }), /\{ref2\} has no --ref/);
+  await assert.rejects(splitItem(w.site, 't/A1', { into: [{ title: 'feat(board): one', notesFrom: w.draft('c.md', 'After #3.\n') }] }), /pass #3 as --ref/);
+  assert.equal(w.items().length, before, 'nothing filed');
+  const { keys } = await splitItem(w.site, 't/A1', { into, refs: [PR, ISSUE] });
+  const notes = keys.map((k) => fs.readFileSync(path.join(w.site, 'data', w.read(k.split('/')[1]).plan), 'utf8'));
+  assert.match(notes[0], /After \[o\/r#3\]\(https:\/\/github.com\/o\/r\/pull\/3\)\./);
+  assert.match(notes[1], /Closes \[o\/other#9\]\(https:\/\/github.com\/o\/other\/issues\/9\)\./);
+});

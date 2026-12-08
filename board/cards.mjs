@@ -18,6 +18,7 @@ import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
 import { citeFault, renderCites } from './cites.mjs';
+import { fillRefs, refLink, refsFault } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
@@ -525,7 +526,9 @@ export async function appendBuilderResumed(site, key) {
 // script: a file whose text the message offers for the owner to run on a work card
 // (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md), stored whole on the line with
 // its id, hash, and the host and user the board server runs it as.
-export async function appendMessage(site, key, { text: body, link, log, who = 'claude', via, close, implement, script: scriptFile }) {
+// refs are the agent's --ref values, kept on the line, whose text keeps their {refN} placeholders
+// (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
+export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, close, implement, script: scriptFile }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
   if ((close || implement) && (who !== 'claude' || via !== undefined)) fail(`thread --${close ? 'close' : 'implement'} is the orchestrator marking a task: it takes no --who or --via`);
@@ -546,11 +549,11 @@ export async function appendMessage(site, key, { text: body, link, log, who = 'c
     const shown = page.replace(/[?#].*$/, '');
     if ((await readThreadLog(file)).some((m) => m.link?.replace(/[?#].*$/, '') === shown)) fail(`--link names ${shown}, which is already in ${key}'s thread as a line: put it in the questions' url only`);
   }
-  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, link: page, log, via, script };
+  const line = { ts: new Date().toISOString(), who: who.trim(), text: words, ...(refs?.length ? { refs } : {}), link: page, log, via, script };
   if (close) await refuseCloseWhileAsking(site, key);
   if (close || implement) await markWaiting(site, key, close ? 'close' : 'implement');
   await appendThreadLine(file, line);
-  return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, line.text) : [] };
+  return { file, lines: line.who === 'claude' && !via ? await freshenPush(site, key, fillRefs(line.text, line.refs)) : [] };
 }
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md: the words and the flag
 // agree. The orchestrator's reply or thread line asking the owner to tap Implement is refused without --implement, and
@@ -636,7 +639,7 @@ async function cardThread(site, key) {
 }
 // A card's thread in order, one {ts, who, via, text} per message and reply.
 const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who, via: m.via ?? null, text: String(m.text ?? '').trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who, via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
   .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 // The card's thread in order, one "<time> <who>: <text>" line per message and reply.
 export async function readThread(site, key) {
@@ -1027,7 +1030,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1233,7 +1236,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (phase === 'ready' && !judged && said !== undefined && fromAsk === undefined && !done) fail(`${key} reads ${item.phase || 'no phase'}, not staging, so there is no judgment for --text to record`);
   const readied = phase === 'ready' && item.phase !== 'ready';
   // The orchestrator's check is the readied line's words; --from-ask's --text is a message of its own.
-  const readiedLine = judged ? readiedText(said) : undefined;
+  const readiedLine = judged ? readiedText(fillRefs(said, refs)) : undefined;
   let left = false;
   if (phase !== undefined) {
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: sent from any other phase to a
@@ -1308,7 +1311,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
   if (moveLine) await appendThreadLine(threadFile(site, key), { ts: item.lane_at, who: 'claude', kind: MOVE, text: moveLine });
   if (pulledMoved) await appendStatus(site, key, 'pulled');
-  if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, said);
+  if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
   // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
   if (phase === 'staging' || staged) await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
@@ -1324,10 +1327,11 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // Ready checked that the notes name every answered question, so it resolves them as item notes does.
   if (phase === 'ready' && site) resolved.push(...await resolveAnswered(site, key, "Recorded in the task's notes"));
   if (start) resolved.push(...await resolveAnswered(site, key, 'Acted on: build started'));
-  if (ask) resolved.push(...(await appendMessage(site, key, { text: said })).lines);
+  // A message line keeps the words' placeholders with their refs; a command line and the notes get them written out.
+  if (ask) resolved.push(...(await appendMessage(site, key, { text: said, refs })).lines);
   if (lastLine && site) {
-    const written = command ? await appendCommand(site, key, { command, text: lastLine.text, who })
-      : lastLine.status ? await appendStatus(site, key, ...lastLine.status) : await appendMessage(site, key, { text: lastLine.text });
+    const written = command ? await appendCommand(site, key, { command, text: lastLine.text && fillRefs(lastLine.text, refs), who })
+      : lastLine.status ? await appendStatus(site, key, ...lastLine.status) : await appendMessage(site, key, { text: lastLine.text, refs });
     resolved.push(...written.lines);
   }
   if (done && site) await declineWaitingScript(site, key);
@@ -1945,23 +1949,30 @@ export async function refuseAskedSplit(site, slug, parent) {
 // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
 // slice as item add would (staged while the Parent's split stages, else an ask through New), with --chain each blocked
 // by the one before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
-// Every slice is checked before any is filed. → {keys}
-export async function splitItem(site, parent, { into, chain = false }, options) {
+// Every slice is checked before any is filed. refs, the --ref values, are one set the slices' notes place between them
+// (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md); each slice's notes get its
+// placeholders written as links. → {keys}
+export async function splitItem(site, parent, { into, chain = false, refs = [] }, options) {
   if (!into?.length) fail('item split needs at least one --into "<title>|<notes file>"');
   const slug = parseKey(parent).file;
   await loadItem(site, parent);
   const slices = [];
   for (const { title, notesFrom } of into) {
     if (!title?.trim()) fail('each --into slice needs a title before its bar');
-    const notes = await fs.readFile(notesFrom, 'utf8').catch(() => fail(`--into: no notes file at ${notesFrom}`));
-    slices.push({ title: title.trim(), notesFrom, notes });
+    const notes = await refuseCardNotes(site, notesFrom, '--into', () => DRAFT_HINT);
+    if (!notes.trim()) fail(`--into ${notesFrom} is empty`);
+    slices.push({ title: title.trim(), notes });
   }
+  const fault = refsFault(slices.map((s) => s.notes), refs);
+  if (fault) fail(fault);
   const staged = await stagesSplits(site, parent);
   const keys = [];
-  for (const { title, notesFrom, notes } of slices) {
+  for (const slice of slices) {
+    const { title } = slice;
+    const notes = fillRefs(slice.notes, refs, refLink);
     const deps = chain && keys.length ? parseKey(keys.at(-1)).id : undefined;
     const { key } = staged
-      ? await addItem(site, slug, { title, notesFrom, parent, split: true, phase: 'staging', deps, intake: true, filed: true }, options)
+      ? await addItem(site, slug, { title, notes, parent, split: true, phase: 'staging', deps, intake: true, filed: true }, options)
       : await askItem(site, slug, { text: `${title}\n\n${notes.trim()}`, parent, split: true, deps }, options);
     keys.push(key);
   }
@@ -1975,10 +1986,11 @@ async function copyGates(site, item) {
   if (gates) item.gates = { ...gates };
 }
 // The cards words name, [{key, name}] in board order: by T-<n>, GH-<n> or another id of that shape, #<ticket>, or
-// <file>/<id>, matching a card's id, ref, ticket or key. A name inside double quotes is someone's quoted words, the
-// owner's mostly, and names nothing.
+// <file>/<id>, matching a card's id, ref, ticket or key, or a ref's long form, <owner>/<repo>#<n>, matching the ticket
+// #<n> of a card on that repo: the board writes a --ref's words out in long form, bare or as a link's text
+// (shared/refs.mjs). A name inside double quotes is someone's quoted words, the owner's mostly, and names nothing.
 const QUOTED = /"[^"\n]*"|“[^”\n]*”/g;
-const TASK_NAME = /(?<![\w/#.-])(?:[\w.-]+\/[\w.-]+|[A-Z][A-Z0-9]*-\d+|#\d+)/g;
+const TASK_NAME = /(?<![\w/#.-])(?:[\w.-]+\/[\w.-]+#\d+|[\w.-]+\/[\w.-]+|[A-Z][A-Z0-9]*-\d+|#\d+)/g;
 export async function namedTasks(site, words) {
   const said = new Set((String(words).replace(QUOTED, ' ').match(TASK_NAME) || []).map((n) => n.replace(/\.+$/, '')));
   if (!said.size) return [];
@@ -1986,9 +1998,11 @@ export async function namedTasks(site, words) {
   const named = [];
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, null);
+    const repo = itemFile && boardRepoOf(site, itemFile);
     for (const it of itemFile?.items || []) {
       const key = `${source.slug}/${it.id}`;
-      const name = [key, it.id, refOf(itemFile, it, tickets), it.ticket].find((n) => n && said.has(n));
+      const long = repo && /^#\d+$/.test(it.ticket ?? '') ? `${repo}${it.ticket}` : undefined;
+      const name = [key, it.id, refOf(itemFile, it, tickets), it.ticket, long].find((n) => n && said.has(n));
       if (name) named.push({ key, name });
     }
   }
@@ -2546,7 +2560,7 @@ async function ticketOriginal(site, itemFile, ticket, options) {
 // is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
 // orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
 // task's notes in the lead sections.
-async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
+async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
@@ -2590,9 +2604,14 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   if (split) await copyGates(site, item);
   if (notes !== undefined && notesFrom !== undefined) fail('pass --notes or --notes-from, not both');
   // The ticket's body is the draft or the --notes text; the notes file heads the text with the card's title.
-  const body = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)
+  const drafted = notesFrom !== undefined ? await refuseCardNotes(site, notesFrom, '--notes-from', () => `${DRAFT_HINT}, and link that task with --relate`)
     : notes === undefined ? '' : text(notes, '--notes');
-  if (notesFrom !== undefined && !body.trim()) fail(`--notes-from ${notesFrom} is empty`);
+  if (notesFrom !== undefined && !drafted.trim()) fail(`--notes-from ${notesFrom} is empty`);
+  // docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: item add's words, its first line
+  // and its notes, place its --ref values (refs, which only item add passes); the notes get each written as a link.
+  const fault = refs && refsFault([said, drafted], refs);
+  if (fault) fail(fault);
+  const body = fillRefs(drafted, refs, refLink);
   setBuildChoice(item, { size, model });
   if (tags.length) item.tags = tags;
   if (deps !== undefined) setBlockers(item, await blockerList(site, slug, deps));
@@ -2636,7 +2655,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   await writeReply();
   await blockLines(site, added, blocked, intake ? item.deps || [] : [], options);
   if (ask) {
-    await appendMessage(site, added, { text: said });
+    await appendMessage(site, added, { text: said, refs });
     // An ask is in one card's thread: becoming this item moves it out of a card it was folded into.
     const links = await readAskLinks(site);
     if (routeRecord(links, ask) !== undefined) { delete links[ask]; await writeJSON(askLinksFile(site), { links }); }
@@ -2650,7 +2669,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
     await writeJSON(source.file, itemFile);
     await appendCommand(site, added, { command: 'staged', ts: item.staged_at });
   }
-  if (said !== undefined && !ask) await appendMessage(site, added, { text: said });
+  if (said !== undefined && !ask) await appendMessage(site, added, { text: said, refs });
   if (implement) await markWaiting(site, added, 'implement');
   if (proposes) await markDescription(site, { description_proposal: added, description_checked_at: created });
   return { file: source.file, key: added, lines: [] };
