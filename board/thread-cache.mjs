@@ -18,9 +18,9 @@ import { routeRecord } from '../hub/routes.mjs';
 // - working, delivered: each of those events' marks, and delivered.since.
 // - turn, listening: whether each mark is in the session's turn (domain.mjs inTurn), and listening.
 // - cards: every card's ref, since a line may name any card; keyed once per build.
-// - the rest whole: actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, moved.
+// - the rest whole: actedAt, clearedAt, noReply, fromAsk, sorted, links, agents, subagents, moved.
 export const THREAD_INPUTS = ['lines', 'events', 'owner', 'index', 'working', 'delivered', 'turn', 'listening', 'cards',
-  'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'moved'];
+  'actedAt', 'clearedAt', 'noReply', 'fromAsk', 'sorted', 'links', 'agents', 'subagents', 'moved'];
 
 const ids = new WeakMap();
 let nextId = 0;
@@ -35,7 +35,7 @@ const questionKey = (q) => [q.id, q.question, q.round_of, q.resolved, q.resolved
 // The thread and each message frozen, not what a message shares with the snapshot (an event's files).
 const frozen = (msgs) => Object.freeze(msgs.map((m) => Object.freeze(m)));
 
-// The key's part from every input but agents and turn → {text, marks}: the card's events' marks, which the turn is
+// The key's part from every input but agents, subagents and turn → {text, marks}: the card's events' marks, which the turn is
 // read against.
 /** @param {string} key @param {any} thread threadOf's @param {string} cardsKey */
 function sharedKey(key, { lines = [], index, working = {}, delivered = {}, listening = true, actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], moved = [] }, cardsKey) {
@@ -48,8 +48,8 @@ function sharedKey(key, { lines = [], index, working = {}, delivered = {}, liste
     cardsKey, actedAt, clearedAt, noReply, fromAsk, sorted, links, moved]);
   return { text, marks: marks.flat() };
 }
-// What buildBoard's two threads of a card share: they differ only in agents and turn.
-const SHARED = THREAD_INPUTS.filter((n) => n !== 'agents' && n !== 'turn');
+// What buildBoard's two threads of a card share: they differ only in agents, subagents and turn.
+const SHARED = THREAD_INPUTS.filter((n) => n !== 'agents' && n !== 'subagents' && n !== 'turn');
 
 // → threadOf(key, thread) that answers from the cache. Each build passes one cards map to all its threads, so a new map
 // starts a build: what the build before it did not read is dropped then. A call with the shared inputs of the call before
@@ -66,7 +66,7 @@ export function threadCache(compute = computeThread) {
     const shared = before?.key === key && SHARED.every((n) => before.thread[n] === thread[n]) ? before.shared : sharedKey(key, thread, cardsKey);
     before = { key, thread, shared };
     const turn = thread.turn || '';
-    const k = `${shared.text}\n${JSON.stringify([shared.marks.map((t) => Boolean(t) && String(t) >= turn), thread.agents || {}])}`;
+    const k = `${shared.text}\n${JSON.stringify([shared.marks.map((t) => Boolean(t) && String(t) >= turn), thread.agents || {}, thread.subagents || {}])}`;
     const msgs = kept.get(k) ?? last.get(k) ?? frozen(compute(key, thread));
     kept.set(k, msgs);
     return msgs;

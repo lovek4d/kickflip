@@ -1134,16 +1134,14 @@ main > * { transition: opacity .25s ease; }
 .tk-status { margin: 8px 0 0; font-size: 13px; }
 .tk-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
 .tk-seg button { min-width: 0; min-height: 44px; padding: 6px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
-.tk-seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.tk-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+:is(.tk-seg, .model-seg) button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+:is(.tk-seg, .model-seg) button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 /* ui-hub.js modelControl, in Hub settings' Usage card: as many columns as choices. */
 .model-control { margin-top: 8px; }
 .model-control .model-label { display: block; margin: 0 2px 6px; font-size: 13px; font-weight: 600; }
 .model-control .u-share-desc { margin: 8px 2px 0; color: var(--muted); font-size: 13px; }
 .model-seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
 .model-seg button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
-.model-seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.model-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .landing-seg button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; text-align: center; }
 .landing-seg .sub { font-weight: 400; opacity: .8; line-height: 1.25; }
 .tk-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
@@ -1232,7 +1230,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 /* A page under the one shown keeps its body, hidden (app-reader.js stackView). */
 .reader-body[hidden] { display: none; }
 .reader-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; background: var(--panel); }
-.reader-tools .ps-chip { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
 .reader-alone { font-size: 13px; white-space: nowrap; }
 .reader-sheet .ps-sheet { position: absolute; left: 8px; right: 8px; top: 52px; z-index: 2; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 .reader-sheet .ps-sheet h3 { margin: 0 0 6px; font-size: 14px; }
@@ -1292,6 +1289,10 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .act-tool { color: var(--muted); font-size: 12.5px; }
 .act-tool b { color: var(--text); font-weight: 600; }
 .act-tool code { white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.act-lanes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
+.act-lanes .chip { min-height: 32px; white-space: normal; }
+.act-lanes .chip[aria-pressed="true"] { color: var(--accent); }
+.act-lane { margin-right: 6px; font-weight: 700; }
 .reader-end { margin: 4px 16px 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); text-align: center; }
 
 /* The Auto Review lane (ui-cards.js reviewLane): its cards read like the board's, and Posted earlier's lines like a fold's. */

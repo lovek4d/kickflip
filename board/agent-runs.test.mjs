@@ -10,6 +10,7 @@ import vm from 'node:vm';
 import { buildBoard, orchestratorWaits, threadOf, RUN_WAITS_FROM, REVIEWER } from './domain.mjs';
 import { builderBrief, plannerBrief, researchBrief, reviewerBrief, visualBrief, helperBrief } from './headless.mjs';
 import { readRun } from './run-read.mjs';
+import { subagentCounts } from './snapshot.mjs';
 import { board, at as homeAt, home, site, write, read, wave } from './board-fixture.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 
@@ -123,6 +124,65 @@ test('a run takes the tone of its newest line, so a colour on that line colours 
   assert.doesNotMatch(classOf(ui.threadMessages(threadOf('w/A1', { agents }))), /tone-/);
 });
 
+// docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
+test("a run's row counts its subagents between its agent and its state, and takes the higher colour of itself and them", () => {
+  const planner = { 'grill-1': { kind: 'grill', model: 'opus', started: at(4), done: at(8) } };
+  const answered = [{ ts: at(9), who: 'claude', text: 'Read its passes.' }];
+  const row = (agents, tally) => ui.threadMessages(threadOf('w/A1', { agents, lines: answered, subagents: { [at(4)]: tally } }));
+  const done = row(planner, { count: 4, running: 0, failed: 0 });
+  assert.match(textOf(rowOf(done)), /^Claude Opus grill · 4 subagents · finished · notes · \d+:\d\d [ap]m$/);
+  assert.equal(classOf(done), 'run-row finished planner');
+  assert.match(textOf(rowOf(row(planner, { count: 1, running: 0, failed: 0 }))), /^Claude Opus grill · 1 subagent · finished/);
+  assert.doesNotMatch(textOf(rowOf(ui.threadMessages(threadOf('w/A1', { agents: planner, lines: answered })))), /subagent/, 'a run with none counts none');
+  const childRuns = row(planner, { count: 4, running: 1, failed: 0 });
+  assert.match(textOf(rowOf(childRuns)), /^Claude Opus grill · 4 subagents · running · notes/, 'a subagent still running after its run ended');
+  assert.equal(classOf(childRuns), 'run-row finished tone-orange', 'orange over green');
+  const live = row({ 'grill-1': { kind: 'grill', model: 'opus', started: at(4) } }, { count: 2, running: 1, failed: 0 });
+  assert.equal(classOf(live), 'run-row running tone-orange', "orange over the planner's blue");
+  const failed = row(planner, { count: 4, running: 1, failed: 1 });
+  assert.match(textOf(rowOf(failed)), /^Claude Opus grill · 4 subagents · subagent failed · notes/);
+  assert.equal(classOf(failed), 'run-row finished fault', 'red over orange');
+});
+
+test("a run's Activity is one timeline: each step tagged Main or its subagent's S<n> in its state's colour, its starts and ends, and chips that narrow it to a lane", () => {
+  const subagents = [
+    { lane: 'toolu_a', description: 'State pass', state: 'done' },
+    { lane: 'toolu_b', description: 'Phone <pass>', state: 'running' },
+  ];
+  const steps = [
+    { at: at(5), tool: 'Agent', arg: 'State pass' },
+    { at: at(5), lane: 'toolu_a', start: 'State pass' },
+    { at: at(5), lane: 'toolu_b', start: 'Phone <pass>' },
+    { at: at(6), lane: 'toolu_a', tool: 'Read', arg: '/a.md' },
+    { at: at(6), lane: 'toolu_b', text: 'Looking at mods.' },
+    { at: at(7), lane: 'toolu_a', end: 'done', tokens: 146748, tools: 48, ms: 433324, text: 'The report is at passA.md.' },
+  ];
+  const plainText = (html) => textOf(html).replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  const dom = (html) => [...html.matchAll(/<p class="act-step ([^"]*)">(.*?)<\/p>/g)].map(([, cls, inner]) => [cls, plainText(inner)]);
+  const all = ui.runActivity(steps, subagents);
+  assert.deepEqual(dom(all.steps), [
+    ['act-tool', 'Main Agent State pass'],
+    ['act-sub', 'S1 started State pass'],
+    ['act-sub', 'S2 started Phone <pass>'],
+    ['act-tool', 'S1 Read /a.md'],
+    ['act-text', 'S2 Looking at mods.'],
+    ['act-sub', 'S1 done · 147k tokens · 48 tool uses · 7m13s'],
+    ['act-text', 'The report is at passA.md.'],
+  ]);
+  assert.equal(all.count, 6);
+  assert.match(all.steps, /<span class="chip act-lane tone-ready">S1<\/span>/, "a lane's tag takes its subagent's state's colour");
+  assert.match(all.steps, /<span class="chip act-lane tone-notice">S2<\/span>/);
+  assert.match(all.steps, /<span class="chip act-lane tone-quiet">Main<\/span>/);
+  assert.deepEqual([...all.chips.matchAll(/data-lane="([^"]*)" aria-pressed="(\w+)">([^<]*)</g)].map((m) => [m[1], m[2], plainText(m[3])]),
+    [['all', 'true', 'All'], ['main', 'false', 'Main'], ['toolu_a', 'false', 'S1 State pass'], ['toolu_b', 'false', 'S2 Phone <pass>']]);
+  const one = ui.runActivity(steps, subagents, 'toolu_b');
+  assert.deepEqual(dom(one.steps).map(([, t]) => t), ['S2 started Phone <pass>', 'S2 Looking at mods.'], 'a chip narrows it to its lane');
+  assert.match(one.chips, /data-lane="toolu_b" aria-pressed="true"/);
+  assert.deepEqual(dom(ui.runActivity(steps, subagents, 'main').steps).map(([, t]) => t), ['Main Agent State pass']);
+  const plain = ui.runActivity([{ at: at(5), text: 'Building.' }], []);
+  assert.deepEqual([plain.chips, plain.steps], ['', '<p class="act-step act-text">Building.</p>'], 'a run with no subagents reads as before');
+});
+
 test("a builder that died with its record open reads failed in its line", () => {
   const agents = { main: { kind: 'claude', model: 'opus', started: at(4) } };
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Builder ended after 4 m: its process ended without a result' };
@@ -162,7 +222,7 @@ const writeLog = (name, lines) => write(homeAt('kickflip', 'logs', name), lines.
 const records = (named) => { for (const [name, record] of Object.entries(named)) write(homeAt('waves', 'w', 'agents', name), record); };
 const withHome = (t) => { const saved = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = saved; }); };
 
-test("readRun reads an open run's notes and its activity: each tool call with its main argument and each text, oldest first, leaving out thinking, results and subagents' steps", async (t) => {
+test("readRun reads an open run's notes and its activity: each tool call with its main argument and each text, oldest first, leaving out thinking and results, each subagent's step tagged with its lane", async (t) => {
   withHome(t);
   write(homeAt('waves', 'w', 'wave.json'), wave());
   const log = logName('builder', at(3));
@@ -184,13 +244,57 @@ test("readRun reads an open run's notes and its activity: each tool call with it
     activity: [
       { at: at(5), text: 'Reading the notes first.' },
       { at: at(5), tool: 'Read', arg: '/wt/board/runs.mjs' },
+      { at: at(6), lane: 'toolu_1', tool: 'Grep', arg: 'readRun' },
       { at: at(6), tool: 'Bash', arg: 'npm test' },
       { at: at(7), tool: 'kickflip builder_progress', arg: 'Writing the tests' },
       { at: at(7), tool: 'TodoWrite', arg: '' },
     ],
     activityGone: false,
+    subagents: [],
   });
   assert.equal(await readRun(site('orch'), 'w/A1', at(9)), null, 'no run started then');
+});
+
+// docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
+test("readRun gives a run's subagents beside its activity, one with no end stopped once its run is done", async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const log = logName('planner', at(3));
+  const sys = (subtype, e) => JSON.stringify({ type: 'system', subtype, ...e });
+  writeLog(log, [
+    assistant(at(5), [{ type: 'tool_use', name: 'Agent', input: { description: 'State pass' } }]),
+    sys('task_started', { task_id: 'a1', tool_use_id: 'toolu_a', description: 'State pass', task_type: 'local_agent', written_at: at(5) }),
+    sys('task_started', { task_id: 'a2', tool_use_id: 'toolu_b', description: 'Phone pass', task_type: 'local_agent', written_at: at(5) }),
+    assistant(at(6), [{ type: 'tool_use', name: 'Read', input: { file_path: '/a.md' } }], 'toolu_a'),
+    sys('task_notification', { task_id: 'a1', tool_use_id: 'toolu_a', status: 'completed', usage: { total_tokens: 5000, tool_uses: 1, duration_ms: 60000 }, written_at: at(7) }),
+  ]);
+  records({ 'A1@grill.json': { kind: 'grill', started: at(4), session: { log } } });
+  const live = await readRun(site('orch'), 'w/A1', at(4));
+  assert.deepEqual(live.subagents.map((s) => [s.lane, s.description, s.state]), [['toolu_a', 'State pass', 'done'], ['toolu_b', 'Phone pass', 'running']]);
+  assert.deepEqual(live.activity.map((s) => s.lane ?? 'main'), ['main', 'toolu_a', 'toolu_b', 'toolu_a', 'toolu_a']);
+  records({ 'A1@grill.json': { kind: 'grill', started: at(4), done: at(8), session: { log } } });
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4))).subagents.map((s) => s.state), ['done', 'stopped']);
+});
+
+test("subagentCounts tallies each Claude run's subagents by card and run start: how many, how many run and how many failed", () => {
+  const sys = (subtype, e) => JSON.stringify({ type: 'system', subtype, ...e });
+  const start = (id, description) => sys('task_started', { task_id: `t-${id}`, tool_use_id: id, description, task_type: 'local_agent', written_at: at(5) });
+  const end = (id, status) => sys('task_notification', { task_id: `t-${id}`, tool_use_id: id, status, usage: { total_tokens: 1, tool_uses: 1, duration_ms: 1 }, written_at: at(6) });
+  const planner = logName('planner', at(1));
+  const builder = logName('builder', at(3));
+  const plain = logName('builder', at(7));
+  writeLog(planner, [start('a', 'State pass'), start('b', 'Phone pass'), start('c', 'Release pass'), end('a', 'completed'), end('c', 'failed')]);
+  writeLog(builder, [start('d', 'Tests'), start('e', 'Docs'), end('e', 'completed')]);
+  writeLog(plain, [assistant(at(8), [{ type: 'text', text: 'No subagents.' }])]);
+  const agents = { A1: {
+    'grill-1': { kind: 'grill', started: at(2), session: { log: planner } },
+    [`past-${Date.parse(at(4))}`]: { kind: 'claude', started: at(4), done: at(6), session: { log: builder } },
+    main: { kind: 'claude', started: at(8), session: { log: plain } },
+  } };
+  assert.deepEqual(JSON.parse(JSON.stringify(subagentCounts([{ slug: 'w', agents }], home))), { 'w/A1': {
+    [at(2)]: { count: 3, running: 1, failed: 1 },
+    [at(4)]: { count: 2, running: 0, failed: 0 },
+  } }, "a done run's unended subagent stopped with it, and a run with none is left out");
 });
 
 test('readRun keeps the latest steps of a long log, read from its end', async (t) => {
@@ -204,7 +308,7 @@ test('readRun keeps the latest steps of a long log, read from its end', async (t
   const run = await readRun(site('orch'), 'w/A1', at(4), { steps: 3 });
   assert.deepEqual(run.activity.map((s) => s.text), ['step 297', 'step 298', 'step 299']);
   assert.equal(run.notes, null, 'no notes log yet');
-  assert.equal((await readRun(site('orch'), 'w/A1', at(4))).activity.length, 50, 'the latest 50 by default');
+  assert.equal((await readRun(site('orch'), 'w/A1', at(4))).activity.length, 200, 'the latest 200 by default');
   assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4), { steps: 1000 })).activity.map((s) => s.text), Array.from({ length: 300 }, (_, n) => `step ${n}`), 'no line is lost across the chunks');
 });
 

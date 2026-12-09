@@ -29,15 +29,23 @@ export const ADAPTERS = {
   claude: {
     // The init event carries the session id.
     session: (line) => { const e = parse(line); return e?.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; },
-    // A line's steps: the agent's own text and tool calls, each {at, text} or {at, tool, arg}. Its thinking, the tool
-    // results and its subagents' steps (parent_tool_use_id) are left out, as is a line that is not stream-json.
+    // A line's steps: the agent's text and tool calls, each {at, text} or {at, tool, arg}, and its subagents' starts
+    // and ends (subagentEvent). A subagent's own step (parent_tool_use_id) carries lane, the id of the Agent call that
+    // started it. Thinking and tool results are left out, as is a line that is not stream-json.
     steps: (line) => {
       const e = parse(line);
-      if (e?.type !== 'assistant' || e.parent_tool_use_id || !Array.isArray(e.message?.content)) return [];
+      if (e?.type === 'system') {
+        const sub = subagentEvent(e);
+        if (sub?.start) return [{ at: sub.at, lane: sub.lane, start: sub.start }];
+        if (sub?.end && sub.lane) return [{ at: sub.at, lane: sub.lane, end: sub.end, ...sub.usage, ...(sub.text ? { text: sub.text.slice(0, STEP_TEXT) } : {}) }];
+        return [];
+      }
+      if (e?.type !== 'assistant' || !Array.isArray(e.message?.content)) return [];
       const at = e.timestamp ?? null;
+      const lane = e.parent_tool_use_id ? { lane: e.parent_tool_use_id } : {};
       return e.message.content.flatMap((c) => {
-        if (c.type === 'text' && c.text?.trim()) return [{ at, text: c.text.trim().slice(0, STEP_TEXT) }];
-        if (c.type === 'tool_use') return [{ at, tool: toolName(c.name), arg: mainArg(c.input).slice(0, STEP_ARG) }];
+        if (c.type === 'text' && c.text?.trim()) return [{ at, ...lane, text: c.text.trim().slice(0, STEP_TEXT) }];
+        if (c.type === 'tool_use') return [{ at, ...lane, tool: toolName(c.name), arg: mainArg(c.input).slice(0, STEP_ARG) }];
         return [];
       });
     },
@@ -48,6 +56,65 @@ export const ADAPTERS = {
     steps: (line) => (line.trim() ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
   },
 };
+
+// A subagent's own event, the Agent tool's, which Claude writes as system events beside its steps (a background
+// command's, task_type local_bash, is none): its start, {lane, task, at, start: its description}; its progress, {lane,
+// at, usage}; its end, {lane, at, end: done | failed | stopped, usage, text: its hand-back}, a task_notification, which
+// carries usage only for a subagent; or a task_updated end, {task, at, end}, by its task id. lane is the id of the Agent
+// call that started it, which its steps carry as parent_tool_use_id; usage {tokens, tools, ms} its totals so far.
+const ENDS = { completed: 'done', failed: 'failed', killed: 'stopped', stopped: 'stopped' };
+const usageOf = (u) => ({ tokens: u.total_tokens ?? 0, tools: u.tool_uses ?? 0, ms: u.duration_ms ?? 0 });
+function subagentEvent(e) {
+  const at = e.written_at ?? e.timestamp ?? null;
+  if (e.subtype === 'task_started' && e.task_type === 'local_agent') return { lane: e.tool_use_id, task: e.task_id, at, start: String(e.description ?? '') };
+  if (e.subtype === 'task_progress' && e.usage) return { lane: e.tool_use_id, at, usage: usageOf(e.usage) };
+  if (e.subtype === 'task_notification' && e.usage) return { lane: e.tool_use_id, at, end: ENDS[e.status] ?? 'stopped', usage: usageOf(e.usage), text: e.handback_report?.text?.trim() || null };
+  if (e.subtype === 'task_updated' && ENDS[e.patch?.status]) return { task: e.task_id, at, end: ENDS[e.patch.status] };
+  return null;
+}
+
+// docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
+// The subagents of the Claude run whose log is file, in start order: {lane, description, at, state, tokens, tools,
+// ms}. state is running until its end, then done, failed or stopped; one with no end reads stopped once over (its run
+// is over), and a failed one reads retried once a later one starts under its description. tokens, tools and ms are its
+// latest progress while it runs, its totals once it ends. A log only grows, so each is read from where the last read
+// of it ended, kept by file while its size does not shrink; [] for a log that is gone or holds none.
+const subagentReads = new Map();
+export function subagentsOf(file, { over = false } = {}) {
+  let read = subagentReads.get(file);
+  let size;
+  try { size = fs.statSync(file).size; } catch { subagentReads.delete(file); return []; }
+  if (!read || size < read.offset) read = { offset: 0, subs: new Map(), tasks: new Map() };
+  if (size > read.offset) {
+    const buf = Buffer.alloc(size - read.offset);
+    const fd = fs.openSync(file, 'r');
+    try { fs.readSync(fd, buf, 0, buf.length, read.offset); } finally { fs.closeSync(fd); }
+    const whole = buf.lastIndexOf(10) + 1;
+    read.offset += whole;
+    for (const line of buf.subarray(0, whole).toString('utf8').split('\n')) {
+      if (!line.includes('"subtype":"task_')) continue;
+      const e = parse(line);
+      const sub = e?.type === 'system' ? subagentEvent(e) : null;
+      if (!sub) continue;
+      if (sub.start !== undefined) {
+        read.subs.set(sub.lane, { lane: sub.lane, description: sub.start, at: sub.at, end: null, tokens: 0, tools: 0, ms: 0 });
+        read.tasks.set(sub.task, sub.lane);
+        continue;
+      }
+      const known = read.subs.get(sub.lane ?? read.tasks.get(sub.task));
+      // Its notification's totals stand even after a task_updated that ended it first; progress after its end does not.
+      if (!known || (known.end && !sub.end)) continue;
+      if (sub.usage) Object.assign(known, sub.usage);
+      if (sub.end) known.end ??= sub.end;
+    }
+  }
+  subagentReads.set(file, read);
+  const subs = [...read.subs.values()];
+  return subs.map(({ end, ...s }, i) => {
+    const retried = end === 'failed' && subs.slice(i + 1).some((later) => later.description === s.description);
+    return { ...s, state: retried ? 'retried' : end ?? (over ? 'stopped' : 'running') };
+  });
+}
 
 // An MCP tool's name as its server and tool, mcp__kickflip__builder_progress as "kickflip builder_progress".
 const toolName = (name = '') => name.replace(/^mcp__([^_]+)__/, '$1 ');

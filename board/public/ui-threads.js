@@ -206,7 +206,10 @@
     const state = failed ? 'failed' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
     const first = lines[0];
     const newest = lines.at(-1);
-    return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end,
+    // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), else null.
+    const subagents = lines.filter((f) => f.subagents).map((f) => f.subagents)
+      .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed }), null);
+    return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end, subagents,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
   // A thread's runs, oldest first.
@@ -219,15 +222,52 @@
   // line's tone, else its state (style.css .run-row), the state counted while it runs or waits, "notes" a link that opens
   // the run's notes and activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its
   // lines draw only there.
+  // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md: a run that started subagents counts them between
+  // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
+  // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
+  // blue too.
   function runRow(m) {
     const run = runSummary(m.folded);
-    const word = run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
-    const classes = ['run-row', run.state, run.fault ? 'fault' : run.tone && `tone-${run.tone}`, run.planner ? 'planner' : run.reviewer && 'reviewer'].filter(Boolean).join(' ');
+    const kids = run.subagents;
+    const kidsRun = Boolean(kids?.running) && run.state !== 'running';
+    const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? 'running'
+      : run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
+    const fault = run.fault || Boolean(kids?.failed);
+    const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
+    const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}">notes</a>`;
-    return statusLine(classes, `${mark(run.state === 'running' ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)} · <span class="run-state">${word}</span> · ${notes}`, m.folded.at(-1).ts);
+    const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
+    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)} · ${count}<span class="run-state">${word}</span> · ${notes}`, m.folded.at(-1).ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
+  // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
+  // A run's Activity as its reader sheet draws it (app-reader.js paintRun), from GET /api/run's steps and subagents
+  // (run-read.mjs readRun): {chips, steps, count}. A run that started subagents is one timeline, each step tagged with its
+  // lane, Main or the subagent's S<n> in start order coloured by its state, under chips, All, Main and each subagent by
+  // its description, that narrow it to lane (all, main or a subagent's); a run with none reads untagged, with no chips.
+  // Each step is its text, or the tool it called and that call's main argument; a subagent's start, by its description,
+  // or its end, with its tokens, tool uses, time and hand-back.
+  // A lane tag's colour by its subagent's state; Main, stopped and retried are grey.
+  const LANE_TONES = { running: 'notice', done: 'ready', failed: 'danger' };
+  function runActivity(steps, subagents, lane = 'all') {
+    const lanes = new Map(subagents.map((s, i) => [s.lane, { n: `S${i + 1}`, state: s.state }]));
+    const tag = (s) => {
+      if (!lanes.size) return '';
+      const sub = s.lane ? lanes.get(s.lane) : null;
+      return sub ? `<span class="chip act-lane tone-${LANE_TONES[sub.state] || 'quiet'}">${sub.n}</span>` : '<span class="chip act-lane tone-quiet">Main</span>';
+    };
+    const tokens = (n) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+    const took = (ms) => `${Math.floor(ms / 60000)}m${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}s`;
+    const step = (s) => (s.start !== undefined ? `<p class="act-step act-sub">${tag(s)}started <b>${esc(s.start)}</b></p>`
+      : s.end !== undefined ? `<p class="act-step act-sub">${tag(s)}${s.end} · ${tokens(s.tokens)} tokens · ${s.tools} tool uses · ${took(s.ms)}</p>${s.text ? `<p class="act-step act-text">${esc(s.text)}</p>` : ''}`
+      : s.tool === undefined ? `<p class="act-step act-text">${tag(s)}${esc(s.text)}</p>`
+      : `<p class="act-step act-tool">${tag(s)}<b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}</p>`);
+    const shown = steps.filter((s) => lane === 'all' || (s.lane ?? 'main') === lane);
+    const chip = (key, label) => `<button type="button" class="chip" data-reader="lane" data-lane="${esc(key)}" aria-pressed="${lane === key}">${label}</button>`;
+    const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${esc(s.description)}`)).join('')}</div>` : '';
+    return { chips, steps: shown.map(step).join(''), count: shown.length };
+  }
   function foldStatus(lines) {
     const runs = new Map();
     for (const m of lines) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
@@ -314,5 +354,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, runLines, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, runLines, runActivity, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

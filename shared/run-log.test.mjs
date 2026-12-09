@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { ADAPTERS, AGENT_LOG, lastResult, lastSteps, launchedAt, logName, logsDir, readTail, sessionId } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, lastResult, lastSteps, launchedAt, logName, logsDir, readTail, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -52,7 +52,8 @@ test("lastSteps reads a Claude log's text and tool calls, oldest first, backward
   lines.push(assistant('sub', [{ type: 'text', text: 'a subagent' }], 'toolu_1'));
   lines.push(assistant('last', [{ type: 'tool_use', name: 'mcp__kickflip__builder_progress', input: { phase: 'building', text: 'Writing' } }]));
   const steps = await lastSteps(write('long.log', lines), 3);
-  assert.deepEqual(steps.map((s) => s.at), ['t398', 't399', 'last']);
+  assert.deepEqual(steps.map((s) => s.at), ['t399', 'sub', 'last']);
+  assert.deepEqual(steps[1], { at: 'sub', lane: 'toolu_1', text: 'a subagent' }, "a subagent's step carries its lane");
   assert.deepEqual(steps[2], { at: 'last', tool: 'kickflip builder_progress', arg: 'Writing' });
   assert.equal(await lastSteps(path.join(dir, 'gone.log'), 3), null);
 });
@@ -70,4 +71,64 @@ test("readTail gives a log's last bytes from a whole line, whether it was cut, a
   assert.deepEqual(await readTail(file, 1024), { text: 'first line\nsecond line\nthird\n', truncated: false, size: 29 });
   assert.deepEqual(await readTail(file, 15), { text: 'third\n', truncated: true, size: 29 });
   assert.equal(await readTail(path.join(dir, 'gone.log')), null);
+});
+
+// A run's subagents as Claude's stream-json marks them: task_started (local_agent) names one by its Agent call's id,
+// its own steps carry that id as parent_tool_use_id, task_progress counts it as it goes, and task_notification ends it.
+const sys = (subtype, e) => event({ type: 'system', subtype, ...e });
+const started = (id, description, at) => sys('task_started', { task_id: `a-${id}`, tool_use_id: id, description, subagent_type: 'general-purpose', task_type: 'local_agent', written_at: at });
+const progress = (id, tokens, tools, ms, at) => sys('task_progress', { task_id: `a-${id}`, tool_use_id: id, description: 'Running Read', usage: { total_tokens: tokens, tool_uses: tools, duration_ms: ms }, written_at: at });
+const ended = (id, status, tokens, tools, ms, at, more = {}) => sys('task_notification', { task_id: `a-${id}`, tool_use_id: id, status, usage: { total_tokens: tokens, tool_uses: tools, duration_ms: ms }, written_at: at, ...more });
+const SUBAGENT_LOG = [
+  sys('init', { session_id: 'c1' }),
+  assistant('t1', [{ type: 'tool_use', name: 'Agent', input: { description: 'State pass', prompt: 'Read it all' } }]),
+  started('toolu_a', 'State pass', 't1'),
+  sys('task_started', { task_id: 'b1', tool_use_id: 'toolu_bash', description: 'npm test', task_type: 'local_bash', written_at: 't1' }),
+  started('toolu_b', 'Phone pass', 't2'),
+  assistant('t3', [{ type: 'tool_use', name: 'Read', input: { file_path: '/a.md' } }], 'toolu_a'),
+  progress('toolu_a', 20000, 1, 3000, 't3'),
+  assistant('t4', [{ type: 'tool_use', name: 'Grep', input: { pattern: 'mod' } }], 'toolu_b'),
+  progress('toolu_b', 9000, 1, 2000, 't4'),
+  sys('task_notification', { task_id: 'b1', tool_use_id: 'toolu_bash', status: 'failed', usage: null, written_at: 't5' }),
+  sys('task_updated', { task_id: 'a-toolu_a', patch: { status: 'completed' }, written_at: 't6' }),
+  ended('toolu_a', 'completed', 146000, 8, 433000, 't6', { handback_report: { text: 'The report is at passA.md.' } }),
+  started('toolu_c', 'Release pass', 't7'),
+  ended('toolu_c', 'failed', 4000, 2, 9000, 't8'),
+];
+
+test('lastSteps tags each subagent step with its lane, the Agent call that started it, and reads its start and end; background commands are no lane', async () => {
+  const steps = await lastSteps(write('subs.log', SUBAGENT_LOG), 100);
+  assert.deepEqual(steps, [
+    { at: 't1', tool: 'Agent', arg: 'State pass' },
+    { at: 't1', lane: 'toolu_a', start: 'State pass' },
+    { at: 't2', lane: 'toolu_b', start: 'Phone pass' },
+    { at: 't3', lane: 'toolu_a', tool: 'Read', arg: '/a.md' },
+    { at: 't4', lane: 'toolu_b', tool: 'Grep', arg: 'mod' },
+    { at: 't6', lane: 'toolu_a', end: 'done', tokens: 146000, tools: 8, ms: 433000, text: 'The report is at passA.md.' },
+    { at: 't7', lane: 'toolu_c', start: 'Release pass' },
+    { at: 't8', lane: 'toolu_c', end: 'failed', tokens: 4000, tools: 2, ms: 9000 },
+  ]);
+});
+
+test("subagentsOf lists a run's subagents in start order with their state and totals, the latest progress while one runs", () => {
+  const file = write('subs-of.log', SUBAGENT_LOG);
+  assert.deepEqual(subagentsOf(file), [
+    { lane: 'toolu_a', description: 'State pass', at: 't1', state: 'done', tokens: 146000, tools: 8, ms: 433000 },
+    { lane: 'toolu_b', description: 'Phone pass', at: 't2', state: 'running', tokens: 9000, tools: 1, ms: 2000 },
+    { lane: 'toolu_c', description: 'Release pass', at: 't7', state: 'failed', tokens: 4000, tools: 2, ms: 9000 },
+  ]);
+  assert.deepEqual(subagentsOf(file, { over: true }).map((s) => s.state), ['done', 'stopped', 'failed'], 'one with no end in a run that is over stopped with it');
+  assert.deepEqual(subagentsOf(path.join(dir, 'gone.log')), []);
+  assert.deepEqual(subagentsOf(write('codex-subs.log', CODEX)), []);
+});
+
+test('subagentsOf reads a growing log from where it left off, and a failed subagent started again under its description reads retried', () => {
+  const file = write('grow.log', SUBAGENT_LOG.slice(0, 5));
+  assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'running'], ['Phone pass', 'running']]);
+  fs.appendFileSync(file, SUBAGENT_LOG.slice(5).join('\n') + '\n');
+  assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'done'], ['Phone pass', 'running'], ['Release pass', 'failed']]);
+  fs.appendFileSync(file, [started('toolu_d', 'Release pass', 't9'), sys('task_updated', { task_id: 'a-toolu_b', patch: { status: 'killed' }, written_at: 't9' })].join('\n') + '\n');
+  assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'done'], ['Phone pass', 'stopped'], ['Release pass', 'retried'], ['Release pass', 'running']]);
+  fs.writeFileSync(file, SUBAGENT_LOG.slice(0, 3).join('\n') + '\n');
+  assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'running']], 'a log written anew is read anew');
 });

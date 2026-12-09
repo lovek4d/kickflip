@@ -346,3 +346,10 @@ const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e)
 // thread is a card's lines as cards.mjs readThreadLog reads them, a wait line whose land recorded its end marked over.
 // → the ts of the wait lines whose wait is over, by that mark or by the land's process gone.
 export const waitsOver = (thread) => new Set(thread.filter((m) => m.kind === HUB && WAIT_LINES.includes(m.line) && (m.over || !pidAlive(m.pid))).map((m) => m.ts));
+// A launch line written before lines carried a log field ends "; its log is <path>." with the path under the logs folder:
+// the thread reads it without the clause.
+const LEGACY_LOG = /; its log is \S*\/\.claude\/kickflip\/logs\/[^/\s]+\.log\.$/;
+export const withoutLogClause = (m) => {
+  const legacy = typeof m.text === 'string' ? LEGACY_LOG.exec(m.text) : null;
+  return legacy ? { ...m, text: `${m.text.slice(0, legacy.index)}.` } : m;
+};

@@ -17,7 +17,7 @@
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
   const { $, state } = B;
-  const { esc, markdown, linkContext } = BoardUI;
+  const { esc, markdown, linkContext, runActivity } = BoardUI;
   const sheet = $('#readerSheet');
   let body = sheet.querySelector('.reader-body');
   const tools = sheet.querySelector('.reader-tools');
@@ -27,7 +27,8 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run the sheet shows, {key, run, view, markdown, activity, gone} as readRun keeps them, else null.
+  // The run the sheet shows, {key, run, view, markdown, activity, gone, subagents} as readRun keeps them, and lane, the
+  // lane its Activity narrows to (all, main or a subagent's), else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
   // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
@@ -163,7 +164,7 @@ BoardView.part((B) => {
   // run: the run's start, threadOf's `run`.
   function openRunNotes(key, run) {
     const n = show('notes', '');
-    runView = { key, run, view: null, markdown: null, activity: null, gone: false };
+    runView = { key, run, view: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
     flow = newFlow({ source: false });
     readRun(n);
   }
@@ -178,7 +179,7 @@ BoardView.part((B) => {
     if (n !== opened) return;
     if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
     if (answer) {
-      Object.assign(runView, { markdown: answer.notes, activity: answer.activity, gone: answer.activityGone });
+      Object.assign(runView, { markdown: answer.notes, activity: answer.activity, gone: answer.activityGone, subagents: answer.subagents || [] });
       runView.view ??= answer.notes === null ? 'activity' : 'notes';
     }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
@@ -193,11 +194,11 @@ BoardView.part((B) => {
     sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
     const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
     if (view === 'activity') {
-      const steps = runView.activity;
-      const shown = steps === null ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
-        : !steps.length ? '<p class="muted reader-empty">No steps yet.</p>'
-        : `<div class="reader-activity">${steps.map(stepHtml).join('')}</div>`;
-      drawFlow(`${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (steps?.length || 0) + (ended ? 1 : 0));
+      const activity = runView.activity && runActivity(runView.activity, runView.subagents, runView.lane);
+      const shown = !activity ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
+        : !activity.count ? '<p class="muted reader-empty">No steps yet.</p>'
+        : `<div class="reader-activity">${activity.steps}</div>`;
+      drawFlow(`${activity?.chips || ''}${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (activity?.count || 0) + (ended ? 1 : 0));
       return;
     }
     const links = linkContext(state.board?.items || [], runView.key);
@@ -207,9 +208,6 @@ BoardView.part((B) => {
     const end = ended ? `<p class="reader-end">${ended} · notes are complete</p>` : '';
     drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines(md || '') + run.lines.length + (end ? 1 : 0));
   }
-  // One step of a run's activity: its text, or the tool it called and that call's main argument.
-  const stepHtml = (s) => (s.tool === undefined ? `<p class="act-step act-text">${esc(s.text)}</p>`
-    : `<p class="act-step act-tool"><b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}</p>`);
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
@@ -477,6 +475,13 @@ BoardView.part((B) => {
     if (act === 'close') close();
     else if (act === 'view') {
       runView.view = ev.target.closest('[data-view]').dataset.view;
+      flow.lines = null;
+      const run = runOf();
+      if (run) paintRun(run);
+      follow();
+    }
+    else if (act === 'lane') {
+      runView.lane = ev.target.closest('[data-lane]').dataset.lane;
       flow.lines = null;
       const run = runOf();
       if (run) paintRun(run);

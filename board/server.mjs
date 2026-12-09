@@ -358,12 +358,6 @@
 //                                while it starts or once it failed, its start step since stepAt and each finished step's
 //                                ms, and while it starts the log's last line, for the page's landing
 //                                (docs/adr/2026-11-14-1446-a-prototype-pages-landing-shows-its-sites-start-steps.md)
-// A log's last non-empty line as a terminal last showed it: the text after its last carriage return, without escape
-// codes; null with none.
-function lastLogLine(lines) {
-  const shown = lines.map((line) => (line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\r').findLast((part) => part.trim()) || '').trim());
-  return shown.findLast(Boolean) || null;
-}
 
 // data/try.json is the hub's run state; data/main.json holds main's published install link.
 //   GET  /_claude/events         events not hidden, newest first, each with Claude's reply if written
@@ -381,7 +375,7 @@ function lastLogLine(lines) {
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
-import { cardNotesOf, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
+import { cardNotesOf, lastLogLine, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
 import { builderRepo, git, moveQueuedLand } from './worktree.mjs';
 import * as runs from './runs.mjs';
 import { readRun } from './run-read.mjs';
@@ -687,8 +681,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // What the board reads from outside data/ and the item files' folder, whose writes signal changes (snapshot.mjs).
   const outsideData = () => readOutside(here);
-  // The board's snapshot (snapshot.mjs readSnapshot), with this server's HOME for the run logs it reads.
-  const snapshot = (outside, archived = []) => readSnapshot(here, outside, { archived, home });
+  // The board's snapshot (snapshot.mjs readSnapshot), with this server's HOME for the run logs it reads, its runs'
+  // subagents among them.
+  const snapshot = (outside, archived = []) => readSnapshot(here, outside, { archived, subagents: true, home });
 
   // docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md
   // A page of archive entries as the slim Done cards the page draws, built with the board's own cards as the board

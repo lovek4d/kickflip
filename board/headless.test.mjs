@@ -429,7 +429,7 @@ test("the server launches the builder for a tap and a pull instead of waking the
   // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md: its run's reader reads the same log by card and start.
   const { started } = JSON.parse(fs.readFileSync(path.join(data, 'agents', 'H1.json'), 'utf8'));
   fs.appendFileSync(path.join(logs, launchLog), `${JSON.stringify({ type: 'assistant', timestamp: started, parent_tool_use_id: null, message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } })}\n`);
-  assert.deepEqual(await fetch(`${base}/api/run?key=t/H1&run=${encodeURIComponent(started)}`).then((r) => r.json()), { notes: null, activity: [{ at: started, tool: 'Bash', arg: 'npm test' }], activityGone: false });
+  assert.deepEqual(await fetch(`${base}/api/run?key=t/H1&run=${encodeURIComponent(started)}`).then((r) => r.json()), { notes: null, activity: [{ at: started, tool: 'Bash', arg: 'npm test' }], activityGone: false, subagents: [] });
   for (const [query, status] of [['key=t/H1', 400], [`key=t/H1&run=2020-01-01T00:00:00.000Z`, 404], [`key=nope/H1&run=${encodeURIComponent(started)}`, 404]]) assert.equal((await fetch(`${base}/api/run?${query}`)).status, status, query);
   assert.match(await fetch(`${base}/log.html`).then((r) => r.text()), /api\/log\?file=/);
   assert.deepEqual(log().filter((e) => e.kind === 'card-build'), []);

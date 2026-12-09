@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
-import { askedCard, buildBoard, cardWords, outsideOf } from './domain.mjs';
+import { askedCard, buildBoard, cardWords, outsideOf, providerOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
@@ -24,8 +24,9 @@ import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
-import { logsDir } from '../shared/run-log.mjs';
+import { logsDir, subagentsOf } from '../shared/run-log.mjs';
 import { threadCache } from './thread-cache.mjs';
+import { ownLog } from './run-read.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
 const repliesOf = (site) => path.join(dataOf(site), 'replies');
@@ -65,6 +66,13 @@ export async function tryLogTail(site, name) {
     if (e.code === 'ENOENT') return [];
     throw e;
   } finally { await file?.close(); }
+}
+
+// A log's last non-empty line as a terminal last showed it: the text after its last carriage return, without escape
+// codes; null with none.
+export function lastLogLine(lines) {
+  const shown = lines.map((line) => (line.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split('\r').findLast((part) => part.trim()) || '').trim());
+  return shown.findLast(Boolean) || null;
 }
 
 // Hidden events leave every list a page reads (docs/adr/2026-10-29-1639-dismissals-hide-on-the-server.md).
@@ -129,6 +137,28 @@ export async function loggedOutCards(files, home = os.homedir()) {
   for (const { slug, agents } of files) {
     for (const [id, byAgent] of Object.entries(agents || {})) {
       if (Object.values(byAgent).some((r) => r?.started && !r.done && r.session?.log && runLoggedOut(path.join(logs, r.session.log)))) out[`${slug}/${id}`] = true;
+    }
+  }
+  return out;
+}
+
+// docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
+// {<key>: {<run start>: {count, running, failed}}}: the subagents each Claude run of the cards, among the files'
+// liveFiles', started in its own log (run-read.mjs ownLog, run-log.mjs subagentsOf), its logs under home: how many, how
+// many still run and how many failed unretried. A run that started none is left out. Only the server reads it, whose
+// reads of a log carry on from where the last ended; a command's would read every log whole.
+export function subagentCounts(files, home = os.homedir()) {
+  const logs = logsDir(home);
+  const out = Object.create(null);
+  for (const { slug, agents } of files) {
+    for (const [id, byAgent] of Object.entries(agents || {})) {
+      for (const r of Object.values(byAgent)) {
+        const log = r?.started && providerOf(r.kind) !== 'codex' && ownLog(r);
+        const subs = log ? subagentsOf(path.join(logs, path.basename(log)), { over: Boolean(r.done) }) : [];
+        if (!subs.length) continue;
+        const count = (state) => subs.filter((s) => s.state === state).length;
+        (out[`${slug}/${id}`] ||= Object.create(null))[r.started] = { count: subs.length, running: count('running'), failed: count('failed') };
+      }
     }
   }
   return out;
@@ -200,7 +230,8 @@ const NEEDS_REPLY = new Set(['ask', 'owner-answer', 'grill-more', 'visual-reques
 // - archived: archive entries (cards.mjs readArchive), whose cards and questions it reads beside the item files' and
 //   owner.json's, and no PR state for them: their badges draw what they kept (cards.mjs keptPRs).
 // - items: true reads the item files, their threads and settings alone, enough for the cards' builders.
-export async function readSnapshot(site, outside, { archived = [], items: itemsOnly = false, home = os.homedir() } = {}) {
+// - subagents: true reads each run's subagents from its log (subagentCounts), which the server's threads count.
+export async function readSnapshot(site, outside, { archived = [], items: itemsOnly = false, subagents = false, home = os.homedir() } = {}) {
   const here = path.resolve(site);
   const data = dataOf(here);
   const items = await itemSnapshot(here, outside, archived.length ? await withArchived(here, archived) : undefined);
@@ -248,7 +279,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
   return {
     // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: main's log tail rides the board while its build is failing.
     mainLog: tries?.main?.state === 'failed' ? await tryLogTail(here, 'main') : null,
-    ...items, moved, alive, loggedOut: await loggedOutCards(files, home), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
+    ...items, moved, alive, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
     topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,

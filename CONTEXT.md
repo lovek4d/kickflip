@@ -581,7 +581,7 @@ An agent that another agent on a task, or the orchestrator, asks the board for w
 _Avoid_: subagent (a **Subagent** is started inside a run, not launched by the board), sub-builder
 
 **Subagent**:
-An agent that a board agent, or the orchestrator, starts with Claude Code's Agent tool inside its own run. It shares that run's folder and has no builder record or run row of its own, so its work shows in the run's log, not as a row. A **Helper** is not one: the board launches it under its own name.
+An agent that a board agent, or the orchestrator, starts with Claude Code's Agent tool inside its own run. It shares that run's folder and has no builder record or run row of its own: the run's row counts it, and its steps read in the run's **Activity** as a lane of their own ([a run's subagents read from its log](docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md)). A **Helper** is not one: the board launches it under its own name.
 _Avoid_: helper (for one started with the Agent tool), sub-builder
 
 **Dispatched record**:
@@ -641,7 +641,7 @@ The board's and the builders' lines in a **thread**, each a mark and at most 100
 _Avoid_: status line, progress feed
 
 **Run row**:
-One agent run's place in a **thread**: one line, "<agent> · <state> · notes · <time>", its state running while it works, waiting once a planner's run ended and the orchestrator owes its output an answer (the `run` wait: a message, a command, published questions or the next agent's start answers it), failed when it died, else finished, coloured by the colour priority; "notes" opens its **run notes** in the **reader sheet**, which hold the run's **status log** lines and a reviewer's findings under the agent's notes ([every agent run is one row with a notes log and waits on the orchestrator](docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md), [a run is one line and its notes open in the reader sheet](docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md)).
+One agent run's place in a **thread**: one line, "<agent> · <state> · notes · <time>", "N subagents" after the agent when it started any **Subagent**, its state running while it works, waiting once a planner's run ended and the orchestrator owes its output an answer (the `run` wait: a message, a command, published questions or the next agent's start answers it), failed when it died, else finished, coloured by the colour priority over the run and its subagents (a failed subagent reads "subagent failed" in red, one still running after the run ended reads running in orange); "notes" opens its **run notes** in the **reader sheet**, which hold the run's **status log** lines and a reviewer's findings under the agent's notes ([every agent run is one row with a notes log and waits on the orchestrator](docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md), [a run is one line and its notes open in the reader sheet](docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md)).
 _Avoid_: fold, section
 
 **Run notes**:
@@ -649,7 +649,7 @@ The markdown log an agent keeps of its run (`builder notes <key> --file <notes.m
 _Avoid_: run log, status log
 
 **Activity**:
-A run's latest steps read from the stream-json log the board launched it with: each text the agent wrote and each tool call with its main argument, newest at the bottom. The other view of a **run row**'s reader sheet beside its **run notes**, opened first while the notes are empty, and the only record of a lander's or a rebase run's work ([a run's reader shows its notes and its activity](docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md)).
+A run's latest steps read from the stream-json log the board launched it with: each text the agent wrote and each tool call with its main argument, newest at the bottom. A run that started subagents reads as one timeline, each step tagged Main or its **Subagent**'s S1, S2… with that subagent's start and end, and chips narrow it to one lane. The other view of a **run row**'s reader sheet beside its **run notes**, opened first while the notes are empty, and the only record of a lander's or a rebase run's work ([a run's reader shows its notes and its activity](docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md)).
 _Avoid_: transcript, peek
 
 **Thread**:

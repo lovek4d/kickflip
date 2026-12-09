@@ -66,6 +66,20 @@ test('a rebuild with nothing changed computes no thread, and a change to one car
   }
 });
 
+test("a run's subagent count recomputes its card's thread alone, and its started line carries the new count", () => {
+  const build = counted();
+  const s = (subagents) => {
+    const snap = { ...base(), subagents };
+    snap.files[0].agents = { A1: { main: { kind: 'claude', started: at(7) } } };
+    return snap;
+  };
+  build(s({}));
+  const counted1 = build(s({ 'w/A1': { [at(7)]: { count: 1, running: 1, failed: 0 } } }));
+  assert.deepEqual(counted1.computed, ['w/A1']);
+  assert.equal(counted1.built.threadViews['w/A1'].find((m) => m.kind === 'agent' && m.subagents)?.subagents.count, 1);
+  assert.deepEqual(build(s({ 'w/A1': { [at(7)]: { count: 1, running: 1, failed: 0 } } })).computed, [], 'nothing changed');
+});
+
 test("the session's turn recomputes only a thread whose marks it moves across, and a card's new ref every thread", () => {
   const build = counted();
   const marked = () => ({ ...base(), delivered: { since: at(0), events: { e1: at(3) } } });

@@ -22,7 +22,7 @@ import { cardPRs, hasPR, leastReady, prComments, prKeyOf, prURL } from '../share
 import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOver } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { actorWord } from './actor.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -1469,25 +1469,19 @@ const inLogOrder = (index, lists) => {
   const found = lists.filter((l) => l?.length);
   return found.length > 1 ? found.flat().sort((a, b) => index.order.get(a) - index.order.get(b)) : [...(found[0] || [])];
 };
-// A launch line written before lines carried a log field ends "; its log is <path>." with the path under the logs folder:
-// the thread reads it without the clause.
-const LEGACY_LOG = /; its log is \S*\/\.claude\/kickflip\/logs\/[^/\s]+\.log\.$/;
-const withoutLogClause = (m) => {
-  const legacy = typeof m.text === 'string' ? LEGACY_LOG.exec(m.text) : null;
-  return legacy ? { ...m, text: `${m.text.slice(0, legacy.index)}.` } : m;
-};
 // The agent a status line belongs to, and its run: the line's own run id (the started time of the agent record it was
 // written under) names it. A line with no run id, from before lines carried one, falls to the agents of its kind of work
 // (planners for a planner line, implementers for the rest) that had started by its time and not finished before it, the
 // newest started. → {agent: its name, run: its started time, running}, or {} for a line no agent covers.
 function agentOfLine(agentList, m) {
-  const own = m.run ? agentList.find((a) => a.started === m.run)
-    : agentList.filter((a) => plans(a) === Boolean(m.planner) && a.started && String(a.started) <= String(m.ts) && (!a.done || String(m.ts) <= String(a.done))).pop();
+  const own = m.run ? agentList.find((a) => a.started === m.run) : agentList.filter((a) => plans(a) === Boolean(m.planner) && ranAt(a, m.ts)).pop();
   return own ? { agent: agentName(own), run: sectionOf(agentList, own), running: !own.done } : {};
 }
+// Whether agent a had started by ts and not finished before it.
+const ranAt = (a, ts) => a.started && String(a.started) <= String(ts) && (!a.done || String(ts) <= String(a.done));
 // The reviewer run a findings line belongs to: the newest reviewer started by its time and not ended before it, or {}.
 function reviewerRun(agentList, m) {
-  const own = agentList.filter((a) => a.kind === REVIEWER && a.started && String(a.started) <= String(m.ts) && (!a.done || String(m.ts) <= String(a.done))).pop();
+  const own = agentList.filter((a) => a.kind === REVIEWER && ranAt(a, m.ts)).pop();
   return own ? { agent: agentName(own), run: sectionOf(agentList, own) } : {};
 }
 // The run whose section an agent's lines belong to: its own started time, except a lander, whose lines join the build it
@@ -1529,7 +1523,7 @@ export function pendingState({ replied = false, cleared = false, handed = '', an
 export const turnOf = (watcher) => (!watcher ? '' : String(watcher.exited_at ? watcher.woke_at || watcher.exited_at : watcher.since));
 const inTurn = (turn, t) => Boolean(t) && String(t) >= turn;
 const voiceOf = (a) => (a.kind === REVIEWER ? { reviewer: a.target } : plans(a) ? { planner: true } : {});
-export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, turn = '', actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
+export function threadOf(key, { lines = [], events = [], owner = {}, working = {}, delivered = {}, listening = true, turn = '', actedAt = '', clearedAt = '', noReply = {}, fromAsk = null, sorted = false, links = [], agents = {}, subagents = {}, moved = [], cards = new Map(), index = threadIndex(events, owner) }) {
   // A wait line draws grey once its wait is over (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(lines);
   const askIds = key.startsWith('ask:') ? [key.slice(4)] : [fromAsk, ...moved].filter(Boolean);
@@ -1560,8 +1554,9 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // A planner's lines are marked planner, which the thread draws in the owner's blue; a reviewer's carry what it
     // reviews instead, drawn grey (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
     ...agentList.flatMap((a) => [
-      // Its finished line says whether it waits on the orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a) }] : []),
+      // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
+      // on the orchestrator (runWaits).
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }) }] : []),
       ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies), eta: null, ...voiceOf(a) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
@@ -1717,7 +1712,7 @@ export function buildBoard(snapshot) {
       const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };
       const msgs = threadView(key, thread);
       // The thread the page shows reads thinking only in the session's turn; msgs, which date each wait's pickup, don't.
-      threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, turn });
+      threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, subagents: routeRecord(snapshot.subagents, key) || {}, turn });
       for (const m of msgs) for (const [id, state] of stateEntries(m)) threadStates.set(id, state);
       claudeAt.set(key, claudeAtOf(msgs));
       items.push(workItem({
