@@ -1,0 +1,13 @@
+# A hub export is an allowlisted zip read under the board locks
+
+`kickflip export <route>` moved one board and refused while a builder was open on it. There was no way to take a whole hub to another machine, or to keep a copy of one.
+
+`kickflip export --hub [--lean]` writes one .zip of the whole hub, and `kickflip import` takes it on another host.
+
+- **An allowlist, not a denylist.** The zip holds only what `bin/export.mjs` names: the manifest's boards with only `EXPORT_KEYS` and the owner's label, `settings.json`, `integrations.json`, and each board's `board.json`, `data/`, `drafts/` and `public/`. A file the hub gains later stays out until it is named, so a new secret never leaks by default. Inside a board's parts it skips lock directories, `.tmp` writes in flight, the watcher's cursors and record, and symlinks, which can point anywhere on the host.
+- **Read under the board locks, not refused for builders.** Each board is read while its tickets and Done archive locks are held, so no card is half moved between its item file and the archive; every other store is written by rename, so a read sees a whole file. The files are read into memory under the locks and zipped after, so writers wait about as long as the read. Open builders don't refuse it, unlike the board export: a busy hub almost always has one, and a copy that never happens is worse than one with open builder records the new host sees as stopped.
+- **A zip written in Node.** `bin/zip.mjs` writes and reads plain zips with `node:zlib`, so neither host needs a zip tool and import never runs one on a file from elsewhere. It refuses a name outside the folder it unpacks in. It makes no zip64, so it refuses past 65535 files or 4 GB; this hub is 9869 files and 35 MB.
+- **`--lean`** leaves out each board's Done archive and its count, and the day logs (`*-YYYY-MM-DD.jsonl` in `data/`).
+- **Import is every board or none.** Each route and folder is checked free under the manifest lock before any board is placed; each gets this host's folder, a free port and this host's board server, and the hub flag only when no other site has it. Settings are written over this host's except `tailnet` and `tailscale`, which describe this host's Tailscale. `integrations.json` is written only where the host has none. As with a board import, no repo moves: each board's session is started again in a checkout of its repo on the new host and runs the `join` line import prints.
+
+The board export and import moved from `bin/kickflip.mjs` into `bin/export.mjs` with the hub's, since `bin/kickflip.mjs` is past the [source size cap](2026-12-09-1400-source-files-may-not-grow-past-48-kb.md).

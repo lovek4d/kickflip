@@ -17,7 +17,7 @@ const CEILINGS = {
   'board/server.mjs': 170177,
   'hub/hub.mjs': 152328,
   'board/public/style.css': 127426,
-  'bin/kickflip.mjs': 91290,
+  'bin/kickflip.mjs': 84951,
   'board/questions.mjs': 82511,
   'board/public/ui-cards.js': 81890,
   'board/worktree.mjs': 79095,

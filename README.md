@@ -62,7 +62,7 @@ Open that address on your phone, and add it to your home screen to get push noti
 - `kickflip restart [route]` / `logs <route>`: restart a site (the hub with no route) or read its log
 - `kickflip close <route>` / `reopen <route>`: close a board and bring it back
 - `kickflip rename <old> <new>`: rename a board, its route and, with `--title`, its title
-- `kickflip export <route>` / `import <file>`: move a board to another host
+- `kickflip export <route>` / `import <file>`: move a board to another host; `export --hub` zips the whole hub without its secrets
 - `kickflip notifications`: set push notifications
 - `kickflip feedback`: open a GitHub issue form with your versions filled in
 - `kickflip update`: install the latest version

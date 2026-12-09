@@ -1,0 +1,270 @@
+// `kickflip export` and `kickflip import` (./kickflip.mjs): one board as a .tgz, or the whole hub as a .zip
+// (docs/adr/2026-12-09-1630-a-hub-export-is-an-allowlisted-zip-read-under-the-board-locks.md).
+// io is the CLI's own: fail(msg, code) throws its exit, readManifest, withLock (the manifest lock), freePort(m) and
+// joinLine(route, title, label), the line a fresh session runs to take a board over.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { isBoardSite, writeManifest } from '../hub/boards.mjs';
+import { routeRecord, validRoute } from '../hub/routes.mjs';
+import { cloneRoot } from '../shared/repos.mjs';
+import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
+import { nodeBin } from './install.mjs';
+import { zipFiles, unzipFiles } from './zip.mjs';
+
+const SKILL = cloneRoot();
+const HOME = path.join(os.homedir(), '.claude', 'kickflip');
+// A manifest entry's fields that hold on another host; the rest name this host's paths, port, session or restarts.
+const EXPORT_KEYS = ['title', 'description', 'description_source', 'description_at', 'icon', 'color', 'created', 'watch', 'filter', 'hub', 'github', 'remote', 'branch', 'local'];
+// The hub settings the owner chose to carry (Notifications, Quiet hours, Codex share); never a key or an integration.
+const EXPORT_SETTINGS = ['notifications', 'quiet', 'codexShare'];
+// The settings that describe this host's Tailscale, which a hub import leaves as the new host has them.
+const HOST_SETTINGS = ['tailnet', 'tailscale'];
+const BUNDLE = 'kickflip-board';
+const HUB_BUNDLE = 'kickflip-hub';
+// A watcher's cursor and pid record belong to this host's session (./wait-events.mjs).
+const SESSION_FILE = /^(\.watch-cursor-.*\.json|watcher\.json)$/;
+// What a hub export takes of each board's folder; the rest of it is this host's.
+const BOARD_PARTS = ['board.json', 'data', 'drafts', 'public'];
+// A lock's directory and a write in flight (../hub/locks.mjs, ../hub/boards.mjs saveJSON) are never a board's state.
+const NOT_STATE = /\.(lock|tmp)$/;
+// What --lean leaves out of a board's data/: the Done archive and its count, and the day logs.
+const LEAN_OUT = /^(done-archive(-count)?\.json|.*-\d{4}-\d{2}-\d{2}\.jsonl)$/;
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const boardCmd = (dir) => [nodeBin(), path.join(SKILL, 'board', 'server.mjs'), dir];
+
+// COPYFILE_DISABLE and --no-xattrs keep macOS's ._ files and extended attributes out, which GNU tar warns about.
+function tar(argv, io) {
+  const r = spawnSync('tar', argv[0] === '-czf' ? ['--no-xattrs', ...argv] : argv, { encoding: 'utf8', env: { ...process.env, COPYFILE_DISABLE: '1' } });
+  if (r.status !== 0) io.fail(`tar ${argv[0]} failed: ${(r.stderr || r.error?.message || '').trim()}`);
+}
+
+function boardReadme(b, file) {
+  const title = b.entry.title || b.route;
+  const settings = Object.keys(b.settings).map((k) => ({ notifications: 'Notifications', quiet: 'Quiet hours', codexShare: 'Codex share' })[k]);
+  return `# Moving ${title} (/${b.route}) to another machine
+
+Exported from ${b.from} at ${b.exported_at}. This bundle holds the board's folder and manifest entry${settings.length ? `, and the hub's ${settings.length > 1 ? `${settings.slice(0, -1).join(', ')} and ${settings.at(-1)}` : settings[0]} settings, which import writes over the new machine's` : ''}.
+
+## On the new machine
+
+${NEW_MACHINE}
+3. Run \`kickflip import ${file}\`. It refuses when /${b.route} already exists there.
+4. Start a fresh Claude Code session in the folder the board works in, and have it run the \`join\` line the import prints, with its own session id. \`--force\` takes the board over.
+5. Once the board answers there, stop its session on the old machine and run \`kickflip leave ${b.route} --force\` there, so only one session acts on its tasks. Its files stay on the old machine.
+
+## Set up again
+
+${SET_UP_AGAIN}
+- Other hub settings, such as the pause line and Rules for every board, stay on the old machine.
+
+Manifest fields left out, which the new machine sets itself: ${b.dropped.length ? b.dropped.join(', ') : 'none'}.
+`;
+}
+
+const NEW_MACHINE = `1. Install Git, Node 22+, Claude Code and gh.
+2. Run \`npm i -g @lovek4d/kickflip\`, then \`kickflip init\`, and fix what its report marks yours. To reach the hub from your phone, install Tailscale, turn on HTTPS certificates for the tailnet and run \`kickflip tailnet on\`.`;
+const SET_UP_AGAIN = `The bundle carries no secret and nothing tied to the old machine. Set these up on the new machine:
+
+- GitHub sign-in: \`gh auth login\`.
+- Linear API key: Hub → Linear.
+- Slack: connect Slack in claude.ai and sign in to claude.ai on the new machine; the hub reaches Slack through Claude's Slack connector. Digests follow the hub's Slack timezone, set with \`board.mjs slack set --timezone Area/City\`.
+- Codex: \`codex login\`, if Codex builds.
+- Notifications: open the Hub page on each phone and tap Turn on.`;
+
+function hubReadme(b, file) {
+  return `# Moving this hub to another machine
+
+Exported from ${b.from} at ${b.exported_at}${b.lean ? ', lean: without the boards\' Done archives and day logs' : ''}. This zip holds the hub's settings and integrations, and each board's board.json, data/, drafts/ and public/: ${b.boards.map((r) => `/${r}`).join(', ')}.
+
+## On the new machine
+
+${NEW_MACHINE}
+3. Run \`kickflip import ${file}\`. It refuses when any of its boards already exists there, and then imports none.
+4. For each board, start a fresh Claude Code session in the folder the board works in, and have it run the board's \`join\` line the import prints, with its own session id. No repo is in the zip: clone each board's repo there first.
+5. Once the boards answer there, stop their sessions on the old machine and run \`kickflip leave <route> --force\` there for each.
+
+## Set up again
+
+${SET_UP_AGAIN}
+- Tailscale: the new machine keeps its own tailnet settings.
+`;
+}
+
+export async function exportBoard(route, { out }, io) {
+  if (!validRoute(route)) io.fail('export needs a route: lowercase letters, digits and dashes, or --hub for the whole hub', 2);
+  const file = path.resolve(out || `kickflip-${route}.tgz`);
+  if (fs.existsSync(file)) io.fail(`${file} already exists; pass another --out`, 2);
+  const site = routeRecord(io.readManifest().sites, route) || io.fail('no site at /' + route);
+  if (!isBoardSite(site)) io.fail(`/${route} is not a board; export moves a board`, 2);
+  const dir = fs.realpathSync(site.dir);
+  await refuseOutsideItems(route, dir, io);
+  const { openBoardBuilders } = await import('../board/store.mjs');
+  const builders = await openBoardBuilders(dir);
+  if (builders.length) io.fail(`a builder is open on /${route}: ${builders.map((b) => `${b.key} (${b.label})`).join(', ')}; export once it is done`);
+  const entry = pick(site, EXPORT_KEYS);
+  const bundle = {
+    kickflip_export: 1, route, exported_at: new Date().toISOString(), from: os.hostname(),
+    entry, owner: pick(site.owner || {}, ['label']), settings: pick(readSettingsFile(), EXPORT_SETTINGS),
+    dropped: Object.keys(site).filter((k) => !EXPORT_KEYS.includes(k)),
+  };
+  const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'kickflip-export-'));
+  try {
+    const root = path.join(stage, BUNDLE);
+    const data = path.join(dir, 'data');
+    fs.cpSync(dir, path.join(root, 'site'), { recursive: true, filter: (src) => !(path.dirname(src) === data && SESSION_FILE.test(path.basename(src))) });
+    fs.writeFileSync(path.join(root, 'export.json'), JSON.stringify(bundle, null, 2) + '\n');
+    fs.writeFileSync(path.join(root, 'README.md'), boardReadme(bundle, path.basename(file)));
+    tar(['-czf', file, '-C', stage, BUNDLE], io);
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+  return { route, file, entry: Object.keys(entry), dropped: bundle.dropped, settings: Object.keys(bundle.settings) };
+}
+
+async function refuseOutsideItems(route, dir, io) {
+  const { itemSources } = await import('../board/store.mjs');
+  const outside = (await itemSources(dir)).find((s) => path.relative(dir, s.file).startsWith('..'));
+  if (outside) io.fail(`/${route}'s tasks live outside its folder (${outside.file}); export moves only a board whose board.json items is a file in its folder`);
+}
+
+// A board folder's files a hub export takes: BOARD_PARTS, regular files only (a link may point anywhere on this
+// host), with no lock, write in flight or watcher record, and with lean none of LEAN_OUT in data/. → [{name, data}]
+function boardFiles(dir, route, lean) {
+  const files = [];
+  const walk = (rel) => {
+    const full = path.join(dir, rel);
+    const stat = fs.lstatSync(full, { throwIfNoEntry: false });
+    if (!stat || NOT_STATE.test(rel)) return;
+    const name = path.basename(rel);
+    if (path.dirname(rel) === 'data' && (SESSION_FILE.test(name) || (lean && LEAN_OUT.test(name)))) return;
+    if (stat.isDirectory()) for (const child of fs.readdirSync(full).sort()) walk(path.join(rel, child));
+    else if (stat.isFile()) files.push({ name: `${HUB_BUNDLE}/sites/${route}/${rel.split(path.sep).join('/')}`, data: fs.readFileSync(full) });
+  };
+  for (const part of BOARD_PARTS) walk(part);
+  return files;
+}
+
+// docs/adr/2026-12-09-1630-a-hub-export-is-an-allowlisted-zip-read-under-the-board-locks.md
+// The whole hub as one zip of what's named here and nothing else: the manifest's boards with only EXPORT_KEYS and the
+// owner's label, settings.json, integrations.json, and each board's own files, each board read while its tickets and
+// Done archive locks are held. Open builders don't stop it. → {file, boards, lean}
+export async function exportHub({ out, lean }, io) {
+  const file = path.resolve(out || 'kickflip-hub.zip');
+  if (fs.existsSync(file)) io.fail(`${file} already exists; pass another --out`, 2);
+  const { ticketWrite, archiveWrite } = await import('../board/cards.mjs');
+  const boards = Object.entries(io.readManifest().sites).filter(([, s]) => isBoardSite(s)).sort(([a], [b]) => a.localeCompare(b));
+  const manifest = { sites: {} };
+  const files = [];
+  for (const [route, site] of boards) {
+    const dir = fs.realpathSync(site.dir);
+    await refuseOutsideItems(route, dir, io);
+    const { label } = site.owner || {};
+    manifest.sites[route] = { ...pick(site, EXPORT_KEYS), ...(label ? { owner: { label } } : {}) };
+    try {
+      files.push(...await ticketWrite(dir, () => archiveWrite(dir, () => boardFiles(dir, route, lean))));
+    } catch (e) { if (e.code === 'ELOCKED') io.fail(`/${route}: ${e.message}`); throw e; }
+  }
+  const meta = { kickflip_hub_export: 1, exported_at: new Date().toISOString(), from: os.hostname(), lean: Boolean(lean), boards: Object.keys(manifest.sites) };
+  const text = (o) => Buffer.from(JSON.stringify(o, null, 2) + '\n');
+  const hubFiles = [
+    { name: 'hub.json', data: text(meta) },
+    { name: 'README.md', data: Buffer.from(hubReadme(meta, path.basename(file))) },
+    { name: 'manifest.json', data: text(manifest) },
+    ...['settings.json', 'integrations.json'].filter((f) => fs.existsSync(path.join(HOME, f))).map((f) => ({ name: f, data: fs.readFileSync(path.join(HOME, f)) })),
+  ].map((f) => ({ ...f, name: `${HUB_BUNDLE}/${f.name}` }));
+  fs.writeFileSync(file, zipFiles([...hubFiles, ...files]), { flag: 'wx' });
+  return { file, boards: meta.boards, lean: meta.lean };
+}
+
+// What kickflip export wrote: a hub's .zip or a board's .tgz.
+export async function importFile(arg, io) {
+  if (!arg) io.fail('import needs the file kickflip export wrote', 2);
+  const file = path.resolve(arg);
+  if (!fs.existsSync(file)) io.fail(`no file at ${file}`, 2);
+  fs.mkdirSync(HOME, { recursive: true });
+  const head = Buffer.alloc(4);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, 4, 0); } finally { fs.closeSync(fd); }
+  return head.readUInt32LE(0) === 0x04034b50 ? importHub(file, io) : importBoard(file, io);
+}
+
+// A board's manifest entry on this host: its portable fields, this host's folder, a free port and this host's server.
+// Its hub flag is kept only when no site in m has one.
+async function placedEntry(m, entry, dir, io) {
+  const placed = pick(entry || {}, EXPORT_KEYS);
+  if (placed.hub && Object.values(m.sites).some((s) => s?.hub)) delete placed.hub;
+  return { ...placed, dir, port: await io.freePort(m), cmd: boardCmd(dir), updated: new Date().toISOString() };
+}
+function refuseTaken(m, route, dir, io) {
+  if (routeRecord(m.sites, route) || routeRecord(m.closed, route) || routeRecord(m.starting, route)) io.fail(`/${route} already exists on this host; import never replaces a board`);
+  if (fs.existsSync(dir)) io.fail(`${dir} already exists; import never replaces a board's folder`);
+}
+
+async function importBoard(file, io) {
+  const stage = fs.mkdtempSync(path.join(HOME, '.import-'));
+  try {
+    tar(['-xzf', file, '-C', stage], io);
+    let bundle = null;
+    try { bundle = JSON.parse(fs.readFileSync(path.join(stage, BUNDLE, 'export.json'), 'utf8')); } catch {}
+    if (bundle?.kickflip_export !== 1 || !validRoute(bundle.route) || !fs.statSync(path.join(stage, BUNDLE, 'site'), { throwIfNoEntry: false })?.isDirectory()) io.fail(`${file} is not a kickflip export`, 2);
+    const { route } = bundle;
+    const dir = path.join(HOME, 'sites', route);
+    const site = await io.withLock(async () => {
+      const m = io.readManifest();
+      refuseTaken(m, route, dir, io);
+      const imported = await placedEntry(m, bundle.entry, dir, io);
+      fs.mkdirSync(path.dirname(dir), { recursive: true });
+      fs.renameSync(path.join(stage, BUNDLE, 'site'), dir);
+      m.sites = { ...m.sites, [route]: imported };
+      await writeManifest(m);
+      return imported;
+    });
+    const settings = pick(bundle.settings || {}, EXPORT_SETTINGS);
+    if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
+    return { route, dir, port: site.port, settings: Object.keys(settings), hub: site.hub === true, join: io.joinLine(route, site.title, bundle.owner?.label) };
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
+
+// Every board of a hub zip or none: each route is checked free before any is placed. Settings are written over this
+// host's but for HOST_SETTINGS; integrations.json only where this host has none.
+async function importHub(file, io) {
+  let files;
+  try { files = unzipFiles(fs.readFileSync(file)); } catch (e) { io.fail(`${file} is not a kickflip export: ${e.message}`, 2); }
+  const named = new Map(files.map((f) => [f.name, f.data]));
+  const json = (name) => { try { return JSON.parse(named.get(`${HUB_BUNDLE}/${name}`)); } catch { return null; } };
+  const meta = json('hub.json');
+  const sites = json('manifest.json')?.sites;
+  if (meta?.kickflip_hub_export !== 1 || !sites || !Object.keys(sites).every(validRoute)) io.fail(`${file} is not a kickflip hub export`, 2);
+  const stage = fs.mkdtempSync(path.join(HOME, '.import-'));
+  try {
+    const prefix = `${HUB_BUNDLE}/sites/`;
+    for (const { name, data } of files) {
+      if (!name.startsWith(prefix)) continue;
+      const target = path.join(stage, ...name.slice(prefix.length).split('/'));
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, data);
+    }
+    const placed = await io.withLock(async () => {
+      const m = io.readManifest();
+      for (const route of Object.keys(sites)) refuseTaken(m, route, path.join(HOME, 'sites', route), io);
+      const done = [];
+      for (const [route, entry] of Object.entries(sites)) {
+        const dir = path.join(HOME, 'sites', route);
+        const site = await placedEntry(m, entry, dir, io);
+        fs.mkdirSync(path.join(stage, route), { recursive: true });
+        fs.mkdirSync(path.dirname(dir), { recursive: true });
+        fs.renameSync(path.join(stage, route), dir);
+        m.sites = { ...m.sites, [route]: site };
+        done.push({ route, dir, port: site.port, hub: site.hub === true, join: io.joinLine(route, site.title, entry.owner?.label) });
+      }
+      await writeManifest(m);
+      return done;
+    });
+    const settings = Object.fromEntries(Object.entries(json('settings.json') || {}).filter(([k]) => !HOST_SETTINGS.includes(k)));
+    if (Object.keys(settings).length) await updateSettings((current) => ({ ...current, ...settings }));
+    const integrations = path.join(HOME, 'integrations.json');
+    const carried = named.has(`${HUB_BUNDLE}/integrations.json`) && !fs.existsSync(integrations);
+    if (carried) fs.writeFileSync(integrations, named.get(`${HUB_BUNDLE}/integrations.json`));
+    return { boards: placed, settings: Object.keys(settings), integrations: carried };
+  } finally { fs.rmSync(stage, { recursive: true, force: true }); }
+}
