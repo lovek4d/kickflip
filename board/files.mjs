@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { isBoardSite, readManifest } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { merge3 } from './merge3.mjs';
+import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
@@ -23,7 +24,7 @@ export const readJSON = async (f, fallback) => {
   try {
     const value = JSON.parse(text);
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? { ...value, [READ_AS]: text } : value;
-  } catch { return fallback; }
+  } catch { keepBadBytes(f, text); return fallback; }
 };
 
 export const boardConfig = async (site) => ({ title: 'Board', items: 'waves', ...(site ? await readJSON(path.join(site, 'board.json'), {}) : {}) });

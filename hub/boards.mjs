@@ -30,6 +30,7 @@ import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { appendEvent as appendBoardEvent } from '../board/files.mjs';
+import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { cursorAt, cursorPast, logParts, unseen } from '../shared/retention.mjs';
 
 const SKILL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,7 +56,11 @@ const BUSY_GRACE = 20 * 60_000;
 // An event waiting this long while the board isn't listening pushes the owner once (checkListening).
 const DEAF_AFTER = 15 * 60_000;
 
-export const readJSON = (f, fallback) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return fallback; } };
+export const readJSON = (f, fallback) => {
+  let text;
+  try { text = fs.readFileSync(f, 'utf8'); } catch { return fallback; }
+  try { return JSON.parse(text); } catch { keepBadBytes(f, text); return fallback; }
+};
 export function saveJSON(file, value) {
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true });
