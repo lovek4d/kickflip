@@ -26,7 +26,7 @@ try {
     } }));
   } else if (['SessionStart', 'UserPromptSubmit'].includes(input.hook_event_name)) {
     const why = gate.manual ? MANUAL[gate.manual] : `Claude's usage is past the pause line (${gate.pause_at}%)`;
-    if (gate.state === 'paused') console.log(`${why}. Running steps finish; builders and agents are held ${pauseUntilWords(gate.resets_at)}; keep sorting, readying, screening and answering.`);
+    if (gate.state === 'paused') console.log(`${why}. Running steps finish; builders and agents are held ${pauseUntilWords(gate.resets_at)}; keep sorting, readying and answering.`);
     else if (gate.state === 'going') console.log(`Keep going is on: work runs past the pause line until ${gate.resets_at}, spending usage.`);
   }
 } catch {}
