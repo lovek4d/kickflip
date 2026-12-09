@@ -3847,7 +3847,7 @@ test("a changed board comes as a patch from the version on screen, a reload's an
 });
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
-test('a tap anywhere on an asleep board, refresh included, asks the hub for nothing, and the header keeps reading the age of the data while its title says asleep, then waking… until it listens', async () => {
+test('a tap anywhere on an asleep board, refresh included, asks the hub for nothing, and the header keeps reading the age of the data while its title says asleep, then starting until it listens', async () => {
   const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('asleep') }, threads: {} });
   await b.settle();
@@ -3857,15 +3857,15 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub for noth
   assert.match(title(), /^Asleep/);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#refresh') });
   assert.equal(status(), 'now');
-  assert.match(title(), /^Asleep/, 'the header says waking only when the server does');
+  assert.match(title(), /^Asleep/, 'the header says starting only when the server does');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('.lane') });
   b.page.fire(b.root, 'submit', { target: b.root });
   await b.settle();
   assert.deepEqual(b.posts.filter(([p]) => p === '/_hub/wake'), []);
-  await b.change({ board: { ...b.view.B.state.board, checks: checks('waking') } });
-  assert.match(title(), /^Waking/);
+  await b.change({ board: { ...b.view.B.state.board, checks: checks('starting') } });
+  assert.match(title(), /^Starting/);
   await b.change({ board: { ...b.view.B.state.board, checks: checks('running') } });
-  assert.doesNotMatch(title(), /^Waking/);
+  assert.doesNotMatch(title(), /^Starting/);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#refresh') });
   await b.settle();
   assert.equal(b.posts.filter(([p]) => p === '/_hub/wake').length, 0);

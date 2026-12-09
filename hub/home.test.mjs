@@ -26,7 +26,7 @@ test("a row's status line is data: its status, whether it is stale, and its chip
   assert.equal(statusLine('up', null, 'listening'), null, 'nothing to say');
 });
 
-test('the status word is the most urgent of down, not listening, starting, working, waking, asleep and implementing, every word lowercase', () => {
+test('the status word is the most urgent of down, not listening, starting, working, asleep and implementing, every word lowercase', () => {
   const up = { state: 'up', working: 1, count: 2, lanes: { review: 1, progress: 0, todo: 0 }, building: true };
   const word = (s) => siteStatus(s)?.word ?? null;
   assert.equal(word({ ...up, state: 'down', listen: 'deaf' }), 'down');
@@ -37,8 +37,7 @@ test('the status word is the most urgent of down, not listening, starting, worki
   assert.equal(word({ ...up, listen: 'asleep' }), 'working');
   assert.equal(word({ ...up, count: 0, listen: 'asleep' }), 'working');
   assert.deepEqual(siteStatus({ ...up, working: 0, count: 0, listen: 'asleep' }), { shape: 'dot', colour: 'grey', word: 'asleep' });
-  assert.deepEqual(siteStatus({ ...up, working: 0, count: 0, listen: 'waking' }), { shape: 'dot', colour: 'grey', word: 'waking…' });
-  assert.equal(word({ ...up, listen: 'waking' }), 'working');
+  assert.deepEqual(siteStatus({ ...up, working: 0, count: 0, listen: 'starting' }), { shape: 'dot', colour: 'orange', word: 'starting' });
   assert.equal(word({ ...up, state: 'down' }), 'down');
   assert.equal(word({ ...up, state: 'starting' }), 'starting');
   assert.equal(word(up), 'working');

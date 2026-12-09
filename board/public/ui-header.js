@@ -12,7 +12,7 @@
       : watcher === 'stopped' ? 'Claude not listening'
       : paused ? `Paused ${BoardUI.pauseUntilWords(pause.resets_at)}`
       : link === 'reconnecting' ? 'Reconnecting…'
-      : watcher === 'waking' ? 'Waking: the hub is starting its orchestrator'
+      : watcher === 'starting' ? 'Starting: the hub is starting its orchestrator'
       : watcher === 'asleep' ? 'Asleep: the hub starts its orchestrator when something waits on it' : '';
     if (!at && !reason) return '';
     const title = [reason, at && `Updated ${since(at)}: the host last answered`].filter(Boolean).join('. ');
@@ -95,19 +95,18 @@
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // Join in terminal, in the board menu the board's name opens. join is /api/board's (hub/sessions.mjs joinOf),
   // {command, tmux} or null, which the saved copy holds too. Its state: 'down' while the server doesn't answer (link
-  // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'waking' (the hub starting
-  // it), 'none' with no session yet or one starting, else 'deaf', not listening.
+  // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'starting' (the hub starting
+  // or resuming it for a wait), 'none' with no session yet, else 'deaf', not listening.
   const joinState = (join, { watcher, link = 'online' } = {}) => (!join ? 'none'
     : link === 'offline' ? 'down'
-    : watcher === 'waking' ? 'waking'
+    : watcher === 'starting' ? 'starting'
     : watcher === 'asleep' ? 'asleep'
-    : watcher === 'running' ? 'awake'
-    : watcher === 'starting' ? 'none' : 'deaf');
+    : watcher === 'running' ? 'awake' : 'deaf');
   // Each state's dot colour and word, the menu row's word where it differs (AGENTS.md colour priority).
   const JOIN_STATES = Object.freeze({
     awake: { colour: 'green', word: 'Running' },
     asleep: { colour: 'grey', word: 'Asleep' },
-    waking: { colour: 'orange', word: 'Waking' },
+    starting: { colour: 'orange', word: 'Starting' },
     none: { colour: 'grey', word: 'No session yet' },
     down: { colour: 'red', word: 'Server not answering', row: 'Not answering' },
     deaf: { colour: 'red', word: 'Not listening' },
@@ -158,10 +157,10 @@
     if (state === 'none') return `${head}<p>This board has no orchestrator session yet, so there is nothing to join.</p><p class="muted small">The hub starts one when something first waits on it; the command appears here then.</p>`;
     const copy = `<button type="button" class="join-copy" data-join-copy aria-label="Copy the command">${COPY}<span>Copy</span></button>`;
     const button = state === 'asleep' ? ''
-      : state === 'waking' ? '<button type="button" class="join-wake" aria-busy="true" aria-label="Waking" disabled></button>' : copy;
-    const greyed = state === 'asleep' || state === 'waking';
+      : state === 'starting' ? '<button type="button" class="join-wake" aria-busy="true" aria-label="Starting" disabled></button>' : copy;
+    const greyed = state === 'asleep' || state === 'starting';
     const note = state === 'asleep' ? 'Asleep: the hub starts it when something waits on it.'
-      : state === 'waking' ? 'The hub is starting the orchestrator. The command works once it runs.'
+      : state === 'starting' ? 'The hub is starting the orchestrator. The command works once it runs.'
       : state === 'down' ? 'From the saved copy, while the server doesn’t answer.'
       : state === 'deaf' ? 'Its session isn’t listening for the board’s events. The command opens it while it runs.' : '';
     const leave = join.tmux ? '<kbd>ctrl-b</kbd> <kbd>d</kbd> leaves it running.'

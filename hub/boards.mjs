@@ -310,9 +310,9 @@ export function isListening(board, { now = Date.now(), running = liveSessions(),
 
 // Whether the board hears its events now: 'listening' (isListening); 'starting', its session runs and no watcher has
 // ever run for the board (no data/watcher.json), a new board's orchestrator booting, even through the hub's restart of
-// it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); 'waking', the hub started its
-// orchestrator for this outage and is still waiting for it to listen (resume-state.json started_at, with no error or
-// pushed_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
+// it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md), and the same word while the hub
+// has started its orchestrator for a wait and still waits for it to listen (resume-state.json started_at, with no error
+// or pushed_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
 // (hub/sessions.mjs checkSessions): a folder is recorded, with or without a session (a New board's before its first
 // start), and no start of this outage has failed or gone unanswered; else 'deaf', as a start that failed or pushed reads. running is live.mjs
 // liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
@@ -324,7 +324,7 @@ export function listenState(board, { now = Date.now(), running = liveSessions(),
   if (!board.owner?.repo || wake?.error || wake?.pushed_at) return 'deaf';
   if (!session) return 'asleep';
   if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
-  if (wake?.started_at) return 'waking';
+  if (wake?.started_at) return 'starting';
   return running?.has(session) ? 'deaf' : 'asleep';
 }
 
@@ -403,7 +403,7 @@ export async function checkListening({ manifest, now = new Date(), running = liv
       continue;
     }
     // An outage whose wake or restart already pushed that it failed (sessions.mjs checkSessions) pushes nothing more.
-    if (listen === 'asleep' || listen === 'waking' || listen === 'starting' || routeRecord(wakes, board.route)?.pushed_at || routeRecord(state, board.route)) continue;
+    if (listen === 'asleep' || listen === 'starting' || routeRecord(wakes, board.route)?.pushed_at || routeRecord(state, board.route)) continue;
     const since = oldestUnheard(board);
     if (!since || now - Date.parse(since) < DEAF_AFTER) continue;
     const minutes = Math.round((now - Date.parse(since)) / 60_000);
@@ -469,7 +469,6 @@ function repoFetchLink(fetch) {
 const EVENTS = {
   listening: { ok: true, detail: 'Its session and a watcher are running.' },
   starting: { ok: true, detail: 'Starting: its orchestrator is booting, and listens once it joins.' },
-  waking: { ok: true, detail: 'Waking: the hub started its orchestrator, which listens once it joins.' },
   asleep: { ok: true, detail: 'Asleep: no orchestrator runs, and the hub starts one when something waits on it.' },
   deaf: { ok: false, detail: "Not listening: its session or its watcher isn't running, and the hub can't start it, so events wait." },
 };
@@ -575,7 +574,7 @@ function settle(route, links, { now, faults }) {
 //   github      every open PR on a card was in the hub's last check, and that check reached the board; a board on
 //               another git remote has none
 //   repo-fetch  the hub's last git fetch of the board's repo worked; only a board the hub fetches has it
-//   events      the board is listening, starting, waking or asleep (listenState, as the link's listen), so its events reach the session
+//   events      the board is listening, starting or asleep (listenState, as the link's listen), so its events reach the session
 //   wakes       the last daily wake, at the end of quiet hours, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's and its item file's reviewers
 // ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (quiet hours),

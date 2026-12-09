@@ -220,7 +220,7 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(ui.statusLine(null), '');
   // The time never changes to words: only the span's class (red, orange) and title move.
   const cls = (html) => /class="([^"]*)"/.exec(html)[1];
-  for (const opts of [{ watcher: 'stopped' }, { link: 'offline' }, { link: 'reconnecting' }, { watcher: 'asleep' }, { watcher: 'waking' }, { pause: { paused: true, resets_at: ago(-1) } }, { watcher: 'stopped' }]) {
+  for (const opts of [{ watcher: 'stopped' }, { link: 'offline' }, { link: 'reconnecting' }, { watcher: 'asleep' }, { watcher: 'starting' }, { pause: { paused: true, resets_at: ago(-1) } }, { watcher: 'stopped' }]) {
     assert.equal(text(ui.statusLine(fresh, opts)), 'now', JSON.stringify(opts));
   }
   assert.equal(cls(ui.statusLine(fresh, { watcher: 'stopped' })), 'fresh', 'never coloured: the logo dot says it');
@@ -231,8 +231,8 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(cls(ui.statusLine(fresh, { link: 'reconnecting' })), 'fresh');
   assert.match(ui.statusLine(fresh, { link: 'reconnecting' }), /title="Reconnecting…\. Updated /);
   assert.match(ui.statusLine(fresh, { watcher: 'asleep' }), /title="Asleep: [^"]*waits on it\. Updated /);
-  assert.match(ui.statusLine(fresh, { watcher: 'waking' }), /title="Waking: /);
-  assert.match(ui.statusLine(fresh, { watcher: 'asleep', waking: true }), /title="Asleep: /, 'a client flag no longer says waking');
+  assert.match(ui.statusLine(fresh, { watcher: 'starting' }), /title="Starting: /);
+  assert.match(ui.statusLine(fresh, { watcher: 'asleep', starting: true }), /title="Asleep: /, 'a client flag no longer says starting');
   // The time and the arrow go orange (class late) only once the data is more than 60 s old, whatever else the header says.
   const sec = (n) => new Date(NOW - n * 1000).toISOString();
   assert.equal(cls(ui.statusLine(sec(59))), 'fresh');

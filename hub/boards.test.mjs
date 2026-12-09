@@ -733,7 +733,7 @@ test("a board whose watcher exited reads listening while its session is busy sin
   }
 });
 
-test('a board whose stopped session the hub can start is asleep, then waking once the hub started it, and pushes nothing; one it cannot wake is deaf and pushes once', async () => {
+test('a board whose stopped session the hub can start is asleep, then starting once the hub started it, and pushes nothing; one it cannot wake is deaf and pushes once', async () => {
   write(site('nap', 'board.json'), { title: 'Nap', items: 'data/items.json' });
   write(site('nap', 'data', 'events.jsonl'), JSON.stringify({ id: 'e-nap', ts: ago(30), kind: 'ask', data: {} }) + '\n');
   const owner = { session: 's-nap', since: NOW_SINCE, repo: home };
@@ -756,8 +756,8 @@ test('a board whose stopped session the hub can start is asleep, then waking onc
   assert.equal(linksOf(nap, { faults: {}, listen: 'starting' }).find((l) => l.link === 'events').ok, true, 'its events reach the orchestrator once it joins');
   write(site('nap', 'data', 'watcher.json'), { pid: 1, exited_at: ago(60) });
   assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'deaf');
-  assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'waking');
-  assert.equal(listenState(nap, { running: none, wakes: resumed }), 'waking');
+  assert.equal(listenState(nap, { running: napRuns, wakes: resumed }), 'starting');
+  assert.equal(listenState(nap, { running: none, wakes: resumed }), 'starting');
   // The resume records are passed in rather than written to resume-state.json, which the hub's session check rewrites
   // for the boards in its manifest, nap not among them.
   const heard = (wakes) => linksOf(nap, { faults: {}, listen: listenState(nap, { running: none, wakes }) }).find((l) => l.link === 'events').ok;

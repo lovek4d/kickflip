@@ -844,7 +844,7 @@ test("withHub reads a card and its New ask waiting once the session stops listen
   const card = (b) => b.items.find((i) => i.key === 'w/T-1');
   assert.deepEqual([card(built).working, card(built).ask.state, card(built).ask.since], [true, 'working', '2026-10-23T08:01:00Z']);
   assert.deepEqual([card(withHub(built, { listen: 'listening' })).working, card(withHub(built, { listen: 'listening' })).ask.state], [true, 'working']);
-  for (const listen of ['asleep', 'waking', 'deaf']) {
+  for (const listen of ['asleep', 'deaf']) {
     const shown = card(withHub(built, { listen }));
     assert.deepEqual([shown.working, shown.ask.state, shown.ask.since], [false, 'waiting', undefined], listen);
   }
@@ -1882,7 +1882,7 @@ test('the board says when GitHub was last checked, late past twice the interval 
   assert.deepEqual(checks({ at: at(61), every: 30 }, true), { at: at(61), every: 30, idle: false, late: true, watcher: 'running', claudeAt: null, requested: null });
   assert.deepEqual(checks({ at: at(61), every: 60 }, false), { at: at(61), every: 60, idle: false, late: false, watcher: 'stopped', claudeAt: null, requested: null });
   assert.equal(checks({ at: at(12), every: 30 }, 'asleep').watcher, 'asleep');
-  assert.equal(checks({ at: at(12), every: 30 }, 'waking').watcher, 'waking');
+  assert.equal(checks({ at: at(12), every: 30 }, 'starting').watcher, 'starting');
   assert.deepEqual(checks({ at: at(300), every: null, idle: true }, true), { at: at(300), every: null, idle: true, late: false, watcher: 'running', claudeAt: null, requested: null });
 });
 

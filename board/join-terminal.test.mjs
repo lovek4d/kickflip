@@ -32,8 +32,8 @@ test("the join's state reads the server's link first, then the session's watcher
   assert.equal(st(BG, { watcher: 'running', link: 'online' }), 'awake');
   assert.equal(st(BG, { watcher: 'running', link: 'reconnecting' }), 'awake');
   assert.equal(st(BG, { watcher: 'asleep', link: 'online' }), 'asleep');
-  assert.equal(st(BG, { watcher: 'waking', link: 'online' }), 'waking');
-  assert.equal(st(BG, { watcher: 'starting', link: 'online' }), 'none');
+  assert.equal(st(BG, { watcher: 'starting', link: 'online' }), 'starting');
+  assert.equal(st(null, { watcher: 'starting', link: 'online' }), 'none');
   assert.equal(st(BG, { watcher: 'stopped', link: 'online' }), 'deaf');
 });
 
@@ -52,15 +52,15 @@ test('an awake session shows its command with Copy and how to leave it running, 
 });
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
-test('an asleep session shows its command greyed with no button, since only a wait starts it, and waking shows the standard spinner with no text', () => {
+test('an asleep session shows its command greyed with no button, since only a wait starts it, and starting shows the standard spinner with no text', () => {
   const asleep = ui.joinSheet(BG, 'asleep');
   assert.match(asleep, /class="join-cmd asleep"/);
   assert.doesNotMatch(asleep, /<button[^>]*class="join-(wake|copy)"/);
   assert.match(text(asleep), /Asleep: the hub starts it when something waits on it\./);
-  const waking = ui.joinSheet(BG, 'waking');
-  assert.match(waking, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
-  assert.match(waking, /aria-label="Waking"/);
-  assert.doesNotMatch(waking, /data-join-copy/);
+  const starting = ui.joinSheet(BG, 'starting');
+  assert.match(starting, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
+  assert.match(starting, /aria-label="Starting"/);
+  assert.doesNotMatch(starting, /data-join-copy/);
 });
 
 test('with the server down the sheet keeps the saved command with Copy and has no Wake', () => {
@@ -87,11 +87,11 @@ test("the board menu's Join in terminal row carries the session's state as a col
   assert.match(row('awake'), /role="menuitem"[^>]*data-join-open/);
   assert.match(row('awake'), /it-green[\s\S]*Running/);
   assert.match(row('asleep'), /it-grey[\s\S]*Asleep/);
-  assert.match(row('waking'), /it-orange[\s\S]*Waking/);
+  assert.match(row('starting'), /it-orange[\s\S]*Starting/);
   assert.match(row('down'), /it-red[\s\S]*Not answering/);
   assert.match(row('deaf'), /it-red[\s\S]*Not listening/);
   assert.match(row('none'), /it-grey[\s\S]*No session yet/);
-  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'none', 'waking']);
+  assert.deepEqual(plain(Object.keys(ui.JOIN_STATES).sort()), ['asleep', 'awake', 'deaf', 'down', 'none', 'starting']);
 });
 
 test("a header with a title menu draws the title as the menu's button, its text still the title", () => {

@@ -37,7 +37,6 @@ export function siteStatus({ state, working, building, listen, lessons } = {}) {
   if (state === 'stopped') return { shape: 'dot', colour: 'grey', word: 'stopped' };
   if (working) return { shape: 'pulse', colour: 'orange', word: 'working' };
   if (listen === 'starting') return { shape: 'dot', colour: 'orange', word: 'starting' };
-  if (listen === 'waking') return { shape: 'dot', colour: 'grey', word: 'waking…' };
   if (listen === 'asleep') return { shape: 'dot', colour: 'grey', word: 'asleep' };
   if (building) return { shape: 'dot', colour: 'orange', word: 'implementing' };
   if (lessons) return { shape: 'dot', colour: 'green', word: `${lessons} lesson${lessons === 1 ? '' : 's'}` };

@@ -31,7 +31,7 @@ export function siteHealth(r, links) {
   const off = links.filter((l) => !l.ok);
   const broken = off.filter((l) => l.state === 'broken');
   const events = links.find((l) => l.link === 'events');
-  const heard = ['asleep', 'waking', 'starting'].includes(events?.listen) ? events.listen : events?.ok ? 'listening' : 'not listening';
+  const heard = ['asleep', 'starting'].includes(events?.listen) ? events.listen : events?.ok ? 'listening' : 'not listening';
   const word = broken.length ? `degraded · ${heard}` : off.length ? `up · ${heard} · ${off.length} settling` : `up · ${heard} · every link passes`;
   return { tone: off.length ? 'wait' : 'ok', word, lines: off.map((l) => ({ link: l.link, detail: `${l.state === 'broken' ? '' : 'settling: '}${l.detail}` })) };
 }
