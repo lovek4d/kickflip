@@ -21,7 +21,7 @@ import { citeFault, renderCites, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
@@ -131,8 +131,7 @@ export const WORKING_KINDS = ['ask', 'item-message', 'overnight-triage', 'board-
 export async function markWorking(site, eventIds) {
   if (!eventIds.length) return;
   const at = new Date().toISOString();
-  const events = await readWorking(site);
-  await writeJSON(workingFile(site), { events: { ...events, ...Object.fromEntries(eventIds.map((id) => [id, routeRecord(events, id) || at])) } });
+  await editJSON(workingFile(site), (file) => { const events = file.events ||= {}; for (const id of eventIds) events[id] = routeRecord(events, id) || at; });
 }
 
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
@@ -147,9 +146,12 @@ export async function readDelivered(site) {
 }
 export async function markDelivered(site, eventIds) {
   const at = new Date().toISOString();
-  const { since, events = {} } = await readDelivered(site);
-  if (!eventIds.length && since) return;
-  await writeJSON(deliveredFile(site), { since: since || at, events: { ...events, ...Object.fromEntries(eventIds.map((id) => [id, routeRecord(events, id) || at])) } });
+  if (!eventIds.length && (await readDelivered(site)).since) return;
+  await editJSON(deliveredFile(site), (file) => {
+    const events = file.events ||= {};
+    for (const id of eventIds) events[id] = routeRecord(events, id) || at;
+    file.since ||= at;
+  });
 }
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
@@ -242,7 +244,7 @@ export async function questionCards(site, ids) {
 export async function restampWorking(site, askIds) {
   if (!askIds.length) return;
   const at = new Date().toISOString();
-  await writeJSON(workingFile(site), { events: { ...await readWorking(site), ...Object.fromEntries(askIds.map((id) => [id, at])) } });
+  await editJSON(workingFile(site), (file) => { file.events = { ...file.events, ...Object.fromEntries(askIds.map((id) => [id, at])) }; });
 }
 // The asks the ask-edited events among events edit.
 export const editedAsks = (events) => [...new Set(events.filter((e) => e?.kind === 'ask-edited' && typeof e.data?.id === 'string').map((e) => e.data.id))];
