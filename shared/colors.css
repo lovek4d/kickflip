@@ -26,3 +26,8 @@
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+/* Controls are not text to select: a long press or a drag across a button, tab, toggle or summary doesn't select its label.
+   Thread text, notes, code, the join command (user-select: all) and inputs stay selectable. */
+button, .btn, [role=button], [role=tab], summary, label:has(input[type=checkbox], input[type=radio]) {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }

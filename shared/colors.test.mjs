@@ -11,6 +11,15 @@ test('colors.css declares color-scheme in both themes', () => {
   assert.match(dark, /color-scheme:\s*dark/);
 });
 
+test('buttons and button-like controls take no text selection; copyable text keeps it', () => {
+  const rule = css.match(/\n([^{}\n]*)\{[^}]*user-select:\s*none[^}]*-webkit-touch-callout:\s*none[^}]*\}/);
+  assert.ok(rule, 'one shared rule sets user-select none');
+  for (const sel of ['button', '.btn', '[role=button]', '[role=tab]', 'summary', 'label:has(']) {
+    assert.ok(rule[1].includes(sel), `${sel} is covered`);
+  }
+  assert.ok(!/\.thread|\.msg|code|textarea/.test(rule[1]), 'text people copy is not in the rule');
+});
+
 test('every scroller is thin with a transparent track and a theme-mixed thumb', () => {
   assert.match(css, /scrollbar-width:\s*thin/);
   assert.match(css, /scrollbar-color:\s*var\(--scroll-thumb\) transparent/);

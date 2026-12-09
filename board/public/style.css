@@ -374,7 +374,7 @@ a.hub { display: inline-flex; flex: none; }
 .lane .list:has(> .fold) { padding-bottom: 8px; }
 .fold { margin: 8px 8px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .list > .item + .fold { margin-top: 10px; }
-.fold > summary { list-style: none; cursor: pointer; user-select: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 12px; background: var(--panel); font-size: 13px; font-weight: 500; color: var(--text); }
+.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 12px; background: var(--panel); font-size: 13px; font-weight: 500; color: var(--text); }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold > summary .count { color: var(--muted); font-weight: 400; }
 .fold > summary:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
@@ -617,7 +617,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 /* Lane headers: Linear-style group bands */
 .lane > summary { display: flex; align-items: center; gap: 8px; margin: 0; min-height: 34px; padding: 5px 12px;
   background: var(--band); border: 1px solid var(--line); border-radius: 10px; font-size: 13px; font-weight: 500; color: var(--text); }
-.lane > summary { list-style: none; cursor: pointer; user-select: none; }
+.lane > summary { list-style: none; cursor: pointer; }
 .lane > summary::-webkit-details-marker { display: none; }
 .lane > summary:hover { background: color-mix(in srgb, var(--band), var(--text) 5%); }
 .lane > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -631,7 +631,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .new-strip > .lane { margin-bottom: 0; }
 /* The Orchestrator sub-head at the bottom of New: small grey caps, closed until tapped. */
 .new-orchestrator > summary { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 12px; border-top: 1px solid var(--line);
-  list-style: none; cursor: pointer; user-select: none; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  list-style: none; cursor: pointer; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .new-orchestrator > summary::-webkit-details-marker { display: none; }
 .new-orchestrator > summary .count { font-weight: 400; }
 .new-orchestrator:first-child > summary { border-top: 0; }
@@ -678,7 +678,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .script-out { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
 .script-actions, .recommend-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .script-actions button { padding: 9px 14px; }
-.script-run { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.script-run { position: relative; overflow: hidden; touch-action: none; }
 /* A press-and-hold button's fill (dialogs.js hold): it grows across the button over --hold-ms while the button is held. */
 .hold-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(255, 255, 255, .4); pointer-events: none; }
 .holding .hold-fill { width: 100%; transition: width var(--hold-ms, 900ms) linear; }
@@ -940,7 +940,7 @@ main > * { transition: opacity .25s ease; }
 .view-settings .close-board-sheet label { display: block; }
 .view-settings .close-board-sheet input { display: block; width: 100%; margin-top: 8px; font-size: 16px; }
 /* Held to close (dialogs.js hold): the red button fills while held. */
-.view-settings .close-hold { position: relative; overflow: hidden; border-color: var(--color-danger); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.view-settings .close-hold { position: relative; overflow: hidden; border-color: var(--color-danger); touch-action: none; }
 .view-settings .close-hold .hold-fill { background: color-mix(in srgb, var(--color-danger) 28%, transparent); }
 .view-settings .close-hold > span:last-child { position: relative; }
 .view-settings .close-board-warning:has(li) { border: 1px solid var(--color-danger); padding: 0 12px; border-radius: 10px; margin-bottom: 14px; }
