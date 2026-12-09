@@ -93,13 +93,18 @@ function fakePage(localStorage) {
   const intervals = new Map();
   const timeouts = new Map();
   const watches = [];
-  const document = Object.assign(new Target(), { hidden: false, activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1' } }), querySelector: () => null, createElement: () => new El() });
+  const document = Object.assign(new Target(), { hidden: false, visibilityState: 'visible', activeElement: null, documentElement: Object.assign(new El(), { dataset: { build: 'build-1' } }), querySelector: () => null, createElement: () => new El() });
   let now = 0;
   const frames = new Map();
   const observers = new Set();
   class MutationObserver { observe() { observers.add(this); } unobserve() {} disconnect() { observers.delete(this); } }
   // resized() runs every live ResizeObserver's callback, as the browser does after a layout that changed a size.
   class ResizeObserver extends MutationObserver { constructor(fn) { super(); this.fn = fn; } }
+  // The thread's unread lines are watched by an IntersectionObserver; it fires only when a test calls onScreen(), which
+  // reports every line watched as fully in view.
+  const lookers = new Set();
+  class IntersectionObserver { constructor(fn) { this.fn = fn; this.targets = new Set(); lookers.add(this); } observe(t) { this.targets.add(t); } unobserve(t) { this.targets.delete(t); } disconnect() { this.targets.clear(); } }
+  const onScreen = () => { for (const o of lookers) if (o.targets.size) o.fn([...o.targets].map((target) => ({ target, intersectionRatio: 1 }))); };
   const resized = () => { for (const o of [...observers]) if (o instanceof ResizeObserver) o.fn([]); };
   const win = Object.assign(new Target(), {
     Date: fixedDate(() => NOW + now), URL, URLSearchParams, AbortController, Event, localStorage, document, CSS: { escape: (s) => s }, navigator: { platform: 'MacIntel' },
@@ -107,7 +112,7 @@ function fakePage(localStorage) {
     scrollX: 0, scrollY: 0, scrollTo(x, y) { win.scrollX = x; win.scrollY = y; },
     visualViewport: Object.assign(new Target(), { height: 844, offsetTop: 0, width: 390, offsetLeft: 0 }),
     getComputedStyle: () => ({ scrollMarginTop: '8px', scrollMarginRight: '8px', scrollMarginBottom: '8px', scrollMarginLeft: '8px' }),
-    matchMedia: (query) => Object.assign(new Target(), { matches: query === '(min-width: 900px)' && win.innerWidth >= 900 }), MutationObserver, ResizeObserver,
+    matchMedia: (query) => Object.assign(new Target(), { matches: query === '(min-width: 900px)' && win.innerWidth >= 900 }), MutationObserver, ResizeObserver, IntersectionObserver,
     performance: { now: () => now },
     requestAnimationFrame: (fn) => { frames.set(++ids, fn); return ids; },
     cancelAnimationFrame: (id) => frames.delete(id),
@@ -155,7 +160,7 @@ function fakePage(localStorage) {
     for (const [id, t] of [...timeouts]) if (t.ms <= ms) { timeouts.delete(id); t.fn(); }
   };
   const runIntervals = (ms) => { for (const t of [...intervals.values()]) if (t.ms === ms) t.fn(); };
-  return { win, El, Target, fire, left, advance, runTimers, runIntervals, resized, listenerCount: (target) => listeners.filter((l) => l.target === target).length };
+  return { win, El, Target, fire, left, advance, runTimers, runIntervals, resized, onScreen, listenerCount: (target) => listeners.filter((l) => l.target === target).length };
 }
 
 test("a board view mounted then unmounted leaves no listener, interval, timer or watch behind, and lets go of the shell's change signal", () => {
@@ -6094,6 +6099,7 @@ test("a card opened with more than 3 unread messages shows them all, and once cl
   const toggle = async (open) => { card.open = open; b.page.fire(b.root, 'toggle', { target: card }); await b.settle(); };
 
   assert.deepEqual(seen(), ['Show more · 2 previous messages', ['Two.', 'Three', 'Four', 'Five', 'Six']]);
+  b.page.onScreen();
   await toggle(false);
   await toggle(true);
   assert.deepEqual(seen(), ['Show more · 4 previous messages', ['Four', 'Five', 'Six']]);
@@ -6101,6 +6107,7 @@ test("a card opened with more than 3 unread messages shows them all, and once cl
   assert.deepEqual(seen(), ['Show more · 1 previous message', ['Two?', 'Two.', 'Three', 'Four', 'Five', 'Six']]);
   await b.change({ threads: { 'w/A1': [...msgs, said(12, 'Seven')] }, board: boardOf([workCard('A1', { lane: 'progress', othersAt: [...othersAt, at(12)] })]) });
   assert.deepEqual(seen(), ['Show more · 1 previous message', ['Two?', 'Two.', 'Three', 'Four', 'Five', 'Six', 'Seven']]);
+  b.page.onScreen();
   await toggle(false);
   await toggle(true);
   assert.deepEqual(seen(), ['Show more · 5 previous messages', ['Five', 'Six', 'Seven']]);
@@ -6123,20 +6130,24 @@ test("a closed card ends its time line with its count of unread messages, and op
 });
 
 // docs/adr/2026-11-05-0910-read-marks-live-on-the-board.md
-test("opening a card reads it up to the newest message it shows: the page posts that mark to the board for every device and takes the card's answer off the banner at once; a redraw with nothing newer posts nothing", async () => {
+test("an open card reads up to the newest message that has shown on screen: opening posts nothing, then the page posts that mark to the board for every device and takes the card's answer off the banner; a redraw with nothing newer posts nothing", async () => {
   const at = (n) => `2020-01-01T10:${String(n).padStart(2, '0')}:00.000Z`;
   const board = { ...boardOf([workCard('A1', { othersAt: [at(5)] }), workCard('A2', { othersAt: [at(3)], questions: { askedAt: [at(7)] } })]),
     answers: [{ key: 'w/A1', id: 'A1', text: 'Work A1', at: at(5) }] };
-  const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: {} });
+  const b = boardOnDom({ seen: { 'w/A1': at(2), 'w/A2': at(2) }, board, threads: { 'w/A1': [{ ts: at(5), who: 'claude', text: 'Five' }], 'w/A2': [{ ts: at(3), who: 'claude', text: 'Three' }] } });
   await b.settle();
   const banner = () => b.root.querySelector('#answers');
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const reads = () => b.posts.filter(([p]) => p.endsWith('/api/read')).map(([, body]) => body);
   assert.equal(banner().hidden, false);
   card('w/A1').open = true; b.page.fire(b.root, 'toggle', { target: card('w/A1') });
-  assert.equal(banner().hidden, true, 'the banner redraws as the task opens');
   card('w/A2').open = true; b.page.fire(b.root, 'toggle', { target: card('w/A2') });
   await b.settle();
+  assert.deepEqual(reads(), [], 'opening reads nothing');
+  assert.equal(banner().hidden, false);
+  b.page.onScreen();
+  await b.settle();
+  assert.equal(banner().hidden, true, 'the banner redraws as the lines show');
   assert.deepEqual(reads(), [{ marks: { 'w/A1': at(5) } }, { marks: { 'w/A2': at(7) } }], "a question's ask counts as shown");
   await b.change({ board: { ...board, version: 'v2' } });
   assert.equal(reads().length, 2);

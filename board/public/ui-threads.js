@@ -276,8 +276,22 @@
     const pinned = lines.slice(0, start).filter(waitingRun);
     const shown = lines.slice(start);
     if (start && shown[0]?.kind === 'reply' && !shown[0].quote) shown[0] = { ...shown[0], quote: lines[start - 1].text || '' };
-    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map((m) => line(m, links)).join('');
+    // An unread line is watched by the page (app-threads.js watchUnread) by its time, which it reads as read once shown.
+    const drawn = (m) => (view && unread(m, view.seenAt) ? `<div data-unread="${esc(m.ts)}">${line(m, links)}</div>` : line(m, links));
+    return pinned.map((m) => line(m, links)).join('') + (hidden ? moreButton(hidden) : '') + shown.map(drawn).join('');
   }
+
+  // The times of every unread line of a thread, drawn or not, oldest first: a line above the window is a gap in readMark
+  // until Show more draws it and it shows.
+  const unreadStamps = (msgs, seenAt) => foldStatus(withReplies(msgs)).filter((m) => unread(m, seenAt)).map((m) => String(m.ts)).sort();
+  // The read mark of a thread: the newest of the unread lines' times (oldest first) such that it and every older one
+  // has shown, null while the oldest hasn't.
+  function readMark(stamps, shown) {
+    const gap = stamps.findIndex((ts) => !shown.has(ts));
+    return (gap < 0 ? stamps[stamps.length - 1] : stamps[gap - 1]) ?? null;
+  }
+  // The lines that have shown: those already shown, and those in view now while the page is visible and the owner not away.
+  const shownNow = (shown, inView, { visible, away }) => new Set(visible && !away ? [...shown, ...inView] : shown);
 
   // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
   // An In Review card's Done, the second of its thread box's pair after Reply, on ⌥↵. It confirms and sends card-done
@@ -290,5 +304,5 @@
     return sendButton('Done', 1, `${tone ? ` class="${tone}"` : ''} data-confirm="finish" data-key="${esc(it.key)}"${it.sending?.includes('finish') ? globalThis.BoardUI.SENDING : ''}`);
   }
 
-  Object.assign(globalThis.BoardUI, { runsOf, runLines, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, withReplies, doneButton, doneTone, SYSTEM_KINDS });
+  Object.assign(globalThis.BoardUI, { runsOf, runLines, DISMISS, pickUp, deletingLine, threadMessages, threadFrom, readMark, shownNow, unreadStamps, withReplies, doneButton, doneTone, SYSTEM_KINDS });
 })();

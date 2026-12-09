@@ -208,11 +208,12 @@ BoardView.part((B) => {
   }
   // The newest message card it shows: its counted messages (domain.mjs othersAt) and its questions' asks.
   const newestOf = (it) => [...(it.othersAt || []), ...(it.questions?.askedAt || [])].filter(Boolean).map(String).sort().pop();
-  // Card it, open, reads up to the newest message it shows.
+  // Card it, open, keeps its mark from before it opened, where its unread lines start. Its lines read as they show
+  // (app-threads.js watchUnread); only a card never read starts read, at its newest message.
   function markSeen(it) {
     if (!it) return;
     if (!seenBefore.has(it.key)) seenBefore.set(it.key, seen[it.key] || null);
-    markRead([[it.key, newestOf(it)]]);
+    if (!seen[it.key]) markRead([[it.key, newestOf(it)]]);
   }
 
   // The ui-links.js linkContext for text shown on item `key`'s card or thread.

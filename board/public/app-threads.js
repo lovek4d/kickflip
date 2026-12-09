@@ -258,7 +258,54 @@ BoardView.part((B) => {
     el.dataset.sig = JSON.stringify([lines, view, BoardUI.ringLanes(rings, ctx)]);
     B.steady(() => setHTML(el.querySelector('.msgs'), html));
     B.flashChanged?.(el);
+    watchUnread(key, el);
   }
+
+  // An open thread's unread lines (ui-threads.js threadMessages data-unread) read as read once each has shown fully on
+  // screen, the page visible and the owner not away, and the card's mark moves up to the newest line whose older
+  // unread lines have all shown (BoardUI.readMark). A line taller than the screen shows once it fills it. Its open
+  // questions' asks are on the card itself and show with it.
+  const watching = new Map();
+  const FULL = Array.from({ length: 101 }, (_, i) => i / 100);
+  const fills = (e) => e.intersectionRatio >= 0.99 || (e.rootBounds && e.intersectionRect.height >= e.rootBounds.height - 1);
+  function watchUnread(key, el) {
+    const lines = [...el.querySelectorAll('[data-unread]')];
+    let w = watching.get(key);
+    if (!w) {
+      w = { shown: new Set(), inView: new Set(), observer: null };
+      w.observer = new IntersectionObserver((entries) => {
+        for (const e of entries) (fills(e) ? w.inView.add(e.target.dataset.unread) : w.inView.delete(e.target.dataset.unread));
+        settle(key);
+      }, { threshold: FULL });
+      watching.set(key, w);
+    }
+    w.observer.disconnect();
+    w.inView.clear();
+    for (const l of lines) w.observer.observe(l);
+    settle(key);
+  }
+  function settle(key) {
+    const w = watching.get(key);
+    const el = $(`[data-thread="${CSS.escape(key)}"]`);
+    if (!w || !el) return;
+    const eyes = { visible: document.visibilityState === 'visible', away: Boolean(B.away?.()) };
+    w.shown = BoardUI.shownNow(w.shown, w.inView, eyes);
+    const asks = (state.board?.items.find((i) => i.key === key)?.questions?.askedAt || []).map(String);
+    const seenAt = B.seen[key] || '';
+    for (const ts of asks) if (ts > seenAt && !eyes.away && eyes.visible) w.shown.add(ts);
+    const stamps = [...new Set([...BoardUI.unreadStamps(state.threadCache.get(key) || [], B.seenBefore.get(key) ?? seenAt), ...asks.filter((ts) => ts > seenAt)])].sort();
+    const before = B.seen[key];
+    B.markRead([[key, BoardUI.readMark(stamps, w.shown)]]);
+    if (B.seen[key] !== before) B.renderBanner(state.board);
+  }
+  B.on(document, 'visibilitychange', () => { for (const key of watching.keys()) settle(key); });
+  B.tick(() => { for (const key of watching.keys()) settle(key); });
+  B.on(B.root, 'toggle', (ev) => {
+    const el = ev.target;
+    if (!el.matches?.('details.item') || el.open) return;
+    watching.get(el.dataset.key)?.observer.disconnect();
+    watching.delete(el.dataset.key);
+  }, true);
 
   // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
   // The composer's Visual asks for a visual, its Grill for a grill and its Prototype for prototypes: a tap sends the
