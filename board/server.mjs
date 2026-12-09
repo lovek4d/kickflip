@@ -420,15 +420,15 @@ import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { archivePage } from './done-archive.mjs';
-import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
-import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readLog, readWaitsRecords, remove, tellOnWrite, wavesDir, writeJSON } from './files.mjs';
+import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, remove, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, linksOf, deafPushed, stopPreviousWatcher } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -2134,14 +2134,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-16-0312-a-store-write-tells-its-board-server.md: a write in this process, the server's own and the
   // startup passes' included, calls changed directly; one in another process POSTs /_claude/changed.
   const untell = tellOnWrite(here, changed);
-  // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: another board's pass granting this board a
-  // card runs the pull, which takes it.
+  // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: another board's pass granting it a card pulls.
   const stopGrants = watchGrants({ home, site: here }, () => track(checkAuto()));
 
   const archived = archiveReader(here);
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here, archived });
-  if (!(await copy())) await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
+  if (!(await copy())) { stopPreviousWatcher(here, route); await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true }); }
   await fileNewAsks({ starting: true });
   await settleLanes();
   await checkArchive();

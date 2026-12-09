@@ -298,12 +298,13 @@ const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // session that died doesn't race the new one for its events
 // (docs/adr/2026-11-03-2010-a-watcher-exits-when-its-session-dies.md). A record
 // with exited_at is a watcher that exited on an event, and its pid may now be anything's, so it is left alone, as is a
-// pid whose command line isn't wait-events.mjs for this route and session, or that ps gives no answer for. → the pid
-// stopped, or null.
+// pid whose command line isn't wait-events.mjs for this route and session, or that ps gives no answer for. With no
+// session, it stops a watcher of any session of the route (a board server's start,
+// docs/adr/2026-12-09-1500-a-board-server-that-starts-stops-its-boards-watcher.md). → the pid stopped, or null.
 export function stopPreviousWatcher(dir, route, session, { command = commandOf, kill = process.kill } = {}) {
   const w = readJSON(path.join(dir, 'data', 'watcher.json'), null);
   if (!Number.isInteger(w?.pid) || w.pid === process.pid || typeof w.exited_at === 'string') return null;
-  if (!new RegExp(`wait-events\\.mjs['"]?\\s+['"]?${escaped(route)}['"]?\\s+['"]?${escaped(session)}['"]?(\\s|$)`).test(command(w.pid) ?? '')) return null;
+  if (!new RegExp(`wait-events\\.mjs['"]?\\s+['"]?${escaped(route)}['"]?\\s+['"]?${session ? escaped(session) : '[^\\s]+'}['"]?(\\s|$)`).test(command(w.pid) ?? '')) return null;
   try { kill(w.pid, 'SIGTERM'); } catch { return null; }
   return w.pid;
 }
