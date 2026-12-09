@@ -1887,11 +1887,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return checkingActions;
   }
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
-  // Each task's reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and its
-  // actions (domain.mjs ownerActions): done when its lane is Done, needs-you when one of actions is its own. Each is
-  // cleared first (cards.mjs endReminder), so it fires once, then pushed as kind reminder, urgent so quiet hours, a
-  // snooze and the weekend don't hold it, under reminder-<key>; needs-you reads as its action does and lands where the
-  // owner answers. A needs-you reminder on a task that closed ends with no push.
+  // Each one-event reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and
+  // actions (domain.mjs ownerActions): done in Done, needs-you when an action is its own. Each is cleared first
+  // (cards.mjs endReminder), so it fires once, then pushed urgent under reminder-<key>, needs-you as its action reads.
+  // A needs-you reminder on a task that closed ends with no push.
   async function pushReminders(items, actions) {
     await pushBells(items, actions);
     for (const it of items.filter((i) => i.remindWhen && i.remindWhen !== EVERY_STAGE)) {
@@ -1899,7 +1898,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const done = it.lane === 'done';
       if (!done && !(it.remindWhen === 'needs-you' && action)) continue;
       const sent = it.remindWhen === 'done' || !done;
-      await endReminder(here, it.key, { sent });
+      await endReminder(here, it.key, sent ? 'sent' : 'dropped');
       if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs: { when: it.remindWhen }, result: 'dropped' }); continue; }
       const push = it.remindWhen === 'done' ? { title: `${it.ref} is done`, body: it.title, url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
       await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${it.key}`, urgent: true },
@@ -1907,16 +1906,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
   }
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-  // The pushes of the tasks the owner's bell is on (domain.mjs bellStep), diffed against data/bell-stages.json, each
-  // belled task's stage at the last check: each pushed as kind reminder, urgent as every reminder is, under
-  // reminder-<key>, so a newer stage replaces an older one on the phone. A done task's push is its bell's last: the
-  // bell is cleared first (cards.mjs endReminder), with its Reminder sent line.
+  // The belled tasks' pushes (domain.mjs bellStep), diffed against data/bell-stages.json, each pushed urgent under
+  // reminder-<key>, so a newer stage replaces an older one on the phone. Done ends the bell (cards.mjs endReminder)
+  // before its last push, or with none when the owner's own Done closed the task, its earlier push withdrawn
+  // (hub/push.mjs withdraw).
   async function pushBells(items, actions) {
     const file = path.join(data, 'bell-stages.json');
     const seen = await readJSON(file, {});
     const step = bellStep(items, actions, seen);
+    for (const key of step.quiet) await endReminder(here, key, 'ended');
+    if (step.quiet.length) await withdraw(step.quiet.map((key) => `reminder-${key}`), route);
     for (const push of step.pushes) {
-      if (push.last) await endReminder(here, push.key, { sent: true });
+      if (push.last) await endReminder(here, push.key, 'sent');
       await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${push.key}`, urgent: true },
         { key: push.key, reason: "The owner's bell is on this task, and its stage changed.", inputs: { when: EVERY_STAGE, was: seen[push.key] ?? null } });
     }

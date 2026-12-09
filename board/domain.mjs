@@ -446,7 +446,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
@@ -2715,8 +2715,8 @@ export const pushTag = (key) => (key.startsWith('ask:') ? `ask-${key.slice(4)}` 
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
 // What waits on the owner in a built board, one entry per push tag: each card with an owner action (pushTag), each
-// Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>. questions are the open questions behind it, oldest
-// first. url is relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
+// Needs you line for a topic off the cards, tagged topic-<id>, and each held review, tagged review-<PR number>; questions, its open ones, oldest
+// first; url relative to the site root. → [{tag, kind, title, body, url, questions: [{id, question}]}]
 export function ownerActions(built) {
   // A question's words name cards by their refs, the archived ones its board's texts name included (refsIn).
   const refs = new Map([...Object.entries(built.offBoard || {}).map(([key, ref]) => [key, { ref }]), ...built.items.map((it) => [it.key, { ref: it.ref }])]);
@@ -2734,22 +2734,24 @@ export function ownerActions(built) {
 }
 
 // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-// A task's reminder that is the owner's bell (remind_when every-stage, cards.mjs bellItem).
+// The owner's bell as a task's reminder (remind_when, cards.mjs bellItem).
 export const EVERY_STAGE = 'every-stage';
-// The pushes of the belled tasks (remindWhen every-stage, the owner's bell) at a push check, for the built board's items, its
-// actions (ownerActions) and seen, each belled task's stage at the last check ({<key>: {lane, action, questions}}: its
-// lane, its action's kind or null, and its open questions' ids). A task newly belled is recorded with no push. At most
-// one push a task a check, for the change that asks most of the owner: Done, as "landed" with a commit, else "is done",
-// on its first check too, marked last, the bell's end; a question that wasn't open, as its words; an action that
-// wasn't, or of another kind, as "needs you"; a lane move. An action or question ending is no stage. A done task leaves
-// seen. → {pushes: [{key, title, body, url, last?}], seen}, url relative to the site root.
+// [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
+// The belled tasks' pushes at a push check, for the built board's items, its actions (ownerActions) and seen, each
+// one's stage at the last check ({<key>: {lane, action, questions}}). A newly belled task is recorded, unpushed. At
+// most one push a task a check, for the change asking most of the owner: Done ("landed" with a commit, else "is done",
+// marked last; none, its key in quiet, when the owner's own Done closed it); a newly open question; a new action or
+// one of another kind ("needs you"); a lane move. A done task leaves seen. → {pushes: [{key, title, body, url,
+// last?}], quiet: [key], seen}
 export function bellStep(items, actions, seen) {
   const pushes = [];
+  const quiet = [];
   const next = {};
   for (const it of items.filter((i) => i.remindWhen === EVERY_STAGE)) {
     const card = `#selectedCard=${encodeURIComponent(it.key)}`;
     if (it.lane === 'done') {
-      pushes.push({ key: it.key, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: it.title, url: card, last: true });
+      if (it.ownerClosed) quiet.push(it.key);
+      else pushes.push({ key: it.key, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: it.title, url: card, last: true });
       continue;
     }
     const action = actions.find((a) => a.tag === pushTag(it.key));
@@ -2763,7 +2765,7 @@ export function bellStep(items, actions, seen) {
         : it.lane !== was.lane ? { title: `${it.ref} moved to ${LANES[it.lane]}`, body: it.title, url: card } : null;
     if (push) pushes.push({ key: it.key, ...push });
   }
-  return { pushes, seen: next };
+  return { pushes, quiet, seen: next };
 }
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md

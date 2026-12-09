@@ -107,6 +107,8 @@ export const HUB_LINES = {
   // done, its last push sent.
   'reminder-sent': { tone: 'blue', mark: REMINDER, text: ({ when }) => (when === 'every-stage' ? "Bell's last push sent: it's done" : `Reminder sent: ${REMIND_WORDS[when]}`), longest: { when: 'every-stage' } },
   'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you' },
+  // [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
+  'reminder-ended': { tone: 'grey', mark: REMINDER, text: () => 'Bell ended with your Done' },
   'hold-ended': { tone: 'orange', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
   // No longer written: a blocked card is never ready, so none stays ready at its block's end. It stays so threads
   // written before still render.

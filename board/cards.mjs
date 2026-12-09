@@ -1462,15 +1462,15 @@ export async function bellItem(site, key, on, { sendId } = {}) {
   await appendCommand(site, key, { who: 'love', command: on ? 'belled' : 'unbelled', sendId });
   return { on };
 }
-// The end of card key's reminder, as board/server.mjs pushReminders finds it: cleared from its item, with a Reminder
-// line in its thread, sent when its push goes out (the line's `when`), else dropped, a needs-you reminder on a task that
-// closed. The board server clears it before it pushes, so a restart can't push it twice.
-export async function endReminder(site, key, { sent }) {
+// The end of card key's reminder (server.mjs pushReminders): cleared from its item, with a Reminder line in its
+// thread for how: sent as its push goes out (the line's `when`), dropped, a needs-you reminder on a task that closed,
+// or ended, a bell on a task the owner's own Done closed. Cleared before the push, so a restart can't push it twice.
+export async function endReminder(site, key, how) {
   const { source, itemFile, item } = await loadItem(site, key);
   const when = item.remind_when;
   delete item.remind_when;
   await writeJSON(source.file, itemFile);
-  await appendStatus(site, key, sent ? 'reminder-sent' : 'reminder-dropped', sent ? { when } : {});
+  await appendStatus(site, key, `reminder-${how}`, how === 'sent' ? { when } : {});
 }
 
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md

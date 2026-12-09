@@ -2776,3 +2776,32 @@ test("the owner's bell on a task: one urgent push at each stage change, none whi
     await heard(ownerFile);
   }
 });
+
+// docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md
+test("the owner's own Done on a belled task ends its bell with no push and closes the bell's earlier notification", async (t) => {
+  const { startFakeDevice } = await import('../hub/fake-device.mjs');
+  const device = await startFakeDevice();
+  const subs = path.join(home, '.claude', 'kickflip', 'push', 'subs.json');
+  fs.mkdirSync(path.dirname(subs), { recursive: true });
+  fs.writeFileSync(subs, JSON.stringify([device.subscription]));
+  process.env.KICKFLIP_HUB_PORT = String(device.port);
+  t.after(async () => { fs.rmSync(subs, { force: true }); delete process.env.KICKFLIP_HUB_PORT; await device.close(); await putWave(JSON.stringify({ items: [] })); });
+  const itemsFile = path.join(site, 'data', 'items.json');
+  const stored = (id) => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === id);
+  const lines = (id) => fs.readFileSync(path.join(site, 'data', 'threads', `t__${id}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((m) => String(m.line || '').startsWith('reminder')).map((m) => [m.line, m.text]);
+  markPushNow();
+  const before = pushes().length;
+  const bells = () => pushes().slice(before).filter((c) => flag(c, 'kind') === 'reminder').map((c) => [flag(c, 'tag'), flag(c, 'title')]);
+  await putWave(JSON.stringify({ items: [{ id: 'WD', title: 'Done by hand', lane: 'review', remind_when: 'every-stage' }] }));
+  const r = await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'card-done', key: 't/WD', sendId: 'done-wd' }) });
+  assert.equal(r.status, 200, await r.text());
+  await heard(itemsFile);
+  assert.equal(stored('WD').lane, 'done');
+  assert.equal('remind_when' in stored('WD'), false, 'its bell ends');
+  assert.deepEqual(bells(), [], 'no push: the owner knows it is done');
+  assert.deepEqual(device.received.map((m) => m.close), ['reminder-t/WD'], "the bell's earlier notification closes");
+  assert.deepEqual(lines('WD'), [['reminder-ended', 'Bell ended with your Done']]);
+  await putWave(fs.readFileSync(itemsFile, 'utf8'));
+  assert.deepEqual(device.received.map((m) => m.close), ['reminder-t/WD'], 'once');
+});

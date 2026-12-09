@@ -65,7 +65,7 @@ test('bellStep records a newly belled task without a push, and pushes nothing wh
   const again = bellStep([belled()], [], first.seen);
   assert.deepEqual(again.pushes, []);
   assert.deepEqual(again.seen, first.seen);
-  assert.deepEqual(bellStep([belled({ remindWhen: 'done' }), belled({ key: 'w/A2', remindWhen: null })], [], {}), { pushes: [], seen: {} }, 'only a bell is diffed');
+  assert.deepEqual(bellStep([belled({ remindWhen: 'done' }), belled({ key: 'w/A2', remindWhen: null })], [], {}), { pushes: [], quiet: [], seen: {} }, 'only a bell is diffed');
 });
 
 test('bellStep pushes once at each stage change: a lane move, needs you, a question asked, landed', () => {
@@ -103,4 +103,15 @@ test("bellStep pushes one needs you for a belled task whose Done wait became its
   const first = bellStep([card], actions, saved);
   assert.deepEqual(first.pushes.map(({ title, body, url }) => [title, body, url]), [['#7 needs you', 'Tap Done · Ship the bell', '#selectedCard=w%2FA1']]);
   assert.deepEqual(bellStep([card], actions, first.seen).pushes, []);
+});
+
+// docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md: the owner knows the task they closed is done.
+test("bellStep ends the bell of a task the owner's own Done closed with no push, and a land or another Done still pushes", () => {
+  const seen = { 'w/A1': { lane: 'review', action: null, questions: [] } };
+  const quiet = bellStep([belled({ lane: 'done', ownerClosed: true })], [], seen);
+  assert.deepEqual([quiet.pushes, quiet.quiet, quiet.seen], [[], ['w/A1'], {}]);
+  const landedThenOwnerDone = bellStep([belled({ lane: 'done', ownerClosed: true, commit: { sha: 'abc1234' } })], [], seen);
+  assert.deepEqual([landedThenOwnerDone.pushes, landedThenOwnerDone.quiet], [[], ['w/A1']], "the owner's Done on a landed task waiting on them is quiet too");
+  const landed = bellStep([belled({ lane: 'done', commit: { sha: 'abc1234' } })], [], seen);
+  assert.deepEqual([landed.pushes.map((p) => [p.title, p.last]), landed.quiet], [[['#7 landed', true]], []]);
 });
