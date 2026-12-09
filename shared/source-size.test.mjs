@@ -14,7 +14,7 @@ const CEILINGS = {
   'board/domain.mjs': 285798,
   'board/cards.mjs': 202558,
   'board/runs.mjs': 176251,
-  'board/server.mjs': 170128,
+  'board/server.mjs': 170113,
   'hub/hub.mjs': 152328,
   'board/public/style.css': 127426,
   'bin/kickflip.mjs': 84951,

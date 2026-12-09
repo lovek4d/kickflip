@@ -392,6 +392,7 @@ import { fromHost } from './on-host.mjs';
 import { agentCaller, signedIn as ownerSignedIn } from '../shared/owner-sign-in.mjs';
 import { refuse } from '../hub/front-door.mjs';
 import { readSync, writeSync, stamp, patchSince } from './sync.mjs';
+import { createSharedBuild, watcherStamp } from './shared-build.mjs';
 import { archOf, readReviews, repoName, startReview } from './arch-review.mjs';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -723,8 +724,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // that pair shares the one build, which none of them changes. The hub's side, the session's prompts and whether it
   // listens, is board()'s to add (withHub).
   let dataVersion = 0;
-  let shared = null;
   const rebuilds = createRebuildStats();
+  const buildShared = createSharedBuild({
+    build: async (parts) => { const s = await snapshot(parts[1]); return { ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }; },
+    started: (before, parts, built) => rebuilds.time(built, before, parts),
+  });
   // The build carries cardNotes, each card's notes by key (null for none), which the board's sync carries beside it
   // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
   async function sharedBoard() {
@@ -734,18 +738,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // The orchestrator's command on a card (acted-on.json), an event's Working mark and its delivery to the session
     // (working.json, delivered.json) are each replaced by rename, so the file's own stamp moves with a write whose signal
     // was lost (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
-    // watcher's start and exit (watcher.json) end and begin the session's turn, which thinking reads (domain.mjs turnOf).
+    // watcher's start and exit (watcher.json) end and begin the session's turn, which thinking reads (domain.mjs turnOf):
+    // its stamp: shared-build.mjs.
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
-    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'watcher'].map((n) => path.join(data, `${n}.json`))].map(stamp))];
-    const key = JSON.stringify(parts);
-    if (shared?.key !== key) {
-      // docs/adr/2026-12-09-2100-the-board-server-counts-its-rebuilds.md
-      const built = snapshot(outside).then(async (s) => ({ ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }));
-      rebuilds.time(built, shared?.parts, parts);
-      shared = { key, parts, built };
-      built.catch(() => { if (shared?.built === built) shared = null; });
-    }
-    return shared.built;
+    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
+    return buildShared(JSON.stringify(parts), parts);
   }
 
   // docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
