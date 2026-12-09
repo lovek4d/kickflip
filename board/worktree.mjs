@@ -30,6 +30,7 @@ import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
 import { logsDir } from '../shared/run-log.mjs';
+import { linkNodeModules } from './node-modules-link.mjs';
 
 export const skillRepo = cloneRoot;
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');
@@ -71,7 +72,7 @@ export function makeWorktree(id, { site, repo = skillRepo(), base = 'main', remo
   const dir = worktreePath(site, id);
   clearCutOffBuilds();
   const left = fs.existsSync(dir) ? removeLeftover(root, dir, [id, branch], { ref, base, busy, reattach }) : null;
-  if (left?.reattached) return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached };
+  if (left?.reattached) { linkNodeModules(dir); return { path: storedPath(dir), branch: left.branch, repo: storedPath(root), remade: null, reattached: left.reattached }; }
   const remade = left?.remade ?? null;
   remakeLeftoverBranch(root, branch, ref);
   refuseNesting(root, branch);
@@ -124,6 +125,7 @@ function buildAside(card) {
     clearBuild(aside);
     fail(`--worktree: git ${step} failed: ${r.err}`);
   }
+  linkNodeModules(tree);
   return aside;
 }
 
@@ -187,7 +189,7 @@ function removeLeftover(root, dir, branches, { ref, base, busy, reattach }) {
   const work = workWords(commits, changed, `beyond ${base}`);
   if (work && reattach) return { reattached: `Re-attached the worktree ${storedPath(dir)} on ${id}: it holds ${work}.`, branch: id };
   if (work) refuse(`holds ${work}`);
-  // --force takes the ignored files (node_modules and the like) with it; status has shown nothing else is there.
+  // --force takes the ignored files with it; status has shown nothing else is there.
   const removed = git(root, 'worktree', 'remove', '--force', dir);
   if (!removed.ok) fail(`--worktree: could not remove the leftover ${dir}: ${removed.err}`);
   const deleted = git(root, 'branch', '--quiet', '-D', id);
@@ -332,6 +334,7 @@ export function prWorktree(site, id, branch) {
   const exists = git(root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`).ok;
   const r = exists ? git(root, 'worktree', 'add', '--quiet', dir, branch) : git(root, 'worktree', 'add', '--quiet', '--track', '-b', branch, dir, ref);
   if (!r.ok) fail(`git worktree add failed: ${r.err}`);
+  linkNodeModules(dir);
   return { path: storedPath(dir), branch, repo: storedPath(root), remade: null };
 }
 
@@ -942,13 +945,12 @@ function pruneLeftBaseCheckouts(repo) {
   const folders = git(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
   for (const folder of folders) {
     const named = path.basename(folder).match(/^kickflip-base-(?:(\d+)-)?/);
-    if (!named || (named[1] && pidAlive(Number(named[1])))) continue;
+    if (!named || (named[1] && lives(Number(named[1])))) continue;
     git(repo, 'worktree', 'remove', '--force', folder);
     fs.rmSync(folder, { recursive: true, force: true });
   }
   git(repo, 'worktree', 'prune');
 }
-const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 // fn(dir) on a detached checkout of ref in repo, in a temp folder removed once fn settles (and, as it starts, those a
 // killed run left); refuses when ref can't be checked out, naming why it was wanted ("to rerun …"). → fn's answer
@@ -957,6 +959,7 @@ export async function onCheckout(repo, ref, why, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kickflip-base-${process.pid}-`));
   const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
   if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
+  linkNodeModules(dir);
   try {
     return await fn(dir);
   } finally {
@@ -1012,6 +1015,7 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
 // files, so the land waits on main's fix rather than the card's.
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
+  linkNodeModules(dir);
   const { tests, failsOnBase, excused } = await turn(async ({ concurrency } = {}) => {
     if (!bumped) await untilHostEases({ say, report, wait });
     const tests = await runTests(dir, { report, concurrency });
