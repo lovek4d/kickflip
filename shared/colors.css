@@ -3,9 +3,9 @@
    --accent is the one human blue: new messages, links, buttons, focus rings, the owner's bubble (--accent-soft) and
    planner lines; --on-accent is the label on an accent fill (docs/adr/2026-11-03-1627-one-human-blue.md). */
 :root {
-  --bg: #fbfbfc; --panel: #ffffff; --line: #e6e6ea; --text: #1b1b1f; --muted: #6b6b76;
-  --accent: #2b6cb0; --accent-soft: #eef6ff; --on-accent: #ffffff; --ok: #1f9d55; --warn: #d97757; --bad: #c8214f; --purple: #8250df;
-  --chip: #f1f1f4; --band: #f2f2f5; --claude: #fdf3e4;
+  --bg: #f2f2f7; --panel: #ffffff; --line: #c6c6c8; --text: #1b1b1f; --muted: #6b6b76;
+  --accent: #2b6cb0; --accent-soft: #e5edfa; --on-accent: #ffffff; --ok: #1f9d55; --warn: #d97757; --bad: #c8214f; --purple: #8250df;
+  --chip: #e8e8ef; --band: #e9e9f0; --claude: #f4eadf;
   --color-quiet: var(--muted); --color-info: var(--accent); --color-notice: var(--warn); --color-danger: var(--bad); --color-success: var(--ok);
   --color-merged: var(--purple);
   color-scheme: light;
@@ -13,9 +13,9 @@
 @media (prefers-color-scheme: dark) {
   /* Dark mode is OLED black (docs/adr/2026-12-08-1500-dark-mode-is-oled-black-with-surfaces-a-step-closer-to-it.md): a pure-black ground,
      surfaces a step above it by a faint line. The semantic colours and their priority read the same on the panel. */
-  :root { --bg: #000000; --panel: #040405; --line: #0e0e10; --text: #f2f2f5; --muted: #85858f;
-    --accent: #6fa8e8; --accent-soft: #070a0f; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #d97757; --bad: #ff5c8a; --purple: #ab7df8;
-    --chip: #09090b; --band: #070708; --claude: #0c0905; color-scheme: dark; }
+  :root { --bg: #000000; --panel: #0b0b0d; --line: #1d1d21; --text: #f2f2f5; --muted: #85858f;
+    --accent: #6fa8e8; --accent-soft: #0e1117; --on-accent: #0b0b0e; --ok: #3ccf7f; --warn: #d97757; --bad: #ff5c8a; --purple: #ab7df8;
+    --chip: #101012; --band: #0e0e10; --claude: #13100d; color-scheme: dark; }
 }
 
 /* Scrollbars follow the theme: thin, a clear track so no band shows between the panes, a thumb mixed from --muted into --bg.
