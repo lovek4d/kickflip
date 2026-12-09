@@ -20,7 +20,7 @@ import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
-import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, boardTasks, threadWords, tagItem, liveTagsNamed } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -68,7 +68,7 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
   if (event.kind === 'owner-answer') {
     // Its submission is the answers sent with it to the same task's questions, as the task's thread folds them.
-    const questions = new Map(((await readJSON(ownerFile(site), { items: [] })).items || []).map((q) => [q.id, q]));
+    const questions = new Map(((await readOwner(site, { items: [] })).items || []).map((q) => [q.id, q]));
     const topicOf = (e) => questions.get(e.data?.id)?.topic;
     const submission = events.filter((e) => e.kind === 'owner-answer' && e.ts === event.ts && topicOf(e) === topicOf(event));
     // One from the cutoff on is answered as a whole, under its first answer; an older answer keeps its own reply.
@@ -339,7 +339,7 @@ export const fileAsks = (site) => ticketWrite(site, async () => {
     filed.push(carded.get(ask.id));
   }
   const cardOf = (topic) => carded.get(/^item:ask:(.+)$/.exec(topic || '')?.[1]);
-  const owner = await readJSON(ownerFile(site), null);
+  const owner = await readOwner(site, null);
   if (owner?.items?.some((q) => cardOf(q.topic))) {
     for (const q of owner.items) if (cardOf(q.topic)) q.topic = `item:${cardOf(q.topic)}`;
     await writeJSON(ownerFile(site), owner);

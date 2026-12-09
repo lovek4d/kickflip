@@ -31,7 +31,7 @@
 //                                docs/adr/2026-10-29-2005-one-app-for-the-whole-hub.md). /index.html redirects to /
 //   GET  /prototype-<topic>.html a topic recorded in data/prototypes.json is public/prototype.html with its record
 //                                filled in (prototypePage); /prototype.html itself is 404
-//   GET  /prototype-<topic>.stage.html  a take-file topic's stage, public/prototype-stage.html filled in (prototypeStage),
+//   GET  /prototype-<topic>.stage.html a take-file topic's stage, public/prototype-stage.html filled in (prototypeStage),
 //                                which its viewer frames. It and every file of the site's own public/ carry the sandbox
 //                                header, a script there CORS for that opaque origin, and an HTML page there the
 //                                preview-frame.js script (docs/adr/2026-11-18-0523-previews-run-in-a-sandboxed-opaque-origin.md)

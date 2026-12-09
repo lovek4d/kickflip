@@ -1,0 +1,229 @@
+// The shapes a board stores on disk, for the type check (tsconfig.json). JavaScript modules name them in JSDoc:
+// /** @typedef {import('./stored.d.ts').Item} Item */
+// [Types are checked from JSDoc and .d.ts in plain JavaScript](../docs/adr/2026-12-09-1548-types-are-checked-from-jsdoc-and-d-ts-in-plain-javascript.md).
+// A field is optional unless every stored record has it. Times are ISO strings. A value typed unknown has no shape
+// written down yet: shape it here when code reads into it.
+
+// A planner's or visual's brief on a card, owed (no brief yet) or written (questions.mjs oweBrief, writeBrief).
+export interface ItemBrief {
+  kind: string;
+  at: string;
+  tap?: boolean;
+  ask?: { text: string };
+  brief?: { heading: string; text: string; at: string };
+}
+
+// A card in an item file's items[] (cards.mjs loadItemFile, setItem, addItem).
+export interface Item {
+  id: string;
+  title: string;
+  lane: string;
+  phase?: string;
+  plan?: string;
+  created?: string;
+  lane_at?: string;
+  notes?: string;
+  size?: string;
+  risk?: string;
+  parent?: string;
+  deps?: string[];
+  related?: string[];
+  tags?: string[];
+  prs?: unknown[];
+  ticket?: string;
+  ticket_created?: boolean;
+  ticket_retry?: unknown;
+  ticket_pulled?: unknown;
+  from_ask?: string;
+  triaged?: { at: string; phase: string; investigated_at?: string };
+  sorted_at?: string;
+  staged_at?: string;
+  ready_at?: string;
+  ready_main?: string;
+  ready_first?: string;
+  round_at?: string;
+  closed_at?: string;
+  owner_closed?: boolean;
+  landed_sha?: string;
+  nothing_landed_at?: string;
+  held?: boolean;
+  held_at?: string;
+  filed_held?: boolean;
+  next?: string;
+  next_at?: string;
+  next_on_questions?: boolean;
+  owner_step?: string;
+  owner_check?: { check: string; since: string; broken?: unknown };
+  waits_on_owner?: { on: string; at: string };
+  block_reason?: string;
+  blocked_until?: string;
+  unblock_check?: string;
+  unblocked_at?: string;
+  pick_up_at?: string;
+  remind_when?: string;
+  snoozed_until?: string;
+  answered_at?: string;
+  last_reopened_at?: string;
+  reopened_at?: string;
+  review_since?: string;
+  pr_comments?: unknown;
+  gh_since?: string;
+  merge_ready?: { branch: string; at: string; tapped?: string; stopped?: string };
+  rebase_run?: { pr: number; base: string; conflict?: string; at: string };
+  rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
+  fix_run?: { pr: number; fix: unknown; failing: unknown; at: string };
+  upstream_merge?: unknown;
+  deps_ended?: unknown;
+  no_reply?: Record<string, string>;
+  weekends_off?: unknown;
+  branch?: string;
+  base?: string;
+  pushed?: { branch: string; at: string };
+  worktree?: { path: string; branch?: string; repo?: string };
+  briefs?: ItemBrief[];
+  gates?: Record<string, string>;
+  release?: { version: string; tag: string; pkg?: string; since: string; state?: string; url?: string; failure?: string };
+  install?: { url: string; sha?: string; label?: string; built_at?: string };
+  unfiled?: boolean;
+  recommends?: { id: string; message: string; [field: string]: unknown }[];
+  stalled?: { reason: string; at: string };
+  manual_steps?: unknown[];
+}
+
+// An item file: the board.json "items" file, or a waves file.
+export interface ItemFile {
+  items: Item[];
+  title?: string;
+  repo?: string;
+  reviewers?: unknown;
+  last_task?: number;
+}
+
+// One of a question's options.
+export interface QuestionOption {
+  id: string;
+  label: string;
+  detail?: string;
+  recommended?: boolean;
+  existing?: unknown;
+  diagram?: unknown;
+  practice?: unknown;
+}
+
+// A question to the owner in data/owner.json's items[] (questions.mjs).
+export interface Question {
+  id: string;
+  topic: string;
+  question: string;
+  context?: string;
+  options: QuestionOption[];
+  asked_at?: string;
+  asked_by?: { role: string };
+  answer?: unknown;
+  resolved?: unknown;
+  resolved_at?: string;
+  resolved_by?: unknown;
+  moot_at?: string;
+  round?: number;
+  round_of?: string;
+  reask_of?: string;
+  next_gate?: unknown;
+  source?: unknown;
+  // card: the name task had before, which migrations.mjs stripDeadFields renames.
+  suggested?: { task?: string; card?: string; [field: string]: unknown };
+  url?: string;
+  urgent?: boolean;
+  ask?: string;
+  prototype_gate?: boolean;
+}
+
+// data/owner.json.
+export interface OwnerFile {
+  topics?: { id: string; title: string; summary?: string }[];
+  items?: Question[];
+}
+
+// A line of a card's thread, data/threads/<key>.jsonl (cards.mjs appendThreadLine, readThreadLog). A message has who
+// and text; a status line kind and phase; a button's line command; an audit record call, result and reason.
+export interface ThreadLine {
+  ts: string;
+  who?: string;
+  actor?: Record<string, unknown>;
+  text?: string;
+  kind?: string;
+  command?: string;
+  card?: string;
+  sendId?: string;
+  phase?: string;
+  run?: string;
+  live?: boolean;
+  test?: string;
+  failed?: number;
+  retry?: boolean;
+  line?: string;
+  of?: string;
+  over?: boolean;
+  pid?: number;
+  planner?: boolean;
+  agent?: string;
+  detail?: string;
+  link?: string;
+  log?: string;
+  refs?: unknown[];
+  questions?: unknown[];
+  ticket?: { id: string; url?: string };
+  script?: { id: string; [field: string]: unknown };
+  implement?: boolean;
+  close?: boolean;
+  via?: string;
+  call?: string;
+  result?: string;
+  reason?: string;
+  inputs?: Record<string, unknown>;
+  ask?: string;
+  deferred?: boolean;
+  fault?: boolean;
+  findings?: unknown[];
+  intake?: Record<string, unknown>;
+  into?: string;
+  title?: string;
+  waitFor?: string;
+  recommend?: { id: string; source: string; url?: string };
+}
+
+// A judgment call a builder recorded on its run.
+export interface RunCall {
+  at: string;
+  text: string;
+}
+
+// An agent's run on a card, agents/<id>.json or agents/<id>@<agent>.json beside the item file (runs.mjs builderFile).
+export interface RunRecord {
+  label: string;
+  started: string;
+  kind?: string;
+  model?: string;
+  done?: string;
+  eta?: string;
+  session?: { id?: string; pid?: number; log?: string; at?: string };
+  worktree?: { path: string; branch: string; repo: string };
+  brief?: Record<string, unknown>;
+  calls?: RunCall[];
+  verified?: { at: string; note?: string };
+  summary?: string;
+  notes?: string;
+  note?: string;
+  news?: { at: string; from: string; text: string }[];
+  pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string };
+  stopped?: { run: string; at: string };
+  rerun?: { at: string; from: string; text: string };
+  handed_back?: string;
+  hold_stopped?: boolean;
+  // A spawner's record names the helper it waits on (runs.mjs waitHelper).
+  waits?: string;
+  dispatched?: string;
+  requested?: string;
+  target?: string;
+  task?: string;
+  writes?: boolean;
+}

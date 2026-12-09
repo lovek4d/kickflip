@@ -21,8 +21,10 @@ import { citeFault, renderCites, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { appendLine, boardConfig, editJSON, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
+import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
+import { markDelivered, readWorking, restampWorking } from './marks.mjs';
+export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf } from './hub-lines.mjs';
@@ -43,6 +45,11 @@ import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, close
 // whether the read running now is an attached session's, through the board's reader role, which writes nothing.
 const externalRead = () => actorNow().role === 'external';
 
+/** @typedef {import('./stored.d.ts').ItemFile} ItemFile */
+/** @typedef {import('./stored.d.ts').ThreadLine} ThreadLine */
+/** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
+/** @typedef {import('./stored.d.ts').OwnerFile} OwnerFile */
+
 // A route a board was renamed from is its current one's folder.
 export async function siteDir(route) {
   if (!/^[\w-]+$/.test(route || '')) fail(`--site takes a route such as ios-orchestrator, not "${route}"`);
@@ -53,6 +60,9 @@ export async function siteDir(route) {
 
 export const threadFile = (site, key) => path.join(site, 'data', 'threads', key.replace(/[^\w.-]+/g, '__') + '.jsonl');
 export const ownerFile = (site) => path.join(site, 'data', 'owner.json');
+// The board's questions, data/owner.json, or fallback while it has none.
+/** @type {(site: string, fallback: OwnerFile) => Promise<OwnerFile>} */
+export const readOwner = (site, fallback) => readJSON(ownerFile(site), fallback);
 export function parseKey(key) {
   const m = /^([^/\s]+)\/([^/\s]+)$/.exec(key || '');
   return m ? { file: m[1], id: m[2] } : fail(`expected <file>/<id>, not "${key}"`);
@@ -60,6 +70,7 @@ export function parseKey(key) {
 
 export async function loadItemFile(site, slug) {
   const source = (await itemSources(site)).find((s) => s.slug === slug) || fail(`this board has no item file "${slug}"`);
+  /** @type {ItemFile} */
   const itemFile = await readJSON(source.file, null);
   if (!itemFile || !Array.isArray(itemFile.items)) fail(`${source.file} is not an item file with items[]`);
   return { source, itemFile };
@@ -104,6 +115,7 @@ export async function replyFilesOf(dir, eventId) {
 
 // {<item id>: {<agent>: record}} from dir's <id>.json (agent main) and <id>@<agent>.json (builderFile), of the ids in
 // ids, a Set.
+/** @returns {Promise<Record<string, Record<string, RunRecord>>>} */
 export async function readAgents(dir, ids) {
   let files = [];
   try { files = (await fs.readdir(dir)).filter((f) => f.endsWith('.json') && ids.has(path.basename(f, '.json').split('@')[0])); } catch {}
@@ -117,62 +129,13 @@ export async function readAgents(dir, ids) {
   return out;
 }
 
-// An event handed to the session, such as an ask or a thread message, reads "Working on it" until Claude replies to it
-// (or, in a thread, writes a later line); domain.mjs decides which. The owner's words are handed over by board.mjs inbox
-// read, other kinds by the watcher's print
-// (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
-const workingFile = (site) => path.join(site, 'data', 'working.json');
-export async function readWorking(site) {
-  return (await readJSON(workingFile(site), {})).events || {};
-}
-
-// The kinds marked working as they are handed to the session (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md).
-export const WORKING_KINDS = ['ask', 'item-message', 'overnight-triage', 'board-ask'];
-export async function markWorking(site, eventIds) {
-  if (!eventIds.length) return;
-  const at = new Date().toISOString();
-  await editJSON(workingFile(site), (file) => { const events = file.events ||= {}; for (const id of eventIds) events[id] = routeRecord(events, id) || at; });
-}
-
-// docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
-// data/delivered.json {since, events: {<event id>: ts}}: when each event was first handed to the session, the owner's
-// words by board.mjs inbox read and every other waking kind by bin/wait-events.mjs's print
-// (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md); since is the board's
-// first stamp, written by a watcher's start with no events, so an event sent before it counts as handed when sent
-// (domain.mjs handedAt).
-const deliveredFile = (site) => path.join(site, 'data', 'delivered.json');
-export async function readDelivered(site) {
-  return readJSON(deliveredFile(site), {});
-}
-export async function markDelivered(site, eventIds) {
-  const at = new Date().toISOString();
-  if (!eventIds.length && (await readDelivered(site)).since) return;
-  await editJSON(deliveredFile(site), (file) => {
-    const events = file.events ||= {};
-    for (const id of eventIds) events[id] = routeRecord(events, id) || at;
-    file.since ||= at;
-  });
-}
-
-// docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
-// data/acted-on.json {cards: {<file>/<id>: ts}}: when the orchestrator's last command on each card ran (bin/board.mjs
-// ACTS). It ends the working of the card's messages before it, as a later thread line of Claude's does (domain.mjs threadOf).
-const actedOnFile = (site) => path.join(site, 'data', 'acted-on.json');
-export async function readActedOn(site) {
-  return (await readJSON(actedOnFile(site), {})).cards || {};
-}
-export async function markActedOn(site, keys) {
-  if (!keys.length) return;
-  const at = new Date().toISOString();
-  await writeJSON(actedOnFile(site), { cards: { ...await readActedOn(site), ...Object.fromEntries(keys.map((key) => [key, at])) } });
-}
 // docs/adr/2026-11-15-2350-text-to-the-owner-names-a-questions-task-not-its-id.md: a question's id is internal, the owner
 // sees a question by its words on its task's thread. Text that names the id of any question owner.json or the done
 // archive holds is refused, with the task to name instead.
 export async function refuseQuestionIds(site, texts) {
   const said = texts.filter((t) => typeof t === 'string' && t);
   if (!said.length) return;
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   const known = [...(owner.items || []), ...(await readArchive(site)).flatMap((a) => a.questions || [])];
   for (const q of known) {
     const named = new RegExp(`(?<![\\w-])${q.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
@@ -235,17 +198,10 @@ export async function commitRefs(site, key) {
 
 // The cards owner.json's questions ids are asked on, for the question commands' ACTS entries.
 export async function questionCards(site, ids) {
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   return (owner.items || []).filter((q) => ids.includes(q.id)).map((q) => cardOfTopic(q.topic)).filter(Boolean);
 }
 
-// The asks whose text the session was just handed again, an edit inbox read printed or a sorting command's refusal,
-// have their working mark moved to now: that is when the session read their latest text.
-export async function restampWorking(site, askIds) {
-  if (!askIds.length) return;
-  const at = new Date().toISOString();
-  await editJSON(workingFile(site), (file) => { file.events = { ...file.events, ...Object.fromEntries(askIds.map((id) => [id, at])) }; });
-}
 // The asks the ask-edited events among events edit.
 export const editedAsks = (events) => [...new Set(events.filter((e) => e?.kind === 'ask-edited' && typeof e.data?.id === 'string').map((e) => e.data.id))];
 
@@ -469,6 +425,7 @@ const VIA = ['github', 'slack', 'linear', 'board'];
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: every line is written through appendThreadLine, which
 // stamps it with the actor this code runs as (actor.mjs actorNow), so no writer names who acted itself. options are
 // files.mjs appendLine's.
+/** @type {(file: string, line: ThreadLine, options?: {told?: boolean}) => Promise<void>} */
 export const appendThreadLine = (file, line, options) => appendLine(file, { ...line, actor: actorNow() }, options);
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
@@ -476,6 +433,13 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
 // questions: the ids a questions-added line holds, which colour it (domain.mjs threadOf).
 // → {line, lines for the CLI to print}
 // wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line (domain.mjs builderOf).
+/**
+ * @param {string} site
+ * @param {string} key
+ * @param {string} kind
+ * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string}} [line]
+ */
 export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
@@ -524,6 +488,7 @@ export const readRecords = async (site, key) => (await readLog(threadFile(site, 
 // The one reader of a thread file for everything that reads it as speech, status and state: its lines without the
 // data-only RECORDS, which carry no who, each wait line a wait's end names marked over (hub-lines.mjs waitsOver). Only
 // readRecords, appendRecord and a thread's move read the file whole.
+/** @returns {Promise<ThreadLine[]>} */
 export async function readThreadLog(file) {
   const all = await readLog(file);
   const ended = new Set(all.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
@@ -547,6 +512,11 @@ export async function appendBuilderResumed(site, key) {
 // its id, hash, and the host and user the board server runs it as.
 // refs are the agent's --ref values, kept on the line, whose text keeps their {refN} placeholders
 // (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md).
+/**
+ * @param {string} site
+ * @param {string} key
+ * @param {{text: string, refs?: unknown[], link?: string, log?: string, who?: string, via?: string, close?: boolean, implement?: boolean, script?: string}} message
+ */
 export async function appendMessage(site, key, { text: body, refs, link, log, who = 'claude', via, close, implement, script: scriptFile }) {
   needSite(site);
   if (close && implement) fail('thread takes --implement or --close, not both');
@@ -624,6 +594,11 @@ export function messageText(body) {
 }
 // command is a button's key (domain.mjs COMMANDS), which makes the line its status line; card, on a link's line, the other
 // card's key, whose ref and title the thread draws when it renders (domain.mjs threadOf).
+/**
+ * @param {string} site
+ * @param {string} key
+ * @param {{command: string, text?: string, who?: string, card?: string, sendId?: string, ts?: string}} line
+ */
 export async function appendCommand(site, key, { command, text: words = COMMANDS[command], who = 'claude', card, sendId, ts = new Date().toISOString() }) {
   const line = { ts, who, command, text: words, ...(sendId ? { sendId } : {}), ...(card ? { card } : {}) };
   await appendThreadLine(threadFile(site, key), line);
@@ -648,7 +623,7 @@ async function cardThread(site, key) {
   const moved = Object.entries(links).filter(([, k]) => k === key).map(([id]) => id);
   const askIds = [item.from_ask, ...moved].filter(Boolean);
   const keys = new Set([key, ...askIds.map((id) => `ask:${id}`)]);
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   const asked = new Set((owner.items || []).filter((q) => q.topic === `item:${key}`).map((q) => q.id));
   const events = (await shownEvents(site)).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind))
     || (e.kind === 'owner-answer' && asked.has(e.data?.id)) || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
@@ -2839,7 +2814,7 @@ export const archiveCards = (site, picks) => archiveWrite(site, async () => {
     writes.push([source.file, { ...itemFile, items: itemFile.items.filter((it) => !leaving.includes(it)) }]);
   }
   if (!moved.length) return [];
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   const topics = new Map(moved.map((m) => [`item:${m.key}`, m]));
   for (const m of moved) m.questions = (owner.items || []).filter((q) => q.topic === `item:${m.key}` && q.resolved);
   const links = await readAskLinks(site);
@@ -2878,7 +2853,7 @@ async function restoreArchived(site, key) {
     const itemFile = source && await readJSON(source.file, null);
     if (!Array.isArray(itemFile?.items)) return false;
     if (!itemFile.items.some((it) => it.id === entry.item.id)) await writeJSON(source.file, { ...itemFile, items: [...itemFile.items, entry.item] });
-    const owner = await readJSON(ownerFile(site), { items: [] });
+    const owner = await readOwner(site, { items: [] });
     const have = new Set((owner.items || []).map((q) => q.id));
     const back = (entry.questions || []).filter((q) => !have.has(q.id));
     if (back.length) await writeJSON(ownerFile(site), { ...owner, items: [...(owner.items || []), ...back] });

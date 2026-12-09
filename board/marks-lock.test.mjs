@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { markDelivered, markWorking, readDelivered, readWorking, restampWorking } from './cards.mjs';
+import { markDelivered, markWorking, readDelivered, readWorking, restampWorking } from './marks.mjs';
 
 // docs/adr/2026-12-09-1600-working-and-delivered-marks-write-under-the-store-lock.md
 const siteOf = (name) => {

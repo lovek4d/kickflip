@@ -10,7 +10,7 @@
 //   event <file> <line>       new matching lines (several, batched for 2 s), each followed by one plain line saying
 //                             what came in, on which card and what to do (plainLine, from ./event-lines.mjs); on a board
 //                             it marks each WORKING_KINDS one working in data/working.json, stamps each event it woke for
-//                             delivered in data/delivered.json (board/cards.mjs markDelivered), and answers a ping for the
+//                             delivered in data/delivered.json (board/marks.mjs markDelivered), and answers a ping for the
 //                             session (board/settings.mjs ackPing). The owner's own words (./event-lines.mjs ownerWords)
 //                             print instead as one signal line each, never the words and with no stamp:
 //   new reply on <task>: inbox read <key>   (or new ask, ask edited, Implement asked), prefixed `already read: ` for

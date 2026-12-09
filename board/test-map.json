@@ -2,7 +2,8 @@
   "core": [
     "board/affected.test.mjs",
     "board/suite-run.test.mjs",
-    "board/timer-free.test.mjs"
+    "board/timer-free.test.mjs",
+    "shared/typecheck.test.mjs"
   ],
   "full": [
     "board/board-fixture.mjs",

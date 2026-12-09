@@ -123,6 +123,11 @@ function wrote(file) {
 // text replaces file by a rename of a tmp file named for this write alone, so two writes of one file at once each
 // rename their own. told false: a file no board shows (a cache of what the board just read, a server pass's own marker),
 // so telling would only build the board again for nothing. mode: the file's mode.
+/**
+ * @param {string} file
+ * @param {string} text
+ * @param {{told?: boolean, mode?: number}} [options]
+ */
 export async function replace(file, text, { told = true, mode } = {}) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${crypto.randomUUID()}.tmp`);

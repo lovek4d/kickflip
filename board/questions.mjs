@@ -18,11 +18,11 @@ import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
-import { ownerFile, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
 export async function addTopic(site, { id, title, summary }) {
   needSite(site);
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const topics = owner.topics || [];
   if (topics.some((t) => t.id === text(id, 'the topic id'))) fail(`topic "${id}" already exists`);
   topics.push({ id: id.trim(), title: text(title, '--title'), ...(summary === undefined ? {} : { summary: text(summary, '--summary') }) });
@@ -182,7 +182,7 @@ export async function listPrototypes(site) {
 export async function servedRoundsOpen(site) {
   const served = (await readPrototypes(site)).filter((p) => p.served).map((p) => p.topic);
   if (!served.length) return [];
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   return served.filter((topic) => (owner.items || []).some((q) => !q.resolved && pageTopic(q.url) === topic));
 }
 
@@ -191,7 +191,7 @@ export async function removePrototype(site, topic) {
   needSite(site);
   const list = await readPrototypes(site);
   if (!list.some((p) => p.topic === topic)) fail(`no prototype "${topic}" is recorded`);
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   const open = (owner.items || []).filter((q) => !q.resolved && pageTopic(q.url) === topic).map((q) => q.id);
   if (open.length) fail(`prototype ${topic} backs open question ${open.join(', ')}; resolve ${open.length === 1 ? 'it' : 'them'} first`);
   await changePrototypes(site, (now) => now.filter((p) => p.topic !== topic));
@@ -250,7 +250,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
   needSite(site);
   const questions = Array.isArray(input) ? input : [input];
   if (!questions.length) fail('the question file is empty');
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const items = owner.items || [];
   const taken = new Set(items.map((q) => q.id));
   const topics = new Set((owner.topics || []).map((t) => t.id));
@@ -311,7 +311,7 @@ export async function settleQuestion(site, id, note, answeredBy) {
   needSite(site);
   const said = text(note, '--note');
   const where = text(answeredBy, '--answered-by');
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const q = (owner.items || []).find((x) => x.id === id && x.topic?.startsWith('item:'));
   if (!q) fail(`no question "${id}" on a task; question settle takes a task's open question, or a staged task's answered one`);
   const key = q.topic.slice('item:'.length);
@@ -418,13 +418,13 @@ async function resolveGate(site, key, kind, note) {
 // and the card moves on once nothing is left open (moveOnAnswered).
 // → {prototype: [keys]}: the cards whose prototype planner the server starts.
 export async function settleAnswers(site, answers) {
-  const asked = new Map(((await readJSON(ownerFile(site), { items: [] })).items || []).map((q) => [q.id, q]));
+  const asked = new Map(((await readOwner(site, { items: [] })).items || []).map((q) => [q.id, q]));
   for (const a of answers) {
     const q = asked.get(String(a.id));
     const flag = Object.keys(GATES).find((f) => q?.[f]);
     if (!flag || !(a.choice in GATES[flag].keeps)) continue;
     const said = `Prototype round: ${a.choice}. The board moves the task on once every question is answered.`;
-    await markResolved(site, await readJSON(ownerFile(site), { topics: [], items: [] }), [q.id], said);
+    await markResolved(site, await readOwner(site, { topics: [], items: [] }), [q.id], said);
     const key = q.topic.slice(5);
     const card = await loadItem(site, key).catch(() => null);
     if (!card) continue;
@@ -747,7 +747,7 @@ export async function restageStaleReady(site, main, now = new Date()) {
         item.ready_main = main;
         item.ready_at ??= now.toISOString();
         changed = true;
-      } else if (item.ready_main !== main && now - Date.parse(item.ready_at) >= READY_EXPIRES_MS) {
+      } else if (item.ready_main !== main && now.getTime() - Date.parse(item.ready_at) >= READY_EXPIRES_MS) {
         Object.assign(item, { phase: 'staging', staged_at: now.toISOString() });
         delete item.ready_at;
         delete item.ready_main;
@@ -990,7 +990,7 @@ async function markResolved(site, owner, ids, note) {
 // (docs/adr/2026-11-13-2030-question-resolve-takes-close-so-implement-never-flashes.md).
 export async function resolveQuestion(site, id, note, { waitsOn, overAnswered, shown } = {}) {
   needSite(site);
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const q = (owner.items || []).find((x) => x.id === id);
   if (!q) fail(`no question "${id}" in owner.json`);
   const { answers, requests } = await ownerEvents(site);
@@ -1047,7 +1047,7 @@ export async function moveQuestions(site, ids, to, block = []) {
   const chain = [to, ...block];
   if (new Set(chain).size !== chain.length) fail('question move names a task twice');
   for (const key of block) await loadItem(site, key);
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const { answers, requests } = await ownerEvents(site);
   for (const id of [kept, ...others]) {
     const q = (owner.items || []).find((x) => x.id === id) || fail(`no question "${id}" in owner.json`);
@@ -1070,7 +1070,7 @@ export async function moveQuestions(site, ids, to, block = []) {
 // Each owner answer with a note and no take resolves its question, noting "Answered with a note", in one write.
 export async function resolveNoteAnswers(site, answers) {
   const ids = answers.filter(({ choice, note }) => !choice && String(note || '').trim()).map((a) => a.id);
-  const owner = ids.length ? await readJSON(ownerFile(site), { topics: [], items: [] }) : null;
+  const owner = ids.length ? await readOwner(site, { topics: [], items: [] }) : null;
   if (!owner?.items?.some((q) => ids.includes(q.id))) return;
   setResolved(owner, ids, 'Answered with a note');
   await writeJSON(ownerFile(site), owner);
@@ -1119,13 +1119,13 @@ export async function handedOver(site, answers) {
   return waiting ? `${waiting.id} waits on the ${waiting.request.kind === 'grill-more' ? 'grill' : 'prototype'} the owner asked for; its next round resolves it.` : null;
 }
 export async function topicQuestionsAll(site) {
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const { answers, requests } = await ownerEvents(site);
   return { owner, asked: (owner.items || []).map((q) => ownerQuestion(q, answers, requests)) };
 }
 
 export async function topicQuestions(site, topic) {
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+  const owner = await readOwner(site, { topics: [], items: [] });
   const { answers, requests } = await ownerEvents(site);
   const asked = (owner.items || []).filter((q) => q.topic === topic).map((q) => ownerQuestion(q, answers, requests));
   return { owner, asked };
@@ -1213,7 +1213,7 @@ export async function checkClose(site, key, said, ownerStep, check) {
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
 // The card's noTakePicked, from owner.json and the owner's answers. → {id, note}, or null.
 export async function unpickedPrototype(site, key) {
-  const owner = await readJSON(ownerFile(site), { items: [] });
+  const owner = await readOwner(site, { items: [] });
   const { answers, requests } = await ownerEvents(site);
   return noTakePicked((owner.items || []).map((q) => ownerQuestion(q, answers, requests)), key);
 }

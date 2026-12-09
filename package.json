@@ -29,6 +29,7 @@
     "CONTEXT.md",
     "!**/*.test.mjs",
     "!**/*.bench.mjs",
+    "!**/*.d.ts",
     "!board/mini-dom.mjs",
     "!board/board-fixture.mjs",
     "!hub/fake-device.mjs",
@@ -41,6 +42,8 @@
     "bench": "node --test --test-timeout=300000 \"board/**/*.bench.mjs\""
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
   }
 }

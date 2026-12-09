@@ -1497,7 +1497,7 @@ export function sectionOf(agentList, a) {
   return agentList.filter((x) => builds(x) && x.label !== LANDER && x.started && String(x.started) < String(a.started)).pop()?.started ?? a.started;
 }
 // docs/adr/2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md
-// When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (cards.mjs markDelivered), else
+// When event id, sent at ts, was handed to the session: its stamp in data/delivered.json (marks.mjs markDelivered), else
 // its working mark. An event sent before the board kept stamps (delivered.since) counts as handed when sent; a later one
 // with neither is not handed yet (null).
 // The waking events whose plain line (bin/event-lines.mjs) asks the session to write nothing on the card: a bump with no

@@ -11,7 +11,7 @@ import { eventsLog, itemSources, readJSON, readLog, remove, replace, waitsLog, W
 import { dayFile, localDay } from '../shared/retention.mjs';
 import { hasPR, storedPRs } from '../shared/card-prs.mjs';
 import { BoardError } from './checks.mjs';
-import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey, readArchive, threadFile, ticketWrite, writeArchive } from './cards.mjs';
+import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, readOwner, parseKey, readArchive, threadFile, ticketWrite, writeArchive } from './cards.mjs';
 import { cardOfTopic, owe, owesImplement, publishQuestions, resolveQuestion, splitSharedNotes, topicQuestionsAll } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { builtCards } from './snapshot.mjs';
@@ -377,7 +377,10 @@ export const oweGrillBriefs = (site) => ticketWrite(site, async () => {
 // and a question's push_tag and no_change, in owner.json and in the archive. It also renames a question's
 // suggested.card to suggested.task. Writes only a file that held one. Run by the board server as it starts.
 const DEAD_QUESTION_FIELDS = ['push_tag', 'no_change'];
+/** @typedef {import('./stored.d.ts').Question} Question */
+/** @type {(suggested: Question['suggested']) => Question['suggested']} */
 const renameSuggestedCard = ({ card, ...rest }) => ({ ...rest, task: card });
+/** @type {(question: Question) => object} */
 const stripQuestion = ({ suggested, ...q }) => ({
   ...Object.fromEntries(Object.entries(q).filter(([k]) => !DEAD_QUESTION_FIELDS.includes(k))),
   ...(suggested ? { suggested: 'card' in suggested ? renameSuggestedCard(suggested) : suggested } : {}),
@@ -392,7 +395,7 @@ export const stripDeadFields = (site, archived = () => readArchive(site)) => arc
       await writeJSON(source.file, { ...rest, items: itemFile.items.map(stripItem) });
     }
   }
-  const owner = await readJSON(ownerFile(site), null);
+  const owner = await readOwner(site, null);
   if ((owner?.items || []).some(holdsDead)) await writeJSON(ownerFile(site), { ...owner, items: owner.items.map(stripQuestion) });
   const archive = await archived();
   if (archive.some((a) => 'card' in a || 'summary' in a.item || (a.questions || []).some(holdsDead))) {
@@ -593,7 +596,7 @@ export async function publishStagedLeft(site) {
       dropped += questions.length;
       continue;
     }
-    const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+    const owner = await readOwner(site, { topics: [], items: [] });
     await publishQuestions(site, owner, owner.items || [], questions);
     posted += questions.length;
   }

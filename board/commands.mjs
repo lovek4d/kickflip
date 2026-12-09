@@ -764,7 +764,7 @@ const SAID = {
 
 // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
 // The orchestrator's commands on a card, each naming the cards it acted on: once one succeeds, those cards' working
-// marks end (board/cards.mjs markActedOn). A builder's own commands aren't here.
+// marks end (board/marks.mjs markActedOn). A builder's own commands aren't here.
 // name: (site, args, flags, result) → [card key]
 const onCard = (site, [key]) => [key];
 const ACTS = {
