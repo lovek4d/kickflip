@@ -38,6 +38,10 @@ import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMo
 import { pageServed, publishStaged, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
+// [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
+// whether the read running now is an attached session's, through the board's reader role, which writes nothing.
+const externalRead = () => actorNow().role === 'external';
+
 // A route a board was renamed from is its current one's folder.
 export async function siteDir(route) {
   if (!/^[\w-]+$/.test(route || '')) fail(`--site takes a route such as ios-orchestrator, not "${route}"`);
@@ -60,11 +64,12 @@ export async function loadItemFile(site, slug) {
   return { source, itemFile };
 }
 
-// A card in the archive comes back to its item file for any command that names it (restoreArchived).
+// A card in the archive comes back to its item file for any command that names it (restoreArchived), but an external
+// session's reads, which write nothing (externalRead).
 export async function loadItem(site, key) {
   const { file: slug, id } = parseKey(key);
   let loaded = await loadItemFile(site, slug);
-  if (!loaded.itemFile.items.some((it) => it.id === id) && await restoreArchived(site, key)) loaded = await loadItemFile(site, slug);
+  if (!loaded.itemFile.items.some((it) => it.id === id) && !externalRead() && await restoreArchived(site, key)) loaded = await loadItemFile(site, slug);
   const item = loaded.itemFile.items.find((it) => it.id === id) || fail(`item file "${slug}" has no item "${id}"`);
   return { ...loaded, item };
 }
@@ -656,7 +661,8 @@ const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who, via
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
-  await markDelivered(site, thread.filter((m) => m.who === 'love' && m.eventId).map((m) => m.eventId));
+  // An external session's read hands nothing over: the words still wait on the orchestrator.
+  if (!externalRead()) await markDelivered(site, thread.filter((m) => m.who === 'love' && m.eventId).map((m) => m.eventId));
   return entriesOf(thread).map((m) => `${m.ts} ${m.who}: ${m.text}`);
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)

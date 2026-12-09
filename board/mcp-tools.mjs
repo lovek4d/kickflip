@@ -4,7 +4,7 @@
 // description what the command's USAGE says, cut to what an agent needs to call it. A schema generated from argv once
 // merged two fields into one and broke builder progress, so none is generated; mcp.test.mjs holds each tool to its
 // command's positionals and flags. ROLES lists each role's tools: a headless agent's are the commands its brief names,
-// and the orchestrator's every tool.
+// the reader's the reads an attached session gets, and the orchestrator's every tool.
 import path from 'node:path';
 import { UsageError } from './commands.mjs';
 
@@ -695,6 +695,8 @@ export const ROLES = {
   planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'artifact_add'],
   visual: [...CHECK_IN, 'artifact_add'],
   reviewer: [...CHECK_IN, 'reviewer_post'],
+  // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.
+  reader: ['item_thread', 'waits'],
   get orchestrator() { return Object.keys(TOOLS); },
 };
 

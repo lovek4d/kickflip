@@ -139,3 +139,36 @@ test("each call's thread line names its actor: the URL's run, the orchestrator's
   const forged = await fetch(`${base}/mcp/reviewer?run=%7B`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
   assert.equal(forged.status, 400);
 }));
+
+// docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
+test("the reader role reads, lists the board's tasks and waits as resources, and acts as an external session", (t) => withBoard(t, async ({ rpc, call }) => {
+  const { body: tools } = await rpc('reader', 'tools/list', {});
+  assert.deepEqual(tools.result.tools.map((tool) => tool.name).sort(), ['item_thread', 'waits']);
+  assert.ok(tools.result.tools.every((tool) => tool.annotations.readOnlyHint), 'every reader tool only reads');
+  const { body: listed } = await rpc('reader', 'resources/list', {});
+  assert.deepEqual(listed.result.resources.map((r) => [r.uri, r.name]), [[`kickflip://${route}/waits`, 'waits'], [`kickflip://${route}/s/A1`, 's/A1 One']]);
+  const { body: others } = await rpc('builder', 'resources/list', {});
+  assert.deepEqual(others.result.resources.map((r) => r.uri), [`kickflip://${route}/waits`], "a launched agent's list stays the waits alone");
+  const read = await call('reader', 'item_thread', { key: 's/A1' });
+  assert.match(read.result.content[0].text, /Make it blue/);
+  const writes = await call('reader', 'thread', { key: 's/A1', text: 'x' });
+  assert.match(writes.error.message, /no tool thread for the reader role/);
+  const run = encodeURIComponent(JSON.stringify({ key: 's/A1', agent: 'main', label: 'Builder' }));
+  const { status } = await rpc(`reader?run=${run}`, 'ping', {});
+  assert.equal(status, 400, 'a reader is never a launched run');
+}));
+
+test("an external session's read writes nothing: the owner's words stay waiting, and an archived task stays archived", (t) => withBoard(t, async ({ call }) => {
+  fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: 'e2', ts: '2026-12-05T11:00:00.000Z', kind: 'item-message', data: { key: 's/A1', text: 'And the border' } }) + '\n');
+  const archived = { cards: [{ key: 's/B2', file: 's', item: { id: 'B2', title: 'Two', lane: 'done' }, questions: [] }] };
+  fs.writeFileSync(path.join(site, 'data', 'done-archive.json'), JSON.stringify(archived));
+  const deliveredFile = path.join(site, 'data', 'delivered.json');
+  const delivered = () => (fs.existsSync(deliveredFile) ? JSON.parse(fs.readFileSync(deliveredFile, 'utf8')).events?.e2 : undefined);
+  const read = await call('reader', 'item_thread', { key: 's/A1' });
+  assert.match(read.result.content[0].text, /And the border/);
+  assert.equal(delivered(), undefined, "the owner's words still wait on the orchestrator");
+  assert.equal((await call('reader', 'item_thread', { key: 's/B2' })).result.isError, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.map((i) => i.id), ['A1'], 'the archived task stays archived');
+  await call('builder', 'item_thread', { key: 's/A1' });
+  assert.ok(delivered(), "a launched agent's read hands them over, as before");
+}));

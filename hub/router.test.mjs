@@ -365,3 +365,29 @@ test("the router's Haiku call starts stripped: no MCP servers, settings files or
   }
   for (const flag of ['--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence']) assert.ok(args.includes(flag), flag);
 });
+
+// docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
+test("an attached session's request files as an external session's ask, not the owner's, and stays one when passed on or placed", async () => {
+  const a = board('a', { title: 'A' }); const b = board('b', { title: 'B' });
+  const manifest = manifestOf(a, b);
+  const boards = listBoards(manifest);
+  const { routed: [entry] } = await queueAndDrain({ text: 'the basket total is wrong', from: { via: 'external', by: 'External session' } }, { manifest, ask: ranked('a'), paused: () => false });
+  const [first] = events(a[1].dir);
+  assert.deepEqual(first.data.asked, { by: 'external' });
+  assert.deepEqual([first.data.routed.via, first.data.routed.by], ['external', 'External session']);
+  await passAsk(a[1].dir, first.id, 'not this repo', { boards });
+  assert.equal(events(b[1].dir).length, 0, 'the ranking named only a');
+  await placeRow(entry.id, 'b', { manifest });
+  const [placed] = events(b[1].dir);
+  assert.deepEqual(placed.data.asked, { by: 'external' });
+});
+
+test("an external session's ask passed on to the next board keeps its asker", async () => {
+  const a = board('a', { title: 'A' }); const b = board('b', { title: 'B' });
+  const manifest = manifestOf(a, b);
+  await queueAndDrain({ text: 'the basket total is wrong', from: { via: 'external', by: 'External session' } }, { manifest, ask: ranked('a', 'b'), paused: () => false });
+  const [first] = events(a[1].dir);
+  await passAsk(a[1].dir, first.id, 'not this repo', { boards: listBoards(manifest) });
+  const [second] = events(b[1].dir);
+  assert.deepEqual(second.data.asked, { by: 'external' });
+});

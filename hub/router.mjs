@@ -132,6 +132,10 @@ const readQueue = () => readJSON(ROUTE_QUEUE, { queue: [] }).queue;
 // The lock covers each change to the queue file, never a Haiku call, which outlasts its stale age.
 const changeQueue = (fn) => withFileLock(ROUTE_QUEUE, () => saveJSON(ROUTE_QUEUE, { queue: fn(readQueue()) }));
 
+// An attached session's request (hub/mcp-hub.mjs) is an external session's ask, never the owner's words: asked
+// {by: 'external'} ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
+const askedOf = (via) => (via === 'external' ? { asked: { by: 'external' } } : {});
+
 // Files req on board as an ask carrying `routed`, next the boards ranked after it, logs it for the hub page and takes it
 // off the queue. → its routed.json entry
 async function file(req, board, reason, next) {
@@ -142,7 +146,7 @@ async function file(req, board, reason, next) {
   // slack {channel, thread_ts, ts} names the thread it came from
   // (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
   const files = await Promise.all((req.files || []).map((f) => copyUpload(UPLOAD_HOME, board.dir, f)));
-  const eventId = await appendEvent(board, 'ask', { text: req.text, ...(files.length ? { files } : {}), ...req.fields, routed: { reason, via, by, ...(link ? { link } : {}), ...(slack ? { slack } : {}), at, id: req.id, next } })
+  const eventId = await appendEvent(board, 'ask', { text: req.text, ...(files.length ? { files } : {}), ...req.fields, ...askedOf(via), routed: { reason, via, by, ...(link ? { link } : {}), ...(slack ? { slack } : {}), at, id: req.id, next } })
     .finally(() => changeQueue((queue) => queue.filter((q) => q.id !== req.id)));
   await Promise.all((req.files || []).map(dropUpload));
   const entry = { id: req.id, at, text: req.text, via, by, ...(link ? { link } : {}), ...(slack ? { slack } : {}), route: board.route, eventId, reason };
@@ -252,7 +256,7 @@ export async function placeRow(id, route, { manifest = readManifest() } = {}) {
   const files = await Promise.all((data.files || []).map((f) => copyUpload(last.dir, target.dir, f)));
   const { passed: _, ...routed } = data.routed || { via: entry.via, by: entry.by, id };
   const intent = Object.fromEntries(['request', 'quick'].filter((k) => data[k] !== undefined).map((k) => [k, data[k]]));
-  const eventId = await appendEvent(target, 'ask', { text: data.text || entry.text, ...(files.length ? { files } : {}), ...intent, routed: { ...routed, reason: PLACED, at: new Date().toISOString(), next: [] } });
+  const eventId = await appendEvent(target, 'ask', { text: data.text || entry.text, ...(files.length ? { files } : {}), ...intent, ...askedOf(routed.via), routed: { ...routed, reason: PLACED, at: new Date().toISOString(), next: [] } });
   await changeEntry(id, ({ unplaced: _u, ...e }) => ({ ...e, route, eventId, reason: PLACED, placed: true }));
 }
 

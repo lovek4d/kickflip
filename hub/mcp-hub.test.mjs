@@ -1,0 +1,102 @@
+import { home } from '../shared/scratch-home.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { startBoard } from '../shared/start-board.mjs';
+import { answerHubMcp, HUB_MCP_NAME } from './mcp-hub.mjs';
+import { ROUTE_QUEUE } from './router.mjs';
+
+// docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
+// The hub's MCP endpoint for a session the board never launched: it reads every board through that board's reader role,
+// and files only through the hub's router.
+process.env.KICKFLIP_HUB_PORT = '1';
+process.env.KICKFLIP_RENDER_CHECK = 'off';
+
+async function board(t, route, title, items) {
+  const site = path.join(home, '.claude', 'kickflip', 'sites', route);
+  fs.rmSync(site, { recursive: true, force: true });
+  fs.mkdirSync(path.join(site, 'data', 'threads'), { recursive: true });
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title, items: 'data/items.json', slug: 's' }));
+  fs.writeFileSync(path.join(site, 'data', 'items.json'), JSON.stringify({ items }));
+  fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
+  fs.writeFileSync(path.join(site, 'data', 'threads', 's__A1.jsonl'), JSON.stringify({ ts: '2026-12-05T10:00:00.000Z', who: 'love', text: `Make ${route} blue` }) + '\n');
+  const b = await startBoard(t, { site });
+  await b.settled();
+  return { route, title, port: b.server.address().port };
+}
+
+async function withHub(t, run) {
+  fs.rmSync(ROUTE_QUEUE, { force: true });
+  const boards = [await board(t, 'shop', 'Shop', [{ id: 'A1', title: 'Basket', lane: 'todo' }]), await board(t, 'lab', 'Lab', [{ id: 'A1', title: 'Beaker', lane: 'done' }])];
+  const drained = [];
+  let n = 0;
+  const rpc = async (method, params) => answerHubMcp({ jsonrpc: '2.0', id: ++n, method, params }, { boards: () => boards, drain: () => { drained.push(true); } });
+  const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
+  await run({ rpc, call, drained });
+}
+
+test('initialize names the hub server, not the boards\' own kickflip, and offers tools and resources', (t) => withHub(t, async ({ rpc }) => {
+  const { result } = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+  assert.equal(result.serverInfo.name, HUB_MCP_NAME);
+  assert.notEqual(HUB_MCP_NAME, 'kickflip');
+  assert.ok(result.capabilities.tools && result.capabilities.resources);
+  assert.equal(result.protocolVersion, '2025-06-18');
+}));
+
+test('the tools are boards, file and each reader tool taking the board\'s route; only file writes', (t) => withHub(t, async ({ rpc }) => {
+  const { result } = await rpc('tools/list', {});
+  const byName = Object.fromEntries(result.tools.map((tool) => [tool.name, tool]));
+  assert.deepEqual(Object.keys(byName).sort(), ['boards', 'file', 'item_thread', 'waits']);
+  assert.deepEqual(byName.item_thread.inputSchema.required, ['route', 'key']);
+  assert.deepEqual(Object.keys(byName.file.inputSchema.properties), ['text'], 'file names no board: the router picks it');
+  assert.deepEqual(result.tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['file']);
+}));
+
+test("a read names its board's route and runs on that board as a reader", (t) => withHub(t, async ({ call }) => {
+  assert.match((await call('boards', {})).content[0].text, /^shop: Shop\nlab: Lab$/);
+  const shop = await call('item_thread', { route: 'shop', key: 's/A1' });
+  assert.equal(shop.isError, false);
+  assert.match(shop.content[0].text, /Make shop blue/);
+  assert.match((await call('item_thread', { route: 'lab', key: 's/A1' })).content[0].text, /Make lab blue/);
+  assert.match((await call('waits', { route: 'lab' })).content[0].text, /nothing waits/);
+  const nowhere = await call('item_thread', { route: 'nope', key: 's/A1' });
+  assert.equal(nowhere.isError, true);
+  assert.match(nowhere.content[0].text, /no board \/nope: the boards are shop, lab/);
+  const unrouted = await call('item_thread', { key: 's/A1' });
+  assert.equal(unrouted.isError, true);
+  assert.match(unrouted.content[0].text, /route/);
+}));
+
+test("the resources are every board's tasks and waits, and a read goes to the board its address names", (t) => withHub(t, async ({ rpc }) => {
+  const { result: listed } = await rpc('resources/list', {});
+  assert.deepEqual(listed.resources.map((r) => r.uri), ['kickflip://shop/waits', 'kickflip://shop/s/A1', 'kickflip://lab/waits', 'kickflip://lab/s/A1']);
+  const { result: templates } = await rpc('resources/templates/list', {});
+  assert.ok(templates.resourceTemplates.some((r) => r.uriTemplate === 'kickflip://{route}/{file}/{id}/thread'));
+  const { result: read } = await rpc('resources/read', { uri: 'kickflip://lab/s/A1' });
+  assert.equal(JSON.parse(read.contents[0].text).title, 'Beaker');
+  const { result: thread } = await rpc('resources/read', { uri: 'kickflip://shop/s/A1/thread' });
+  assert.match(thread.contents[0].text, /Make shop blue/);
+  const missing = await rpc('resources/read', { uri: 'kickflip://nope/s/A1' });
+  assert.match(missing.error.message, /no board \/nope/);
+}));
+
+test('file hands the words to the hub\'s router as an external session\'s, and takes nothing else', (t) => withHub(t, async ({ call, drained }) => {
+  const filed = await call('file', { text: '  The basket total is wrong  ' });
+  assert.equal(filed.isError, false);
+  assert.match(filed.content[0].text, /router/);
+  const [queued] = JSON.parse(fs.readFileSync(ROUTE_QUEUE, 'utf8')).queue;
+  assert.equal(queued.text, 'The basket total is wrong');
+  assert.deepEqual(queued.from, { via: 'external', by: 'External session' });
+  assert.equal(drained.length, 1, 'the router runs at once');
+  const named = await call('file', { text: 'x', route: 'shop' });
+  assert.equal(named.isError, true);
+  assert.match(named.content[0].text, /file takes no route/);
+  assert.equal((await call('file', { text: '   ' })).isError, true);
+}));
+
+test('a tool no attached session has is refused as the call\'s error', (t) => withHub(t, async ({ rpc }) => {
+  const { error } = await rpc('tools/call', { name: 'thread', arguments: { route: 'shop', key: 's/A1', text: 'x' } });
+  assert.equal(error.code, -32602);
+  assert.match(error.message, /no tool thread/);
+}));

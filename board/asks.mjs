@@ -608,7 +608,7 @@ export async function copyUpload(from, to, f) {
 
 // An ask the orchestrator filed stays its words when it moves: the one it arrives as is its orchestrator's, from route.
 // An ask carrying the owner's own text stays the owner's.
-const keptAsked = (ask, route) => (ask.data?.asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : {});
+const keptAsked = (ask, route) => (ask.data?.asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : ask.data?.asked?.by === 'external' ? { asked: ask.data.asked } : {});
 
 // What an ask asks for beside its words, which goes with it to another board: its request and its quick.
 const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));

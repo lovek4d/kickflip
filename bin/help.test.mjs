@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const CLI = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
-const LISTED = ['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff'];
+const LISTED = ['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach'];
 const UNLISTED = ['start', 'resume', 'url', 'set', 'push', 'sessions'];
 
 const help = (...args) => {

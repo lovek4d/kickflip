@@ -71,6 +71,12 @@
 //               it on the file (../hub/router.mjs queueRequest) for the hub's next 15-second tick.
 //               --request is the agent the task owes, as New task's Grill, Prototype, Visual or Review.
 //               Exit 2 for a route with no board or another --request
+//   kickflip attach
+//               gives every new Claude session on this host the hub's boards, read-only, with no flags: it registers the
+//               hub's MCP endpoint (/_hub/mcp, ../hub/mcp-hub.mjs) at user scope through `claude mcp add`, as the server
+//               kickflip-hub, apart from the kickflip server a board's own sessions carry, dropping an earlier one first.
+//               The session reads every board's tasks, threads, notes and waits, and files a new task through the hub's
+//               router as an external session's. This host only. Exit 1 when claude refuses the add
 //   kickflip start <route> [--repo <dir>] [--prompt <text>]
 //               starts a background session (`claude --bg`, auto mode, worktree isolation off) in --repo, else
 //               the route's recorded folder, else the cwd, named after the board, whose first prompt is
@@ -800,6 +806,19 @@ const commands = {
     out(`handed to /${route}/#selectedCard=${encodeURIComponent(`ask:${id}`)}`);
   },
 
+  // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
+  async attach() {
+    const { claudeBin } = await import(path.join(SKILL, 'hub', 'sessions.mjs'));
+    const { HUB_MCP_NAME } = await import(path.join(SKILL, 'hub', 'mcp-hub.mjs'));
+    const claude = (...argv) => spawnSync(claudeBin(), argv, { encoding: 'utf8' });
+    // None registered yet is the usual refusal here, so the remove's answer is not read.
+    claude('mcp', 'remove', '--scope', 'user', HUB_MCP_NAME);
+    const url = `http://127.0.0.1:${HUB_PORT}/_hub/mcp`;
+    const added = claude('mcp', 'add', '--scope', 'user', '--transport', 'http', HUB_MCP_NAME, url);
+    if (added.status !== 0) fail(`claude mcp add refused: ${(added.stderr || added.stdout || added.error?.message || '').trim()}`);
+    out(`attached: every new Claude session on this host has the ${HUB_MCP_NAME} MCP server (${url}), which reads the boards and files new tasks through the hub's router`);
+  },
+
   async handshake() {
     const route = args._[0];
     if (!route) fail('handshake needs a route', 2);
@@ -1242,7 +1261,7 @@ const commands = {
 };
 
 // The setup and config commands, the ones help lists; the rest are for scripts and the hub.
-const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff']);
+const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach']);
 if (!commands[cmd]) {
   const lines = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
   const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));

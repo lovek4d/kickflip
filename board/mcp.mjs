@@ -5,20 +5,21 @@
 // tool's answer is what the CLI prints. An agent's URL carries the run the board launched it as (?run=, actor.mjs
 // mcpActor), so each call acts as that run ([Each thread line names who acted](../docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md)).
 // A task is the resource kickflip://<route>/<file>/<id>, its thread and notes parts of it, and the orchestrator's
-// waits kickflip://<route>/waits.
+// waits kickflip://<route>/waits. The reader role is the hub's, for a session the board never launched (hub/mcp-hub.mjs).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import util from 'node:util';
 import { fileURLToPath } from 'node:url';
 import * as store from './store.mjs';
-import { loadItem } from './cards.mjs';
+import { loadItem, loadItemFile } from './cards.mjs';
+import { itemSources } from './files.mjs';
 import { UsageError, runCommand } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
 import { waitsAgain } from '../bin/event-lines.mjs';
 import { STAMP, asActor, stampEnv } from './actor.mjs';
 
-const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+export const VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
 
 // The commands that own the process they run in: a land and a test run record its pid as the run's, which the board
@@ -90,6 +91,14 @@ async function readResource({ site, route }, uri) {
   return { mimeType: 'application/json', text: JSON.stringify({ key, id, title, lane, phase, tags, ticket, next, deps, related, parent, size, parts: Object.keys(PARTS).map((p) => `kickflip://${route}/${key}/${p}`) }) };
 }
 
+async function tasksOf(site, route) {
+  const tasks = [];
+  for (const { slug } of await itemSources(site)) {
+    for (const { id, title } of (await loadItemFile(site, slug)).itemFile.items) tasks.push({ uri: `kickflip://${route}/${slug}/${id}`, name: `${slug}/${id} ${title}`, mimeType: 'application/json' });
+  }
+  return tasks;
+}
+
 const METHODS = {
   initialize: ({ route, role }, p) => ({
     protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0],
@@ -111,7 +120,11 @@ const METHODS = {
     const { ok, text } = OWN_PROCESS.has(call.name) ? await inChild(board.route, board.actor, call) : await inServer(board.site, board.actor, call);
     return { isError: !ok, content: [{ type: 'text', text: text || 'done' }] };
   },
-  'resources/list': ({ route }) => ({ resources: [{ uri: `kickflip://${route}/waits`, name: 'waits', description: "Every wait open on the orchestrator, as the watcher's waits lines", mimeType: 'text/plain' }] }),
+  // The reader's list holds every task in the board's item files besides, as an attached session finds them nowhere else.
+  'resources/list': async ({ site, route, role }) => ({ resources: [
+    { uri: `kickflip://${route}/waits`, name: 'waits', description: "Every wait open on the orchestrator, as the watcher's waits lines", mimeType: 'text/plain' },
+    ...(role === 'reader' ? await tasksOf(site, route) : []),
+  ] }),
   'resources/templates/list': ({ route }) => ({
     resourceTemplates: [
       { uriTemplate: `kickflip://${route}/{file}/{id}`, name: 'task', description: "A task: its title, lane, phase, tags, ticket, Next and links, and its parts' addresses", mimeType: 'application/json' },

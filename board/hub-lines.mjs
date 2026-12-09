@@ -175,7 +175,7 @@ export const HUB_LINES = {
   'board-asked': { tone: 'grey', mark: 'ask-link', text: ({ route, question, queued }) => fit(`Asked ${route}${queued ? `, queued: ${queued}` : ''}: `, question), longest: { route: 'macbook-pro2/a-long-board-route-name', queued: 'macbook-pro2 runs an older kickflip' } },
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: drawn from a routed ask's own
   // event (domain.mjs threadOf), never written, above the ask; blue, as the owner reads it and may move the ask.
-  'ask-routed': { tone: 'blue', mark: 'ask-link', text: ({ via, reason }) => fit(`Routed here from ${via}: `, reason), longest: { via: 'a handoff' } },
+  'ask-routed': { tone: 'blue', mark: 'ask-link', text: ({ via, reason }) => fit(`Routed here from ${via}: `, reason), longest: { via: 'an external session' } },
   // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: in its place on an ask
   // another board passed on (asks.mjs passAsk), the last board that passed it and why.
   'ask-passed-on': { tone: 'blue', mark: 'ask-link', text: ({ route, reason }) => fit(`Passed on by ${route}: `, reason), longest: { route: '/a-long-board-route-name' } },

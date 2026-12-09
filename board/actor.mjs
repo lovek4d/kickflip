@@ -5,14 +5,17 @@
 // - A command's actor is the launch stamp its process or MCP session carries (stampEnv, mcpActor), and the orchestrator's
 //   when it carries none: the orchestrator's own session is the one the board never launched.
 // - The board server's own work is the board's, and a signed-in request's the owner's; the hub's, the hub's.
+// - A session the board never launched, attached through the hub's MCP endpoint, is an external session, named by no
+//   label ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { BoardError } from './checks.mjs';
 
-export const ROLES = ['owner', 'orchestrator', 'builder', 'planner', 'visual', 'reviewer', 'board', 'hub'];
+export const ROLES = ['owner', 'orchestrator', 'builder', 'planner', 'visual', 'reviewer', 'board', 'hub', 'external'];
 export const OWNER = { role: 'owner' };
 export const ORCHESTRATOR = { role: 'orchestrator' };
 export const BOARD = { role: 'board' };
 export const HUB = { role: 'hub' };
+export const EXTERNAL = { role: 'external' };
 // The roles a launched agent runs as: its MCP tools' role (mcp-tools.mjs ROLES) but the orchestrator's.
 const AGENT_ROLES = ['builder', 'planner', 'visual', 'reviewer'];
 
@@ -49,9 +52,13 @@ export function actorFromEnv(env = process.env) {
 
 // The actor of a call on role's tools whose MCP URL carries run, the launched run as JSON (shared/board-cli.mjs
 // mcpArgs): the orchestrator's tools, or an agent's tools with no run (a session started before stamps), act as their
-// role alone.
+// role alone, and the reader's, which the hub's endpoint calls for an attached session, as an external session.
 export function mcpActor(role, run) {
   if (role === 'orchestrator') return ORCHESTRATOR;
+  if (role === 'reader') {
+    if (run !== null && run !== undefined && run !== '') throw new BoardError('the reader role is an external session, which no run names');
+    return EXTERNAL;
+  }
   if (run === null || run === undefined || run === '') return { role };
   let parsed;
   try { parsed = JSON.parse(run); } catch { throw new BoardError(`the MCP run is not JSON: ${run}`); }
@@ -62,6 +69,7 @@ export function mcpActor(role, run) {
 // agent's run by its name, its card's id first when it ran on another card ("T-12 lander").
 export function actorWord(actor, key) {
   if (actor.role === 'owner') return 'you';
+  if (actor.role === 'external') return 'external session';
   if (!actor.run) return actor.role;
   const label = actor.run.label.toLowerCase();
   return actor.run.key === key ? label : `${actor.run.key.split('/').pop()} ${label}`;

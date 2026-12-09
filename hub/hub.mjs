@@ -164,6 +164,8 @@
 //                     (from.via hub), routes it at once, and answers 202 {queued} at once; 400 {error} for no text or
 //                     file, or another request. `kickflip handoff` with no board posts {text, handoff: <label>} here
 //                     over loopback, queued from {via: handoff, by: label}; handoff from anywhere else → 403
+//   /_hub/mcp         POST JSON-RPC, loopback only: the MCP endpoint `kickflip attach` registers for any session on this
+//                     host, every board's reads and filing through the router (mcp-hub.mjs); 405 for any other method
 //   /_hub/poll        POST runs one poll now, or joins the running one, and returns its result as JSON;
 //                     {"flush": false} skips sending the queue (`kickflip poll-now`)
 //   /_hub/build       POST {route, key, anyway?}, key <file>/<id> or main (retry failed tip), loopback only:
@@ -279,6 +281,7 @@ import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
 import { answerUnplaced, dismissRow, drainRoutes, holdsRequest, placeRow, queueRequest, routedRows } from './router.mjs';
+import { answerHubMcp } from './mcp-hub.mjs';
 import { listBoards, isListening, isBoardSite, listenState, resumeStateFile, sendToBoards, checkListening, recordHubCode, hubCode, runningHubCode, boardCode, recordLinkFaults, linksOf, hubCodeState, readJSON, migrateCellarNode } from './boards.mjs';
 import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
@@ -370,7 +373,7 @@ const OPEN_PATHS = new Set(['/sw.js', '/manifest.webmanifest', '/favicon.ico', '
 // (board.mjs build, a board server's Serve and Main refresh), the permission hooks' prompts, the CLI's poll, status and
 // board rename and restart, and push.mjs's needs. A prompt's answer is the owner's.
 const AGENT_PATHS = [
-  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|prompts|permission-denied)$/],
+  ['POST', /^\/_hub\/(build|kill|pull|poll|rename-board|restart-board|prompts|permission-denied|mcp)$/],
   ['GET', /^\/_hub\/prompts\/[\w-]+\/wait$/],
   ['DELETE', /^\/_hub\/prompts\/[\w-]+$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
@@ -1854,6 +1857,18 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const saved = await saveDraft(HOME, draft, { told: false });
       stream.refresh();
       return sendJSON(200, saved);
+    }
+    // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
+    if (p === '/_hub/mcp') {
+      if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'cache-control': 'no-store' }).end(); return; }
+      let body;
+      try { body = await readJSONBody(req, 1024 * 1024); } catch (e) { return sendJSON(e.status || 400, { error: e.status ? e.message : 'Send JSON-RPC as JSON.' }); }
+      const answered = await answerHubMcp(body, {
+        boards: () => listBoards(loadManifest()),
+        drain: () => track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: external request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message))),
+      });
+      if (!answered) { res.writeHead(202, { 'cache-control': 'no-store' }).end(); return; }
+      return sendJSON(200, answered);
     }
     if (p === '/_hub/route' && req.method === 'POST') {
       let input;

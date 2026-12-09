@@ -8,7 +8,11 @@ One **hub** on the host answers `http://127.0.0.1:<port>/` for every site, and `
 
 Any flags after the route pass on to the command. The route may be the site's name, as `"Bob's board"`, which gives its title and its route, the name hyphenated; a name that is the route itself keeps the site's title.
 
-`kickflip --help` lists only setup and config: init, doctor, update, uninstall, tailnet, feedback, board, page, join and handoff. The other kickflip commands, start, resume, close, reopen, rename, export, import, sessions, hub, set, restart, url, link, devices, unlink, unblock, sign-out, logs, push, remind, quiet, notifications, codex-share, usage-gate, audit, migrations, poll-now, handshake and leave, are for scripts and the hub; each is documented in [bin/kickflip.mjs](../bin/kickflip.mjs)'s header.
+`kickflip --help` lists only setup and config: init, doctor, update, uninstall, tailnet, feedback, board, page, join, handoff and attach. The other kickflip commands, start, resume, close, reopen, rename, export, import, sessions, hub, set, restart, url, link, devices, unlink, unblock, sign-out, logs, push, remind, quiet, notifications, codex-share, usage-gate, audit, migrations, poll-now, handshake and leave, are for scripts and the hub; each is documented in [bin/kickflip.mjs](../bin/kickflip.mjs)'s header.
+
+## Attach
+
+`kickflip attach` gives every new Claude session on this host the hub's boards, read-only: it registers the hub's MCP endpoint as the user-scope server `kickflip-hub`. Such a session reads any board's tasks, threads, notes and waits (each tool takes the board's route; `boards` lists them), and `file` hands a new task to the hub's router, which picks the board; the task reads as an external session's ([any session reads the boards and files through the hub's MCP endpoint](adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 
 ## Hand off
 

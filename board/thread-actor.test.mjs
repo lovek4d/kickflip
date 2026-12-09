@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { boardWith, board, lines, site } from './board-fixture.mjs';
-import { ORCHESTRATOR, actorFromEnv, actorWord, mcpActor, stampEnv } from './actor.mjs';
-import { threadOf } from './domain.mjs';
+import { EXTERNAL, ORCHESTRATOR, actorFromEnv, actorWord, mcpActor, stampEnv } from './actor.mjs';
+import { askedBy, threadOf } from './domain.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 
 // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md
@@ -79,4 +79,12 @@ test("the page shows by <actor> in a status line's footer and on a relayed messa
   assert.doesNotMatch(shown[3], /\bby\b/, "the orchestrator's own message names its voice in its heading");
   assert.match(shown[4], /Jamie .*Looks good .*GitHub · by hub/);
   assert.doesNotMatch(shown[5], /\bby\b/, 'a line older than the actor field reads no by');
+});
+
+// docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
+test('a session attached through the hub acts as an external session, which no run names', () => {
+  assert.deepEqual(mcpActor('reader', null), EXTERNAL);
+  assert.throws(() => mcpActor('reader', JSON.stringify(lander)), /reader/);
+  assert.equal(actorWord(EXTERNAL, 'w/A1'), 'external session');
+  assert.equal(askedBy({ by: 'external' }), 'an external session');
 });

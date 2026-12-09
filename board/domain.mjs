@@ -1336,7 +1336,7 @@ const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.questio
 // its status); a thread message has its button's label as its status (intentLabel).
 // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: a routed ask's status line, at its
 // routing time, just before the ask arrived, linked to the message it came from.
-const VIA_NAMES = { slack: 'Slack', handoff: 'a handoff', hub: 'the hub' };
+const VIA_NAMES = { slack: 'Slack', handoff: 'a handoff', hub: 'the hub', external: 'an external session' };
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: one another board passed
 // on names that board and its reason instead.
 function routedLine(e) {
@@ -1368,9 +1368,11 @@ function handedLine(e) {
 // A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
 // tasks (onboarding.mjs) {by: 'onboarding'}.
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
-const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : `${asked.ref}'s ${asked.by}`);
+// An attached session's request the hub's router filed is asked {by: 'external'}
+// ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
+const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : asked.by === 'external' ? 'External session' : `${asked.ref}'s ${asked.by}`);
 // Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
-export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : askerOf(asked));
+export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : asked.by === 'external' ? 'an external session' : askerOf(asked));
 export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
 // The task an orchestrator-filed ask came from: the one --from named, else its first related unless it has a parent,
 // whose Created ticket and Created from lines already tell it. The card's own line reads Filed from it and the other's
@@ -1396,7 +1398,7 @@ function askedLine(e, cards) {
   }
   // A schedule's fire links its last fire's task.
   const from = asked.by === 'schedule' ? e.data.links?.related?.[0] : null;
-  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'onboarding' ? 'Filed by onboarding' : 'Filed by the orchestrator' }) };
+  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'onboarding' ? 'Filed by onboarding' : asked.by === 'external' ? 'Filed by an external session' : 'Filed by the orchestrator' }) };
   return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
 }
 // An ask the orchestrator filed names who asked.
