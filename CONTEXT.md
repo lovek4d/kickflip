@@ -621,7 +621,7 @@ A Claude session on this host that no board launched, attached once with `kickfl
 _Avoid_: guest, reader session
 
 **Ticket subscription**:
-A session's following of a Linear ticket or a team's project, which the hub keeps by the session's Claude id. The hub hears it in the Linear comment poll with the boards and appends what comes in (comments, a project's new tickets) to the session's **feed**, which `kickflip tickets wait` and `read` print. The session's only write is a comment on a ticket it follows ([any session subscribes to a Linear project or ticket](docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)).
+A session's following of a Linear ticket or a team's project, or a GitHub repo or issue, which the hub keeps by the session's Claude id. The hub hears Linear in the Linear comment poll and GitHub in its GitHub check, with the boards, and appends what comes in (comments, a project's or repo's new tickets) to the session's **feed**, which `kickflip tickets wait` and `read` print. The session's only write is a comment on a ticket it follows ([any session subscribes to a Linear project or ticket](docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md), [GitHub issues join the ticket feed](docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)).
 _Avoid_: watch, ticket follow
 
 **Live status**:

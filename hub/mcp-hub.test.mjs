@@ -79,6 +79,29 @@ test('a session follows and drops a Linear ticket, lists it, and comments on it 
   assert.match(await text('tickets_subscribe', { session: 's-mcp', ticket: 'ENG-7' }), /^error: the hub has no working Linear key/);
 });
 
+// docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md
+test('a session follows a GitHub repo and issue and comments on one through the hub, with no Linear key', async () => {
+  const posted = [];
+  const github = {
+    repo: async (repo) => repo === 'o/r',
+    issue: async (repo, n) => (repo === 'o/r' && n === 3 ? {} : null),
+    comment: async (repo, n, body) => { posted.push([repo, n, body]); return '77'; },
+  };
+  let n = 0;
+  const text = async (name, args) => {
+    const r = (await answerHubMcp({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } }, { boards: () => [], drain: () => {}, linear: () => null, github })).result;
+    return `${r.isError ? 'error: ' : ''}${r.content[0].text}`;
+  };
+  assert.equal(await text('tickets_subscribe', { session: 's-gh', repo: 'O/R' }), 'you follow o/r');
+  assert.equal(await text('tickets_subscribe', { session: 's-gh', ticket: 'o/r#3' }), 'you follow o/r, o/r#3');
+  assert.equal(await text('tickets_subscribe', { session: 's-gh', ticket: 'o/r#9' }), "error: GitHub has no issue o/r#9, or gh can't read it");
+  assert.match(await text('tickets_subscribe', { session: 's-gh', ticket: 'ENG-7' }), /^error: the hub has no working Linear key/);
+  assert.equal(await text('ticket_comment', { session: 's-gh', ticket: 'o/r#3', text: 'On it.' }), 'posted on o/r#3: comment 77');
+  assert.equal(posted.length, 1);
+  assert.equal(await text('tickets_unsubscribe', { session: 's-gh', repo: 'o/r' }), 'you follow o/r#3');
+  assert.equal(await text('tickets_unsubscribe', { session: 's-gh', ticket: 'o/r#3' }), 'you follow nothing');
+});
+
 test("a read names its board's route and runs on that board as a reader", (t) => withHub(t, async ({ call }) => {
   assert.match((await call('boards', {})).content[0].text, /^shop: Shop\nlab: Lab$/);
   const shop = await call('item_thread', { route: 'shop', key: 's/A1' });

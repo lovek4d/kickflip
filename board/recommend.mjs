@@ -5,7 +5,7 @@
 // the page draws as private with Copy and Open message. Nothing posts it. It clears when the hub reads the owner's own
 // later message at that source (clearRecommends) or on the owner's Dismiss (dismissRecommend).
 import { appendCommand, appendThreadLine, loadItem, messageText, refuseCites, threadFile } from './cards.mjs';
-import { linearSourced, respondLabel, slackSourced } from './domain.mjs';
+import { githubIssueSourced, linearSourced, respondLabel, slackSourced } from './domain.mjs';
 import { prComments } from '../shared/card-prs.mjs';
 import { readEvents, writeJSON } from './files.mjs';
 import { fail, needSite } from './checks.mjs';
@@ -16,6 +16,11 @@ async function sourceOf(site, key, item, id) {
   const event = (await readEvents(site)).find((e) => e.id === id && e.kind === 'item-message' && e.data?.key === key);
   if (event && slackSourced(event)) return { source: 'slack', url: event.data.slack.link, channel: event.data.slack.thread.channel, thread_ts: event.data.slack.thread.thread_ts };
   if (event && linearSourced(event)) return { source: 'linear', url: event.data.linear.link, issue: event.data.linear.issue };
+  // A GitHub issue comment answers as a PR's conversation does: its repo and number, no inline thread.
+  if (event && githubIssueSourced(event)) {
+    const [repo, n] = event.data.github.issue.split('#');
+    return { source: 'github', url: event.data.github.link, repo, pr: Number(n), thread: null };
+  }
   if (event) fail(`item recommend takes a Slack, GitHub or Linear message: "${id}" is a board message, which the thread answers`);
   const comment = prComments(item).find((c) => String(c.id) === id);
   if (!comment) fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);

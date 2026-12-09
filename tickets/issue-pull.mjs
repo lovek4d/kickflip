@@ -15,7 +15,7 @@ import { overridesOf, readBoardJSON, storedTickets } from '../board/settings.mjs
 
 // The repo a board can pull issues from: its own, while its ticket source is GitHub and its tasks live in one item file.
 // → owner/name, or null
-function issueRepo(board) {
+export function issueRepo(board) {
   if (board.kind !== 'file' || storedTickets(board.tickets)?.source !== 'github') return null;
   return board.github || board.files[0]?.itemFile.repo || null;
 }

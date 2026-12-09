@@ -51,12 +51,12 @@ async function newsOn(board, session) {
 }
 
 // [Any session subscribes to a Linear project or ticket](../../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
-// A session following Linear tickets gets a line for each entry of its feed it hasn't read or been told of, never the
+// A session following Linear tickets or GitHub issues gets a line for each entry of its feed it hasn't read or been told of, never the
 // words, and kickflip tickets read prints them (tickets/subscriptions.mjs signalNews).
 async function ticketNews(session) {
   const { newsLine, signalNews } = await import('../../tickets/subscriptions.mjs');
   const news = signalNews(session);
-  return news.length ? ['Linear news came in while you worked. Read it with kickflip tickets read:', ...news.map((e) => newsLine(e))] : [];
+  return news.length ? ['Ticket news came in while you worked. Read it with kickflip tickets read:', ...news.map((e) => newsLine(e))] : [];
 }
 
 try {

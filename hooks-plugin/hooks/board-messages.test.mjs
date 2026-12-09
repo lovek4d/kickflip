@@ -123,7 +123,7 @@ test('the hook tells any session following Linear tickets what came in while it 
     assert.deepEqual([r.status, r.stderr], [0, '']);
     return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : null;
   };
-  assert.equal(run('s-sub'), 'Linear news came in while you worked. Read it with kickflip tickets read:\ncomment c1 on ENG-2 by Ann\nnew ticket ENG-9 by Bo: A new issue https://linear.app/acme/issue/ENG-9');
+  assert.equal(run('s-sub'), 'Ticket news came in while you worked. Read it with kickflip tickets read:\ncomment c1 on ENG-2 by Ann\nnew ticket ENG-9 by Bo: A new issue https://linear.app/acme/issue/ENG-9');
   assert.equal(run('s-sub'), null, 'once');
   assert.equal(run('s-other'), null, 'a session following nothing hears nothing');
 });

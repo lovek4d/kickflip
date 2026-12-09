@@ -19,7 +19,9 @@
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md). The query also reads each PR a card is
 // blocked by, and one that merged or closed unblocks it (endDepPRs,
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md). A Linear board's issue comments are the
-// hub's Linear comment poll's (tickets/linear-comments.mjs).
+// hub's Linear comment poll's (tickets/linear-comments.mjs). The same query reads the issues of each repo a board's open
+// task's issue or a subscribed session listens to, and each comment on them lands on its task or in the session's feed
+// (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -41,6 +43,7 @@ import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
+import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
 
 const CHANGE_KINDS = ['ci', 'review', 'comments', 'merged', 'mergeable', 'draft', 'linked'];
 
@@ -119,10 +122,14 @@ export async function checkGitHub({ every, manifest }) {
   const distinct = [...new Map([...boards.flatMap((b) => b.prs), ...boards.flatMap((b) => b.depPRs)].map((p) => [prKey(p), { repo: p.repo, pr: p.pr }])).values()];
   const repos = [...new Set(boards.flatMap(repoList))];
   const issueRepos = [...new Set(boards.map(listedRepo).filter(Boolean))];
+  const hearings = await githubHearings(boards);
+  const feeds = issueFeeds(hearings);
   let query = null;
-  if (distinct.length || repos.length || issueRepos.length) {
-    try { query = await fetchPRs(distinct, repos, issueRepos); } catch (e) { failed.push(e.message); }
+  if (distinct.length || repos.length || issueRepos.length || feeds.length) {
+    try { query = await fetchPRs(distinct, repos, issueRepos, feeds); } catch (e) { failed.push(e.message); }
   }
+  if (query) await hearIssueFeeds(hearings, query, failed);
+  for (const board of boards) await sendIssueReplies(board, failed);
   const linked = new Map(boards.map((board) => [board.route, []]));
   if (query) for (const board of boards) linked.set(board.route, await linkHandPRs(board, query.open, failed));
   for (const board of boards) {

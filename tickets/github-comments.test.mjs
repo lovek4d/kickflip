@@ -1,0 +1,201 @@
+// [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fakeGh, writeUser, writeIssues, writeIssueFeed, calls } from '../shared/fake-gh.mjs';
+import { tempDir } from '../shared/temp-dir.mjs';
+import { eventLog } from '../shared/test-helpers.mjs';
+
+const home = tempDir('github-comments-');
+process.env.HOME = home;
+const priorPath = process.env.PATH;
+process.env.PATH = `${fakeGh(home)}:${priorPath}`;
+writeUser(home, { login: 'owner' });
+after(() => { process.env.PATH = priorPath; });
+const { checkGitHub } = await import('../hub/github.mjs');
+const { signed } = await import('../hub/pr-report.mjs');
+const { commentAs, newsLine, readNews, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } = await import('./subscriptions.mjs');
+const { recommendReply } = await import('../board/recommend.mjs');
+
+const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
+
+// A GitHub stand-in for subscribe and comment: o/r with issues 3 and 4 and PR 5, o/web with issue 7.
+const posts = [];
+const github = {
+  repo: async (repo) => ['o/r', 'o/web'].includes(repo),
+  issue: async (repo, n) => ({ 'o/r': { 3: {}, 4: {}, 5: { pull: true } }, 'o/web': { 7: {} } })[repo]?.[n] ?? null,
+  comment: async (repo, n, body) => { posts.push({ repo, n, body }); return String(9900 + posts.length); },
+};
+
+// Board /gh on GitHub issues of o/r, its task T-1 on #3 and T-2 on #4 (Done), the issues open; the feed's issues and
+// comments are written per test, each comment a minute after the last.
+let route = 0;
+function world() {
+  const slug = `gh${++route}`;
+  const dir = path.join(home, slug);
+  write(path.join(dir, 'board.json'), { items: 'data/items.json', slug, tickets: { source: 'github' }, pull_issues: 'off' });
+  write(path.join(dir, 'data/items.json'), { repo: 'o/r', items: [{ id: 'T-1', title: 'feat: one', ticket: '#3', lane: 'todo' }, { id: 'T-2', title: 'feat: two', ticket: '#4', lane: 'done' }] });
+  writeIssues(home, 'o/r', [3, 4].map((number) => ({ number, title: `Issue ${number}`, url: `https://github.com/o/r/issues/${number}`, createdAt: '2026-11-01T00:00:00Z', author: { login: 'ann' }, assignees: { nodes: [] } })));
+  const manifest = { sites: { [slug]: { dir, port: 1, github: 'o/r', cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };
+  const feed = { 'o/r': {}, 'o/web': {} };
+  let minute = 0;
+  const later = () => new Date(Date.now() + 60_000 * ++minute).toISOString();
+  const issueOf = (repo, n, over = {}) => (feed[repo][n] ||= { number: n, title: `Issue ${n}`, url: `https://github.com/${repo}/issues/${n}`, createdAt: '2026-11-01T00:00:00Z', author: { login: 'ann' }, comments: [], ...over });
+  // With failing set, GitHub answers each repo's first page and fails every later one.
+  const w = { failing: false };
+  const save = () => { for (const repo of Object.keys(feed)) { const nodes = Object.values(feed[repo]).reverse(); writeIssueFeed(home, repo, w.failing ? { nodes, failAfter: true } : nodes); } };
+  return Object.assign(w, {
+    dir, key: `${slug}/T-1`,
+    say: (repo, n, body, login = 'ann', id = String(1000 + minute), at = later()) => {
+      issueOf(repo, n).comments.push({ id: Number(id), user: { login }, created_at: at, body, html_url: `https://github.com/${repo}/issues/${n}#issuecomment-${id}` });
+      save();
+      return id;
+    },
+    open: (repo, n, title) => { issueOf(repo, n, { title, createdAt: later(), author: { login: 'bo' } }); save(); },
+    poll: async () => { save(); return (await checkGitHub({ every: 15, manifest })).failed; },
+    woken: () => eventLog(dir).filter((e) => e.kind === 'item-message'),
+    thread: () => lines(path.join(dir, 'data/threads', `${slug}__T-1.jsonl`)),
+    item: () => JSON.parse(fs.readFileSync(path.join(dir, 'data/items.json'), 'utf8')).items[0],
+  });
+}
+const feedQueries = (from) => calls(home).slice(from).filter((a) => a[1] === 'graphql' && a[3].includes(': repository(') && /feed\d+: /.test(a[3]));
+
+test("a comment on a board task's GitHub issue wakes the orchestrator; a bot's is a line, the hub's own and a Done task's are passed over", async () => {
+  const b = world();
+  b.say('o/r', 3, 'Before the board listened.', 'ann', '999', '2026-11-02T00:00:00Z');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(b.woken(), [], 'the first read starts from now');
+  b.say('o/r', 3, 'Seen it on Safari too.');
+  b.say('o/r', 3, 'kickflip, is it shipped?', 'owner');
+  b.say('o/r', 3, 'Bumped a dependency.', 'dependabot[bot]');
+  b.say('o/r', 3, signed('Posted by the hub.'), 'owner');
+  b.say('o/r', 4, 'On a Done task.');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(b.woken().map((e) => [e.data.text, e.data.github]), [
+    ['Seen it on Safari too.', { by: 'ann', link: 'https://github.com/o/r/issues/3#issuecomment-1000', issue: 'o/r#3' }],
+    ['kickflip, is it shipped?', { link: 'https://github.com/o/r/issues/3#issuecomment-1001', issue: 'o/r#3' }],
+  ]);
+  assert.deepEqual(b.thread().filter((m) => m.via === 'github').map((m) => [m.who, m.text]), [['GitHub', 'Bumped a dependency.']]);
+  const from = calls(home).length;
+  await b.poll();
+  assert.equal(b.woken().length, 2, 'heard once');
+  assert.match(feedQueries(from)[0][3], /issues\(first: 50, orderBy: \{field: UPDATED_AT, direction: DESC\}, filterBy: \{since: "[^"]+"\}\)/, 'the feed asks only for issues updated since the mark');
+});
+
+// [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)
+test("a GitHub issue comment takes a recommended reply, which the owner's own later comment on that issue clears", async () => {
+  const b = world();
+  await b.poll();
+  b.say('o/r', 3, 'Can this wait a week?');
+  await b.poll();
+  const [asked] = b.woken();
+  await recommendReply(b.dir, b.key, asked.id, 'It can: nothing depends on it.');
+  assert.deepEqual(b.item().recommends.map((r) => [r.source, r.repo, r.pr, r.thread, r.url]), [['github', 'o/r', 3, null, asked.data.github.link]]);
+  b.say('o/r', 3, 'It can wait.', 'owner');
+  await b.poll();
+  assert.equal(b.item().recommends, undefined);
+});
+
+test('a reply to a GitHub issue comment queued on the board posts back on its issue, signed, once', async () => {
+  const b = world();
+  write(path.join(b.dir, 'data/replies/e1.md'), 'Shipped in 0.28.');
+  write(path.join(b.dir, 'data/github-issues.json'), { heard: new Date().toISOString(), replies: { e1: { key: b.key, issue: 'o/r#3' } } });
+  const from = calls(home).length;
+  assert.deepEqual(await b.poll(), []);
+  await b.poll();
+  const posted = calls(home).slice(from).filter((a) => a[1] === 'repos/o/r/issues/3/comments');
+  assert.deepEqual(posted, [['api', 'repos/o/r/issues/3/comments', '-f', `body=${signed('Shipped in 0.28.')}`]]);
+});
+
+test('a session follows a GitHub repo or one issue, checked with GitHub, beside Linear', async () => {
+  await assert.rejects(subscribe('s-g', { repo: 'o/nope' }, { github }), /GitHub has no repo o\/nope, or gh can't read it/);
+  await assert.rejects(subscribe('s-g', { repo: 'not a repo' }, { github }), /repo must be a GitHub repo such as owner\/repo/);
+  await assert.rejects(subscribe('s-g', { ticket: 'o/r#5' }, { github }), /o\/r#5 is a pull request: its comments reach its board's task/);
+  await assert.rejects(subscribe('s-g', { ticket: 'o/r#404' }, { github }), /GitHub has no issue o\/r#404/);
+  assert.deepEqual(await subscribe('s-g', { repo: 'O/Web' }, { github }), [{ repo: 'o/web' }]);
+  await subscribe('s-g', { ticket: 'o/r#3' }, { github });
+  assert.deepEqual(subscriptionsOf('s-g').map(subscriptionWords), ['o/web', 'o/r#3']);
+  await assert.rejects(unsubscribe('s-g', { repo: 'o/r' }), /you don't follow o\/r/);
+  assert.deepEqual(await unsubscribe('s-g', { ticket: 'O/R#3' }), [{ repo: 'o/web' }]);
+  await unsubscribe('s-g', { repo: 'o/web' });
+});
+
+test("the GitHub check's one query hears each session's repos and issues: new issues and comments in the feed's one shape, issues only", async () => {
+  const b = world();
+  await subscribe('s-repo', { repo: 'o/web' }, { github });
+  await subscribe('s-issue', { ticket: 'o/r#4' }, { github });
+  await b.poll();
+  b.open('o/web', 7, 'Dark mode');
+  const onSeven = b.say('o/web', 7, 'kickflip, take this one?');
+  const onFour = b.say('o/r', 4, 'Still broken.');
+  b.say('o/r', 3, 'Not followed by s-issue.');
+  const from = calls(home).length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(calls(home).slice(from).filter((a) => a[1] === 'graphql').length, 1, 'one GitHub query for the board and both sessions');
+  assert.deepEqual(readNews('s-repo').map((e) => newsLine(e)), [
+    'new ticket o/web#7 by bo: Dark mode https://github.com/o/web/issues/7',
+    `comment ${onSeven} on o/web#7 by ann`,
+  ]);
+  assert.deepEqual(readNews('s-issue').map((e) => newsLine(e)), [`comment ${onFour} on o/r#4 by ann`]);
+  await b.poll();
+  assert.deepEqual([readNews('s-repo'), readNews('s-issue')], [[], []], 'heard once');
+  await unsubscribe('s-repo', { repo: 'o/web' });
+  await unsubscribe('s-issue', { ticket: 'o/r#4' });
+});
+
+// docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
+test('a session comments only on a GitHub issue it follows, answers only a comment naming kickflip, and never hears its own back', async () => {
+  const b = world();
+  await subscribe('s-c', { repo: 'o/web' }, { github });
+  await b.poll();
+  await assert.rejects(commentAs('s-c', { ticket: 'o/r#3', text: 'hi' }, { github }), /you don't follow o\/r#3 or its repo/);
+  const plain = b.say('o/web', 7, 'Seen it too.');
+  const asked = b.say('o/web', 7, '@kickflip why is it slow?');
+  await b.poll();
+  await assert.rejects(commentAs('s-c', { ticket: 'o/web#7', text: 'Thanks', answers: plain }, { github }), /names no kickflip/);
+  assert.equal(posts.length, 0, 'nothing posted while refused');
+  const id = await commentAs('s-c', { ticket: 'O/web#7', text: 'The poll reads twice.', answers: asked }, { github });
+  assert.deepEqual(posts.at(-1), { repo: 'o/web', n: 7, body: signed('The poll reads twice.') });
+  readNews('s-c');
+  b.say('o/web', 7, signed('The poll reads twice.'), 'owner', id);
+  await b.poll();
+  assert.deepEqual(readNews('s-c'), [], 'its own comment is passed over');
+  await unsubscribe('s-c', { repo: 'o/web' });
+});
+
+test('a repo with more than a page of updates in one check is read page by page, and a later page GitHub fails holds the mark until it reads', async () => {
+  const b = world();
+  await subscribe('s-pages', { repo: 'o/web' }, { github });
+  await b.poll();
+  for (let n = 1; n <= 120; n++) b.open('o/web', n, `Issue ${n}`);
+  let from = calls(home).length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(feedQueries(from).length, 3, 'the first page rides the check, and each later page one more query in the same check');
+  assert.equal(readNews('s-pages').length, 120, 'every issue, none dropped');
+
+  for (let n = 121; n <= 180; n++) b.open('o/web', n, `Issue ${n}`);
+  b.failing = true;
+  from = calls(home).length;
+  assert.deepEqual(await b.poll(), ['could not read the GitHub issues of o/web']);
+  assert.equal(feedQueries(from).length, 2);
+  assert.deepEqual(readNews('s-pages'), [], 'a repo not wholly read is heard not at all, and its mark stays');
+  b.failing = false;
+  await b.poll();
+  assert.deepEqual(readNews('s-pages').map((e) => e.ticket).sort(), Array.from({ length: 60 }, (_, i) => `o/web#${121 + i}`).sort(), 'the next check reads them all');
+  await unsubscribe('s-pages', { repo: 'o/web' });
+});
+
+test('an issue with more than a page of new comments in one check has its earlier comments read, back to the mark', async () => {
+  const b = world();
+  await subscribe('s-busy', { ticket: 'o/web#7' }, { github });
+  b.say('o/web', 7, 'Before the mark.', 'ann', '1', '2026-11-02T00:00:00Z');
+  await b.poll();
+  for (let k = 0; k < 120; k++) b.say('o/web', 7, `Comment ${k}`);
+  const from = calls(home).length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(calls(home).slice(from).filter((a) => a[1] === 'graphql' && /older\d+: /.test(a[3])).length, 2, 'two more pages of earlier comments, one query each');
+  assert.deepEqual(readNews('s-busy').map((e) => e.text), Array.from({ length: 120 }, (_, k) => `Comment ${k}`), 'every new comment, in order, none from before the mark');
+  await unsubscribe('s-busy', { ticket: 'o/web#7' });
+});

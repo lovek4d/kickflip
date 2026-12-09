@@ -232,13 +232,34 @@ export async function openIssueNumbers(repo) {
 }
 const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderBy: {field: CREATED_AT, direction: DESC}) { totalCount nodes { number title url createdAt author { login } assignees(first: 10) { nodes { login } } } }`;
 
+// [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md): a repo whose
+// issues someone listens to (tickets/github-comments.mjs) lists its issues updated since the oldest listener's mark,
+// newest first, each with its last FEED_COMMENTS comments; a comment updates its issue, so a new comment's issue is
+// among them. The issues connection holds no PR, whose comments stay with the PR flow. Nothing updated since the mark is
+// dropped: a page of FEED_ISSUES with more after it is read on by its cursor, and an issue whose comments go on before
+// the oldest it brought, that oldest still after the mark, has its earlier comments read, one more query a round for
+// every repo and issue still short.
+export const FEED_ISSUES = 50;
+export const FEED_COMMENTS = 50;
+const COMMENT_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { databaseId ${AUTHOR} createdAt body url }`;
+const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } } }`;
+const repoAlias = (alias, repo, fields) => {
+  const [owner, name] = repo.split('/');
+  return `${alias}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${fields} }`;
+};
+const feedAlias = ({ repo, since, after }, i) => repoAlias(`feed${i}`, repo, feedFields(since, after));
+const olderAlias = ({ repo, number, before }, i) => repoAlias(`older${i}`, repo, `issue(number: ${Number(number)}) { comments(last: ${FEED_COMMENTS}, before: ${JSON.stringify(before)}) { ${COMMENT_FIELDS} } }`);
+
 // prs: [{repo, pr}], each once; repos: [owner/name], each once; issueRepos: [owner/name], each once, the repos to list open
-// issues of. → {login: the account's, rate: {remaining, resetAt}, results, open, issues}, results lined up with prs, each
-// fetchPR's shape {view, issueComments, reviewComments, reviews}, or {error} for a PR GitHub didn't answer; open maps each
-// repo GitHub answered to its open PRs [{number, headRefName, isCrossRepository}]; issues maps each issue repo GitHub
-// answered to {total, nodes: [{number, title, url, createdAt, author, assignees}]}, newest first.
+// issues of; feeds: [{repo, since}], each repo once, the repos to read the issue feed of. → {login: the account's, rate:
+// {remaining, resetAt}, results, open, issues, feeds}, results lined up with prs, each fetchPR's shape {view,
+// issueComments, reviewComments, reviews}, or {error} for a PR GitHub didn't answer; open maps each repo GitHub answered
+// to its open PRs [{number, headRefName, isCrossRepository}]; issues maps each issue repo GitHub answered to {total,
+// nodes: [{number, title, url, createdAt, author, assignees}]}, newest first; feeds maps each feed repo GitHub answered
+// to its issues [{number, title, url, createdAt, author: login, comments: [{id, login, at, body, url}]}], every page of
+// them: a repo whose later page GitHub didn't answer is left out, as unread.
 // Throws when the query fails as a whole.
-export async function fetchPRs(prs, repos = [], issueRepos = []) {
+export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
   const aliases = prs.map(({ repo, pr }, i) => {
     const [owner, name] = repo.split('/');
     return `pr${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${Number(pr)}) { ${PR_QUERY_FIELDS} } }`;
@@ -251,9 +272,41 @@ export async function fetchPRs(prs, repos = [], issueRepos = []) {
     const [owner, name] = repo.split('/');
     aliases.push(`issues${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${ISSUE_QUERY_FIELDS} }`);
   });
+  feeds.forEach((feed, i) => aliases.push(feedAlias(feed, i)));
   const { data, errors = [] } = await graphql(`query { viewer { login } rateLimit { remaining resetAt } ${aliases.join(' ')} }`);
   const open = Object.fromEntries(repos.flatMap((repo, i) => (data[`open${i}`]?.pullRequests ? [[repo, data[`open${i}`].pullRequests.nodes]] : [])));
   const issues = Object.fromEntries(issueRepos.flatMap((repo, i) => (data[`issues${i}`]?.issues ? [[repo, { total: data[`issues${i}`].issues.totalCount, nodes: data[`issues${i}`].issues.nodes }]] : [])));
+  const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null }));
+  // An issue's comments still short: a page that goes on before its oldest, which is after the mark. → the next read, or none
+  const shortOf = (feed, issue, page) => (page?.pageInfo?.hasPreviousPage && issue.comments[0]?.at > feed.since ? [{ ...feed, issue, before: page.pageInfo.startCursor }] : []);
+  const fed = {};
+  // Reads asked by alias(read, i) in one query a round, take(read, answer) giving the reads that follow, until none
+  // does; a read GitHub doesn't answer leaves its repo out, as unread.
+  const rounds = async (reads, alias, take) => {
+    while (reads.length) {
+      let answer;
+      try { answer = (await graphql(`query { ${reads.map(alias).join(' ')} }`)).data; } catch { answer = {}; }
+      reads = reads.flatMap((read, i) => take(read, answer, i));
+    }
+  };
+  // Each answered page's issues, and the feeds with a page after it, and the issues short of comments.
+  const short = [];
+  const takePage = (feed, answer, i) => {
+    const page = answer[`feed${i}`]?.issues;
+    if (!page) { delete fed[feed.repo]; return []; }
+    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, comments: commentsOf(n.comments) }));
+    page.nodes.forEach((n, k) => short.push(...shortOf(feed, got[k], n.comments)));
+    fed[feed.repo] = [...(fed[feed.repo] || []), ...got];
+    return page.pageInfo?.hasNextPage ? [{ ...feed, after: page.pageInfo.endCursor }] : [];
+  };
+  const firstPages = feeds.flatMap((feed, i) => takePage(feed, data, i));
+  await rounds(firstPages, feedAlias, takePage);
+  await rounds(short.filter((read) => fed[read.repo]), (read, i) => olderAlias({ ...read, number: read.issue.number }, i), (read, answer, i) => {
+    const page = answer[`older${i}`]?.issue?.comments;
+    if (!page) { delete fed[read.repo]; return []; }
+    read.issue.comments.unshift(...commentsOf(page));
+    return fed[read.repo] ? shortOf(read, read.issue, page) : [];
+  });
   const results = prs.map(({ repo, pr }, i) => {
     const p = data[`pr${i}`]?.pullRequest;
     if (!p) return { error: `${repo}#${pr}: ${errors.find((e) => e.path?.[0] === `pr${i}`)?.message || 'GitHub did not answer for it'}` };
@@ -271,7 +324,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = []) {
       reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null })),
     };
   });
-  return { login: data.viewer?.login ?? null, rate: data.rateLimit ?? null, results, open, issues };
+  return { login: data.viewer?.login ?? null, rate: data.rateLimit ?? null, results, open, issues, feeds: fed };
 }
 
 export function reportOf({ view, issueComments, reviewComments, reviews }, { pr, since, me }) {
@@ -318,6 +371,18 @@ export async function prFiles(repo, pr) {
   catch (e) { throw new Error(`${repo}#${pr}: ${e.message}`); }
   return { state: view.state ?? null, files: (view.files || []).map((f) => f.path) };
 }
+
+// The GitHub reads and the one write a session following issues makes (tickets/subscriptions.mjs), through gh's active
+// account: whether repo exists, whether its issue n does (null for none, {pull: true} for a PR's number), and a comment
+// on issue n of repo. → for comment, the comment's id
+export const githubIssues = {
+  repo: async (repo) => { try { await gh(['api', `repos/${repo}`]); return true; } catch { return false; } },
+  issue: async (repo, n) => { try { return { pull: Boolean((await gh(['api', `repos/${repo}/issues/${n}`])).pull_request) }; } catch { return null; } },
+  comment: async (repo, n, body) => {
+    try { return String((await gh(['api', `repos/${repo}/issues/${n}/comments`, '-f', `body=${body}`])).id); }
+    catch (e) { throw new Error(`${repo}#${n}: ${e.message}`); }
+  },
+};
 
 export async function githubLogin({ env } = {}) {
   const user = await gh(['api', 'user'], { env });

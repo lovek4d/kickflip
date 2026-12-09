@@ -10,6 +10,7 @@ import path from 'node:path';
 import * as store from './store.mjs';
 import * as slackStore from './slack-store.mjs';
 import { queueLinearReply } from './linear-store.mjs';
+import { queueGithubIssueReply } from './github-issue-store.mjs';
 import { followReleaseHome } from './permissions.mjs';
 import * as schedules from './schedules.mjs';
 import { keyRef, VISUAL, waitsHistory, waitsHistoryLines } from './domain.mjs';
@@ -136,11 +137,13 @@ const artifactCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undef
 // file is checked before the message posts.
 // A reply names its task, so its questions default to that task's topic and may sit on no other.
 // A reply to an event, queued to its Slack thread when the event came from Slack (docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md),
-// and to its Linear issue when it is a woken Linear comment (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
+// and to its Linear issue when it is a woken Linear comment (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md),
+// or to its GitHub issue for a woken issue comment (docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md).
 async function replyToEvent(site, id, md, title, notes, allowRefs) {
-  const { slack, linear, ...written } = await store.writeReply(site, id, md, title, notes, allowRefs);
+  const { slack, linear, github, ...written } = await store.writeReply(site, id, md, title, notes, allowRefs);
   if (slack) await slackStore.queueSlackReply(site, slack.key, slack.name, slack.thread);
   if (linear) await queueLinearReply(site, linear);
+  if (github) await queueGithubIssueReply(site, github);
   return written;
 }
 // input is the --questions file as read (questionsWithRefs), undefined with none.

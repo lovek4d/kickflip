@@ -29,6 +29,11 @@ export const writeOpen = (dir, repo, value) => write(dir, 'open', repo, value);
 // [{number, title, url, createdAt, author: {login}, assignees: {nodes: [{login}]}}]: the open issues the GraphQL query lists
 // for repo (owner/name), newest first.
 export const writeIssues = (dir, repo, value) => write(dir, 'issues', repo, value);
+// [{number, title, url, createdAt, author: {login}, comments: [{id, user: {login}, created_at, body, html_url}]}]: the
+// issues of repo (owner/name) the GraphQL query's feed lists as updated since its mark, each with its comments; none
+// without a fixture, and {fail: true} answers that GitHub can't resolve the repo; {nodes, failAfter: true} answers the
+// first page and fails every later one. The query pages them by its first and after.
+export const writeIssueFeed = (dir, repo, value) => write(dir, 'issue-feed', repo, value);
 export const writeUser = (dir, value) => write(dir, '', 'user', value);
 // {login}: the GitHub user gh api users/<login> answers with; no file means no such user.
 export const writeGithubUser = (dir, login, value = { login }) => write(dir, 'github-users', login, value);
@@ -123,7 +128,8 @@ if (args.length === 5 && args[0] === 'pr' && args[1] === 'ready' && /^\\d+$/.tes
 }
 // A comment or review-comment reply posted with gh api <endpoint> -f body=…: answers the endpoint as its html_url.
 if (args.length === 4 && args[0] === 'api' && args[2] === '-f' && args[3].startsWith('body=') && /^repos\\/[^/]+\\/[^/]+\\/(issues\\/\\d+\\/comments|pulls\\/\\d+\\/comments\\/\\d+\\/replies)$/.test(args[1])) {
-  console.log(JSON.stringify({ html_url: 'https://github.com/' + args[1].slice('repos/'.length) }));
+  const posted = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.includes('"body=')).length;
+  console.log(JSON.stringify({ html_url: 'https://github.com/' + args[1].slice('repos/'.length), id: 9000 + posted }));
   process.exit(0);
 }
 // A Comment review posted with gh api repos/<repo>/pulls/<n>/reviews -f body=… -f event=… -f commit_id=…: answers its html_url.
@@ -159,6 +165,26 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
   for (const [, alias, owner, name] of args[3].matchAll(/(issues\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ issues\\(/g)) {
     const nodes = read(path.join(dir, 'issues', owner + '__' + name + '.json'), []);
     data[alias] = { issues: { totalCount: nodes.length, nodes: nodes.slice(0, 100) } };
+  }
+  // A feed alias pages its fixture by first, from the cursor after names (the index of the page's first issue), each
+  // issue with its last 50 comments, and an older alias an issue's 50 comments before the cursor (a comment's index).
+  const commentPage = (comments, before) => {
+    const from = Math.max(0, before - 50);
+    return { pageInfo: { hasPreviousPage: from > 0, startCursor: String(from) }, nodes: comments.slice(from, before).map((c) => ({ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url })) };
+  };
+  const feedNodes = (owner, name) => { const f = read(path.join(dir, 'issue-feed', owner + '__' + name + '.json'), []); return Array.isArray(f) ? f : f.nodes || []; };
+  for (const [, alias, owner, name, n, before] of args[3].matchAll(/(older\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ issue\\(number: (\\d+)\\) \\{ comments\\(last: \\d+, before: "(\\d+)"\\)/g)) {
+    const issue = feedNodes(owner, name).find((i) => i.number === Number(n));
+    data[alias] = { issue: { comments: commentPage(issue?.comments || [], Number(before)) } };
+  }
+  for (const [, alias, owner, name, given] of args[3].matchAll(/(feed\\d+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ issues\\(([^)]*)\\)/g)) {
+    const fixture = read(path.join(dir, 'issue-feed', owner + '__' + name + '.json'), []);
+    const after = /after: "(\\d+)"/.exec(given);
+    if (fixture.fail || (after && fixture.failAfter)) { data[alias] = null; errors.push({ path: [alias], message: 'Could not resolve to a Repository with the name ' + owner + '/' + name + '.' }); continue; }
+    const nodes = Array.isArray(fixture) ? fixture : fixture.nodes;
+    const from = after ? Number(after[1]) : 0;
+    const to = from + Number(/first: (\\d+)/.exec(given)[1]);
+    data[alias] = { issues: { pageInfo: { hasNextPage: to < nodes.length, endCursor: String(to) }, nodes: nodes.slice(from, to).map(({ comments = [], ...i }) => ({ ...i, comments: commentPage(comments, comments.length) })) } };
   }
   for (const [, alias, owner, name, n] of args[3].matchAll(/(\\w+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ pullRequest\\(number: (\\d+)\\)/g)) {
     const repo = owner + '/' + name;

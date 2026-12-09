@@ -6,8 +6,8 @@
 //   resources, each passed to that board's server as its reader role, which acts as an external session.
 // - boards lists the routes; file hands words to the hub's router (router.mjs), which picks the board as for any
 //   request naming none, from {via: 'external', by: 'External session'}.
-// - tickets_subscribe, tickets_unsubscribe, tickets_list and ticket_comment: the session's Linear subscriptions and its
-//   one write to Linear (tickets/subscriptions.mjs).
+// - tickets_subscribe, tickets_unsubscribe, tickets_list and ticket_comment: the session's Linear and GitHub issue
+//   subscriptions and its one write, a comment (tickets/subscriptions.mjs).
 // Nothing here takes a wait, checks in, lands, answers or writes on a task.
 import { ROLES, TOOLS } from '../board/mcp-tools.mjs';
 import { VERSIONS } from '../board/mcp.mjs';
@@ -41,33 +41,40 @@ const OWN = {
 // since a call here carries none.
 const SESSION = { type: 'string', description: 'your Claude session id: $CLAUDE_CODE_SESSION_ID in your Bash' };
 const TARGET = {
-  ticket: { type: 'string', description: 'a Linear ticket, such as ENG-12' },
+  ticket: { type: 'string', description: 'a Linear ticket, such as ENG-12, or a GitHub issue, such as owner/repo#12' },
   team: { type: 'string', description: "a Linear team's key, such as ENG, with project" },
   project: { type: 'string', description: "a project of team, by its name: its new tickets and every comment on its tickets" },
+  repo: { type: 'string', description: 'a GitHub repo, such as owner/repo: its new issues and every comment on its issues, not its PRs' },
 };
+// [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md): a GitHub
+// target needs no Linear key. → Linear's client for target, else null
+const linearFor = (target, linear) => (target.repo !== undefined || String(target.ticket ?? '').includes('#') ? null : linear());
 const TICKET_TOOLS = {
   tickets_subscribe: {
-    description: "Follows a Linear ticket, or a team's project, for this session: every new comment on it, and a project's new tickets, reach your feed, which `kickflip tickets read` prints and a background `kickflip tickets wait` waits on. Lists what you follow.",
+    description: "Follows a Linear ticket or a team's project, or a GitHub repo or issue, for this session: every new comment on it, and a project's or repo's new tickets, reach your feed, which `kickflip tickets read` prints and a background `kickflip tickets wait` waits on. Lists what you follow.",
     inputSchema: closed({ session: SESSION, ...TARGET }, ['session']), read: false,
-    run: async ({ session, ...target }, linear) => followed(await subscribe(session, target, { linear: linear() })),
+    run: async ({ session, ...target }, linear, github) => followed(await subscribe(session, target, { linear: linearFor(target, linear), github })),
   },
   tickets_unsubscribe: {
-    description: 'Stops following a Linear ticket, or a team\'s project, named as subscribe named it. Lists what you still follow.',
+    description: 'Stops following a Linear ticket or project, or a GitHub repo or issue, named as subscribe named it. Lists what you still follow.',
     inputSchema: closed({ session: SESSION, ...TARGET }, ['session']), read: false,
     run: async ({ session, ...target }) => followed(await unsubscribe(session, target)),
   },
   tickets_list: {
-    description: 'Lists the Linear tickets and projects this session follows.',
+    description: 'Lists the Linear tickets and projects and the GitHub repos and issues this session follows.',
     inputSchema: closed({ session: SESSION }, ['session']), read: true,
     run: async ({ session }) => followed(subscriptionsOf(session)),
   },
   ticket_comment: {
-    description: "Posts a comment on a Linear ticket you follow, directly or through its project: a subscribed session's only write. answers names the comment in your feed it replies to, which must name kickflip: a comment that doesn't gets no words back.",
+    description: "Posts a comment on a Linear ticket or GitHub issue you follow, directly or through its project or repo: a subscribed session's only write. answers names the comment in your feed it replies to, which must name kickflip: a comment that doesn't gets no words back.",
     inputSchema: closed({
       session: SESSION, ticket: TARGET.ticket, text: { type: 'string', description: 'the comment, in markdown' },
       answers: { type: 'string', description: 'the id of the comment it replies to, from your feed' },
     }, ['session', 'ticket', 'text']), read: false,
-    run: async ({ session, ...comment }, linear) => `posted on ${comment.ticket.trim().toUpperCase()}: comment ${await commentAs(session, comment, { linear: linear() })}`,
+    run: async ({ session, ...comment }, linear, github) => {
+      const id = await commentAs(session, comment, { linear: linearFor(comment, linear), github });
+      return `posted on ${comment.ticket.includes('#') ? comment.ticket.trim().toLowerCase() : comment.ticket.trim().toUpperCase()}: comment ${id}`;
+    },
   },
 };
 const followed = (to) => (to.length ? `you follow ${to.map(subscriptionWords).join(', ')}` : 'you follow nothing');
@@ -100,7 +107,7 @@ async function onBoard(board, method, params) {
   return answer.result;
 }
 
-async function callTool({ boards, drain, linear }, name, input) {
+async function callTool({ boards, drain, linear, github }, name, input) {
   const tool = Object.hasOwn(HUB_TOOLS, name) ? HUB_TOOLS[name] : null;
   if (!tool) throw new RpcError(-32602, `no tool ${name}: an attached session has ${Object.keys(HUB_TOOLS).join(', ')}`);
   const extra = Object.keys(input).filter((k) => !Object.hasOwn(tool.inputSchema.properties, k));
@@ -108,7 +115,7 @@ async function callTool({ boards, drain, linear }, name, input) {
   const missing = tool.inputSchema.required.filter((k) => input[k] === undefined);
   if (missing.length) return said(`${name} needs ${missing.join(', ')}`, true);
   if (tool.run) {
-    try { return said(await tool.run(input, () => linear() || refuse("the hub has no working Linear key: add it in Hub › Integrations › Linear"))); } catch (e) {
+    try { return said(await tool.run(input, () => linear() || refuse("the hub has no working Linear key: add it in Hub › Integrations › Linear"), github)); } catch (e) {
       if (e.status) return said(e.message, true);
       throw e;
     }
@@ -135,7 +142,7 @@ const METHODS = {
     protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0],
     capabilities: { tools: {}, resources: {} },
     serverInfo: { name: HUB_MCP_NAME, version: '1' },
-    instructions: "This host's kickflip boards, read-only: boards lists them, and each read takes the board's route. A task is the resource kickflip://<route>/<file>/<id>, its thread and notes at /thread and /notes; a board's orchestrator's waits are kickflip://<route>/waits. file files a new task through the hub's router, which picks its board. Nothing here works a board. tickets_subscribe follows a Linear ticket or project for your session (the kickflip-tickets skill says how to hear it: a background `kickflip tickets wait`), and ticket_comment is your one write to Linear.",
+    instructions: "This host's kickflip boards, read-only: boards lists them, and each read takes the board's route. A task is the resource kickflip://<route>/<file>/<id>, its thread and notes at /thread and /notes; a board's orchestrator's waits are kickflip://<route>/waits. file files a new task through the hub's router, which picks its board. Nothing here works a board. tickets_subscribe follows a Linear ticket or project, or a GitHub repo or issue, for your session (the kickflip-tickets skill says how to hear it: a background `kickflip tickets wait`), and ticket_comment is your one write to either.",
   }),
   ping: () => ({}),
   'tools/list': () => ({ tools: Object.entries(HUB_TOOLS).map(([name, { description, inputSchema, read }]) => ({ name, description, inputSchema, annotations: { readOnlyHint: read } })) }),
@@ -168,7 +175,7 @@ async function answerOne(hub, message) {
 
 // body: the parsed request, one message or a batch. hub: {boards: () => the boards (boards.mjs listBoards), drain: runs
 // the router now, linear: () => a Linear client over Hub's key (tickets/linear.mjs savedClient), or null while it
-// doesn't work}. → the answer to send, or null when it was only notifications.
+// doesn't work, github: the GitHub issue reads and comment, hub/pr-report.mjs githubIssues unless given}. → the answer to send, or null when it was only notifications.
 export async function answerHubMcp(body, hub) {
   if (!Array.isArray(body)) return answerOne(hub, body);
   const answers = (await Promise.all(body.map((m) => answerOne(hub, m)))).filter(Boolean);

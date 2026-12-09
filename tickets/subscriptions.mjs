@@ -1,15 +1,19 @@
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
-// The hub's record of which Claude sessions follow which Linear projects and tickets, and each session's feed of what it
-// heard. A session subscribes through the hub's MCP endpoint (hub/mcp-hub.mjs), by its Claude session id, to a ticket
-// (TEAM-n) or to a project of a team. The hub's Linear comment poll (linear-comments.mjs) hears the comments on every
-// subscriber's tickets and projects in the one query it makes for the boards, and the new issues of every subscribed
-// project in one more, and appends each to the feed of each session it concerns. The session reads its feed with
-// `kickflip tickets read` or a background `kickflip tickets wait`, and the PostToolUse hook
-// (hooks-plugin/hooks/board-messages.mjs) signals what came in while it worked. Its one write to Linear is a comment
-// on a ticket it follows; answering a comment, that comment must name kickflip
+// The hub's record of which Claude sessions follow which Linear projects and tickets and GitHub repos and issues, and
+// each session's feed of what it heard
+// ([GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)). A session
+// subscribes through the hub's MCP endpoint (hub/mcp-hub.mjs), by its Claude session id, to a ticket (TEAM-n) or to a
+// project of a team, or to a GitHub repo or issue. The hub's Linear comment poll (linear-comments.mjs) hears the
+// comments on every subscriber's tickets and projects in the one query it makes for the boards, and the new issues of
+// every subscribed project in one more, and appends each to the feed of each session it concerns; the hub's GitHub
+// check does the same for its repos and issues (github-comments.mjs), in the one GraphQL query it makes. The session
+// reads its feed with `kickflip tickets read` or a background `kickflip tickets wait`, and the PostToolUse hook
+// (hooks-plugin/hooks/board-messages.mjs) signals what came in while it worked. Its one write is a comment on a ticket
+// or issue it follows; answering a comment, that comment must name kickflip
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // Files, under ~/.claude/kickflip/tickets/: subscriptions.json {sessions: {<session>: {to: [{ticket} or {team,
-// project: its id, name}], heard: {comments, issues}: the newest createdAt heard of each, posted: [comment ids]}}},
+// project: its id, name} or {repo: owner/repo} or {issue: owner/repo#n}, GitHub's in lower case], heard: {comments,
+// issues}: the newest createdAt heard of each on Linear, and github, on GitHub, posted: [comment ids]}}},
 // written only by the hub; <session>.jsonl, the feed, one entry a line, appended only by the hub; <session>.read.json
 // {line}, how many of the feed's lines the session has read; <session>.shown.json {line}, how many the hook signalled.
 import fs from 'node:fs';
@@ -20,12 +24,15 @@ import { withFileLock } from '../hub/locks.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { liveSessions } from '../hub/live.mjs';
+import { githubIssues, signed } from '../hub/pr-report.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 const dir = () => path.join(os.homedir(), '.claude', 'kickflip', 'tickets');
 const recordFile = () => path.join(dir(), 'subscriptions.json');
 const SESSION = /^[\w-]{1,100}$/;
 const TICKET = /^[A-Z][A-Z0-9]*-[1-9]\d*$/;
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const ISSUE = /^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/;
 const sessionFile = (session, ext) => {
   if (!SESSION.test(session || '')) refuse('session must be your Claude session id, $CLAUDE_CODE_SESSION_ID');
   return path.join(dir(), `${session}${ext}`);
@@ -43,12 +50,38 @@ const changeRecord = (change) => withFileLock(recordFile(), async () => {
   return result;
 });
 
-// A subscription as it reads: TEAM-n, or the project as TEAM/<name>.
-export const subscriptionWords = (to) => (to.ticket ? to.ticket : `${to.team}/${to.name}`);
-const same = (a, b) => (a.ticket ? a.ticket === b.ticket : !b.ticket && a.team === b.team && a.project === b.project);
+// A subscription as it reads: TEAM-n, the project as TEAM/<name>, owner/repo or owner/repo#n.
+export const subscriptionWords = (to) => to.ticket || to.repo || to.issue || `${to.team}/${to.name}`;
+const same = (a, b) => (a.ticket || a.repo || a.issue ? a.ticket === b.ticket && a.repo === b.repo && a.issue === b.issue
+  : !b.ticket && !b.repo && !b.issue && a.team === b.team && a.project === b.project);
 
-// target: {ticket: TEAM-n} or {team: TEAM, project: its name or id}, checked with Linear. → the subscription as stored
-async function resolveTarget(target, linear) {
+// target's GitHub subscription, unchecked, in lower case: {repo} for a repo, {issue} for a ticket that names an issue
+// (owner/repo#n), else null, a Linear one.
+function githubTarget(target) {
+  if (target.repo !== undefined) {
+    const repo = String(target.repo).trim().toLowerCase();
+    if (!REPO.test(repo)) refuse('repo must be a GitHub repo such as owner/repo');
+    return { repo };
+  }
+  const issue = String(target.ticket ?? '').trim().toLowerCase();
+  return ISSUE.test(issue) ? { issue } : null;
+}
+
+// target: {ticket: TEAM-n} or {team: TEAM, project: its name or id}, checked with Linear, or {repo: owner/repo} or
+// {ticket: owner/repo#n}, checked with GitHub. → the subscription as stored
+async function resolveTarget(target, { linear, github }) {
+  const gh = githubTarget(target);
+  if (gh?.repo) {
+    if (!await github.repo(gh.repo)) refuse(`GitHub has no repo ${gh.repo}, or gh can't read it`);
+    return gh;
+  }
+  if (gh) {
+    const [, repo, n] = ISSUE.exec(gh.issue);
+    const found = await github.issue(repo, Number(n));
+    if (!found) refuse(`GitHub has no issue ${gh.issue}, or gh can't read it`);
+    if (found.pull) refuse(`${gh.issue} is a pull request: its comments reach its board's task, not the ticket feed`);
+    return gh;
+  }
   if (target.ticket !== undefined) {
     const ticket = String(target.ticket).trim().toUpperCase();
     if (!TICKET.test(ticket)) refuse('ticket must be a Linear ticket such as ENG-12');
@@ -71,11 +104,13 @@ export function subscriptionsOf(session) {
 }
 
 // Adds target to session's subscriptions; a session's first starts its hearing from now. → its subscriptions
-export async function subscribe(session, target, { linear, now = new Date().toISOString() }) {
+export async function subscribe(session, target, { linear, github = githubIssues, now = new Date().toISOString() }) {
   sessionFile(session, '');
-  const to = await resolveTarget(target, linear);
+  const to = await resolveTarget(target, { linear, github });
   return changeRecord((record) => {
     const s = (record.sessions[session] ||= { to: [], heard: { comments: now, issues: now }, posted: [] });
+    // A session subscribed before GitHub joined starts hearing it with its first repo or issue.
+    s.heard.github ||= now;
     if (!s.to.some((x) => same(x, to))) s.to.push(to);
     return s.to;
   });
@@ -84,11 +119,11 @@ export async function subscribe(session, target, { linear, now = new Date().toIS
 // Drops target from session's subscriptions; a session left with none is forgotten, its feed with it. → its subscriptions
 export async function unsubscribe(session, target) {
   sessionFile(session, '');
-  const to = target.ticket !== undefined ? { ticket: String(target.ticket).trim().toUpperCase() } : { team: String(target.team ?? '').trim().toUpperCase(), project: String(target.project ?? '').trim() };
+  const to = githubTarget(target) || (target.ticket !== undefined ? { ticket: String(target.ticket).trim().toUpperCase() } : { team: String(target.team ?? '').trim().toUpperCase(), project: String(target.project ?? '').trim() });
   const left = await changeRecord((record) => {
     const s = record.sessions[session] || refuse('you follow nothing');
-    const kept = s.to.filter((x) => !(same(x, to) || (!to.ticket && x.team === to.team && x.name?.toLowerCase() === to.project.toLowerCase())));
-    if (kept.length === s.to.length) refuse(`you don't follow ${to.ticket || `${to.team}/${to.project}`}`);
+    const kept = s.to.filter((x) => !(same(x, to) || (to.team && x.team === to.team && x.name?.toLowerCase() === to.project.toLowerCase())));
+    if (kept.length === s.to.length) refuse(`you don't follow ${to.ticket || to.repo || to.issue || `${to.team}/${to.project}`}`);
     if (kept.length) s.to = kept;
     else delete record.sessions[session];
     return kept;
@@ -123,7 +158,7 @@ const append = (session, entry) => {
 // The comment poll's listener for each subscribed session (linear-comments.mjs hearComments): {projects, tickets,
 // since, heard(comment), mark(at)}. A comment the session posted itself is passed over.
 export function subscriberHearings() {
-  return Object.entries(readRecord().sessions).map(([session, s]) => {
+  return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.ticket || x.project)).map(([session, s]) => {
     const projects = s.to.filter((x) => x.project).map((x) => x.project);
     const tickets = s.to.filter((x) => x.ticket).map((x) => x.ticket);
     return {
@@ -134,6 +169,28 @@ export function subscriberHearings() {
         append(session, { kind: 'comment', ticket: c.issue, id: c.id, by: c.author?.name || 'Linear', text: c.body, url: c.url, at: c.createdAt });
       },
       mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.comments = at; }),
+    };
+  });
+}
+
+// The GitHub check's listener for each session following a GitHub repo or issue (github-comments.mjs hearIssueFeeds):
+// {repos, since, heard(e), mark(at), failed}. A repo's followers hear its new issues and every comment on its issues, an
+// issue's the comments on it; a comment the session posted itself is passed over. Entries take the feed's one shape,
+// the ticket owner/repo#n.
+export function subscriberGithubHearings() {
+  return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.repo || x.issue)).map(([session, s]) => {
+    const repos = s.to.filter((x) => x.repo).map((x) => x.repo);
+    const issues = s.to.filter((x) => x.issue).map((x) => x.issue);
+    return {
+      repos: [...new Set([...repos, ...issues.map((i) => i.split('#')[0])])], since: s.heard.github,
+      failed: `session ${session}: could not write a GitHub issue comment to its feed`,
+      heard: (e) => {
+        const followed = repos.includes(e.repo);
+        if (e.kind === 'ticket') { if (followed) append(session, { kind: 'ticket', ticket: e.ref, title: e.title, by: e.login || 'GitHub', url: e.url, at: e.at }); return; }
+        if (s.posted.includes(e.id) || !(followed || issues.includes(`${e.repo}#${e.number}`))) return;
+        append(session, { kind: 'comment', ticket: e.ref, id: e.id, by: e.login || 'GitHub', text: e.body, url: e.url, at: e.at });
+      },
+      mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.github = at; }),
     };
   });
 }
@@ -156,24 +213,29 @@ export async function hearNewTickets(linear, failed) {
 
 const feedOf = (session) => { try { return fs.readFileSync(feedFile(session), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
-// The session's one write to Linear: text as a comment on ticket, which it follows directly or through its project,
-// signed as the board's posts are. answers names the comment in its feed it replies to, which must name kickflip.
+// The session's one write: text as a comment on ticket, a Linear ticket or a GitHub issue (owner/repo#n) it follows
+// directly or through its project or repo, signed as the board's posts are, a GitHub one with the marker the PR poll
+// reads as Claude's. answers names the comment in its feed it replies to, which must name kickflip.
 // → the posted comment's id
-export async function commentAs(session, { ticket, text, answers }, { linear }) {
+export async function commentAs(session, { ticket, text, answers }, { linear, github = githubIssues }) {
   const to = subscriptionsOf(session);
   if (!to.length) refuse('subscribe to the ticket or its project first: a session comments only on a ticket it follows');
-  const id = String(ticket ?? '').trim().toUpperCase();
+  const issue = githubTarget({ ticket })?.issue;
+  const id = issue || String(ticket ?? '').trim().toUpperCase();
   const words = typeof text === 'string' ? text.trim() : '';
   if (!words) refuse('comment needs the words, as text');
-  if (!to.some((x) => x.ticket === id)) {
-    const issue = TICKET.test(id) ? await linear.issue(id) : null;
-    if (!issue?.project || !to.some((x) => x.project === issue.project.id)) refuse(`you don't follow ${id || 'that ticket'} or its project`);
+  if (issue) {
+    if (!to.some((x) => x.issue === issue || x.repo === issue.split('#')[0])) refuse(`you don't follow ${issue} or its repo`);
+  } else if (!to.some((x) => x.ticket === id)) {
+    const found = TICKET.test(id) ? await linear.issue(id) : null;
+    if (!found?.project || !to.some((x) => x.project === found.project.id)) refuse(`you don't follow ${id || 'that ticket'} or its project`);
   }
   if (answers !== undefined) {
-    const asked = feedOf(session).find((e) => e.kind === 'comment' && e.id === answers && e.ticket === id) || refuse(`no comment ${answers} on ${id} in your feed`);
+    const asked = feedOf(session).find((e) => e.kind === 'comment' && e.id === answers && e.ticket.toLowerCase() === id.toLowerCase()) || refuse(`no comment ${answers} on ${id} in your feed`);
     if (!namesKickflip(asked.text)) refuse(`${asked.by}'s comment names no kickflip, so it gets no words back: only a message naming kickflip is answered`);
   }
-  const posted = await linear.commentIssue(id, `${words}\n${githubSignOffLine()}`);
+  const [, repo, n] = issue ? ISSUE.exec(issue) : [];
+  const posted = issue ? await github.comment(repo, Number(n), signed(words)) : await linear.commentIssue(id, `${words}\n${githubSignOffLine()}`);
   await changeRecord((record) => { record.sessions[session]?.posted.push(posted); });
   return posted;
 }
