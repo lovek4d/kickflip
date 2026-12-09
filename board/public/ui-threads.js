@@ -195,7 +195,7 @@
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
   // One agent run, its lines as threadOf gives them the same `run` (its started line, status lines, a reviewer's
-  // findings, its finished line and the board's planner-ended line): who ran it, where it is and its notes log's file.
+  // findings, its finished line and the board's planner-ended line): who ran it and where it is.
   // running while it works; waiting once it ended and the orchestrator owes its output an answer (threadOf's waiting);
   // failed when it died (the planner-ended line, whose own waiting says whether an answer is owed); else finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
@@ -205,7 +205,7 @@
     const state = failed ? 'failed' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
     const first = lines[0];
     return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end,
-      fault: lines.some((f) => f.fault), notes: lines.find((f) => f.notes)?.notes ?? null };
+      fault: lines.some((f) => f.fault) };
   }
   // A thread's runs, oldest first.
   function runsOf(msgs) {
@@ -214,8 +214,8 @@
     return [...runs.values()].map(runSummary);
   }
   // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the state coloured by the colour
-  // priority (style.css .run-row) and counted while it runs or waits, "notes" a link that opens the run's notes in the
-  // reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only there.
+  // priority (style.css .run-row) and counted while it runs or waits, "notes" a link that opens the run's notes and
+  // activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only there.
   function runRow(m) {
     const run = runSummary(m.folded);
     const word = run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;

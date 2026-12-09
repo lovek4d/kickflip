@@ -27,7 +27,7 @@ BoardView.part((B) => {
   const dot = sheet.querySelector('.reader-live');
   // The script log the sheet shows, its file's name, else null.
   let logFile = null;
-  // The run whose notes the sheet shows, {key, run, markdown}, else null.
+  // The run the sheet shows, {key, run, view, markdown, activity, gone} as readRun keeps them, else null.
   let runView = null;
   // How what the sheet shows follows its end: {following, unseen, lines, html, live, source}, lines how many it holds
   // and html what it drew, unseen how many came while scrolled up, live whether a run it shows works on, source whether
@@ -54,7 +54,10 @@ BoardView.part((B) => {
     more.hidden = !pill;
     if (pill) more.textContent = `↓ ${flow.unseen} new ${flow.unseen === 1 ? 'line' : 'lines'}`;
     dot.hidden = !flow?.live;
-    if (!page) tools.innerHTML = flow?.source === undefined ? '' : `<button type="button" data-reader="source" aria-pressed="${flow.source}">Source</button>`;
+    if (page) return;
+    const views = runView?.view ? ['notes', 'activity'].map((v) => `<button type="button" data-reader="view" data-view="${v}" aria-pressed="${runView.view === v}">${v === 'notes' ? 'Notes' : 'Activity'}</button>`).join('') : '';
+    const source = flow?.source === undefined || runView?.view === 'activity' ? '' : `<button type="button" data-reader="source" aria-pressed="${flow.source}">Source</button>`;
+    tools.innerHTML = views + source;
   }
   // html into the body, holding `lines` lines: at the end it follows, scrolled up it stays and counts what came. The
   // same html again draws nothing, so a read that brought nothing new leaves the body as it is.
@@ -113,7 +116,7 @@ BoardView.part((B) => {
     drawFlowTools();
     if (page) paintPage();
     if (logFile) readLog(opened);
-    if (runView && flow.live) readRunNotes(opened);
+    if (runView && flow.live) readRun(opened);
   }
   function dropUnder() {
     for (const view of under.splice(0)) view.body.remove();
@@ -151,45 +154,62 @@ BoardView.part((B) => {
     readLog(n);
   }
   // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-  // One run's notes, opened from its line in the card's thread: the notes log its agent keeps (GET /api/run-notes), sent
-  // whole each time it grows, then the run's own lines from the card's thread (ui-threads.js runsOf), and once it ended
-  // its closing line. Read again every 3 seconds while the run works, and once more as it ends. key: the card; run: the
-  // run's start, threadOf's `run`.
+  // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
+  // One run, opened from its line in the card's thread, in two views the tools switch between. Notes: the notes log its
+  // agent keeps, sent whole each time it grows, then the run's own lines from the card's thread (ui-threads.js runsOf).
+  // Activity: the latest steps of its log, each tool call with its main argument and each text, newest at the bottom.
+  // It opens on Notes, or on Activity while its notes are empty. GET /api/run answers both by card and start; read again
+  // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
+  // run: the run's start, threadOf's `run`.
   function openRunNotes(key, run) {
     const n = show('notes', '');
-    runView = { key, run, markdown: null };
+    runView = { key, run, view: null, markdown: null, activity: null, gone: false };
     flow = newFlow({ source: false });
-    readRunNotes(n);
+    readRun(n);
   }
   const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run);
-  async function readRunNotes(n) {
+  async function readRun(n) {
     const run = runOf();
     let answer = null;
-    if (run?.notes) {
-      try {
-        const r = await fetch(B.site.url(`api/run-notes?file=${encodeURIComponent(run.notes)}`), { cache: 'no-store' });
-        answer = { ok: r.ok, status: r.status, ...(await r.json()) };
-      } catch {}
-    }
+    try {
+      const r = await fetch(B.site.url(`api/run?key=${encodeURIComponent(runView.key)}&run=${encodeURIComponent(runView.run)}`), { cache: 'no-store' });
+      answer = { ok: r.ok, ...(await r.json()) };
+    } catch {}
     if (n !== opened) return;
-    if (answer && !answer.ok && answer.status !== 404) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this notes log.')}</p>`; return; }
-    if (answer?.ok) runView.markdown = answer.markdown;
+    if (answer && !answer.ok) { body.innerHTML = `<p class="muted">${esc(answer.error || 'Could not load this run.')}</p>`; return; }
+    if (answer) {
+      Object.assign(runView, { markdown: answer.notes, activity: answer.activity, gone: answer.activityGone });
+      runView.view ??= answer.notes === null ? 'activity' : 'notes';
+    }
     // A thread still loading (a sheet reopened with the page) holds no run yet: it reads again.
-    if (run) {
+    if (run && runView.view) {
       flow.live = run.state === 'running';
       paintRun(run);
     }
-    if (!run || flow.live) stopReading = B.later(3000, () => readRunNotes(n)); // poll: run-notes
+    if (!run || !runView.view || flow.live) stopReading = B.later(3000, () => readRun(n)); // poll: run
   }
   function paintRun(run) {
-    sheet.querySelector('.reader-ref').textContent = `${run.agent} notes`;
+    const { view } = runView;
+    sheet.querySelector('.reader-ref').textContent = `${run.agent} ${view}`;
+    const ended = run.state === 'running' ? null : `Run ${run.state === 'failed' ? 'failed' : 'finished'}`;
+    if (view === 'activity') {
+      const steps = runView.activity;
+      const shown = steps === null ? `<p class="muted reader-empty">${runView.gone ? 'Its activity log has expired: run logs are kept 7 days.' : 'This run keeps no activity log.'}</p>`
+        : !steps.length ? '<p class="muted reader-empty">No steps yet.</p>'
+        : `<div class="reader-activity">${steps.map(stepHtml).join('')}</div>`;
+      drawFlow(`${shown}${ended ? `<p class="reader-end">${ended}</p>` : ''}`, (steps?.length || 0) + (ended ? 1 : 0));
+      return;
+    }
     const links = linkContext(state.board?.items || [], runView.key);
     const md = runView.markdown;
     const notes = md === null ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
       : flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : `<article class="plan reader-md">${markdown(md, links)}</article>`;
-    const end = run.state === 'running' ? '' : `<p class="reader-end">Run ${run.state === 'failed' ? 'failed' : 'finished'} · notes are complete</p>`;
+    const end = ended ? `<p class="reader-end">${ended} · notes are complete</p>` : '';
     drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines(md || '') + run.lines.length + (end ? 1 : 0));
   }
+  // One step of a run's activity: its text, or the tool it called and that call's main argument.
+  const stepHtml = (s) => (s.tool === undefined ? `<p class="act-step act-text">${esc(s.text)}</p>`
+    : `<p class="act-step act-tool"><b>${esc(s.tool)}</b>${s.arg ? ` <code>${esc(s.arg)}</code>` : ''}</p>`);
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
   // first load still filling) loads its own.
@@ -455,6 +475,13 @@ BoardView.part((B) => {
     if (BoardUI.onBackdrop(ev, sheet)) { close(); return; }
     const act = ev.target.closest('[data-reader]')?.dataset.reader;
     if (act === 'close') close();
+    else if (act === 'view') {
+      runView.view = ev.target.closest('[data-view]').dataset.view;
+      flow.lines = null;
+      const run = runOf();
+      if (run) paintRun(run);
+      follow();
+    }
     else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey)); }
     else if (act === 'end') follow();
     // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place.

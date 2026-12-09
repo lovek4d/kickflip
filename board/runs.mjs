@@ -65,6 +65,7 @@ import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
+import { runNotesDir } from './run-read.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
 
 const fileOf = (site, name) => path.join(site, 'data', name);
@@ -2014,13 +2015,11 @@ export async function isVerified(site, key) {
 const unverifiedCalls = (record) => (record?.calls || []).filter((c) => !record.verified || c.at > record.verified.at);
 
 // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
-// Each agent run keeps a markdown notes log as it works, which the owner reads from its row in the thread: the run's
-// agent keeps it in a file of its own and sends it whole with `builder notes` each time it grows. It lives in the
-// board's data/run-notes/, named for the card and the run's start, so a run that becomes a past one keeps it; the
-// record names it (notes), which is how the thread knows the run has one.
+// Each agent run keeps a markdown notes log as it works, which the owner reads from its row in the thread (run-read.mjs
+// readRun): the run's agent keeps it in a file of its own and sends it whole with `builder notes` each time it grows. It
+// lives in the board's data/run-notes/, named for the card and the run's start, so a run that becomes a past one keeps
+// it; the record names it (notes).
 const RUN_NOTES_CAP = 200 * 1024;
-const runNotesDir = (site) => path.join(site, 'data', 'run-notes');
-export const runNotesName = (key, started) => `${key.replace('/', '__')}-${Date.parse(started)}.md`;
 export async function builderNotes(site, key, notes, { agent = 'main' }) {
   needSite(site, 'builder notes');
   if (!notes.trim()) fail('builder notes needs the notes in its file; it is empty');
@@ -2028,16 +2027,11 @@ export async function builderNotes(site, key, notes, { agent = 'main' }) {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readJSON(file, null);
   if (!record?.started || record.done) fail(`builder notes needs an open builder record on ${key}; run builder start first`);
-  const name = runNotesName(key, record.started);
+  const name = `${key.replace('/', '__')}-${Date.parse(record.started)}.md`;
   await fs.mkdir(runNotesDir(site), { recursive: true });
   await fs.writeFile(path.join(runNotesDir(site), name), notes);
   if (record.notes !== name) await editJSON(file, (r) => { r.notes = name; });
   return { file, lines: [] };
-}
-// The notes log named name (runNotesName) in the board at site, or null when there is none; any other name is refused.
-export async function readRunNotes(site, name) {
-  if (!/^[\w][\w.-]*\.md$/.test(name)) fail('file takes a run notes file’s name');
-  return fs.readFile(path.join(runNotesDir(site), name), 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
 }
 
 export async function recordCall(site, key, call, { dir, agent = 'main' }) {

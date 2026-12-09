@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { buildBoard, orchestratorWaits, threadOf, RUN_WAITS_FROM, REVIEWER } from './domain.mjs';
 import { builderBrief, plannerBrief, researchBrief, reviewerBrief, visualBrief, helperBrief } from './headless.mjs';
-import { readRunNotes, runNotesName } from './runs.mjs';
-import { board, at as homeAt, site, write, read, wave } from './board-fixture.mjs';
+import { readRun } from './run-read.mjs';
+import { board, at as homeAt, home, site, write, read, wave } from './board-fixture.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';
 
 const at = (minute) => `2026-12-07T02:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -54,13 +54,13 @@ test("a finished reviewer's run wait says to fold its findings into the notes; a
   assert.deepEqual(waits({ items: [card({ lane: 'done', closed_at: at(9) })], agents: { A1: { 'reviewer-1': reviewer() } } }), [], 'a Done card');
 });
 
-test("the thread marks a finished planner run waiting until the orchestrator answers it, carries its notes log, and folds a reviewer's findings into its run", () => {
+test("the thread marks a finished planner run waiting until the orchestrator answers it and folds a reviewer's findings into its run", () => {
   const agents = { 'reviewer-1': reviewer({ notes: 'w__A1-1.md' }) };
   const findings = { ts: at(7), who: 'reviewer', kind: REVIEWER, text: '1 finding on the diff', findings: [{ severity: 'high', at: 'a.mjs:1', text: 'Breaks.' }] };
   const msgs = threadOf('w/A1', { agents, lines: [findings] });
   const runLines = msgs.filter((m) => m.run === at(4));
   assert.deepEqual(runLines.map((m) => m.kind), ['agent', REVIEWER, 'agent']);
-  assert.equal(runLines[0].notes, 'w__A1-1.md');
+  assert.equal(runLines[0].notes, undefined, 'the page reads the notes by run, never by file');
   assert.equal(runLines.at(-1).waiting, true);
   const answered = threadOf('w/A1', { agents, lines: [findings, { ts: at(9), who: 'claude', text: 'Sent finding 1 back.' }] });
   assert.equal(answered.find((m) => m.kind === 'agent' && m.finished).waiting, false);
@@ -124,13 +124,14 @@ test("a builder that died with its record open reads failed in its line", () => 
   assert.match(textOf(rowOf(html)), /^Claude Opus implementer · failed · notes · \d/);
 });
 
-test('runsOf gives each run of a thread its lines, state and notes file, oldest first', () => {
+test('runsOf gives each run of a thread its lines and state, oldest first', () => {
   const agents = { 'research-1': research({ started: at(2), done: at(3), notes: 'w__A1-2.md' }), main: { kind: 'claude', model: 'opus', started: at(4) } };
   const runs = ui.runsOf(threadOf('w/A1', { agents, lines: [{ ts: at(5), who: 'claude', kind: 'status', text: 'Testing' }] }));
-  assert.deepEqual(JSON.parse(JSON.stringify(runs.map((r) => [r.run, r.agent, r.state, r.notes]))), [[at(2), 'Claude Opus research', 'finished', 'w__A1-2.md'], [at(4), 'Claude Opus implementer', 'running', null]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(runs.map((r) => [r.run, r.agent, r.state]))), [[at(2), 'Claude Opus research', 'finished'], [at(4), 'Claude Opus implementer', 'running']]);
 });
 
-test('builder notes keeps the open run its notes log, named for the card and run, and refuses a run that is not open', async () => {
+test('builder notes keeps the open run its notes log, named for the card and run, and refuses a run that is not open', async (t) => {
+  withHome(t);
   write(homeAt('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--agent', 'bench', '--kind', 'bench')).code, 0);
   const notes = homeAt('notes-draft.md');
@@ -138,18 +139,102 @@ test('builder notes keeps the open run its notes log, named for the card and run
   const result = await board('builder', 'notes', 'w/A1', '--site', 'orch', '--agent', 'bench', '--file', notes);
   assert.equal(result.code, 0, result.err);
   const record = read(homeAt('waves', 'w', 'agents', 'A1@bench.json'));
-  assert.equal(record.notes, runNotesName('w/A1', record.started));
-  assert.match(record.notes, /^w__A1-\d+\.md$/);
+  assert.equal(record.notes, `w__A1-${Date.parse(record.started)}.md`);
   assert.equal(fs.readFileSync(site('orch', 'data', 'run-notes', record.notes), 'utf8'), '# Bench notes\n\n## Plan\n- Measure it\n');
-  assert.equal(await readRunNotes(site('orch'), record.notes), '# Bench notes\n\n## Plan\n- Measure it\n');
+  assert.equal((await readRun(site('orch'), 'w/A1', record.started)).notes, '# Bench notes\n\n## Plan\n- Measure it\n');
   const done = await board('builder', 'done', 'w/A1', '--agent', 'bench', '--next', 'Review');
   assert.equal(done.code, 0, done.err);
   assert.match((await board('builder', 'notes', 'w/A1', '--site', 'orch', '--agent', 'bench', '--file', notes)).err, /needs an open builder record/);
 });
 
-test('readRunNotes reads a run notes file by name only', async () => {
-  for (const bad of ['../board.json', 'a/b.md', '.hidden.md', 'notes.txt', '']) await assert.rejects(readRunNotes(site('orch'), bad), /run notes file/, bad);
-  assert.equal(await readRunNotes(site('orch'), 'w__Z9-1.md'), null);
+// docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
+// A run's log as the board launches its agent: stream-json, one line per event, its launch time in its name.
+const logName = (role, launched) => `${role}-A1-${launched.replace(/[:.]/g, '-')}.log`;
+const assistant = (ts, content, parent = null) => JSON.stringify({ type: 'assistant', timestamp: ts, parent_tool_use_id: parent, message: { content } });
+const writeLog = (name, lines) => write(homeAt('kickflip', 'logs', name), lines.join('\n') + '\n');
+const records = (named) => { for (const [name, record] of Object.entries(named)) write(homeAt('waves', 'w', 'agents', name), record); };
+const withHome = (t) => { const saved = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = saved; }); };
+
+test("readRun reads an open run's notes and its activity: each tool call with its main argument and each text, oldest first, leaving out thinking, results and subagents' steps", async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const log = logName('builder', at(3));
+  records({ 'A1.json': { kind: 'claude', started: at(4), session: { id: 's', pid: 1, log, at: at(3) }, notes: 'w__A1-4.md' } });
+  write(site('orch', 'data', 'run-notes', 'w__A1-4.md'), '# Notes\n');
+  writeLog(log, [
+    JSON.stringify({ type: 'system', subtype: 'init' }),
+    assistant(at(5), [{ type: 'thinking', thinking: 'Hmm' }, { type: 'text', text: 'Reading the notes first.' }]),
+    assistant(at(5), [{ type: 'tool_use', name: 'Read', input: { file_path: '/wt/board/runs.mjs', limit: 40 } }]),
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'file text' }] } }),
+    assistant(at(6), [{ type: 'tool_use', name: 'Grep', input: { pattern: 'readRun' } }], 'toolu_1'),
+    'not json',
+    assistant(at(6), [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }]),
+    assistant(at(7), [{ type: 'tool_use', name: 'mcp__kickflip__builder_progress', input: { key: 'w/A1', phase: 'building', text: 'Writing the tests' } }]),
+    assistant(at(7), [{ type: 'tool_use', name: 'TodoWrite', input: { todos: [] } }]),
+  ]);
+  assert.deepEqual(await readRun(site('orch'), 'w/A1', at(4)), {
+    notes: '# Notes\n',
+    activity: [
+      { at: at(5), text: 'Reading the notes first.' },
+      { at: at(5), tool: 'Read', arg: '/wt/board/runs.mjs' },
+      { at: at(6), tool: 'Bash', arg: 'npm test' },
+      { at: at(7), tool: 'kickflip builder_progress', arg: 'Writing the tests' },
+      { at: at(7), tool: 'TodoWrite', arg: '' },
+    ],
+    activityGone: false,
+  });
+  assert.equal(await readRun(site('orch'), 'w/A1', at(9)), null, 'no run started then');
+});
+
+test('readRun keeps the latest steps of a long log, read from its end', async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const log = logName('builder', at(3));
+  records({ 'A1.json': { kind: 'claude', started: at(4), session: { id: 's', pid: 1, log, at: at(3) } } });
+  const pad = 'x'.repeat(4000);
+  // One line longer than a chunk of the read.
+  writeLog(log, Array.from({ length: 300 }, (_, n) => assistant(at(5), [{ type: 'text', text: `step ${n}` }, { type: 'thinking', thinking: n === 150 ? pad.repeat(80) : pad }])));
+  const run = await readRun(site('orch'), 'w/A1', at(4), { steps: 3 });
+  assert.deepEqual(run.activity.map((s) => s.text), ['step 297', 'step 298', 'step 299']);
+  assert.equal(run.notes, null, 'no notes log yet');
+  assert.equal((await readRun(site('orch'), 'w/A1', at(4))).activity.length, 50, 'the latest 50 by default');
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4), { steps: 1000 })).activity.map((s) => s.text), Array.from({ length: 300 }, (_, n) => `step ${n}`), 'no line is lost across the chunks');
+});
+
+test("readRun reads a past run's own log, refuses a log launched after its run was done, and says when its log has expired", async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const own = logName('planner', at(1));
+  const next = logName('builder', at(9));
+  records({
+    [`A1@past-${Date.parse(at(2))}.json`]: { label: 'Grill', kind: 'grill', started: at(2), done: at(3), session: { log: own }, notes: 'w__A1-2.md' },
+    [`A1@past-${Date.parse(at(4))}.json`]: { label: 'Grill', kind: 'grill', started: at(4), done: at(5), session: { log: next } },
+    'A1@research.json': { kind: 'research', started: at(6), done: at(7) },
+    'A1.json': { kind: 'claude', started: at(10), session: { id: 's', pid: 1, log: next, at: at(9) } },
+  });
+  write(site('orch', 'data', 'run-notes', 'w__A1-2.md'), '# Grill\n');
+  writeLog(next, [assistant(at(10), [{ type: 'text', text: 'Building.' }])]);
+  assert.deepEqual(await readRun(site('orch'), 'w/A1', at(2)), { notes: '# Grill\n', activity: null, activityGone: true }, 'its own log, expired');
+  assert.deepEqual(await readRun(site('orch'), 'w/A1', at(4)), { notes: null, activity: null, activityGone: false }, "the next run's log is not its own");
+  assert.deepEqual(await readRun(site('orch'), 'w/A1', at(6)), { notes: null, activity: null, activityGone: false }, 'a run the board did not launch keeps no log');
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(10))).activity, [{ at: at(10), text: 'Building.' }]);
+});
+
+test("a build's row reads the activity of the lander that lands it after its own, as the lander keeps no notes", async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const build = logName('builder', at(1));
+  const lander = logName('lander', at(5));
+  records({
+    // A past record from before each run kept its own log names the lander's, launched after it was done.
+    [`A1@past-${Date.parse(at(2))}.json`]: { kind: 'claude', started: at(2), done: at(4), session: { log: lander } },
+    'A1.json': { label: 'Lander', kind: 'claude', started: at(6), session: { id: 's', pid: 1, log: lander, at: at(5) } },
+  });
+  writeLog(build, [assistant(at(3), [{ type: 'text', text: 'Built.' }])]);
+  writeLog(lander, [assistant(at(7), [{ type: 'tool_use', name: 'Bash', input: { command: 'git rebase main' } }])]);
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(2))).activity, [{ at: at(7), tool: 'Bash', arg: 'git rebase main' }]);
+  records({ [`A1@past-${Date.parse(at(2))}.json`]: { kind: 'claude', started: at(2), done: at(4), session: { log: build } } });
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(2))).activity, [{ at: at(3), text: 'Built.' }, { at: at(7), tool: 'Bash', arg: 'git rebase main' }]);
 });
 
 test('every agent brief but the lander and the rebase run keeps a notes log with builder notes', () => {

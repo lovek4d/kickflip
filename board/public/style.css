@@ -1279,6 +1279,13 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 /* A run's own lines under its notes, and the line that closes them once it ended. */
 .reader-run { padding: 4px 16px 8px; border-top: 1px solid var(--line); }
 .reader-run .msg { margin: 6px 0; }
+/* A run's Activity: its latest steps, its words as written and each tool call as its name and its main argument. */
+.reader-activity { padding: 4px 16px 8px; }
+.act-step { margin: 6px 0; overflow-wrap: anywhere; line-height: 1.45; }
+.act-text { white-space: pre-wrap; }
+.act-tool { color: var(--muted); font-size: 12.5px; }
+.act-tool b { color: var(--text); font-weight: 600; }
+.act-tool code { white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .reader-end { margin: 4px 16px 12px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); text-align: center; }
 
 /* The Auto Review lane (ui-cards.js reviewLane): its cards read like the board's, and Posted earlier's lines like a fold's. */

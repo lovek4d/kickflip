@@ -972,7 +972,7 @@ function agentsOf(records = {}, withPast = false) {
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
-    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}), ...(r.notes ? { notes: r.notes } : {}),
+    ...(r.kind === REVIEWER ? { target: r.target || 'plan' } : {}),
   })).sort((a, b) => String(a.started || '').localeCompare(String(b.started || '')) || a.name.localeCompare(b.name));
 }
 // The worktree path the newest builder record keeping one names (board/worktree.mjs makeWorktree), or null. The board
@@ -1487,7 +1487,7 @@ function reviewerRun(agentList, m) {
 }
 // The run whose section an agent's lines belong to: its own started time, except a lander, whose lines join the build it
 // lands, the newest build before it (docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md).
-function sectionOf(agentList, a) {
+export function sectionOf(agentList, a) {
   if (a.label !== LANDER) return a.started;
   return agentList.filter((x) => builds(x) && x.label !== LANDER && x.started && String(x.started) < String(a.started)).pop()?.started ?? a.started;
 }
@@ -1555,9 +1555,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // A planner's lines are marked planner, which the thread draws in the owner's blue; a reviewer's carry what it
     // reviews instead, drawn grey (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
     ...agentList.flatMap((a) => [
-      // Its notes log (runs.mjs builderNotes) rides its started line, and its finished line whether it waits on the
-      // orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...(a.notes ? { notes: a.notes } : {}), ...voiceOf(a) }] : []),
+      // Its finished line says whether it waits on the orchestrator (runWaits).
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a) }] : []),
       ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies), eta: null, ...voiceOf(a) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.

@@ -7709,21 +7709,22 @@ function stackHistory(page, start, moves = []) {
 
 // A card with a running script, whose Live output links its log, and a run whose notes log the page reads.
 function readerOnDom(logText,{ width = 390, topics = null, notes } = {}) {
-  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Claude Sonnet implementer started', finished: false, notes: 'w__A1-1.md' };
+  const launch = { ts: '2026-10-30T09:00:00.000Z', who: 'claude', kind: 'agent', run: 'r1', agent: 'Claude Sonnet implementer', text: 'Claude Sonnet implementer started', finished: false };
   const script = { ts: '2026-10-30T09:01:00.000Z', who: 'claude', text: 'Run this.', script: { id: 's1', state: 'running', host: 'mac', user: 'love', body: 'npm test', sha: 'x', log: 'builder-A1-1.log' } };
   const card = workCard('A1', { lane: 'progress', hasNotes: true });
   const b = boardOnDom({ open: ['w/A1'], width, board: topics ? { ...questionsBoard(topics, []), items: [card] } : boardOf([card]), threads: { 'w/A1': [launch, script] }, notes });
   const log = { text: logText };
-  const runNotes = { markdown: '# Run notes\n\n- Read the code\n' };
+  // What GET /api/run answers for the run: its notes, its activity and whether its log has expired.
+  const runNotes = { markdown: '# Run notes\n\n- Read the code\n', activity: [], gone: false };
   const moves = [];
   const { land, ownerBack } = stackHistory(b.page, { idx: 3 }, moves);
   const boardFetch = b.page.win.fetch;
   b.page.win.fetch = async (url, opts) => {
     const u = new URL(url, 'https://mac.ts.net/');
     if (u.pathname.endsWith('/api/log')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ text: log.text, truncated: false, size: log.text.length }) }; }
-    if (u.pathname.endsWith('/api/run-notes')) {
+    if (u.pathname.endsWith('/api/run')) {
       b.gets.push(`${u.pathname}?${u.searchParams}`);
-      return runNotes.markdown === null ? { ok: false, status: 404, json: async () => ({ error: 'No such notes log.' }) } : { ok: true, status: 200, json: async () => ({ markdown: runNotes.markdown }) };
+      return { ok: true, status: 200, json: async () => ({ notes: runNotes.markdown, activity: runNotes.activity, activityGone: runNotes.gone }) };
     }
     if (u.pathname.endsWith('/api/notes') && !u.searchParams.has('all')) { b.gets.push(`${u.pathname}?${u.searchParams}`); return { ok: true, status: 200, json: async () => ({ key: 'w/A1', ref: 'A1', title: 'Work A1', markdown: '# The plan\n\nBuild it, then see [the prototype](prototype-reader.html).' }) }; }
     return boardFetch(url, opts);
@@ -7770,7 +7771,8 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   await r.settle();
   assert.equal(r.sheet().open, true);
   assert.deepEqual(JSON.parse(JSON.stringify(r.moves)), [], 'the sheet makes no history entry');
-  assert.deepEqual(r.gets.filter((g) => /api\/run-notes/.test(g)), ['/board-a/api/run-notes?file=w__A1-1.md']);
+  assert.deepEqual(r.gets.filter((g) => /api\/run\b/.test(g)), ['/board-a/api/run?key=w%2FA1&run=r1'], 'it reads the run by card and start');
+  assert.deepEqual([...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Notes', 'true'], ['Activity', 'false']], 'a run with notes opens on Notes');
   assert.deepEqual([r.inSheet('#readerTitle').textContent, r.inSheet('.reader-ref').textContent], ['notes', 'Claude Sonnet implementer notes']);
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
   assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/, "the run's own lines follow its notes");
@@ -7807,7 +7809,7 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   assert.equal(r.inSheet('.reader-raw'), null);
 
   // The run's end closes its notes, and they are read no more.
-  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet implementer finished', finished: true, notes: undefined }, r.script]);
+  r.threadIs([r.launch, { ...r.launch, ts: '2026-10-30T09:03:00.000Z', text: 'Claude Sonnet implementer finished', finished: true }, r.script]);
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(r.inSheet('.reader-end').textContent, 'Run finished · notes are complete');
@@ -7823,21 +7825,58 @@ test("a run's notes link opens its notes in the reader sheet: its notes log, the
   r.view.unmount();
 });
 
-test("a run with no notes log yet opens its notes sheet saying so, with its lines, and reads the log once its agent sends it", async () => {
+// docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
+test("a run with no notes yet opens on Activity: its latest steps, each tool call with its argument and each text, following live; Notes says it has none, with its lines", async () => {
   const r = readerOnDom('');
   r.runNotes.markdown = null;
+  r.runNotes.activity = [{ at: '2026-10-30T09:00:10.000Z', text: 'Reading the notes first.' }, { at: '2026-10-30T09:00:20.000Z', tool: 'Bash', arg: 'npm test <all>' }];
   await r.settle();
-  r.threadIs([{ ...r.launch, notes: undefined }, r.script]);
   r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
   await r.settle();
+  const views = () => [...r.inSheet('.reader-tools').querySelectorAll('[data-view]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]);
+  assert.deepEqual(views(), [['Notes', 'false'], ['Activity', 'true']]);
+  assert.equal(r.inSheet('[data-reader="source"]'), null, 'Activity has no Source');
+  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet implementer activity');
+  assert.deepEqual([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].map((s) => s.textContent), ['Reading the notes first.', 'Bash npm test <all>']);
+  assert.equal(r.inSheet('.reader-live').hidden, false);
+
+  const body = r.inSheet('.reader-body');
+  Object.assign(body, { scrollHeight: 1000, clientHeight: 500, scrollTop: 500 });
+  r.runNotes.activity = [...r.runNotes.activity, { at: '2026-10-30T09:00:30.000Z', tool: 'Read', arg: '/wt/a.mjs' }];
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.match([...r.inSheet('.reader-activity').querySelectorAll('.act-step')].at(-1).textContent, /Read \/wt\/a\.mjs/, 'a new step follows at the bottom');
+  assert.equal(body.scrollTop, body.scrollHeight);
+
+  r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-view="notes"]') });
+  assert.deepEqual(views(), [['Notes', 'true'], ['Activity', 'false']]);
+  assert.equal(r.inSheet('.reader-ref').textContent, 'Claude Sonnet implementer notes');
   assert.equal(r.inSheet('.reader-empty').textContent, 'Nothing in its notes yet.');
   assert.match(r.inSheet('.reader-run').textContent, /Claude Sonnet implementer started/);
-  assert.ok(!r.gets.some((g) => /run-notes/.test(g)), 'nothing to read before the record names a notes log');
   r.runNotes.markdown = '# Run notes\n';
-  r.threadIs([r.launch, r.script]);
   r.page.runTimers(3000);
   await r.settle();
   assert.equal(r.inSheet('.reader-md h1').textContent, 'Run notes');
+  r.view.unmount();
+});
+
+test("a run's Activity says when its log has expired or the run keeps none", async () => {
+  const r = readerOnDom('');
+  r.runNotes.markdown = null;
+  r.runNotes.activity = null;
+  r.runNotes.gone = true;
+  await r.settle();
+  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+  await r.settle();
+  assert.equal(r.inSheet('.reader-empty').textContent, 'Its activity log has expired: run logs are kept 7 days.');
+  r.runNotes.gone = false;
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.equal(r.inSheet('.reader-empty').textContent, 'This run keeps no activity log.');
+  r.runNotes.activity = [];
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.equal(r.inSheet('.reader-empty').textContent, 'No steps yet.');
   r.view.unmount();
 });
 
