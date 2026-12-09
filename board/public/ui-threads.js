@@ -204,8 +204,9 @@
     const end = lines.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
     const state = failed ? 'failed' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
     const first = lines[0];
+    const newest = lines.at(-1);
     return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end,
-      fault: lines.some((f) => f.fault) };
+      fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
   // A thread's runs, oldest first.
   function runsOf(msgs) {
@@ -213,13 +214,14 @@
     for (const m of msgs) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
     return [...runs.values()].map(runSummary);
   }
-  // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the state coloured by the colour
-  // priority (style.css .run-row) and counted while it runs or waits, "notes" a link that opens the run's notes and
-  // activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its lines draw only there.
+  // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the whole line coloured by its newest
+  // line's tone, else its state (style.css .run-row), the state counted while it runs or waits, "notes" a link that opens
+  // the run's notes and activity in the reader sheet (app-reader.js openRunNotes), and its newest line's time quiet. Its
+  // lines draw only there.
   function runRow(m) {
     const run = runSummary(m.folded);
     const word = run.state === 'running' ? counted('run-count', 'running', m.ts, '') : run.state === 'waiting' ? counted('run-count', 'waiting', run.end.ts, '') : run.state;
-    const classes = ['run-row', run.state, run.fault && 'fault', run.planner ? 'planner' : run.reviewer && 'reviewer'].filter(Boolean).join(' ');
+    const classes = ['run-row', run.state, run.fault ? 'fault' : run.tone && `tone-${run.tone}`, run.planner ? 'planner' : run.reviewer && 'reviewer'].filter(Boolean).join(' ');
     const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}">notes</a>`;
     return statusLine(classes, `${mark(run.state === 'running' ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)} · <span class="run-state">${word}</span> · ${notes}`, m.folded.at(-1).ts);
   }

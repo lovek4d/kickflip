@@ -70,6 +70,10 @@ test('the page draws a run holding a denial red in the thread, and the denial it
   assert.match(notes, /<div class="msg status-line builder-status fault">.*Auto mode denied python3 rewrite\.py: Undermining Oversight/);
   const plain = context.BoardUI.threadMessages(threadOf('w/A1', { agents, lines: [progress] }));
   assert.doesNotMatch(plain, /fault/);
+  const moved = { ts: '2026-12-07T02:03:00.000Z', who: 'claude', kind: 'status', run: started, phase: 'building', text: 'Building: retry' };
+  const past = context.BoardUI.threadMessages(threadOf('w/A1', { agents, lines: [progress, denial, moved] }));
+  assert.match(past, /<div class="msg status-line run-row running">/, 'a run that moved on past its denial is not red');
+  assert.doesNotMatch(past, /run-row[^"]*fault/);
 });
 
 test('the headless hook takes its site, card and agent from its arguments and its input from stdin, and always exits 0', async () => {

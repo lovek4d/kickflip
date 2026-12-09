@@ -116,6 +116,13 @@ test('a run that died reads failed in red in its own line, whether or not the or
   assert.match(textOf(rowOf(answered)), /^Claude Opus research · failed · notes · /);
 });
 
+test('a run takes the tone of its newest line, so a colour on that line colours the whole run line', () => {
+  const agents = { main: { kind: 'claude', model: 'opus', started: at(4) } };
+  const blue = { ts: at(6), who: 'claude', kind: 'hub', line: 'reminder-set', when: 'needs-you', run: at(4), text: 'Reminder set' };
+  assert.equal(classOf(ui.threadMessages(threadOf('w/A1', { agents, lines: [blue] }))), 'run-row running tone-blue');
+  assert.doesNotMatch(classOf(ui.threadMessages(threadOf('w/A1', { agents }))), /tone-/);
+});
+
 test("a builder that died with its record open reads failed in its line", () => {
   const agents = { main: { kind: 'claude', model: 'opus', started: at(4) } };
   const ended = { ts: at(8), who: 'claude', kind: 'hub', line: 'planner-ended', run: at(4), text: 'Builder ended after 4 m: its process ended without a result' };

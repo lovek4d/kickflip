@@ -555,16 +555,21 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg.calls summary { cursor: pointer; color: var(--muted); list-style: none; }
 .msg.calls summary::-webkit-details-marker { display: none; }
 .msg.calls[open] summary .mark .it-i { transform: rotate(90deg); }
-/* docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: a run's line names its agent in
-   the line's own colour; its mark and state word take the colour priority (AGENTS.md): red when it failed or holds a
-   denial, orange while it runs or waits on the orchestrator, a planner's blue and a reviewer's grey while they run,
-   green once finished. Its notes link is a link. */
-.msg.run-row { overflow-wrap: anywhere; }
-.run-row :is(.mark, .run-state) { color: var(--color-notice); }
-.run-row.running.planner :is(.mark, .run-state) { color: var(--accent); }
-.run-row.running.reviewer :is(.mark, .run-state) { color: var(--muted); }
-.run-row.finished :is(.mark, .run-state) { color: var(--color-success); }
-.run-row:is(.failed, .fault) :is(.mark, .run-state) { color: var(--color-danger); }
+/* docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md: a run's line, dot, agent and
+   state, takes one colour: its newest line's tone, else its state's by the colour priority (AGENTS.md): orange while
+   it runs or waits on the orchestrator, a planner's blue and a reviewer's grey while they run, green once finished.
+   Red only when it failed or its newest line is a fault. Its notes link is a link. */
+.msg.run-row { overflow-wrap: anywhere; color: var(--color-notice); }
+.msg.run-row.running.planner { color: var(--accent); }
+.msg.run-row.running.reviewer { color: var(--muted); }
+.msg.run-row.finished { color: var(--color-success); }
+.msg.run-row.tone-red { color: var(--color-danger); }
+.msg.run-row.tone-orange { color: var(--color-notice); }
+.msg.run-row.tone-blue { color: var(--accent); }
+.msg.run-row.tone-green { color: var(--color-success); }
+.msg.run-row.tone-purple { color: var(--color-merged); }
+.msg.run-row:is(.failed, .fault) { color: var(--color-danger); }
+.run-row :is(.mark, .run-state) { color: inherit; }
 .run-row .run-state .run-count { color: inherit; }
 .run-row .run-notes { color: var(--accent); }
 /* A reviewer's pulse takes its line's grey, on the card too. */
