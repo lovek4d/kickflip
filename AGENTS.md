@@ -17,6 +17,7 @@ A lower colour never hides a higher one: a pause or a busy host drops off a row 
 
 ## Working on kickflip
 
+- A source file stays under 48 KB so an agent reads it whole. `shared/source-size.test.mjs` fails a bigger one, and holds each file already past it to its current size: it may only shrink, so lower its ceiling there as it does and delete the line once it is under. Split along a seam when a task touches one.
 - Every board runs the shared `board/` code: make board changes there and copy none into a site, whose `public/` holds only its own files. Changes to the hub or the board template come in as asks on the hub board.
 - Read the ADR before changing what it covers. A new decision gets an ADR named by the minute you write it, `docs/adr/YYYY-MM-DD-HHMM-<slug>.md`, never a number; prose and comments link an ADR with its title as the link text.
 - A commit made by hand, outside any task's land, follows the land's standard: a Conventional subject of at most 100 characters ending " (owner/repo#N)" for a task with a ticket, and a `Refs: owner/repo#N` trailer for that ticket and each related task's: each ticket in full, `TEAM-N` on Linear.
