@@ -55,6 +55,32 @@ test('kickflip board --site <route> is the board CLI: it runs the command and ke
   assert.match(help.stdout, /^usage: kickflip board --site <route> <command>/);
 });
 
+// docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md
+test('kickflip board --site loads only what its command runs, with the compile cache on: --help and waits skip the render check and kickflip\'s own commands', () => {
+  ok(cli('board', 'Lean shop', '--session', 's-lean'));
+  // A preload that records every module the call loads, and the compile cache's folder, on stderr's last line.
+  const record = "import module from 'node:module'; const loaded = [];"
+    + 'module.registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context); } });'
+    + "process.on('exit', () => process.stderr.write('\\n' + JSON.stringify({ loaded, cache: module.getCompileCacheDir() ?? null })));";
+  for (const words of [['--help'], ['waits']]) {
+    const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(record)}`, CLI, 'board', '--site', 'lean-shop', ...words], { cwd: home, env: { ...process.env, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const { loaded, cache } = JSON.parse(r.stderr.trim().split('\n').at(-1));
+    assert.ok(loaded.some((url) => url.endsWith('/board/commands.mjs')), `${words} runs the board CLI`);
+    for (const heavy of ['node:http', '/board/render-check.mjs', '/board/finish.mjs', '/board/slack-store.mjs', '/bin/kickflip-commands.mjs']) {
+      assert.ok(!loaded.some((url) => url === heavy || url.endsWith(heavy)), `${words} loads ${heavy}`);
+    }
+    assert.equal(typeof cache, 'string', `${words} runs with Node's compile cache`);
+  }
+});
+
+test('kickflip board --site runs slack owed, which loads the hub\'s Slack sends when it runs', () => {
+  ok(cli('board', 'Owed shop', '--session', 's-owed'));
+  const r = cli('board', '--site', 'owed-shop', 'slack', 'owed');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, '');
+});
+
 test('kickflip page joins a plain page with --port or --dir, or a watched page with --session, and never a board', () => {
   const plain = ok(cli('page', 'learn', '--dir', home));
   assert.equal(plain.route, 'learn');

@@ -438,7 +438,7 @@ import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
-import { collator } from '../shared/a-to-z.mjs';
+import { compareAToZ } from '../shared/a-to-z.mjs';
 import { deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, scriptHomeOf, writeScript } from './build-script.mjs';
 import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
@@ -1381,7 +1381,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const source = boardRepo(self.route);
         // Both homes' build-<target>s: kickflip's copy of one overrides the repo's.
         const targets = new Set([...await listBuildTargets(source.repo, mainRefOf(source)), ...listKickflipTargets(here)]);
-        return json(res, 200, { targets: [...targets].sort(collator.compare) });
+        return json(res, 200, { targets: [...targets].sort(compareAToZ) });
       }
       // Board Settings' Scripts (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md):
       // the repo's scripts at main and kickflip's, each a code box whose Save replaces kickflip's copy, overriding the

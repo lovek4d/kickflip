@@ -2,87 +2,34 @@
 // The board's commands, apart from the argv that names them: each is [positional args, allowed flags, run], and
 // runCommand checks a call's arguments and flags and runs it. The CLI (bin/board.mjs main) parses argv into a call;
 // the board server's MCP endpoint (mcp.mjs) maps a tool's input onto one. Both print or return the lines it gives.
+// [The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md):
+// the modules every command shares (store and what it reads) load with this one; a module only some commands use loads
+// when one of them runs.
 import { readSlack, setSlack, signOffLine } from '../hub/slack.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as store from './store.mjs';
-import * as slackStore from './slack-store.mjs';
-import { queueLinearReply } from './linear-store.mjs';
-import { queueGithubIssueReply } from './github-issue-store.mjs';
 import { followReleaseHome } from './permissions.mjs';
-import * as schedules from './schedules.mjs';
-import { VISUAL, waitsHistory, waitsHistoryLines } from './domain.mjs';
+import { waitsHistory, waitsHistoryLines } from './domain.mjs';
 import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, removeClosedWorktree, repoRun, worktreePath } from './worktree.mjs';
 import { ownTests } from './affected.mjs';
 import { pidAlive } from './headless.mjs';
-import { fileFindings } from './arch-review.mjs';
-import { finishCard, landHeld } from './finish.mjs';
-import { bump, queueLines, stallCard, stopLand } from './stop.mjs';
 import * as runs from './runs.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { checkTakesRender, checkVisualReads } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
 import { readEvents, readWaitsRecords } from './files.mjs';
-import { recommendReply } from './recommend.mjs';
-import { briefLines, memoryFile } from './brief.mjs';
-import { prototypeBase } from './prototype-base.mjs';
-import { detachedIn } from './detached.mjs';
 import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
-import { readInbox, waitsAgain } from '../bin/event-lines.mjs';
-import { reviewOverlap } from './review-overlap.mjs';
 import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
+import { UsageError, checkInputs, flagsOf } from './command-flags.mjs';
 
-export class UsageError extends Error {}
-// The flags that take no value: argv's --<name> alone, an MCP tool's true.
-export const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel', 'chain']);
+export { BOOLEAN, UsageError } from './command-flags.mjs';
 
-// docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: the link flags the task
-// commands took before each was named for its row on the card.
-const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
-// A command's flags, each a value, or a list for a flag its allowed list names as ...<name>, which may repeat.
-// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md: artifact, the visual's old name, still
-// reads visual in --kind, --phase and --request, so briefs and notes written with it still run.
-const OLD_VISUAL_FLAGS = ['kind', 'phase', 'request'];
-function flagsOf(name, allowed, flags) {
-  const repeated = new Set(allowed.filter((a) => a.startsWith('...')).map((a) => a.slice(3)));
-  const known = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
-  const unknown = Object.keys(flags).filter((k) => !known.has(k));
-  const renamed = name.startsWith('item ') && unknown.find((k) => RENAMED_LINKS[k]);
-  if (renamed) throw new UsageError(`--${renamed} is now ${RENAMED_LINKS[renamed]}, the name of its link on the card`);
-  if (unknown.length) throw new UsageError(`${name} does not take ${unknown.map((k) => '--' + k).join(', ')}`);
-  return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
-    if (v === true || repeated.has(k)) return [k, v];
-    if (v.length > 1) throw new UsageError(`--${k} is given twice`);
-    return [k, OLD_VISUAL_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
-  }));
-}
-
-/*
- * Flags whose value is shown to the owner as written. A bare file path there is a slip that posts
- * the path itself (a reply once read "/private/tmp/…/exp-reply.html"), so it is refused: one
- * token that names an existing file, or that looks like a path to a document.
- */
-const TEXT_FLAGS = ['text', 'note', 'notes', 'heading', 'summary', 'title', 'body', 'next', 'progress', 'install-label', 'confirmed', 'asked', 'task', 'reason'];
-const DOC_PATH = /^(?:\/|~\/|\.{1,2}\/)\S*\.(?:html?|md|json|txt)$/;
-
-function looksLikePath(value) {
-  const v = value.trim();
-  if (!v || /\s/.test(v)) return false;
-  if (DOC_PATH.test(v)) return true;
-  try { return fs.statSync(v).isFile(); } catch { return false; }
-}
-
-function checkInputs(allowed, opts) {
-  for (const name of TEXT_FLAGS) {
-    if (typeof opts[name] !== 'string' || !looksLikePath(opts[name])) continue;
-    const hint = allowed.includes('file') ? `; for a file use --file ${opts[name].trim()}` : '';
-    throw new UsageError(`--${name} takes text, not a file path (${opts[name].trim()})${hint}`);
-  }
-  if (typeof opts.file === 'string' && opts.file !== '-' && !fs.existsSync(opts.file)) {
-    throw new UsageError(`--file ${opts.file}: no such file`);
-  }
-}
+const slackStore = () => import('./slack-store.mjs');
+const schedules = () => import('./schedules.mjs');
+const finish = () => import('./finish.mjs');
+const stop = () => import('./stop.mjs');
+const eventLines = () => import('../bin/event-lines.mjs');
 
 // The commands whose text reaches the owner, and the flags that hold it: they refuse a question's id (store.refuseQuestionIds).
 const TO_OWNER = {
@@ -126,8 +73,10 @@ function questionsWithRefs(input, refs) {
   return Array.isArray(input) ? input.map(each) : each(input);
 }
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
-const renderCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkTakesRender);
-const visualCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkVisualReads);
+// A page check (render-check.mjs, which drives headless Chrome over node:http) loads when a check runs.
+const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : async (...args) => (await import('./render-check.mjs'))[name](...args));
+const renderCheck = () => pageCheck('checkTakesRender');
+const visualCheck = () => pageCheck('checkVisualReads');
 
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: with --questions <json>, post()
 // writes the message and the file's questions are added after it, so the thread reads message then questions. The
@@ -137,11 +86,11 @@ const visualCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefin
 // each outside source's queue of the replies the hub posts there, by source.
 const QUEUE_REPLY = {
   // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-  slack: (site, { key, name, thread }) => slackStore.queueSlackReply(site, key, name, thread),
+  slack: async (site, { key, name, thread }) => (await slackStore()).queueSlackReply(site, key, name, thread),
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-  linear: queueLinearReply,
+  linear: async (site, queued) => (await import('./linear-store.mjs')).queueLinearReply(site, queued),
   // docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md
-  github: queueGithubIssueReply,
+  github: async (site, queued) => (await import('./github-issue-store.mjs')).queueGithubIssueReply(site, queued),
 };
 // A reply to an event, queued to post where its message came from when it came from outside the board.
 async function replyToEvent(site, id, md, title, notes, allowRefs) {
@@ -200,7 +149,7 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
   if (ownerStep !== undefined) await store.setItem(site, key, { ownerStep, check });
   const onBoard = site && !f.dir;
   if (onBoard && (f.agent ?? 'main') === 'main') await store.refuseNews(site, key);
-  if (onBoard) await store.refuseDetached(site, key, f, detachedIn);
+  if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
   if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
   if (onBoard) await store.recordSummary(site, key, summary, f);
   if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
@@ -208,7 +157,7 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
   if (handed) return handed;
   if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
     if (text === undefined) throw new store.BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
-    return await store.handBackPage(site, key) ?? finishCard(site, key, { text, ownerStep, title });
+    return await store.handBackPage(site, key) ?? (await finish()).finishCard(site, key, { text, ownerStep, title });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
@@ -335,7 +284,7 @@ export const COMMANDS = {
   'question settle': [['id'], ['answered-by', 'note'], (site, [id], f) => store.settleQuestion(site, id, f.note, f['answered-by'])],
   'question move': [['ids'], ['to', 'block'], (site, [ids], f) => store.moveQuestions(site, ids.split(',').filter(Boolean), f.to, (f.block || '').split(',').filter(Boolean))],
   'prototype add': [['topic'], ['title', '...take', 'card', 'served', '...state'], (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, takes: f.take, served: f.served, states: f.state })],
-  'prototype base': [[], [], (site) => prototypeBase(site)],
+  'prototype base': [[], [], async (site) => (await import('./prototype-base.mjs')).prototypeBase(site)],
   'prototype list': [[], [], (site) => store.listPrototypes(site)],
   'prototype rm': [['topic'], [], (site, [topic]) => store.removePrototype(site, topic)],
   'item set': [['file/id'], ITEM_SET_FLAGS, async (site, [key], f, options) => {
@@ -409,12 +358,13 @@ export const COMMANDS = {
   // docs/adr/2026-11-18-2200-a-board-asks-a-board-on-another-of-your-hubs-while-its-online.md
   boards: [[], [], () => store.listAllBoards()],
   // docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md
-  'inbox read': [['...file/id?'], [], (site, keys) => {
+  'inbox read': [['...file/id?'], [], async (site, keys) => {
     if (keys.length > 1) throw new UsageError('inbox read takes one <file>/<id>, or none for every task');
-    return readInbox(needSite(site, 'inbox read'), keys[0] ?? null);
+    return (await eventLines()).readInbox(needSite(site, 'inbox read'), keys[0] ?? null);
   }],
   // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
   brief: [[], [], async (site) => {
+    const { briefLines, memoryFile } = await import('./brief.mjs');
     const dir = needSite(site, 'brief');
     const repo = boardAt(dir)?.owner?.repo;
     const file = repo ? memoryFile(repo) : null;
@@ -424,7 +374,7 @@ export const COMMANDS = {
     }) };
   }],
   // docs/adr/2026-12-04-1409-a-waits-next-step-can-be-read-again.md
-  waits: [['...file/id?'], [], (site, tasks) => waitsAgain(needSite(site, 'waits'), tasks)],
+  waits: [['...file/id?'], [], async (site, tasks) => (await eventLines()).waitsAgain(needSite(site, 'waits'), tasks)],
   // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
   'waits history': [[], ['since', 'kind'], async (site, _, f) => {
     // A bare date is the host's local midnight.
@@ -450,34 +400,34 @@ export const COMMANDS = {
     try { return { lines: [JSON.stringify(await setSlack(Object.fromEntries(Object.entries(f).map(([k, v]) => [fields[k], v]))))] }; }
     catch (e) { throw new store.BoardError(e.message); }
   }],
-  'slack thread': [['eventId'], [], (site, [id]) => slackStore.slackThread(needSite(site, 'slack thread'), id)],
-  'slack answer': [['eventId'], ['text'], (site, [id], f) => slackStore.slackAnswer(needSite(site, 'slack answer'), id, f.text)],
-  'slack skip': [['eventId'], [], (site, [id]) => slackStore.slackSkip(needSite(site, 'slack skip'), id)],
-  'slack say': [['reviewer'], ['text'], (site, [name], f) => slackStore.slackSay(needSite(site, 'slack say'), name, f.text)],
-  'slack link': [['pr'], ['to'], (site, [pr], f) => {
+  'slack thread': [['eventId'], [], async (site, [id]) => (await slackStore()).slackThread(needSite(site, 'slack thread'), id)],
+  'slack answer': [['eventId'], ['text'], async (site, [id], f) => (await slackStore()).slackAnswer(needSite(site, 'slack answer'), id, f.text)],
+  'slack skip': [['eventId'], [], async (site, [id]) => (await slackStore()).slackSkip(needSite(site, 'slack skip'), id)],
+  'slack say': [['reviewer'], ['text'], async (site, [name], f) => (await slackStore()).slackSay(needSite(site, 'slack say'), name, f.text)],
+  'slack link': [['pr'], ['to'], async (site, [pr], f) => {
     if (f.to === undefined) throw new UsageError('slack link needs --to <reviewer>');
-    return slackStore.slackLink(needSite(site, 'slack link'), pr, f.to);
+    return (await slackStore()).slackLink(needSite(site, 'slack link'), pr, f.to);
   }],
   'slack owed': [[], [], async () => {
-    const { slackOwed, sendShape } = await import('../../hub/slack-out.mjs');
+    const { slackOwed, sendShape } = await import('../hub/slack-out.mjs');
     const { sends, failed } = await slackOwed();
     return { lines: [...sends.map((x) => JSON.stringify(sendShape(x))), ...failed.map((why) => `failed: ${why}`)] };
   }],
   'slack sent': [['id'], ['channel', 'ts', 'thread-ts'], async (site, [id], f) => {
     if (!f.channel || !f.ts) throw new UsageError('slack sent needs --channel <id> --ts <ts>');
-    const { recordSent } = await import('../../hub/slack-out.mjs');
+    const { recordSent } = await import('../hub/slack-out.mjs');
     try { return { lines: [`recorded ${await recordSent(id, { channel: f.channel, ts: f.ts, ...(f['thread-ts'] ? { thread_ts: f['thread-ts'] } : {}) })}`] }; }
     catch (e) { throw new store.BoardError(e.message); }
   }],
-  'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from', '...ref'], (site, [id, file], f) => {
+  'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from', '...ref'], async (site, [id, file], f) => {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-    return slackStore.slackTask(needSite(site, 'slack task'), id, file, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], refs: refsGiven(f) });
+    return (await slackStore()).slackTask(needSite(site, 'slack task'), id, file, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], refs: refsGiven(f) });
   }],
   'review record': [['pr'], ['state', 'text', 'file'], (site, [pr], f) => {
     if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('review record takes --text or --file');
     return store.recordReview(site, pr, { state: f.state, text: f.text ?? readInput(f.file) });
   }],
-  'review overlap': [['pr'], [], (site, [pr]) => reviewOverlap(needSite(site, 'review overlap'), pr)],
+  'review overlap': [['pr'], [], async (site, [pr]) => (await import('./review-overlap.mjs')).reviewOverlap(needSite(site, 'review overlap'), pr)],
   'review post': [['pr'], ['file', 'read-at', 'task'], async (site, [pr], f) => {
     if (f.file === undefined) throw new UsageError('review post needs --file <review.md>');
     if (f['read-at'] === undefined) throw new UsageError('review post needs --read-at <time>, when you read the PR, so a review that landed since is caught');
@@ -491,10 +441,10 @@ export const COMMANDS = {
   'rules add': [[], ['text', 'hub', 'by'], (site, _, f) => store.addRuleTo(site, f)],
   'rules edit': [['id'], ['text', 'hub'], (site, [id], f) => store.editRuleIn(site, id, f)],
   'rules remove': [['id'], ['hub'], (site, [id], f) => store.removeRuleFrom(site, id, f)],
-  'schedule list': [[], [], (site) => schedules.listSchedules(needSite(site, 'schedule list'))],
-  'schedule add': [['id'], ['text', 'cadence'], (site, [id], f) => schedules.addSchedule(needSite(site, 'schedule add'), id, f)],
-  'schedule set': [['id'], ['text', 'cadence'], (site, [id], f) => schedules.setSchedule(needSite(site, 'schedule set'), id, f)],
-  'schedule rm': [['id'], [], (site, [id]) => schedules.removeSchedule(needSite(site, 'schedule rm'), id)],
+  'schedule list': [[], [], async (site) => (await schedules()).listSchedules(needSite(site, 'schedule list'))],
+  'schedule add': [['id'], ['text', 'cadence'], async (site, [id], f) => (await schedules()).addSchedule(needSite(site, 'schedule add'), id, f)],
+  'schedule set': [['id'], ['text', 'cadence'], async (site, [id], f) => (await schedules()).setSchedule(needSite(site, 'schedule set'), id, f)],
+  'schedule rm': [['id'], [], async (site, [id]) => (await schedules()).removeSchedule(needSite(site, 'schedule rm'), id)],
   settings: [[], [], async (site) => ({ lines: [JSON.stringify(await store.readBoardSettings(site))] })],
   description: [[], [], async (site) => ({ lines: [JSON.stringify(await store.describeBoard(needSite(site, 'description')))] })],
   'description checked': [[], [], async (site) => ({ lines: [JSON.stringify(await store.checkedDescription(needSite(site, 'description checked')))] })],
@@ -579,6 +529,7 @@ export const COMMANDS = {
     if (next.held) return { said: `${await store.cardName(site, key)} didn't land: ${next.held}` };
     if (next.waits.length) return { lines: [`${await store.cardName(site, key)} finishes once the owner answers ${next.waits.join(', ')}`] };
     // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a refusal resumes the build's own builder with it.
+    const { finishCard } = await finish();
     try { return await finishCard(site, key, { text: f.note ?? 'Judgment calls verified.', title: f.title, resume: true }); } catch (e) {
       if (!(e instanceof store.BoardError)) throw e;
       throw Object.assign(new store.BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}${e.resumes ? '\nThe board resumes its builder with that; builder resume adds your words to it.' : ''}`), { exitCode: e.exitCode });
@@ -590,7 +541,7 @@ export const COMMANDS = {
     if (!site && f.text !== undefined) throw new UsageError('--text closes the task, which needs --site');
     if (!site && f['owner-step'] !== undefined) throw new UsageError('--owner-step keeps a board task open, which needs --site');
     if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
-    if (site && f.dir === undefined) return finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
+    if (site && f.dir === undefined) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
     const ref = site ? await store.cardName(site, key) : undefined;
     const ran = await joiningLand(ref ?? key, async () => {
       if (site) await store.checkClose(site, key, f.text, f['owner-step'], f.check);
@@ -609,14 +560,14 @@ export const COMMANDS = {
   }],
   'builder stop': [['file/id'], [], (site, [key], f, { ps, grace }) => runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace })],
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
-  'item recommend': [['file/id', 'message-id'], ['text', 'file', '...ref'], (site, [key, id], f) => {
+  'item recommend': [['file/id', 'message-id'], ['text', 'file', '...ref'], async (site, [key, id], f) => {
     if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('item recommend takes --text or --file: the reply you recommend to the owner');
     const md = f.text ?? readInput(f.file);
-    return recommendReply(needSite(site, 'item recommend'), key, id, fillRefs(md, refsWith(f, [md]), refLink));
+    return (await import('./recommend.mjs')).recommendReply(needSite(site, 'item recommend'), key, id, fillRefs(md, refsWith(f, [md]), refLink));
   }],
-  'item stall': [['file/id'], ['reason'], (site, [key], f, { ps, grace }) => stallCard(needSite(site, 'item stall'), key, f.reason, { ps, grace })],
-  'land stop': [['file/id'], [], (site, [key], f, { ps, grace }) => stopLand(needSite(site, 'land stop'), key, { ps, grace })],
-  'land queue': [[], [], () => queueLines()],
+  'item stall': [['file/id'], ['reason'], async (site, [key], f, { ps, grace }) => (await stop()).stallCard(needSite(site, 'item stall'), key, f.reason, { ps, grace })],
+  'land stop': [['file/id'], [], async (site, [key], f, { ps, grace }) => (await stop()).stopLand(needSite(site, 'land stop'), key, { ps, grace })],
+  'land queue': [[], [], async () => (await stop()).queueLines()],
   // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md: a builder runs only
   // its own tests; the land runs the tests the change affects, once, after its rebase. A repo with a test script runs it
   // whole here too, handed the base, so its failures show in the build
@@ -636,15 +587,18 @@ export const COMMANDS = {
     const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
-  'item bump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item bump'), key)],
+  'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);
     return { lines: [`${await store.cardName(site, key)} is handed back again; the server launches a lander for it within a minute, unless a hold stands`] };
   }],
-  merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (site && await store.heldMerge(site, key) ? landHeld(site, key)
+  merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (site && await store.heldMerge(site, key) ? (await finish()).landHeld(site, key)
     : store.mergeCard(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed }))],
-  'arch file': [['file/id'], [], (site, [key]) => (site ? fileFindings(site, key) : Promise.reject(new store.BoardError('arch file needs --site <route>')))],
+  'arch file': [['file/id'], [], async (site, [key]) => {
+    if (!site) throw new store.BoardError('arch file needs --site <route>');
+    return (await import('./arch-review.mjs')).fileFindings(site, key);
+  }],
   remind: [['file/id'], ['when', 'cancel'], (site, [key], f) => store.remindItem(needSite(site, 'remind'), key, { when: f.when, cancel: f.cancel })],
   push: [[], ['kind', 'title', 'body', 'url', 'tag', 'urgent', 'now'], (site, _, f) => {
     if (f.kind !== 'fault' && f.kind !== 'reminder') throw new UsageError(`a session pushes only --kind fault or reminder${f.kind === undefined || f.kind === true ? '' : `, not "${f.kind}"`}: the board server pushes Action needed, and news goes on the board`);

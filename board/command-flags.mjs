@@ -1,0 +1,55 @@
+// A board command's flags as a call gives them (commands.mjs runCommand): which take no value, and how they are read
+// and checked before the command runs.
+import fs from 'node:fs';
+import { VISUAL } from './domain.mjs';
+
+export class UsageError extends Error {}
+// The flags that take no value: argv's --<name> alone, an MCP tool's true.
+export const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-next', 'urgent', 'now', 'clear-eta', 'blocked', 'unblocked', 'idle', 'wait', 'hub', 'clear-install', 'force', 'worktree', 'dispatch', 'writes', 'implement', 'close', 'split', 'no-reply', 'cancel', 'chain']);
+
+// docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: the link flags the task
+// commands took before each was named for its row on the card.
+const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
+// A command's flags, each a value, or a list for a flag its allowed list names as ...<name>, which may repeat.
+// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md: artifact, the visual's old name, still
+// reads visual in --kind, --phase and --request, so briefs and notes written with it still run.
+const OLD_VISUAL_FLAGS = ['kind', 'phase', 'request'];
+export function flagsOf(name, allowed, flags) {
+  const repeated = new Set(allowed.filter((a) => a.startsWith('...')).map((a) => a.slice(3)));
+  const known = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
+  const unknown = Object.keys(flags).filter((k) => !known.has(k));
+  const renamed = name.startsWith('item ') && unknown.find((k) => RENAMED_LINKS[k]);
+  if (renamed) throw new UsageError(`--${renamed} is now ${RENAMED_LINKS[renamed]}, the name of its link on the card`);
+  if (unknown.length) throw new UsageError(`${name} does not take ${unknown.map((k) => '--' + k).join(', ')}`);
+  return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
+    if (v === true || repeated.has(k)) return [k, v];
+    if (v.length > 1) throw new UsageError(`--${k} is given twice`);
+    return [k, OLD_VISUAL_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
+  }));
+}
+
+/*
+ * Flags whose value is shown to the owner as written. A bare file path there is a slip that posts
+ * the path itself (a reply once read "/private/tmp/…/exp-reply.html"), so it is refused: one
+ * token that names an existing file, or that looks like a path to a document.
+ */
+const TEXT_FLAGS = ['text', 'note', 'notes', 'heading', 'summary', 'title', 'body', 'next', 'progress', 'install-label', 'confirmed', 'asked', 'task', 'reason'];
+const DOC_PATH = /^(?:\/|~\/|\.{1,2}\/)\S*\.(?:html?|md|json|txt)$/;
+
+function looksLikePath(value) {
+  const v = value.trim();
+  if (!v || /\s/.test(v)) return false;
+  if (DOC_PATH.test(v)) return true;
+  try { return fs.statSync(v).isFile(); } catch { return false; }
+}
+
+export function checkInputs(allowed, opts) {
+  for (const name of TEXT_FLAGS) {
+    if (typeof opts[name] !== 'string' || !looksLikePath(opts[name])) continue;
+    const hint = allowed.includes('file') ? `; for a file use --file ${opts[name].trim()}` : '';
+    throw new UsageError(`--${name} takes text, not a file path (${opts[name].trim()})${hint}`);
+  }
+  if (typeof opts.file === 'string' && opts.file !== '-' && !fs.existsSync(opts.file)) {
+    throw new UsageError(`--file ${opts.file}: no such file`);
+  }
+}

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { collator } from '../shared/a-to-z.mjs';
+import { compareAToZ } from '../shared/a-to-z.mjs';
 import { BoardError } from './checks.mjs';
 
 const execFileAsync = promisify(execFile);
@@ -78,7 +78,7 @@ export function deleteScript(site, name, repo) {
 // test. → [{name, text}], text '' for a build, release or test not written yet
 export function kickflipScripts(site) {
   let names = [];
-  try { names = fs.readdirSync(scriptsDirOf(site)).filter((name) => validScriptName(name) && name.startsWith('build-')).sort(collator.compare); } catch {}
+  try { names = fs.readdirSync(scriptsDirOf(site)).filter((name) => validScriptName(name) && name.startsWith('build-')).sort(compareAToZ); } catch {}
   return ['build', ...names, 'release', 'test'].map((name) => {
     try { return { name, text: fs.readFileSync(path.join(scriptsDirOf(site), name), 'utf8') }; } catch (e) { if (e.code === 'ENOENT') return { name, text: '' }; throw e; }
   });
@@ -91,7 +91,7 @@ export async function listRepoScripts(repo, ref, { run = execFileAsync } = {}) {
   if (!repo) return [];
   let out;
   try { out = (await run('git', ['-C', repo, 'ls-tree', `${ref}:.kickflip`], { encoding: 'utf8' })).stdout; } catch { return []; }
-  return out.split('\n').map((line) => /^100755 blob \S+\t(.+)$/.exec(line)?.[1]).filter(validScriptName).sort(collator.compare);
+  return out.split('\n').map((line) => /^100755 blob \S+\t(.+)$/.exec(line)?.[1]).filter(validScriptName).sort(compareAToZ);
 }
 
 // The targets Board Settings offers from the repo: each executable `.kickflip/build-<target>` in its tree at ref,
@@ -105,5 +105,5 @@ export function listKickflipTargets(site) {
   let names = [];
   try { names = fs.readdirSync(scriptsDirOf(site)); } catch {}
   return names.filter((name) => validScriptName(name) && name.startsWith('build-') && !buildScriptError(path.join(scriptsDirOf(site), name)))
-    .map((name) => name.slice(6)).sort(collator.compare);
+    .map((name) => name.slice(6)).sort(compareAToZ);
 }
