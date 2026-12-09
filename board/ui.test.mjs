@@ -63,8 +63,14 @@ test("dark mode is OLED black: a pure-black ground, surfaces a step above it, th
   const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
   assert.deepEqual(['--bg', '--panel', '--line', '--text', '--muted', '--chip', '--band', '--claude', '--accent-soft'].map(value),
     ['#000000', '#040405', '#0e0e10', '#f2f2f5', '#85858f', '#09090b', '#070708', '#0c0905', '#070a0f']);
-  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#e3a33a', '#f0687f', '#ab7df8']);
+  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#d97757', '#ff5c8a', '#ab7df8']);
   assert.doesNotMatch(colorsCss, /data-oled/);
+});
+
+test('light mode shares the kickflip icon orange with dark, and its red is crimson', () => {
+  const [, rule] = /:root\s*\{([^}]*)\}/.exec(colorsCss.split('@media (prefers-color-scheme: dark)')[0]) || [];
+  const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
+  assert.deepEqual(['--warn', '--bad'].map(value), ['#d97757', '#c8214f']);
 });
 
 test('no page or script reads an OLED setting any more', () => {
