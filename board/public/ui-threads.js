@@ -62,8 +62,8 @@
   const footed = (m) => Boolean(m.eventId || m.sendId);
   // Each reply becomes Claude's own message at the time it was written, quoting the owner's message unless that sits
   // directly above it. A reply with no time follows its message. A reply to a Slack message, which posts to its Slack
-  // thread, or to a Linear comment, which posts on its issue, carries posted: slack or linear, and to: who it answered,
-  // '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
+  // thread, or to a Linear or GitHub issue comment, which posts on its issue, carries outside: slack, linear or github,
+  // and to: who it answered, '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
   // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
   // The order lines draw in, each keeping its own ts: an owner message still on its way to an answer (a PICK_UP state)
@@ -83,7 +83,7 @@
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
       const own = { m, last: isPending(m), at: answeredAt(m) || String(m.ts), i, part: 0 };
-      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(m.via === 'slack' || m.via === 'linear' ? { posted: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
+      return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
     return out.map(({ m, of, whole, quoted, later, last, at }, n) => ({ ...m, ...(of ? { quote: later || out[n - 1]?.m === of && whole ? '' : quoted || '' } : {}), place: `${last ? LAST : ''}${at} ${m.ts}` }));
@@ -109,6 +109,13 @@
   // A ticket line (hub-lines.mjs ticket-*): its ticket links to its issue, the rest reads as text.
   const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
   const linked = (link, text) => `<a href="${esc(link)}">${text}</a>`;
+  // [Every outgoing post of a task goes through one seam](../../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
+  // a reply that went outside, {source, at, link?} (outside-posts.mjs recordPost), reads "Posted to Slack · 08:21 ↗",
+  // linking the post.
+  const postedTag = ({ source, at, link }) => {
+    const words = `Posted to ${VIA[source].slice(3)} · ${esc(time(at))}`;
+    return link ? linked(link, `${words} ↗`) : words;
+  };
   // A questions-added line's words, as written, open the card's questions sheet (app-questions-sheet.js) from its first
   // question. It is a button, so the router never follows its questions link.
   const questionsLink = (m) => `<button type="button" class="link-text" data-questions="${esc(m.questions[0])}">${escText(m.text)}</button>`;
@@ -154,7 +161,7 @@
   // A line with stored refs draws each {refN} in its words from them (ui-links.js storedRef).
   const line = (m, links, folded = false) => lineHtml(m, m.refs ? { ...links, stored: m.refs } : links, folded);
   const lineHtml = (m, links, folded) => (m.kind === 'reply'
-    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.posted === undefined ? [] : [VIA[m.posted].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
+    ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
     : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts, { by: byOf(m, folded) })

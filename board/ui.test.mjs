@@ -888,6 +888,19 @@ test("a Slack message reads waiting or thinking until its reply, which shows in 
   assert.match(linear.slice(linear.indexOf('reply-msg')), /<span>Linear<\/span><span>·<\/span><span>to Ann<\/span><\/div>/);
 });
 
+// [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
+test('a reply that went outside reads where, its posted time and a link to it in its footer', () => {
+  const slack = { ts: ago(3), who: 'love', via: 'slack', by: 'Pete', link: 'https://acme.slack.com/x', eventId: 'e2', kind: 'item-message', text: 'kickflip, look at PR 7', state: 'replied' };
+  const posted = { source: 'slack', at: new Date(Date.parse(ago(1))).toISOString(), link: 'https://acme.slack.com/archives/D2/p2' };
+  const footer = (html) => html.slice(html.indexOf('reply-msg')).match(/<div class="reply muted small msg-foot">.*?<\/div>/)[0];
+  const stamped = footer(ui.threadMessages([{ ...slack, reply: { at: ago(2), md: 'Looking.', posted } }]));
+  assert.match(stamped, /<span><a href="https:\/\/acme\.slack\.com\/archives\/D2\/p2">Posted to Slack · [^<]+ ↗<\/a><\/span><span>·<\/span><span>to Pete<\/span>/);
+  assert.doesNotMatch(stamped, /<span>Slack<\/span>/, 'the stamp takes the place of the bare label');
+  // A GitHub issue reply is stamped as one; a stamp with no link reads without the arrow.
+  const github = footer(ui.threadMessages([{ ...slack, via: 'github', by: 'ann', reply: { at: ago(2), md: 'Fixed.', posted: { source: 'github', at: posted.at } } }]));
+  assert.match(github, /<span>Posted to GitHub · [^<↗]+<\/span><span>·<\/span><span>to ann<\/span>/);
+});
+
 test('a time reads the time only today and the date and time on another day', () => {
   const now = new Date(2026, 10, 14, 15, 0);
   assert.equal(ui.time(new Date(2026, 10, 14, 14, 28).toISOString(), now), '2:28 pm');

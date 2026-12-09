@@ -129,7 +129,7 @@ export async function checkGitHub({ every, manifest }) {
     try { query = await fetchPRs(distinct, repos, issueRepos, feeds); } catch (e) { failed.push(e.message); }
   }
   if (query) await hearIssueFeeds(hearings, query, failed);
-  for (const board of boards) await sendIssueReplies(board, failed);
+  for (const board of boards) await sendIssueReplies(board);
   const linked = new Map(boards.map((board) => [board.route, []]));
   if (query) for (const board of boards) linked.set(board.route, await linkHandPRs(board, query.open, failed));
   for (const board of boards) {

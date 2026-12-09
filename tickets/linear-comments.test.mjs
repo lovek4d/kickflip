@@ -125,6 +125,47 @@ test("the orchestrator's reply to a woken Linear comment posts back on its issue
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
 });
 
+// [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
+test("a Linear reply that fails writes one red line on its task, not the hub's log; the post that goes clears it and stamps the reply", async (t) => {
+  const b = await linearBoard(t, 'lin-fail', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.say('ENG-1', 'kickflip, why is it slow?');
+  await b.poll();
+  const [woken] = b.woken();
+  await runCommand('reply', [woken.id], { text: ['The poll reads twice.'] }, { site: b.dir });
+  b.world.failComments = 'is down';
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual((await b.poll()).failed, []);
+  const hub = () => b.thread('lin-fail/T-1').filter((m) => m.kind === 'hub').map((m) => [m.line, m.text]);
+  assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on Linear: Linear: is down"]]);
+  delete b.world.failComments;
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on Linear: Linear: is down"], ['post-cleared', 'Posted a reply to {ref1} on Linear after it failed']]);
+  const { withReply } = await import('../board/snapshot.mjs');
+  const { posted } = (await withReply(b.dir, woken)).reply;
+  assert.equal(posted.source, 'linear');
+  assert.match(posted.link, /^https:\/\/linear\.app\/acme\/issue\/ENG-1#comment-/);
+  assert.ok(Date.parse(posted.at) <= Date.now());
+});
+
+test("the mirror's failed copy writes one red line on its task and the copy that goes clears it", async (t) => {
+  const b = await linearBoard(t, 'lin-mfail', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }], { mirror: true });
+  b.open('ENG-1');
+  await b.poll();
+  await runCommand('thread', ['lin-mfail/T-1'], { text: ['Reading the profile.'] }, { site: b.dir });
+  b.world.failComments = 'is down';
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual((await b.poll()).failed, []);
+  const hub = () => b.thread('lin-mfail/T-1').filter((m) => m.kind === 'hub').map((m) => m.text);
+  assert.deepEqual(hub(), ["Couldn't post the thread's new lines to {ref1} on Linear: Linear: is down"]);
+  delete b.world.failComments;
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(hub(), ["Couldn't post the thread's new lines to {ref1} on Linear: Linear: is down", "Posted the thread's new lines to {ref1} on Linear after it failed"]);
+  assert.match(b.world.issues['ENG-1'].comments[0], /Reading the profile\./);
+});
+
 test("one read hears every Linear board's comments, whatever the board count, each on its own tasks", async (t) => {
   const other = '0b1e7f2a-0000-4000-8000-000000000002';
   const b = await linearBoards(t, [

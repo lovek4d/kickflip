@@ -298,15 +298,15 @@ export async function followedSlackThreads(site) {
 // Records ts as the newest reply the hub has read in thread, one of followedSlackThreads.
 export const markSlackThreadHeard = (site, thread, ts) => editJSON(slackThreadsFile(site), (all) => { all.threads = { ...all.threads, [slackThreadId(thread)]: ts }; });
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-// slack-threads.json's replies {"<reply file name>": {key, ts?, failed?}}, in the order written: each reply to post, with
-// the ts Slack gave it once posted and failed once a post failed and the card's fault line was written.
+// slack-threads.json's replies {"<reply file name>": {key, ts?}}, in the order written: each reply to post, with the ts
+// Slack gave it once posted. A failed post's line is the seam's (outside-posts.mjs recordPost).
 // thread, {channel, thread_ts}, is the Slack thread of the message it answers; none means the task's own ask's.
 export const queueSlackReply = (site, key, name, thread) => editJSON(slackThreadsFile(site), (all) => { all.replies = { ...all.replies, [name]: { key, ...(thread ? { thread } : {}) } }; });
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
 // Whether a Slack-filed card waits on the owner as its requester sees it, in its messages' ✋: only while it has an open
 // question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall) stay on the board.
 const waitsOnOwner = (card) => card.questions?.open > 0;
-// What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text, failed?}]}],
+// What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text}]}],
 // its replies not yet posted. Where the task stands is the orchestrator's to tell, in its replies.
 export async function slackOutbox(site) {
   const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
@@ -320,14 +320,14 @@ export async function slackOutbox(site) {
     const id = slackThreadId({ channel, thread_ts });
     // A reply goes to the thread it names, else to the task's own ask's thread.
     const owed = await Promise.all(Object.entries(replies).filter(([, r]) => r.key === card.key && !r.ts && (r.thread ? slackThreadId(r.thread) === id : !card.folded))
-      .map(async ([name, r]) => ({ name, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8'), ...(r.failed ? { failed: true } : {}) })));
+      .map(async ([name]) => ({ name, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8') })));
     if (owed.length) out.push({ key: card.key, channel, thread_ts, replies: owed });
   }
   return out;
 }
-// Records a reply of slackOutbox's, by its name; ts, the ts Slack gave it, or failed, after its first failed post.
-export const markSlackPost = (site, reply, { ts, failed }) => editJSON(slackThreadsFile(site), (all) => {
-  all.replies = { ...all.replies, [reply]: { ...all.replies?.[reply], ...(ts ? { ts } : { failed }) } };
+// Records a reply of slackOutbox's, by its name, posted with ts, the ts Slack gave it.
+export const markSlackPost = (site, reply, ts) => editJSON(slackThreadsFile(site), (all) => {
+  all.replies = { ...all.replies, [reply]: { ...all.replies?.[reply], ts } };
 });
 
 // docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md

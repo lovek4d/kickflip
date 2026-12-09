@@ -67,6 +67,10 @@ const TICKET = { type: 'issue', project: 'owner/a-long-repo-name', id: 1000000 }
 const WHO_ROOM = 40;
 // The place a ticket line says its ticket is, by the ticket source (tickets/tickets.mjs).
 const SOURCES = { github: 'GitHub', linear: 'Linear' };
+// Where an outgoing post goes (outside-posts.mjs recordPost): a PR, a ticket on its source, else its Slack thread.
+const placeOf = ({ source, ticket, pr }) => (pr ? `PR ${pr}` : ticket ? `${ticket} on ${SOURCES[source]}` : 'its Slack thread');
+// The longest post a post line names: the mirror's copy, onto a ticket.
+const POST = { what: "the thread's new lines", pr: null, ticket: TICKET, source: 'linear' };
 
 // A line's tone, by the colour rule (AGENTS.md): red a fault, orange build work, blue for the owner to read or a planner,
 // green done, purple merged, grey idle, held or a relation. A fault kind has no tone of its own: its fault flag is red,
@@ -180,6 +184,9 @@ export const HUB_LINES = {
   'pr-found': { tone: 'blue', mark: MOVE, text: ({ pr, branch }) => fit(`Found PR ${pr} on branch `, branch), longest: { pr: PR } },
   // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a waiting PR comment's end, linking the
   // reply, or the comment for a skip. who is a GitHub login or a reviewer's name, cut to WHO_ROOM.
+  // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
+  // a post that failed before went (outside-posts.mjs recordPost).
+  'post-cleared': { tone: 'green', mark: DONE, text: (post) => `Posted ${post.what} to ${placeOf(post)} after it failed`, longest: POST },
   'pr-comment-answered': { tone: 'green', mark: DONE, text: ({ who }) => `Answered the PR comment from ${String(who).slice(0, WHO_ROOM)}`, longest: { who: 'x'.repeat(WHO_ROOM) } },
   // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
   // a fixed comment's end, linking the "🛹 <verb> in <commit>" line posted on it; and the fixed line asking an approver
@@ -253,7 +260,10 @@ export const HUB_LINES = {
   'merge-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
   'land-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit('Not merged: ', why) },
   'push-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ base, error }) => fit(`Landed, but ${base} didn't reach origin: `, error), longest: { base: 'a-long-base-branch' } },
-  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
+  // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
+  // a post's first failure, where it went and why (outside-posts.mjs recordPost).
+  'post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: (post) => fit(`Couldn't post ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
+  // No longer written: post-failed took its place. It stays so threads written before still render.
   'slack-post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
   'slack-follow-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Can't read its Slack thread, replies may be missing: ", error) },
   'answers-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Answers recorded, but ${what} failed: `, error), longest: { what: 'planning the prototype again' } },

@@ -131,9 +131,13 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     },
     // → the comment's id
     async commentIssue(identifier, body) {
-      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id } } }', { input: { issueId: identifier, body } });
+      return (await this.postComment(identifier, body)).id;
+    },
+    // A comment on issue identifier, as commentIssue posts it. → {id, url}
+    async postComment(identifier, body) {
+      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
-      return d.commentCreate.comment.id;
+      return d.commentCreate.comment;
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
     // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)

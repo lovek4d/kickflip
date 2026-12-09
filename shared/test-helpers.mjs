@@ -86,7 +86,8 @@ export async function until(predicate, message, budget = 30000) {
 // comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
 // null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets, historyOrder?:
 // 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
-// issues or of history after the first}, answering by the operation each query names.
+// issues or of history after the first, failComments?: refuse every issue comment with that message}, answering by the
+// operation each query names.
 // A page of issues or of history goes by its first, from the cursor after names (the index it starts at). fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
@@ -121,10 +122,11 @@ export function fakeLinear(world) {
       return ok({ commentCreate: { success: true, comment: { url: `https://linear.app/${world.org.urlKey}/project/${variables.input.projectId}#comment-${id}` } } });
     }
     if (query.includes('commentCreate')) {
+      if (world.failComments) return [200, { errors: [{ message: world.failComments }] }];
       (world.issues[variables.input.issueId].comments ||= []).push(variables.input.body);
       const id = `comment-${++next}`;
       (world.issueComments ||= []).push({ id, issue: variables.input.issueId, body: variables.input.body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
-      return ok({ commentCreate: { success: true, comment: { id } } });
+      return ok({ commentCreate: { success: true, comment: { id, url: `https://linear.app/${world.org.urlKey}/issue/${variables.input.issueId}#comment-${id}` } } });
     }
     if (query.includes('comments(first') && variables.filter.issue) {
       const { issue: { or: matches }, createdAt } = variables.filter;

@@ -3,7 +3,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fakeGh, writeUser, writeIssues, writeIssueFeed, calls } from '../shared/fake-gh.mjs';
+import { fakeGh, writeUser, writeIssues, writeIssueFeed, writePostFail, calls } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 
@@ -110,6 +110,25 @@ test('a reply to a GitHub issue comment queued on the board posts back on its is
   await b.poll();
   const posted = calls(home).slice(from).filter((a) => a[1] === 'repos/o/r/issues/3/comments');
   assert.deepEqual(posted, [['api', 'repos/o/r/issues/3/comments', '-f', `body=${signed('Shipped in 0.28.')}`]]);
+});
+
+// [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
+test("a GitHub issue reply that fails writes one red line on its task, not the check's failures; the post that goes clears it and stamps the reply", async () => {
+  const b = world();
+  write(path.join(b.dir, 'data/replies/e1.md'), 'Shipped in 0.28.');
+  write(path.join(b.dir, 'data/github-issues.json'), { heard: new Date().toISOString(), replies: { e1: { key: b.key, issue: 'o/r#3' } } });
+  writePostFail(home, 'HTTP 502: Bad Gateway');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(await b.poll(), []);
+  const hub = () => b.thread().filter((m) => m.kind === 'hub').map((m) => [m.line, m.text, m.refs]);
+  const issue = [{ type: 'issue', project: 'o/r', id: 3 }];
+  assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on GitHub: o/r#3: HTTP 502: Bad Gateway", issue]]);
+  writePostFail(home, null);
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(hub(), [['post-failed', "Couldn't post a reply to {ref1} on GitHub: o/r#3: HTTP 502: Bad Gateway", issue], ['post-cleared', 'Posted a reply to {ref1} on GitHub after it failed', issue]]);
+  const { postedStamps } = await import('../board/outside-posts.mjs');
+  const { e1 } = await postedStamps(b.dir);
+  assert.deepEqual([e1.source, e1.link], ['github', 'https://github.com/o/r/issues/3/comments']);
 });
 
 test('a session follows a GitHub repo or one issue, checked with GitHub, beside Linear', async () => {

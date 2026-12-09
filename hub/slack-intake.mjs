@@ -20,7 +20,7 @@ import { isSignedOff, readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
-import { appendStatus } from '../board/cards.mjs';
+import { recordPost } from '../board/outside-posts.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
@@ -129,22 +129,25 @@ export async function followSlackAsks({ follows, threads }) {
 // task) post into its Slack thread as the owner, signed off, in the order written, and nothing else posts there: telling
 // the asker where the task stands is the orchestrator's call. Replies post as Slack mrkdwn
 // (slack.mjs slackMrkdwn). A thread's replies go one per call, in order, so a failed one holds back the thread's later
-// ones; its first failure writes one fault line on the card.
+// ones. Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost): a posted reply is
+// stamped with the time Slack gave it and its permalink, and a failure writes one fault line on the card until it goes.
 // → the sends, as slack-out.mjs takes them
 export async function replySends(boards = listBoards()) {
   const sends = [];
+  const domain = readSlack().slack_domain;
   for (const board of boards) {
     for (const thread of await slackOutbox(board.dir)) {
       const [reply] = thread.replies;
+      const post = { key: thread.key, source: 'slack', what: 'a reply', reply: reply.name };
       sends.push({
         id: `reply:${board.route}:${thread.key}:${reply.name}`, what: `${board.route} ${thread.key}: a reply`,
         channel: thread.channel, thread_ts: thread.thread_ts, text: slackMrkdwn(reply.text),
-        record: ({ ts }) => markSlackPost(board.dir, reply.name, { ts }),
-        fail: async (error) => {
-          if (reply.failed) return;
-          await markSlackPost(board.dir, reply.name, { failed: true });
-          await appendStatus(board.dir, thread.key, 'slack-post-failed', { what: 'a reply', error });
+        record: async ({ ts }) => {
+          await markSlackPost(board.dir, reply.name, ts);
+          const link = domain ? `https://${domain}.slack.com/archives/${thread.channel}/p${ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}` : undefined;
+          await recordPost(board.dir, { ...post, link }, new Date(Number(ts) * 1000));
         },
+        fail: (error) => recordPost(board.dir, { ...post, error }),
       });
     }
   }

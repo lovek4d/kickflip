@@ -24,6 +24,8 @@ import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
+import { recordPost } from '../board/outside-posts.mjs';
+import { ticketRef } from '../shared/refs.mjs';
 
 // A post's words: its text, then the signature on a line of its own.
 const signed = (text) => `${text.trimEnd()}\n${githubSignOffLine()}`;
@@ -39,7 +41,7 @@ function linearTasks(board) {
 // issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
 export async function pollLinearComments(boards, failed, now = new Date().toISOString()) {
   if (!linearWorks()) {
-    for (const board of boards) await sendLinearReplies(board, failed);
+    for (const board of boards) await sendLinearReplies(board, failed, now);
     return;
   }
   const linear = savedClient();
@@ -51,7 +53,7 @@ export async function pollLinearComments(boards, failed, now = new Date().toISOS
   await hearComments(linear, [...boardHearings, ...subscriberHearings()], failed);
   await hearTicketNews(linear, failed);
   for (const board of boards) {
-    await sendLinearReplies(board, failed);
+    await sendLinearReplies(board, failed, now);
     await mirrorThreads(board, failed, now);
   }
 }
@@ -103,16 +105,20 @@ async function boardHearing(board, linear, now) {
 }
 
 // board's posting: each reply the orchestrator wrote to a woken Linear comment, in the order written, as a comment on
-// its issue. A failed post stays queued for the next poll, and holds back the replies after it.
-async function sendLinearReplies(board, failed) {
+// its issue. Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost), stamped at now
+// once it went, or a red line on its task once it failed. A failed post stays queued for the next poll, and holds back
+// the replies after it.
+async function sendLinearReplies(board, failed, now) {
   const replies = await linearOutbox(board.dir);
   if (!replies.length) return;
   if (!linearWorks()) { failed.push(`${board.route}: ${replies.length} Linear ${replies.length === 1 ? 'reply waits' : 'replies wait'} for Hub's Linear key`); return; }
   const linear = savedClient();
   for (const r of replies) {
-    let id;
-    try { id = await linear.commentIssue(r.issue, signed(r.text)); } catch (e) { failed.push(`${board.route}: could not post ${r.key}'s reply on ${r.issue} (${e.message})`); return; }
-    await markLinearPosted(board.dir, r.name, id);
+    const post = { key: r.key, source: 'linear', what: 'a reply', ticket: ticketRef(r.issue), reply: r.name };
+    let comment;
+    try { comment = await linear.postComment(r.issue, signed(r.text)); } catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); return; }
+    await markLinearPosted(board.dir, r.name, comment.id);
+    await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }
 
@@ -120,8 +126,9 @@ async function sendLinearReplies(board, failed) {
 const mirrored = (m) => `**${m.who}:** ${m.text}`;
 // board's mirror, while Mirror Linear issues is on: each open Linear task's thread lines written since the last poll,
 // the ones that came from Linear left out, as one signed comment on its issue. The mirror starts from the first poll
-// that sees the setting on, copying nothing written before, and ends when one sees it off. A failed post is tried again
-// with the next poll's lines.
+// that sees the setting on, copying nothing written before, and ends when one sees it off. A copy is no thread message,
+// so one that goes writes nothing, and one that fails a red line on its task through the seam
+// (board/outside-posts.mjs recordPost); it is tried again with the next poll's lines.
 async function mirrorThreads(board, failed, now) {
   const mirror = await linearMirror(board.dir);
   if (!board.linearMirror) { if (mirror) await markMirrorSince(board.dir, null); return; }
@@ -133,9 +140,11 @@ async function mirrorThreads(board, failed, now) {
     try { lines = (await threadEntries(board.dir, task.key)).filter((m) => String(m.ts) > after && m.via !== 'linear' && m.text); }
     catch (e) { failed.push(`${board.route}: could not read ${task.key}'s thread for Linear (${e.message})`); continue; }
     if (!lines.length) continue;
-    let id;
-    try { id = await linear.commentIssue(task.ticket, signed(lines.map(mirrored).join('\n\n'))); }
-    catch (e) { failed.push(`${board.route}: could not mirror ${task.key}'s thread on ${task.ticket} (${e.message})`); continue; }
-    await markMirrored(board.dir, task.key, lines.at(-1).ts, id);
+    const post = { key: task.key, source: 'linear', what: "the thread's new lines", ticket: ticketRef(task.ticket) };
+    let comment;
+    try { comment = await linear.postComment(task.ticket, signed(lines.map(mirrored).join('\n\n'))); }
+    catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); continue; }
+    await markMirrored(board.dir, task.key, lines.at(-1).ts, comment.id);
+    await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }

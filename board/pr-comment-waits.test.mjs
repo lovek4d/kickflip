@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { buildBoard, orchestratorWaits, shownWait } from './domain.mjs';
-import { fakeGh, writeAccounts, tokens, writePRCommits, writePR, writeReviews, prView } from '../shared/fake-gh.mjs';
+import { fakeGh, writeAccounts, tokens, writePRCommits, writePR, writePostFail, writeReviews, prView } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines } from './board-fixture.mjs';
 
 const t = (minute) => `2026-11-28T10:${String(minute).padStart(2, '0')}:00Z`;
@@ -80,6 +80,26 @@ test('pr reply clears the inline comment it answers and the replies in its threa
     ['pr-comment-answered', 'Answered the PR comment from love', 'https://github.com/o/site/issues/2/comments'],
   ]);
   assert.equal(posts().length, 3);
+});
+
+// [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
+test('a pr comment GitHub refuses writes one red line on the task it answers, a retry none, and the comment that goes clears it', async () => {
+  const { dir, cli, waiting, thread } = cqBoard();
+  writePostFail(dir, 'HTTP 502: Bad Gateway');
+  for (let n = 0; n < 2; n++) {
+    const r = await cli('pr', 'comment', '53', '--answers', '23', '--body', 'Split.');
+    assert.equal(r.code, 1);
+    assert.match(r.err, /o\/r#53: HTTP 502: Bad Gateway/);
+  }
+  assert.deepEqual(waiting(), [5, 23, 31, 2], 'nothing it answers is cleared');
+  assert.deepEqual(thread(), [['post-failed', "Couldn't post a PR comment to PR {ref1}: o/r#53: HTTP 502: Bad Gateway", undefined]]);
+  writePostFail(dir, null);
+  assert.equal((await cli('pr', 'comment', '53', '--answers', '23', '--body', 'Split.')).code, 0);
+  assert.deepEqual(thread().map(([line, text]) => [line, text]), [
+    ['post-failed', "Couldn't post a PR comment to PR {ref1}: o/r#53: HTTP 502: Bad Gateway"],
+    ['post-cleared', 'Posted a PR comment to PR {ref1} after it failed'],
+    ['pr-comment-answered', 'Answered the PR comment from bea'],
+  ]);
 });
 
 test('pr reply and pr comment refuse words back to a comment that names no kickflip, each judged on its own, before posting', async () => {

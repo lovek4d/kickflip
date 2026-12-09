@@ -7,7 +7,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON, readLog } from './files.mjs';
-import { askedCard, buildBoard, cardWords } from './domain.mjs';
+import { askedCard, buildBoard, cardWords, outsideOf } from './domain.mjs';
+import { postedStamps } from './outside-posts.mjs';
 import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
@@ -69,15 +70,19 @@ export async function shownEvents(site) {
   return (await readEvents(site)).filter((e) => !hidden.has(e.id));
 }
 
-// e with its replies oldest first, and reply, the newest ({md|html|json, at}), or null.
+// e with its replies oldest first, and reply, the newest ({md|html|json, at, posted?}), or null. A reply to a message
+// from outside the board carries posted once it went there (outside-posts.mjs recordPost).
 // index, when given, is readReplyIndex's of the replies folder: a build lists the folder once for all its events.
 export async function withReply(site, e, index) {
   const replies = repliesOf(site);
-  const replied = await Promise.all((index ? index.get(e.id) || [] : await replyFilesOf(replies, e.id)).map(async ({ name, ext }) => {
+  const files = index ? index.get(e.id) || [] : await replyFilesOf(replies, e.id);
+  const stamps = files.length && outsideOf(e) ? await postedStamps(site) : {};
+  const replied = await Promise.all(files.map(async ({ name, ext }) => {
     const f = path.join(replies, name);
+    const posted = stamps[name.slice(0, -ext.length - 1)];
     try {
       const [text, st] = await Promise.all([fs.readFile(f, 'utf8'), fs.stat(f)]);
-      return [{ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString() }];
+      return [{ [ext]: ext === 'json' ? JSON.parse(text) : text, at: st.mtime.toISOString(), ...(posted ? { posted } : {}) }];
     } catch { return []; }
   }));
   const all = replied.flat();

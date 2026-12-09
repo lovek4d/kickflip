@@ -217,6 +217,32 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });
 
+// [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
+test("a Slack reply that fails writes one red line on its task, retries write none, and the post that goes clears it and stamps the reply's time and link", async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
+  const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
+  addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
+    routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
+  const written = await store.writeReply(site, 'ea', 'Looking.');
+  await queueSlackReply(site, written.queued.key, written.queued.name, written.queued.thread);
+  p.world.failing = ['reply:orch:items/T-1:ea'];
+  await p.poll.run();
+  await p.tick();
+  await p.tick();
+  const thread = () => fs.readFileSync(path.join(site, 'data', 'threads', 'items__T-1.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((l) => l.kind === 'hub');
+  assert.deepEqual(thread().map((l) => [l.line, l.text]), [['post-failed', "Couldn't post a reply to its Slack thread: channel_not_found"]]);
+  delete p.world.failing;
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(thread().map((l) => [l.line, l.text]), [['post-failed', "Couldn't post a reply to its Slack thread: channel_not_found"], ['post-cleared', 'Posted a reply to its Slack thread after it failed']]);
+  const posted = p.world.messages.find((m) => m.thread_ts === asked && m.user === 'U0');
+  const { withReply } = await import('../board/snapshot.mjs');
+  assert.deepEqual((await withReply(site, eventLog(site).find((e) => e.id === 'ea'))).reply.posted, {
+    source: 'slack', at: new Date(Number(posted.ts) * 1000).toISOString(), link: `https://acme.slack.com/archives/D2/p${posted.ts.replace('.', '')}?thread_ts=${asked}&cid=D2` });
+});
+
 // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
 test("the owner's own later reply in a Slack-filed task's thread clears the recommended reply waiting there; a teammate's doesn't", async () => {
   const p = poller();

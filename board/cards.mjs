@@ -23,6 +23,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
+import { recordPost } from './outside-posts.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
@@ -2233,6 +2234,9 @@ export async function prReport(site, key) {
 // kickflip, each judged on its own: a reply needs one waiting in its thread, --answers every comment it names, and a
 // comment answering none one waiting on that PR
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
+// The post goes through the one seam for a task's posts, on each task it answers
+// ([Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)):
+// one GitHub refuses writes a red line there and fails the command, and one that goes after clears it.
 // → {lines}
 export async function postPR(site, pr, { replyTo, body, answers }) {
   const command = replyTo === undefined ? 'pr comment' : 'pr reply';
@@ -2257,9 +2261,15 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
   const unnamed = waiting.find(({ comment }) => !comment.kickflip);
   if (ids.length && unnamed) fail(`${rule}; ${unnamed.comment.who}'s ${PR_NOUNS[unnamed.comment.kind]} ${unnamed.comment.id} on PR ${name} names none: act on it and pr skip ${unnamed.key} ${unnamed.comment.id} instead`);
   if (replyTo === undefined && !ids.length && !queue.some(({ comment }) => onPR(comment) && comment.kickflip)) fail(`pr comment without --answers posts only on a PR where a waiting comment names kickflip; none on PR ${name} does`);
+  const tasks = new Set((ids.length || replyTo !== undefined ? waiting : queue.filter(({ comment }) => onPR(comment) && comment.kickflip)).map(({ key }) => key));
+  const post = { source: 'github', what: replyTo === undefined ? 'a PR comment' : 'a PR reply', pr: { type: 'pr', project: repo, id: ref.number } };
   let url;
   try { url = await postToPR({ repo, pr: ref.number, replyTo, body: signed(words), login: settingsOf(await boardConfig(site)).github_login }); }
-  catch (e) { fail(e.message); }
+  catch (e) {
+    for (const key of tasks) await recordPost(site, { ...post, key, error: e.message });
+    fail(e.message);
+  }
+  for (const key of tasks) await recordPost(site, { ...post, key, link: url });
   const lines = [`posted on PR ${name}: ${url}`];
   for (const { key, comment } of waiting) {
     await clearPRComment(site, key, comment, 'pr-comment-answered', { who: comment.who }, url);

@@ -37,6 +37,8 @@ export const writeIssues = (dir, repo, value) => write(dir, 'issues', repo, valu
 // first page and fails every later one. The query pages them by its first and after.
 export const writeIssueFeed = (dir, repo, value) => write(dir, 'issue-feed', repo, value);
 export const writeUser = (dir, value) => write(dir, '', 'user', value);
+// error: every comment or reply posted with gh api fails, printing it; null lets them post again.
+export const writePostFail = (dir, error) => (error ? write(dir, '', 'post-fail', { error }) : fs.rmSync(path.join(dir, 'post-fail.json'), { force: true }));
 // {login}: the GitHub user gh api users/<login> answers with; no file means no such user.
 export const writeGithubUser = (dir, login, value = { login }) => write(dir, 'github-users', login, value);
 // [{login}]: the collaborators of owner/repo.
@@ -128,8 +130,12 @@ if (args.length === 5 && args[0] === 'pr' && args[1] === 'ready' && /^\\d+$/.tes
   console.log('✓ Pull request ' + args[4] + '#' + args[2] + ' is marked as "ready for review"');
   process.exit(0);
 }
-// A comment or review-comment reply posted with gh api <endpoint> -f body=…: answers the endpoint as its html_url.
+// A comment or review-comment reply posted with gh api <endpoint> -f body=…: answers the endpoint as its html_url, or
+// fails while writePostFail holds an error.
 if (args.length === 4 && args[0] === 'api' && args[2] === '-f' && args[3].startsWith('body=') && /^repos\\/[^/]+\\/[^/]+\\/(issues\\/\\d+\\/comments|pulls\\/\\d+\\/comments\\/\\d+\\/replies)$/.test(args[1])) {
+  let refusedPost = null;
+  try { refusedPost = JSON.parse(fs.readFileSync(path.join(dir, 'post-fail.json'), 'utf8')).error; } catch {}
+  if (refusedPost) { console.error(refusedPost); process.exit(1); }
   const posted = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.includes('"body=')).length;
   console.log(JSON.stringify({ html_url: 'https://github.com/' + args[1].slice('repos/'.length), id: 9000 + posted }));
   process.exit(0);

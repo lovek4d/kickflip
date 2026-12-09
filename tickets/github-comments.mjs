@@ -16,6 +16,7 @@ import { clearRecommends } from '../board/recommend.mjs';
 import { githubIssueOutbox, githubIssuesHeard, markGithubIssuePosted, markGithubIssuesHeard } from '../board/github-issue-store.mjs';
 import { issueRepo, openIssueTasks } from './issue-pull.mjs';
 import { subscriberGithubHearings } from './subscriptions.mjs';
+import { recordPost } from '../board/outside-posts.mjs';
 
 // An issue ref: owner/repo#n, the repo as GitHub's url writes it.
 const refOf = (url, number) => `${/^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\//.exec(url)?.[1]}#${number}`;
@@ -97,12 +98,17 @@ export async function hearIssueFeeds(hearings, { feeds, login }, failed) {
 }
 
 // board's posting: each reply the orchestrator wrote to a woken issue comment, in the order written, as a signed
-// comment on its issue. A failed post stays queued for the next check, and holds back the replies after it.
-export async function sendIssueReplies(board, failed) {
+// comment on its issue. Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost),
+// stamped at now once it went, or a red line on its task once it failed. A failed post stays queued for the next
+// check, and holds back the replies after it.
+export async function sendIssueReplies(board, now = new Date()) {
   for (const r of await githubIssueOutbox(board.dir)) {
     const [repo, n] = r.issue.split('#');
-    try { await postToPR({ repo, pr: Number(n), body: signed(r.text.trimEnd()), login: board.githubLogin }); }
-    catch (e) { failed.push(`${board.route}: could not post ${r.key}'s reply on ${r.issue} (${e.message})`); return; }
+    const post = { key: r.key, source: 'github', what: 'a reply', ticket: { type: 'issue', project: repo, id: Number(n) }, reply: r.name };
+    let link;
+    try { link = await postToPR({ repo, pr: Number(n), body: signed(r.text.trimEnd()), login: board.githubLogin }); }
+    catch (e) { await recordPost(board.dir, { ...post, error: e.message }, now); return; }
     await markGithubIssuePosted(board.dir, r.name);
+    await recordPost(board.dir, { ...post, link }, now);
   }
 }
