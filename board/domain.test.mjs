@@ -3603,7 +3603,7 @@ test('every tap command has a tone, and a thread line carries its kind\'s tone; 
   const lines = Object.keys(COMMANDS).map((command, n) => ({ ts: at(n), who: 'claude', text: COMMANDS[command], command }));
   const tones = Object.fromEntries(threadOf('w/A1', { lines }).map((m) => [m.command, m.tone]));
   assert.deepEqual(tones, COMMAND_TONES);
-  assert.equal(COMMAND_TONES.staged, 'orange');
+  assert.equal(COMMAND_TONES.staged, 'blue');
   assert.equal(COMMAND_TONES.prototype, 'blue');
   assert.equal(COMMAND_TONES.readied, 'green');
   assert.equal(COMMAND_TONES.hold, 'grey');

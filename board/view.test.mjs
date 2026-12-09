@@ -8312,7 +8312,7 @@ test("from 900px the pane sits beside the lanes with a drag seam and, under any 
   assert.equal(pane.getAttribute('aria-label'), 'Pane');
   assert.equal(pane.querySelector('.pane-landing h2').textContent, 'Shop <board>');
   assert.doesNotMatch(pane.querySelector('.pane-landing').textContent, /Open a card to see it here/, 'no hint line under the name');
-  assert.deepEqual(chips(), [['action', '2 Action needed', 'orange'], ['questions', '1 Open questions', 'blue'], ['ready', '3 Ready', 'green'], ['blocked', '0 Blocked', 'orange']], 'a New entry counts in no chip; Blocked is a chip too');
+  assert.deepEqual(chips(), [['action', '2 Action needed', 'orange'], ['questions', '1 Open questions', 'blue'], ['ready', '3 Ready', 'green'], ['blocked', '0 Blocked', 'blue']], 'a New entry counts in no chip; Blocked is a chip too');
   assert.ok(wide.root.querySelector('.split > .col-handle[data-col="pane"]'), 'the seam between the lanes and the pane drags');
   await wide.change({ board: { ...board, items: items.filter((it) => it.key !== 'w/R3'), version: 'v2' } });
   assert.deepEqual(chips()[2], ['ready', '2 Ready', 'green'], "the lanes' next load repaints the chips");
@@ -8387,14 +8387,14 @@ test("under the pane landing's chips the glance lists each lane with its count a
   assert.deepEqual(g.lanes, [
     ['review', 'info', 'In Review1 to review', '1'],
     ['progress', 'danger', 'In Progress1 building · 1 landing · 2 blocked', '4'],
-    ['todo', 'notice', 'Todo2 ready · 1 discussing · 1 blocked', '4'],
+    ['todo', 'info', 'Todo2 ready · 1 discussing · 1 blocked', '4'],
     ['done', 'success', 'Done4 landed · 1 closed today', '6'],
   ], "a lane's mark is the highest colour among its cards; Done's tally names the landed and the closed");
   assert.deepEqual(g.building, [
     ['w/P3', 'danger', 'P3Work P3', 'Stalled'],
     ['w/P2', 'notice', 'P2Work P2', 'Landing'],
     ['w/P1', 'notice', 'P1Work P1', 'Building'],
-    ['w/P4', 'notice', 'P4Work P4', 'Blocked by T1'],
+    ['w/P4', 'info', 'P4Work P4', 'Blocked by T1'],
   ]);
   assert.deepEqual(g.landed, [
     ['w/D6', 'quiet', 'D6Work D6', 'closed 5m ago'],
@@ -8403,6 +8403,23 @@ test("under the pane landing's chips the glance lists each lane with its count a
     ['w/D3', 'success', 'D3Work D3', 'landed 1h ago'],
     ['w/D4', 'success', 'D4Work D4', 'landed 2h ago'],
   ], "yesterday's isn't listed; a card closed without landing reads a grey mark and closed");
+  wide.view.unmount();
+});
+
+// docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md
+test("a blocked card's glance mark and Blocked by word are blue, and one that also carries Action needed keeps orange", async () => {
+  const action = { kind: 'permission', url: null, label: 'Allow a command' };
+  const blockedBy = [{ key: 'w/T1', ref: 'T1', lane: 'todo' }];
+  const board = { ...boardOf([
+    workCard('P1', { lane: 'progress', blocked: true, blockedBy, builder: { phase: 'reading', at: minsAgo(5) } }),
+    workCard('P2', { lane: 'progress', blocked: true, blockedBy, action, builder: { phase: 'reading', at: minsAgo(9) } }),
+    workCard('T1', { phase: 'discussing', blocked: true, blockedBy: [{ key: 'w/P1', ref: 'P1', lane: 'progress' }] }),
+  ]), title: 'Shop', version: 'v1' };
+  const wide = boardOnDom({ board, threads: {}, width: 1280 });
+  await wide.settle();
+  const g = glanceOf(wide.root);
+  assert.deepEqual(g.building.map(([key, tone, , word]) => [key, tone, word]), [['w/P2', 'notice', 'Blocked by T1'], ['w/P1', 'info', 'Blocked by T1']]);
+  assert.deepEqual(g.lanes.filter(([lane]) => ['progress', 'todo'].includes(lane)).map(([lane, tone]) => [lane, tone]), [['progress', 'notice'], ['todo', 'info']]);
   wide.view.unmount();
 });
 

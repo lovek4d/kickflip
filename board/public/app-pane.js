@@ -45,11 +45,14 @@ BoardView.part((B) => {
     if (it.builder?.loggedOut) return 'Logged out';
     return null;
   }
+  // A blocked card's tone: blue, or orange while it also carries Action needed
+  // ([blocked and staged read blue](docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md)).
+  const blockedTone = (it) => (it.action ? 'notice' : 'info');
   // An In Progress card's tone and word.
   function buildState(it) {
     const fault = faultOf(it);
     if (fault) return ['danger', fault];
-    if (it.blocked) return ['notice', it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked'];
+    if (it.blocked) return [blockedTone(it), it.blockedBy?.length ? `Blocked by ${it.blockedBy.map((b) => b.ref).join(', ')}` : 'Blocked'];
     if (it.builder?.pause?.paused) return ['quiet', 'Paused'];
     if (it.waitsOn === 'checking' || (!it.builder && globalThis.BoardUI.shownWait(it))) return ['notice', 'Checking'];
     // A landing build's word says what its land does (domain.mjs builderOf landingOf): red once it failed.
@@ -70,7 +73,7 @@ BoardView.part((B) => {
   function cardTone(it) {
     if (faultOf(it)) return 'danger';
     if (it.lane === 'progress') return buildState(it)[0];
-    if (it.blocked) return 'notice';
+    if (it.blocked) return blockedTone(it);
     if (it.lane === 'review') return 'info';
     if (it.lane === 'todo' && box('ready')(it)) return 'success';
     if (landedToday(it)) return merged(it) ? 'merged' : 'success';

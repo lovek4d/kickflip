@@ -181,7 +181,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
   const words = [
     ['todo', 'new', 'new', 'info'], ['todo', 'discussing', 'discussing', 'quiet'],
     ['todo', 'grilling', 'grilling', 'quiet'], ['todo', 'prototyping', 'prototyping', 'quiet'],
-    ['todo', 'staging', 'staged', 'notice'], ['todo', 'ready', 'ready', 'success'],
+    ['todo', 'staging', 'staged', 'info'], ['todo', 'ready', 'ready', 'success'],
     ['review', 'draft', 'draft', 'quiet'], ['review', 'stale', 'stale', 'quiet'],
     ['done', 'merged', 'merged', 'merged'], ['done', 'closed', 'closed', 'quiet'],
   ];

@@ -30,6 +30,11 @@ test('the filter has four boxes in order: Action needed, Open questions, Ready, 
   assert.deepEqual([...FILTER_BOXES.map((b) => b.name)], ['Action needed', 'Open questions', 'Ready', 'Blocked']);
 });
 
+// docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md
+test('each box takes its colour: Action needed orange, Open questions and Blocked blue, Ready green', () => {
+  assert.deepEqual(Object.fromEntries(FILTER_BOXES.map((b) => [b.id, b.tone])), { action: 'notice', questions: 'info', ready: 'success', blocked: 'info' });
+});
+
 test('each box matches its cards, a card matching several or none: Ready only in Todo', () => {
   const of = (id) => CARDS.filter(FILTER_BOXES.find((b) => b.id === id).matches).map((it) => it.key).join('');
   assert.equal(of('ready'), 'RS');
