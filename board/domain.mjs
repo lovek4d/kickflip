@@ -1658,11 +1658,12 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   autoBuild: board.json's auto_build (true leaves card runs to the hub, so no card gets the owner's Serve / Build),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link
 //   on another host, and branch: the board's branch;
-//   topicItems: merged topic items, prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms}
+//   topicItems: merged topic items, prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
+//   threadOf: a thread-cache.mjs cache}
 // moved maps ask:<event id> to the work item whose thread holds that ask.
 // An event marked working needs its reply loaded, or it counts as still working.
 export function buildBoard(snapshot) {
-  const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {} } = snapshot;
+  const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {}, threadOf: threadView = threadOf } = snapshot;
   const now = snapshot.now ?? Date.now();
   const turn = turnOf(snapshot.watcher);
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
@@ -1714,9 +1715,9 @@ export function buildBoard(snapshot) {
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
       const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
       const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };
-      const msgs = threadOf(key, thread);
+      const msgs = threadView(key, thread);
       // The thread the page shows reads thinking only in the session's turn; msgs, which date each wait's pickup, don't.
-      threadViews[key] = threadOf(key, { ...thread, agents: routeRecord(records, it.id) || {}, turn });
+      threadViews[key] = threadView(key, { ...thread, agents: routeRecord(records, it.id) || {}, turn });
       for (const m of msgs) for (const [id, state] of stateEntries(m)) threadStates.set(id, state);
       claudeAt.set(key, claudeAtOf(msgs));
       items.push(workItem({
@@ -1992,7 +1993,7 @@ export function buildBoard(snapshot) {
     it.working = Boolean(it.workingSince);
     if (it.ask?.state === 'working' && !inTurn(turn, it.ask.since)) it.ask = ASK_WAITS(it.ask);
   }
-  for (const it of items) if (it.kind === 'work') markWaitStarts(threadViews[it.key], it.waits);
+  for (const it of items) if (it.kind === 'work') threadViews[it.key] = markWaitStarts(threadViews[it.key], it.waits);
   // Items arrive in the order the page shows them (public/ui-order.js).
   items.sort(laneOrder);
 
@@ -2474,15 +2475,14 @@ function intakeWaits(items, events, working, moved, archivedTags) {
 // docs/adr/2026-11-16-1100-a-thread-entry-that-starts-a-wait-reads-waiting-until-it-clears.md
 // A tap's status line (a command line the board wrote, with no event of its own) whose ts is an open wait's since, the
 // board stamping both with one moment (questions.mjs stage), reads that wait's footer state as a message does: waiting until
-// the orchestrator's current turn holds it (held), then working. A line starting no wait keeps no state.
+// the orchestrator's current turn holds it (held), then working. A line starting no wait keeps no state. A builder's
+// unverified judgment calls read the orchestrator's calls wait the same way. → new messages: the thread is the cache's.
 function markWaitStarts(thread, waits) {
-  for (const m of thread) {
-    const w = m.command && !m.state && waits.find((x) => x.since === String(m.ts));
-    if (w) Object.assign(m, pendingState({ picked: w.held }));
-  }
-  // A builder's unverified judgment calls read the orchestrator's calls wait the same way.
   const calls = waits.find((x) => x.kind === 'calls');
-  if (calls) for (const m of thread) if (m.kind === 'calls' && !m.verified) Object.assign(m, pendingState({ picked: calls.held }));
+  return thread.map((m) => {
+    const wait = (m.command && !m.state && waits.find((x) => x.since === String(m.ts))) || (m.kind === 'calls' && !m.verified && calls);
+    return wait ? { ...m, ...pendingState({ picked: wait.held }) } : m;
+  });
 }
 // The wait a card shows: its first, but for a PR comment's, which its status line never says.
 export const shownWait = (it) => it.waits?.[0]?.kind === PR_COMMENT ? null : it.waits?.[0] || null;
@@ -3142,19 +3142,12 @@ export function waitsStep(previous, current, now, lastAgain = null) {
   return { waits, added, opened, cleared, again, againAt: sharedWoke ? at : lastAgain };
 }
 // A span of ms as whole minutes: "40m", "2h", "2h 5m".
-const spanWords = (ms) => {
+export const spanWords = (ms) => {
   const minutes = Math.floor(ms / 60000);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`;
 };
-// The plain line the watcher prints for a re-wake's cards at time at (ms):
-// "still waiting on you: <ref> <kind> for <age>: <next>", the cards joined by "; ".
-// docs/adr/2026-11-22-2120-a-wrong-wait-gets-a-fix-task-never-a-filter.md
-const WRONG_WAIT = 'a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it';
-export function waitsAgainLine(again, at) {
-  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(owedSince(w)))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
-}
 
 // docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
 // How long a wait goes unpicked before the audit names it.

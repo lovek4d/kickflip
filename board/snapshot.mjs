@@ -25,6 +25,7 @@ import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-g
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
 import { logsDir } from '../shared/run-log.mjs';
+import { threadCache } from './thread-cache.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
 const repliesOf = (site) => path.join(dataOf(site), 'replies');
@@ -254,8 +255,16 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
     queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
+    threadOf: threadCacheOf(here),
   };
 }
+// docs/adr/2026-12-09-1325-a-rebuild-recomputes-only-the-threads-that-changed.md
+// Each board's thread cache for this process's life, the board server's included: buildBoard's threadOf.
+const threadCaches = new Map();
+const threadCacheOf = (site) => {
+  if (!threadCaches.has(site)) threadCaches.set(site, threadCache());
+  return threadCaches.get(site);
+};
 
 // The cards of board site as its page draws them, by key: buildBoard of readSnapshot's whole read, so a CLI command
 // reads the lane, blockedBy and finished the page shows, with the server down too. With no site (a command without

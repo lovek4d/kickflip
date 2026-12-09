@@ -3,12 +3,20 @@
 // (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md; bin/event-lines.test.mjs keeps it so).
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { askedBy, longWaitsLine, OUTSIDE, outsideOf, RESEARCH, NOT_THE_OWNER, waitsAgainLine } from '../board/domain.mjs';
+import { askedBy, longWaitsLine, OUTSIDE, outsideOf, owedSince, RESEARCH, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
 import { cardName, editedAsks, markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/store.mjs';
 import { askCardOf } from '../board/cards.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { logParts } from '../shared/retention.mjs';
+
+// The plain line the watcher prints for a re-wake's cards at time at (ms):
+// "still waiting on you: <ref> <kind> for <age>: <next>", the cards joined by "; ".
+// docs/adr/2026-11-22-2120-a-wrong-wait-gets-a-fix-task-never-a-filter.md
+const WRONG_WAIT = 'a wait that is wrong (owed by a done task, already answered, impossible to clear) is a board bug: file a fix task naming it, never skip it';
+export function waitsAgainLine(again, at) {
+  return `still waiting on you: ${again.map((w) => `${w.ref} ${w.kind} for ${spanWords(at - Date.parse(owedSince(w)))}: ${w.next}`).join('; ')} · ${WRONG_WAIT}`;
+}
 
 // The owner's own words, which bin/wait-events.mjs and hooks-plugin/hooks/board-messages.mjs only signal and
 // board.mjs inbox read hands over (docs/adr/2026-11-18-1300-requests-arrive-as-a-signal-and-inbox-read-hands-over-the-words.md).
