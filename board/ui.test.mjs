@@ -1048,7 +1048,7 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   // docs/adr/2026-12-05-2345-a-drafted-text-box-holds-20000-characters.md
   assert.match(card, /<textarea class="note"[^>]* maxlength="20000"/);
   assert.ok(card.includes(`<div class="note-tools"><div class="pending-files" data-files></div>${ui.requestRow('q:q1', { protoLabel: 'Ask for a prototype instead' })}</div>`));
-  assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|attach)/g)].map((m) => m[1]), ['visual', 'grill', 'proto', 'review']);
+  assert.deepEqual([...ui.requestRow('q:q1').matchAll(/data-(proto|grill|visual|review|attach)/g)].map((m) => m[1]), ['grill', 'proto', 'visual', 'review']);
   assert.match(ui.requestRow('q:q1'), /^<span class="request-row">/);
   // Each word carries its key hint, ⌥ on a Mac and Alt+ elsewhere (style.css shows it where there is a keyboard).
   assert.doesNotMatch(ui.requestRow('q:q1'), /data-quick|What's left/);

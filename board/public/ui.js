@@ -93,7 +93,7 @@
   const escText = (s) => esc(s).replace(/\u2197\uFE0E?/g, LINK_ARROW);
   const TRASH = icon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>');
   // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
-  // The request row's words: Visual, Grill, Prototype and Review, small outlined
+  // The request row's words: Grill, Prototype, Visual and Review, small outlined
   // buttons spread evenly, each with its Alt+letter (⌥ on a Mac) as a faint hint at the right where style.css shows
   // key hints. A thread's reply box, each open question and the New task box draw the row through requestRow.
   const REQUEST_KEYS = { KeyP: 'data-proto', KeyG: 'data-grill', KeyV: 'data-visual', KeyR: 'data-review' };
@@ -111,7 +111,7 @@
   // The request row, one helper for a thread's reply box, each open question and the New
   // task box: only the words, spread across; the attach icon is inside the text box (dropZone).
   const requestRow = (id, { protoLabel } = {}) =>
-    `<span class="request-row">${visualButton(id) + grillButton(id) + protoButton(id, protoLabel ? { label: protoLabel } : {}) + reviewButton(id)}</span>`;
+    `<span class="request-row">${grillButton(id) + protoButton(id, protoLabel ? { label: protoLabel } : {}) + visualButton(id) + reviewButton(id)}</span>`;
   // The request words belong to a card in New or Todo; from In Progress on its rows keep only attach and send. A
   // card the board hasn't read yet shows them.
   const requestShown = (item) => !item?.lane || item.isNew || item.lane === 'todo';
@@ -127,9 +127,9 @@
   // it as (domain.mjs BRIEF_KINDS); words, the board's words for it (domain.mjs COMMANDS). The thread's request row, the
   // questions sheet, the New task box and the outbox's lines all read it.
   const REQUESTS = [
-    { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Visual requested' },
     { flag: 'grill', event: 'grill-more', brief: 'grill', words: 'Grill requested' },
     { flag: 'prototype', event: 'prototype-request', brief: 'prototype', words: 'Prototype requested' },
+    { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Visual requested' },
     { flag: 'review', event: 'review-request', brief: 'reviewer', words: 'Review requested' },
   ];
   // The request whose field (flag, event or brief) is value, or undefined.
