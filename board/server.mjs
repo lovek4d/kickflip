@@ -380,6 +380,7 @@ function lastLogLine(lines) {
 //   POST /_claude/changed        {file}: a store write in another process wrote file, under data/ or the item files'
 //                                folder; signals a change (files.mjs wrote). → 204
 //   GET  /_claude/health
+//   GET  /api/rebuilds           the board build's rolling summary: count, per minute, p50/p95 ms, top causes and requests
 // Every non-GET/HEAD request passes ../starter/cross-site.mjs before routing (403 plain text).
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
@@ -414,6 +415,7 @@ import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, proto
 import { launchAgent } from './agents.mjs';
 import { answerMcp, roles as mcpRoles } from './mcp.mjs';
 import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
+import { askedBy, createRebuildStats } from './rebuild-stats.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
@@ -722,6 +724,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // listens, is board()'s to add (withHub).
   let dataVersion = 0;
   let shared = null;
+  const rebuilds = createRebuildStats();
   // The build carries cardNotes, each card's notes by key (null for none), which the board's sync carries beside it
   // (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md).
   async function sharedBoard() {
@@ -733,10 +736,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // was lost (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
     // watcher's start and exit (watcher.json) end and begin the session's turn, which thinking reads (domain.mjs turnOf).
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
-    const key = JSON.stringify([dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'watcher'].map((n) => path.join(data, `${n}.json`))].map(stamp))]);
+    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'watcher'].map((n) => path.join(data, `${n}.json`))].map(stamp))];
+    const key = JSON.stringify(parts);
     if (shared?.key !== key) {
+      // docs/adr/2026-12-09-2100-the-board-server-counts-its-rebuilds.md
       const built = snapshot(outside).then(async (s) => ({ ...buildBoard(s), cardNotes: await cardNotesOf(s.files) }));
-      shared = { key, built };
+      rebuilds.time(built, shared?.parts, parts);
+      shared = { key, parts, built };
       built.catch(() => { if (shared?.built === built) shared = null; });
     }
     return shared.built;
@@ -1050,7 +1056,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const ready = new Promise((resolve) => { started = resolve; });
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: a request from the owner's signed-in device acts as
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
-  const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => answer(req, res)))));
+  const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(`${req.method} ${req.url.split('?')[0]}`, () => answer(req, res))))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
   // Runs a tap's effects (domain.mjs tapPlan) in order through the board's data modules; a refusal on the way is a BoardError whose
   // status answer() sends. → the tap's event id, or a Build's (runs.mjs start), or null for a tap that records none.
@@ -1146,6 +1152,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       const owner = actorNow() === OWNER;
       if (!owner && !(agentCaller(req) && (AGENT_PATHS.has(`${req.method} ${p}`) || (req.method === 'POST' && MCP_PATH.test(p)))) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
       if (p === '/_claude/health') return json(res, 200, { ok: true });
+      if (p === '/api/rebuilds') return json(res, 200, rebuilds.summary());
       const mcp = MCP_PATH.exec(p);
       if (mcp) return answerMcpCall(req, res, mcp[1], url.searchParams.get('run'));
       if (p === '/api/board') {
