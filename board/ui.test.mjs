@@ -3719,6 +3719,14 @@ test('a ticket line links its ticket to the upstream issue, and a plain ref in a
   assert.ok(plain.includes('selectedCard'));
 });
 
+// docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md
+test('a ticket line with stored refs draws its placeholder as the ticket link, whole words around it', () => {
+  const stored = { ts: ago(1), who: 'claude', kind: 'hub', line: 'ticket-made', mark: 'Created ticket', tone: 'blue', text: 'Created ticket {ref1} on GitHub', refs: [{ type: 'issue', project: 'o/r', id: 1567 }], ticket: { id: 'o/r#1567', url: 'https://github.com/o/r/issues/1567' }, fault: false };
+  const made = ui.threadMessages([stored], { ...ui.linkContext([], null), repo: 'o/r' });
+  assert.match(made, /Created ticket <a [^>]*href="https:\/\/github.com\/o\/r\/issues\/1567"[^>]*>#1567<\/a> on GitHub/);
+  assert.doesNotMatch(made, /\{ref1\}|GitHu<|\}/);
+});
+
 // Every Created line is blue (--accent); Related to and Unrelated from stay gray.
 test('a Created ticket, a Created from and a ticket-made line are blue; a Related to line is gray', () => {
   const link = (command, words) => ({ ts: ago(1), who: 'claude', kind: 'command', command, request: true, mark: words, text: `${words} #12: Tidy`, link: '#selectedCard=w%2FA2', card: 'w/A2', tone: command === 'related' ? 'grey' : 'blue' });

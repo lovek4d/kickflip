@@ -106,7 +106,8 @@
   // than the actor field has none.
   const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
   const byOf = (m, folded) => [m.by, !folded && actedBy(m)].filter(Boolean).join(' · ') || undefined;
-  // A ticket line (hub-lines.mjs ticket-*): its ticket links to its issue, the rest reads as text.
+  // A ticket line (hub-lines.mjs ticket-*) stored before refs, its ticket id in its words: that id links to its issue,
+  // the rest reads as text. A ticket line with stored refs draws through linkText like any other line.
   const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
   const linked = (link, text) => `<a href="${esc(link)}">${text}</a>`;
   // [Every outgoing post of a task goes through one seam](../../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
@@ -173,7 +174,7 @@
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
     : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { by: byOf(m, folded), rest: `<pre class="fault-error">${esc(m.detail)}</pre>` })
-    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
+    : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket && !m.refs ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts, { by: byOf(m, folded) })
     : m.folded ? runRow(m)
