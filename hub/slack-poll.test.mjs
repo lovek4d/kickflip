@@ -278,6 +278,30 @@ test('one failed call between working ones pushes nothing, and a working call en
   assert.equal(p.pushes.length, 1);
 });
 
+test('an outage that spans a restart pushes once, at 10 minutes from its first failure, and not again after the restart', async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  p.world.unreachable = 'not-found';
+  await p.tick();
+  const restart = () => slackPoll({ boards: () => boards, log: (...l) => p.lines.push(l.join(' ')), clock: () => p.at.now, call: p.connector.call,
+    push: async (x) => { p.pushes.push(x.title); return {}; }, route: async () => ({ routed: [] }), listening: () => false });
+  let again = restart();
+  p.at.now += 300_000;
+  await again.run();
+  assert.deepEqual(p.pushes, [], 'five minutes since the first failure');
+  again = restart();
+  p.at.now += 300_000;
+  await again.run();
+  assert.equal(p.pushes.length, 1, 'ten minutes since the first failure, across a restart');
+  again = restart();
+  p.at.now += 60_000;
+  await again.run();
+  assert.equal(p.pushes.length, 1, 'once per outage, across a restart');
+  assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1, 'the log line on the first failure only');
+  assert.ok(slackStatus().down_since && slackStatus().pushed_at);
+});
+
 test('the poll calls every minute, at once on a tick when a new send waits, and a send that keeps failing waits for the minute', async () => {
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });

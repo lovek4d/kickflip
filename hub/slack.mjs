@@ -87,17 +87,23 @@ function slackParts(now) {
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 // ~/.claude/kickflip/slack-call.json {answered_at?, read_at?, failed_at?, error?}: how the hub's Slack calls go, which
 // Hub › Integrations › Slack shows: answered_at, the last call the connector answered; read_at, the last that read the
-// owner's DMs; failed_at and error, the last that failed, kept until one answers again.
+// owner's DMs; failed_at and error, the last that failed, kept until one answers again; down_since, the first failure
+// since a call answered, and pushed_at, when that outage was pushed: both cleared by an answer.
 const callFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack-call.json');
 // → {answered_at?, read_at?, failed_at?, error?}
 export const slackStatus = (home) => read(callFile(home));
-// Records a call: {at, read} when it answered, read when it read the DMs; {at, error} when it failed.
+// Records a call: {at, read} when it answered, read when it read the DMs; {at, error} when it failed. → the status.
 export function recordSlackCall({ at, read: readDMs, error }) {
   const was = slackStatus();
-  const next = error ? { ...was, failed_at: at, error }
-    : { answered_at: at, ...(readDMs ? { read_at: at } : was.read_at ? { read_at: was.read_at } : {}) };
+  return writeCallStatus(error ? { ...was, failed_at: at, error, down_since: was.down_since || at }
+    : { answered_at: at, ...(readDMs ? { read_at: at } : was.read_at ? { read_at: was.read_at } : {}) });
+}
+// Records that the outage in progress was pushed at `at`.
+export const recordSlackPush = (at) => writeCallStatus({ ...slackStatus(), pushed_at: at });
+function writeCallStatus(next) {
   fs.mkdirSync(path.dirname(callFile()), { recursive: true });
   fs.writeFileSync(callFile(), JSON.stringify(next, null, 2) + '\n');
+  return next;
 }
 
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
