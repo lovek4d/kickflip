@@ -20,6 +20,11 @@ test('buttons and button-like controls take no text selection; copyable text kee
   assert.ok(!/\.thread|\.msg|code|textarea/.test(rule[1]), 'text people copy is not in the rule');
 });
 
+test('orange is the icon orange in light and #e3a33a in dark', () => {
+  assert.match(light, /--warn:\s*#d97757/);
+  assert.match(dark, /--warn:\s*#e3a33a/);
+});
+
 test('every scroller is thin with a transparent track and a theme-mixed thumb', () => {
   assert.match(css, /scrollbar-width:\s*thin/);
   assert.match(css, /scrollbar-color:\s*var\(--scroll-thumb\) transparent/);
