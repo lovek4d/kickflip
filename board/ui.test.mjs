@@ -63,7 +63,7 @@ test("dark mode is OLED black: a pure-black ground, surfaces a step above it, th
   const value = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(rule)?.[1].trim();
   assert.deepEqual(['--bg', '--panel', '--line', '--text', '--muted', '--chip', '--band', '--claude', '--accent-soft'].map(value),
     ['#000000', '#0b0b0d', '#1d1d21', '#f2f2f5', '#85858f', '#101012', '#0e0e10', '#13100d', '#0e1117']);
-  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#e3a33a', '#ff5c8a', '#ab7df8']);
+  assert.deepEqual(['--accent', '--ok', '--warn', '--bad', '--purple'].map(value), ['#6fa8e8', '#3ccf7f', '#f0ad54', '#ff5c8a', '#ab7df8']);
   assert.doesNotMatch(colorsCss, /data-oled/);
 });
 
