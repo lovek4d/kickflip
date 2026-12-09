@@ -6,3 +6,5 @@ On #318 the orchestrator posted a question itself when it filed the card, while 
 - **Publishing**: when the card's last open planner record closes, the card's staged questions are added in the order they were staged, in one write, so the server's push check sees them together and pushes the owner once.
 - **Judgment call: a failed or stopped planner publishes too.** The planner's record closing by any route (`builder done`, the stop hook, a hold, a card handed back, a launch that failed) publishes what is staged, so no question is lost to a planner that never finishes cleanly. The cost is that a half-done grill's questions can appear without the rest.
 - **Not staged**: questions on `item:ask:` topics, lineups, waves and declared topics, and questions on a card with no planner running.
+
+Superseded by [a question posts when it is added](2026-12-09-0057-a-question-posts-when-it-is-added.md): no question is staged; each posts when it is added.

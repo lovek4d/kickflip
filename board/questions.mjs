@@ -1,5 +1,5 @@
-// Questions and notes: a card's questions to the owner (owner.json), staged while its planner runs and screened before
-// they show, their gates, answers and resolution, the prototype takes they point at, the card's notes file, and the
+// Questions and notes: a card's questions to the owner (owner.json), posted as they are added, their gates, answers and
+// resolution, the prototype takes they point at, the card's notes file, and the
 // planner work around them: staging, discussing, briefs and grill rounds. Written through files.mjs
 // (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
@@ -20,14 +20,6 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { ownerFile, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
-// data/staged-questions.json {<file>/<id>: [question]}: questions added to a card while a planner of it runs, held back from
-// owner.json until it finishes (docs/adr/2026-11-06-0100-a-grills-questions-appear-together-once-the-grill-is-done.md).
-export const stagedFile = (site) => path.join(site, 'data', 'staged-questions.json');
-// data/screening.json {<file>/<id>: <iso>}: the cards whose grill has finished with questions staged, which wait on the
-// orchestrator to screen them, since when, until question publish, or SCREEN_AFTER, publishes them
-// (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md).
-const screeningFile = (site) => path.join(site, 'data', 'screening.json');
-export const SCREEN_AFTER = 15 * 60 * 1000;
 export async function addTopic(site, { id, title, summary }) {
   needSite(site);
   const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
@@ -226,27 +218,14 @@ async function checkPrototype(site, q, name) {
   }
 }
 
-// A question file holds one question or an array of them; all are checked before any is added. renderCheck(site, topic)
-// then runs for each recorded prototype the questions link, and throws to refuse them
-// (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
+// A question file holds one question or an array of them; all are checked before any is added, and they post at once,
+// whatever runs on their card (docs/adr/2026-12-09-0057-a-question-posts-when-it-is-added.md). renderCheck(site, topic)
+// runs for each recorded prototype the questions link, and throws to refuse them, so a prototype question posts only
+// once every take renders (docs/adr/2026-11-07-0900-a-prototype-question-publishes-only-when-every-take-renders.md).
 export async function addQuestions(site, input, renderCheck = async () => {}) {
-  const checked = await checkQuestions(site, input, renderCheck);
-  const { owner, items, staged } = checked;
+  const { owner, items, questions } = await checkQuestions(site, input, renderCheck);
   // asked_by is the actor adding the question (actor.mjs), never a field of the question's JSON (checkQuestions refuses one).
-  const questions = checked.questions.map((q) => ({ ...q, asked_by: actorNow() }));
-  const lines = [];
-  const held = [];
-  for (const q of questions) {
-    const card = q.topic.startsWith('item:') && !q.topic.startsWith('item:ask:') ? q.topic.slice(5) : null;
-    const planner = card && await runningPlanner(site, card);
-    if (!planner) continue;
-    (staged[card] ||= []).push(q);
-    held.push(q);
-    lines.push(`staged: ${q.id} waits for ${card}'s ${planner} to finish; the task's staged questions then publish together`);
-  }
-  if (held.length) await writeJSON(stagedFile(site), staged);
-  if (held.length === questions.length) return { file: stagedFile(site), lines, staged: held.length };
-  return publishQuestions(site, owner, items, questions.filter((q) => !held.includes(q)), lines);
+  return publishQuestions(site, owner, items, questions.map((q) => ({ ...q, asked_by: actorNow() })));
 }
 
 // A question about something the card's visual or prototype shows links that page, so its context names no page the
@@ -273,8 +252,7 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
   if (!questions.length) fail('the question file is empty');
   const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
   const items = owner.items || [];
-  const staged = await readJSON(stagedFile(site), {});
-  const taken = new Set([...items, ...Object.values(staged).flat()].map((q) => q.id));
+  const taken = new Set(items.map((q) => q.id));
   const topics = new Set((owner.topics || []).map((t) => t.id));
   for (const [i, q] of questions.entries()) {
     const name = `question ${q?.id ?? i + 1}`;
@@ -321,114 +299,33 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     });
   }
   for (const topic of new Set(questions.map((q) => pageTopic(q.url)).filter(Boolean))) await renderCheck(site, topic);
-  return { questions, owner, items, staged };
+  return { questions, owner, items };
 }
 
-// The kind of the card's open planner record (grill or prototype), or null while none runs. A visual agent or a
-// reviewer posts no questions, so it holds none back.
-async function runningPlanner(site, key) {
-  const { source } = await loadItem(site, key);
-  for (const file of await builderFiles(source.dir, parseKey(key).id)) {
-    const record = await readJSON(file, null);
-    if (record?.started && !record.done && plans(record) && !beside(record)) return record.kind;
-  }
-  return null;
-}
-
-// Publishes the card's staged questions in the order added, with one write, once no planner of it runs. A planner that
-// finishes, fails or is stopped all end here, so none is lost. With screen, a finished grill's, they stay staged and the
-// card waits on the orchestrator to screen them (screeningFile) instead. → the kind of the running planner that holds
-// them, if one does.
-export async function publishStaged(site, key, { screen = false } = {}) {
-  if (!site) return;
-  const planner = await runningPlanner(site, key);
-  if (planner) return planner;
-  const staged = await readJSON(stagedFile(site), {});
-  if (!staged[key]) return;
-  const screening = await readJSON(screeningFile(site), {});
-  if (screen) {
-    await writeJSON(screeningFile(site), { ...screening, [key]: new Date().toISOString() });
-    return;
-  }
-  const { [key]: questions, ...rest } = staged;
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
-  await publishQuestions(site, owner, owner.items || [], questions, []);
-  await writeJSON(stagedFile(site), rest);
-  if (screening[key]) await writeJSON(screeningFile(site), withoutKey(screening, key));
-}
-const withoutKey = (map, key) => Object.fromEntries(Object.entries(map).filter(([k]) => k !== key));
-
-// The cards whose questions wait on the orchestrator to screen them: → {<key>: {since, ids}}, ids in the order added.
-export async function readScreening(site) {
-  const screening = await readJSON(screeningFile(site), {});
-  const staged = await readJSON(stagedFile(site), {});
-  return Object.fromEntries(Object.entries(screening).filter(([key]) => staged[key]).map(([key, since]) => [key, { since, ids: staged[key].map((q) => q.id) }]));
-}
-
-// The orchestrator settles one screened question the board already answers, naming where the answer lives (a task, a
-// commit or a notes heading): it publishes resolved, "Settled by the orchestrator, answered in <where>: <note>", and its
-// answer goes into the card's notes as an owner's answer does. The prototype question is the owner's, so it is never
-// settled. Screening alone, with nothing settled, is publishScreened.
+// The orchestrator settles an open question the board already answers, naming where the answer lives (a task, a commit
+// or a notes heading): it resolves "Settled by the orchestrator, answered in <where>: <note>", and its answer goes into
+// the card's notes as an owner's answer does. The prototype question is the owner's, so an open one is never settled.
+// docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md: on a staged card, as a ready one whose block
+// ended is judged again, it also answers again a question that what landed made stale.
 export async function settleQuestion(site, id, note, answeredBy) {
   needSite(site);
   const said = text(note, '--note');
   const where = text(answeredBy, '--answered-by');
-  const staged = await readJSON(stagedFile(site), {});
-  const screening = await readJSON(screeningFile(site), {});
-  const key = Object.keys(staged).find((k) => staged[k].some((q) => q.id === id));
-  if (!key) return settleStale(site, id, said, where);
-  if (!screening[key]) fail(`${id} waits for ${key}'s planner to finish`);
-  const q = staged[key].find((x) => x.id === id);
-  if (q.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's; question publish ${key} passes it on`);
-  const at = new Date().toISOString();
-  const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
-  await writeJSON(ownerFile(site), { ...owner, topics: owner.topics || [], items: [...(owner.items || []), { ...q, asked_at: at, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at, resolved_by: actorNow() }] });
-  const left = staged[key].filter((x) => x.id !== id);
-  await writeJSON(stagedFile(site), left.length ? { ...staged, [key]: left } : withoutKey(staged, key));
-  if (!left.length) await writeJSON(screeningFile(site), withoutKey(screening, key));
-  await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
-  await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
-  return ownerFile(site);
-}
-
-// docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md: while judging a staged card, as a ready one
-// whose block ended is judged again, the orchestrator answers a question that what landed made stale again, in its
-// notes, as it settles a screened one.
-async function settleStale(site, id, said, where) {
   const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
   const q = (owner.items || []).find((x) => x.id === id && x.topic?.startsWith('item:'));
-  if (!q) fail(`no staged question "${id}"; question settle takes a question a finished grill left for you to screen, or a staged task's question`);
+  if (!q) fail(`no question "${id}" on a task; question settle takes a task's open question, or a staged task's answered one`);
   const key = q.topic.slice('item:'.length);
-  if ((await loadItem(site, key)).item.phase !== 'staging') fail(`${key} isn't staged, so its question ${id} stays answered as it is`);
-  const at = new Date().toISOString();
-  await writeJSON(ownerFile(site), { ...owner, items: owner.items.map((x) => x === q ? { ...x, resolved: `Settled by the orchestrator, answered in ${where}: ${said}`, resolved_at: at, resolved_by: actorNow() } : x) });
+  if (!q.resolved && q.prototype_gate) fail(`${id} is the task's prototype question, which is the owner's`);
+  if (q.resolved && (await loadItem(site, key)).item.phase !== 'staging') fail(`${key} isn't staged, so its question ${id} stays answered as it is`);
+  setResolved(owner, [id], `Settled by the orchestrator, answered in ${where}: ${said}`);
+  await writeJSON(ownerFile(site), owner);
   await appendNotes(site, key, `Answers (orchestrator, ${noteStamp()})`, `- ${id} (${q.question}): settled by the orchestrator, answered in ${where}. "${said}"`);
   await appendStatus(site, key, 'question-resolved', { question: q.question }, { questions: [id] });
   return ownerFile(site);
 }
 
-// The orchestrator passes the rest of a card's screened questions on to the owner. → {ids, held}: held is the kind of a
-// running planner that keeps them staged, else undefined and they are published.
-export async function publishScreened(site, key) {
-  needSite(site);
-  const ids = (await readScreening(site))[key]?.ids || fail(`${key} has no questions waiting on you to screen`);
-  return { ids, held: await publishStaged(site, key) };
-}
-
-// Every card's screened questions left SCREEN_AFTER unscreened at now publish, with a thread line saying so, unless a
-// running planner holds them. → [key] published
-export async function publishUnscreened(site, now = new Date()) {
-  const due = Object.entries(await readScreening(site)).filter(([, s]) => now - Date.parse(s.since) >= SCREEN_AFTER).map(([key]) => key);
-  const published = [];
-  for (const key of due) {
-    if (await publishStaged(site, key)) continue;
-    await appendStatus(site, key, 'screen-timeout');
-    published.push(key);
-  }
-  return published;
-}
-
-async function publishQuestions(site, owner, items, questions, lines) {
+// Posts questions, checked, to owner.json with one write, and a questions-added line on each card they are on. → {file, lines}
+export async function publishQuestions(site, owner, items, questions) {
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
   const { answers, requests } = await ownerEvents(site);
   const at = new Date().toISOString();
@@ -467,7 +364,7 @@ async function publishQuestions(site, owner, items, questions, lines) {
     await appendStatus(site, key, 'questions-added', { count: ids.length }, { link: `questions.html#${encodeURIComponent(ids[0])}`, questions: ids });
     await grillAgain(site, key);
   }
-  return { file: ownerFile(site), lines: [...lines, ...replaced.map((id) => `replaced: ${id}`), ...resolved.map((id) => `resolved: ${id}`)] };
+  return { file: ownerFile(site), lines: [...replaced.map((id) => `replaced: ${id}`), ...resolved.map((id) => `resolved: ${id}`)] };
 }
 
 // docs/adr/2026-11-06-0130-every-grill-ends-with-a-prototype-question-the-board-acts-on.md
@@ -503,13 +400,10 @@ async function keepGate(site, key, flag, choice, note) {
   await writeJSON(source.file, itemFile);
   await resolveGate(site, key, GATES[flag].kind, note);
 }
-// A gate whose fact is set has no question: a published question of its kind resolves with note, as one the
-// orchestrator closes does, and a staged one is dropped. → whether a published one resolved.
+// A gate whose fact is set has no question: an open question of its kind resolves with note, as one the orchestrator
+// closes does. → whether one resolved.
 async function resolveGate(site, key, kind, note) {
   const ofKind = (q) => Object.keys(GATES).some((f) => q[f] && GATES[f].kind === kind);
-  const staged = await readJSON(stagedFile(site), {});
-  const left = (staged[key] || []).filter((q) => !ofKind(q));
-  if (left.length !== (staged[key] || []).length) await writeJSON(stagedFile(site), left.length ? { ...staged, [key]: left } : withoutKey(staged, key));
   const { owner, asked } = await cardQuestions(site, key);
   const open = asked.filter((q) => ofKind(q) && q.state === 'open').map((q) => q.id);
   if (open.length) await markResolved(site, owner, open, note);
@@ -815,7 +709,6 @@ async function stageable(site, key) {
   const records = await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readJSON(f, null)));
   if (records.some((r) => r?.started && !r.done && !beside(r))) return false;
   if ((await cardQuestions(site, key)).asked.some((q) => q.state === 'open')) return false;
-  if ((await readJSON(stagedFile(site), {}))[key]) return false;
   return !(await unpickedPrototype(site, key));
 }
 // Stages the card, keeping the time of a stage it is already in, with a "Marked as staged" status line when it newly
@@ -881,7 +774,7 @@ const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 // An Implement wins over whatever is in flight on the card: each open planner record (grill, prototype, visual) closes,
-// its staged and screening questions, its owed briefs and its questions not yet resolved go, the last as "Skipped: you
+// its owed briefs and its questions not yet resolved go, the last as "Skipped: you
 // tapped Implement", which also ends their prototype chains (domain.mjs noTakePicked). → the closed planners' {pid, at},
 // for the board server to stop.
 async function endPlanners(site, key) {
@@ -893,10 +786,6 @@ async function endPlanners(site, key) {
     if (!record?.started || record.done || !plans(record)) continue;
     await writeJSON(file, { ...record, done: now, note: 'Stopped by your Implement tap' });
     stopped.push({ pid: record.session?.pid ?? null, at: record.session?.at ?? null });
-  }
-  for (const file of [stagedFile(site), screeningFile(site)]) {
-    const map = await readJSON(file, {});
-    if (map[key]) await writeJSON(file, withoutKey(map, key));
   }
   const { owner, asked } = await cardQuestions(site, key);
   const unresolved = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);

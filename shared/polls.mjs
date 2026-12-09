@@ -71,7 +71,6 @@ export const POLLS = Object.freeze([
       { name: 'Revive a dead headless builder' },
       { name: 'Fail dead script runs' },
       { name: 'Launch lost builds' },
-      { name: 'Publish unscreened grill questions' },
       { name: 'Pick-ups at their time' },
       { name: 'Schedules due', what: 'each files its task, unless its last one isn’t Done; none while the board is paused' },
       { name: 'Re-stage stale ready cards' },

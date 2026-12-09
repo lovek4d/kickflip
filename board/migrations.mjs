@@ -12,7 +12,7 @@ import { dayFile, localDay } from '../shared/retention.mjs';
 import { hasPR, storedPRs } from '../shared/card-prs.mjs';
 import { BoardError } from './checks.mjs';
 import { archiveWrite, depKey, leftTodo, placeIn, loadItem, ownerFile, parseKey, readArchive, threadFile, ticketWrite, writeArchive } from './cards.mjs';
-import { cardOfTopic, owe, owesImplement, resolveQuestion, splitSharedNotes, stagedFile, topicQuestionsAll } from './questions.mjs';
+import { cardOfTopic, owe, owesImplement, publishQuestions, resolveQuestion, splitSharedNotes, topicQuestionsAll } from './questions.mjs';
 import { builderFiles } from './runs.mjs';
 import { builtCards } from './snapshot.mjs';
 import { homeStamp, readBoardJSON, writeBoardJSON } from './settings.mjs';
@@ -21,6 +21,11 @@ import { withFileLock } from '../hub/locks.mjs';
 import { migrateBoardRepos, migrateHubBoard } from '../hub/board-repo.mjs';
 
 const fail = (msg) => { throw new BoardError(msg); };
+// data/staged-questions.json {<file>/<id>: [question]}: the questions an older board held back while their task's planner
+// ran, and data/screening.json {<file>/<id>: <iso>}, the tasks whose grill had left them for the orchestrator to screen
+// (publishStagedLeft).
+const stagedFile = (site) => path.join(site, 'data', 'staged-questions.json');
+const screeningFile = (site) => path.join(site, 'data', 'screening.json');
 
 // docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
 // Moves each item file's follow-ups, a list kept beside its items until then, into its items, once: each keeps its id,
@@ -575,6 +580,28 @@ export async function splitEventDays(site) {
   return [`data/events.jsonl: ${placed.length} lines split into ${groups.size} day files`];
 }
 
+// docs/adr/2026-12-09-0057-a-question-posts-when-it-is-added.md
+// The questions an older board held back (stagedFile) post, each task's in the order added, as question add posts them;
+// a task no longer on the board has its dropped. Both the staged and the screening file go. Run by the board server as
+// it starts. → one line, or none with nothing held.
+export async function publishStagedLeft(site) {
+  const staged = await readJSON(stagedFile(site), {});
+  let posted = 0;
+  let dropped = 0;
+  for (const [key, questions] of Object.entries(staged)) {
+    if (!(await loadItem(site, key).catch(() => null))) {
+      dropped += questions.length;
+      continue;
+    }
+    const owner = await readJSON(ownerFile(site), { topics: [], items: [] });
+    await publishQuestions(site, owner, owner.items || [], questions);
+    posted += questions.length;
+  }
+  for (const file of [stagedFile(site), screeningFile(site)]) if (existsSync(file)) await remove(file);
+  if (!posted && !dropped) return [];
+  return [`data/staged-questions.json: ${posted} held questions posted${dropped ? `, ${dropped} on a gone task dropped` : ''}`];
+}
+
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 // Every data migration, in the order it runs: {id, scope, run}. A hub one runs once for the hub, its id kept in the
 // manifest's `migrated` list, as the hub starts and before it starts any board; run({manifest, ...}) changes the manifest
@@ -607,6 +634,7 @@ export const MIGRATIONS = [
   { id: 'final-visual-briefs', scope: 'board', run: ({ site }) => dropFinalVisualBriefs(site) },
   { id: 'drop-board-idle-notification', scope: 'board', run: ({ site }) => dropBoardIdleNotification(site) },
   { id: 'event-days', scope: 'board', run: ({ site }) => splitEventDays(site) },
+  { id: 'publish-staged', scope: 'board', run: ({ site }) => publishStagedLeft(site) },
 ];
 
 const ranOf = (ledger) => (Array.isArray(ledger?.migrated) ? ledger.migrated : []);

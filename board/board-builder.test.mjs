@@ -1032,30 +1032,30 @@ test("builder done on a planner run takes no --text and posts no thread line; a 
 });
 
 // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md
-test("a grill or prototype planner's builder done leaves a fault line when the card is still in its phase with no question open, staged or screening, and prints it", async () => {
+test("a grill or prototype planner's builder done leaves a fault line when the card is still in its phase with no question open, and prints it", async () => {
   const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')) : []);
   for (const [kind, phase] of [['grill', 'grilling'], ['prototype', 'prototyping']]) {
     write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'todo', phase }] });
     fs.rmSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), { force: true });
+    fs.rmSync(site('orch', 'data', 'owner.json'), { force: true });
     assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', kind)).code, 0);
     const done = await board('builder', 'done', 'w/A1', '--site', 'orch');
     assert.equal(done.code, 0, done.err);
     assert.match(done.out, new RegExp(`Its ${kind} planner ended without posting a question, so it waits on the orchestrator`));
     const fault = lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).find((l) => l.line === 'planner-unasked');
     assert.equal(fault.detail, kind);
-    // A card already past the phase, or with a question staged for it, gets no fault.
+    // A card already past the phase, or with a question it posted while it ran, gets no fault.
     fs.rmSync(site('orch', 'data', 'threads', 'w__A1.jsonl'), { force: true });
     write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'todo', phase: 'ready' }] });
     assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', kind)).code, 0);
     assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch')).code, 0);
     assert.equal(thread().some((l) => l.line === 'planner-unasked'), false);
     write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'todo', phase }] });
-    if (kind !== 'grill') continue; // a prototype planner's questions publish at once, so only a grill's stay staged
-    write(site('orch', 'data', 'staged-questions.json'), { 'w/A1': [{ id: 'q1' }] });
     assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch', '--kind', kind)).code, 0);
+    write(path.join(home, 'q.json'), question(`q-${kind}`, { topic: 'item:w/A1' }));
+    assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
     assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch')).code, 0);
     assert.equal(thread().some((l) => l.line === 'planner-unasked'), false);
-    fs.rmSync(site('orch', 'data', 'staged-questions.json'), { force: true });
   }
 });
 

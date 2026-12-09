@@ -263,7 +263,7 @@ export const TOOLS = {
     },
     required: ['id', 'note'],
   }),
-  question_settle: tool('question settle', "Publishes a screened question the board already answers as resolved, \"Settled by the orchestrator: <note>\", and writes the answer into the task's notes. Refuses the prototype question, which is the owner's; screening alone is question_publish.", {
+  question_settle: tool('question settle', "Resolves a task's open question the board already answers, \"Settled by the orchestrator, answered in <answered-by>: <note>\", and writes the answer into the task's notes. Refuses the open prototype question, which is the owner's.", {
     args: ['id'],
     properties: {
       id: TEXT('the question\'s id'),
@@ -271,9 +271,6 @@ export const TOOLS = {
       note: TEXT('the answer'),
     },
     required: ['id', 'answered-by', 'note'],
-  }),
-  question_publish: tool('question publish', "Passes the rest of the task's screened questions on to the owner; while a planner of the task runs they stay held, and the output says so.", {
-    args: ['key'], properties: { key: KEY },
   }),
   question_move: tool('question move', 'Merges open questions that ask one thing onto one task: the first moves there, the others resolve as its duplicates. Each block task is blocked by the one before it (the first by to).', {
     args: ['ids'],

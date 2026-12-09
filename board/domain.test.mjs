@@ -3363,17 +3363,6 @@ test("a run gone silent reads stale and waits on the orchestrator; one the orche
   assert.deepEqual([card(review).lane, card(review).stalled, card(review).action.kind, card(review).waits], ['review', 'Ann left', 'stalled', []]);
 });
 
-// docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
-test("a finished grill's screened questions are the card's screen wait, ahead of any other, and a card with none has no screen wait", () => {
-  const since = '2026-11-07T10:00:00.000Z';
-  const items = [{ id: 'A1', title: 'One', state: 'grilling' }, { id: 'A2', title: 'Two', state: 'grilling' }];
-  const built = (screening) => buildBoard({ fromWaves: false, now: Date.parse('2026-11-07T10:05:00Z'), files: [{ slug: 'w', agents: {}, itemFile: { items } }], events: [], screening });
-  assert.deepEqual(orchestratorWaits(built({ 'w/A1': { since, ids: ['q1', 'q-gate'] } })).map(({ key, kind, since: s, picked, next }) => [key, kind, s, picked, next]),
-    [['w/A1', 'screen', since, null, "Screen the grill's questions q1, q-gate: question publish w/A1 passes them to the owner, which is all screening is; settle one first only where its answer already lives in the task's notes and thread, merged code or another task: question settle <id> --answered-by <T-N|commit|notes heading> --note <the answer>, never the prototype question; left 15 minutes unscreened, they reach the owner as they are"]]);
-  assert.deepEqual(orchestratorWaits(built({})), []);
-  assert.deepEqual(orchestratorWaits(built(undefined)), []);
-});
-
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
 test("a lander's started, status and finished lines carry the run of the build it lands, and a landing line with that run joins it, so the build and its landing are one section", () => {
   const agents = {

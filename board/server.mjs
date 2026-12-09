@@ -289,8 +289,6 @@
 //                                stalled for N minutes" once, tagged stalled-<key> and closed once none of its waits is
 //                                that old (checkWaits, domain.mjs stalledStep), checked on every board change and each
 //                                minute
-//                                Each minute it passes the owner a finished grill's questions left 15 minutes unscreened
-//                                by the orchestrator (questions.mjs publishUnscreened)
 //                                With Hub settings' Idle notification on, a board strictly idle for those N minutes
 //                                (domain.mjs strictlyIdle) pushes "<board> idle for N minutes" once per idle stretch,
 //                                checked on every board change and each minute, tracked in data/idle.json (checkIdle)
@@ -415,7 +413,7 @@ import { BoardError } from './checks.mjs';
 import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
-import { restageStaleReady, publishUnscreened, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
@@ -2163,8 +2161,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkPrototypeWaits());
     track(copy().then((copied) => copied || runs.revive(here, async () => buildBoard(await readSnapshot(here, await outsideData(), { items: true })).items, runIo)));
     track(failDeadScriptRuns().catch((err) => console.error('Script run check failed:', err.message)));
-    // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
-    track(publishUnscreened(here).then((keys) => { if (keys.length) dataVersion++; }, (err) => console.error('Screen publish failed:', err.message)));
     track(checkPickUps());
     track(checkSchedules().catch((err) => console.error('Schedule check failed:', err.message)));
     track(checkReadyExpiry());

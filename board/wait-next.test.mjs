@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
 
 const at = (minute) => `2026-11-16T10:${String(minute).padStart(2, '0')}:00.000Z`;
-const waits = ({ items, agents = {}, events = [], threads = {}, owner = {}, screening } = {}) => orchestratorWaits(buildBoard({ now: Date.parse(at(59)), owner, events, threads,
-  working: {}, screening, files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] }));
+const waits = ({ items, agents = {}, events = [], threads = {}, owner = {} } = {}) => orchestratorWaits(buildBoard({ now: Date.parse(at(59)), owner, events, threads,
+  working: {}, files: [{ slug: 'w', agents, itemFile: { internal: true, items } }] }));
 const card = (item = {}) => ({ id: 'A1', title: 'feat(board): one', created: at(0), lane: 'todo', ...item });
 const wait = (kind, snapshot) => {
   const found = waits(snapshot).filter((w) => w.kind === kind);
@@ -64,12 +64,6 @@ test('an unblock past Todo says a thread line ends its wait', () => {
 test("a refused build's wait says to fix it and start it, or say why it waits", () => {
   const refused = { 'w/A1': [{ ts: at(5), who: 'claude', kind: 'hub', line: 'build-refused', text: "Couldn't start implementing: no repo" }] };
   assert.equal(wait('refused', { items: [card({ phase: 'ready' })], threads: refused }), "Couldn't start implementing: no repo: fix what refused the build and start it, or say on the task why it waits");
-});
-
-test("a grill's screen wait settles only what the board answers, never the prototype question", () => {
-  const next = wait('screen', { items: [card({ state: 'grilling' })], screening: { 'w/A1': { since: at(5), ids: ['q1'] } } });
-  assert.match(next, /^Screen the grill's questions q1: question publish w\/A1 passes them to the owner, which is all screening is; settle one first only where its answer already lives/);
-  assert.match(next, /question settle <id> --answered-by <T-N\|commit\|notes heading> --note <the answer>, never the prototype question/);
 });
 
 test('a prototype brief wait says each prototype, and each owner request, is a round of its own', () => {

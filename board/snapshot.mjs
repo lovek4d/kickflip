@@ -14,7 +14,7 @@ import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readActedOn, readArchivedTags, readAgents, readAskLinks, readDelivered, readHidden, readReplyIndex, readThreadLog, readWorking, replyFilesOf, threadFile } from './cards.mjs';
-import { itemNotes, readScreening } from './questions.mjs';
+import { itemNotes } from './questions.mjs';
 import { opensPRs, settingsOf } from './settings.mjs';
 import { boardAt, githubStateFile } from '../hub/boards.mjs';
 import { limitedUntil } from '../shared/gh.mjs';
@@ -251,7 +251,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
-    screening: await readScreening(here), queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
+    queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,
   };
 }
 

@@ -341,7 +341,6 @@ export const COMMANDS = {
     return store.resolveQuestion(site, id, f.note, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined });
   }],
   'question settle': [['id'], ['answered-by', 'note'], (site, [id], f) => store.settleQuestion(site, id, f.note, f['answered-by'])],
-  'question publish': [['key'], [], (site, [key]) => store.publishScreened(site, key)],
   'question move': [['ids'], ['to', 'block'], (site, [ids], f) => store.moveQuestions(site, ids.split(',').filter(Boolean), f.to, (f.block || '').split(',').filter(Boolean))],
   'prototype add': [['topic'], ['title', '...take', 'card', 'served', '...state'], (site, [topic], f) => store.addPrototype(site, { topic, title: f.title, card: f.card, takes: f.take, served: f.served, states: f.state })],
   'prototype base': [[], [], (site) => prototypeBase(site)],
@@ -715,20 +714,13 @@ const SAID = {
   reply: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: it reads discussing, the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
   thread: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}`,
   'topic add': (site, [id]) => `topic ${id} added`,
-  'question add': async (site, _, f, { asked, staged }) => {
+  'question add': async (site, _, f, { asked }) => {
     const topics = [...new Set(asked.map((q) => q.topic))];
     const on = topics.length !== 1 ? '' : topics[0].startsWith('item:') ? ` on ${await card(site, topics[0].slice(5))}` : ` on topic ${topics[0]}`;
-    return `${plural(asked.map((q) => q.id), 'question')} ${staged === asked.length ? 'staged' : 'added'}${on}`;
+    return `${plural(asked.map((q) => q.id), 'question')} added${on}`;
   },
   'question resolve': (site, [id]) => `question ${id} resolved`,
   'question settle': (site, [id]) => `question ${id} settled`,
-  'question publish': async (site, [key], f, { ids, held }) => {
-    const questions = `${plural(ids, 'question')} on ${await card(site, key)}`;
-    if (!held) return `${questions} passed to the owner`;
-    // A grill's own end leaves the card's staged questions to screen; any other planner's publishes them.
-    const then = held === 'grill' ? 'they then wait on you to screen again, with its own' : 'they publish then';
-    return `${questions} held until its ${held} planner ends; ${then}`;
-  },
   'question move': (site, [ids], f) => `questions ${ids} merged onto ${f.to}`,
   'prototype add': async (site, [topic], f) => `prototype ${topic} recorded${f.card ? ` for ${await card(site, f.card)}` : ''}`,
   'prototype rm': (site, [topic]) => `prototype ${topic} removed`,
@@ -784,7 +776,6 @@ const ACTS = {
   'question add': (site, _, f, { asked }) => asked.map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)),
   'question resolve': (site, [id]) => store.questionCards(site, [id]),
   'question settle': (site, [id]) => store.questionCards(site, [id]),
-  'question publish': onCard,
   'builder verified': onCard, 'builder answer': onCard, 'builder defer': onCard,
 };
 

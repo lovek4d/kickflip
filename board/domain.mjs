@@ -875,8 +875,8 @@ export const VISUAL = 'visual';
 // A reviewer is a planner too: the owner's /review has it attack the card's diff, or its plan before there is one, and
 // post its findings in the thread, beside whatever else runs on the card, moving nothing.
 export const REVIEWER = 'reviewer';
-// The kinds that run beside a card's work rather than as it: not the card's status line, no hold on its grill or its
-// staged questions, one of each at a time per card.
+// The kinds that run beside a card's work rather than as it: not the card's status line, no hold on its grill, one of
+// each at a time per card.
 const BESIDE = new Set([VISUAL, REVIEWER]);
 export const beside = (agent) => BESIDE.has(agent.kind);
 
@@ -1975,7 +1975,6 @@ export function buildBoard(snapshot) {
     delete it.waitFacts;
   }
   intakeWaits(items, events, working, moved, snapshot.archivedTags);
-  screenWaits(items, snapshot.screening || {});
   // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a wait is held from its first
   // pickup in the session's current turn after it opened: its own pickup, a handover of one of its card's events, or the
   // session's write on the card. A card with a wait reads thinking while one is held, from the first; one with none, from
@@ -2497,16 +2496,6 @@ function waitFirst(it, wait) {
   it.waits = [wait, ...(it.waits || []).filter((w) => w.kind !== 'limbo')];
 }
 
-// docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md
-// The orchestrator's wait on each card whose finished grill left questions for it to screen (questions.mjs readScreening,
-// {<key>: {since, ids}}), on its card's waits, ahead of any other wait the card has.
-function screenWaits(items, screening) {
-  for (const it of items) {
-    const s = routeRecord(screening, it.key);
-    if (s) waitFirst(it, { kind: 'screen', since: s.since, picked: null, next: `Screen the grill's questions ${s.ids.join(', ')}: question publish ${it.key} passes them to the owner, which is all screening is; settle one first only where its answer already lives in the task's notes and thread, merged code or another task: question settle <id> --answered-by <T-N|commit|notes heading> --note <the answer>, never the prototype question; left 15 minutes unscreened, they reach the owner as they are` });
-  }
-}
-
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
 // For built items: the Todo a triage looks at, one line per Todo card, with its key, title and deps, sorted, so a card
 // added, dropped, renamed or relinked changes it. '' when Todo is empty.
@@ -2823,7 +2812,7 @@ const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) &&
 // A sorted Todo card in new or discussing, or unplanned, that owes nobody anything: nothing the owner acts on (a mark, a
 // question, a script), no brief owed or waiting to launch, no planner or visual agent running or queued, and no task or
 // date blocking it. It goes only on a card with no other wait: orchestratorWaitsOf drops it beside the card's others, and
-// waitFirst beside an intake or a screen
+// waitFirst beside an intake
 // (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
 const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes(it.storedPhase || 'new') || unplanned(it, questioned)) && !it.unsorted && !it.action
   && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);

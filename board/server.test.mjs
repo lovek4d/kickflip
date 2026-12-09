@@ -734,7 +734,6 @@ test("an Implement message stages a Todo card where it is, its words left out of
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
 test("an Implement tap on a card with a running grill, prototype or visual stops it and stages the card, its questions skipped and its chain ended", async () => {
   const ownerFile = path.join(site, 'data', 'owner.json');
-  const stagedFile = path.join(site, 'data', 'staged-questions.json');
   const kinds = { IWG: 'grill', IWP: 'prototype', IWV: 'visual' };
   await putWave(JSON.stringify({ items: Object.keys(kinds).map((id) => ({ id, title: id, phase: { grill: 'grilling', prototype: 'prototyping', visual: 'discussing' }[kinds[id]] })) }));
   const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -750,7 +749,6 @@ test("an Implement tap on a card with a running grill, prototype or visual stops
   }
   try {
     fs.writeFileSync(ownerFile, JSON.stringify({ items: [{ id: 'iwq', topic: 'item:t/IWP', question: 'Which?', url: 'prototype-iw.html?q=iwq', options: [{ id: 'A', label: 'One' }] }] }));
-    fs.writeFileSync(stagedFile, JSON.stringify({ 't/IWG': [{ id: 'iwg1', topic: 'item:t/IWG', question: 'Staged?', options: [{ id: 'A', label: 'Yes' }] }] }));
     for (const id of Object.keys(kinds)) {
       const sent = await post({ kind: 'item-message', key: `t/${id}`, text: '', intent: 'build' });
       assert.deepEqual([sent.board.items.find((i) => i.id === id).staging, item(id).phase], [true, 'staging'], id);
@@ -761,11 +759,9 @@ test("an Implement tap on a card with a running grill, prototype or visual stops
     }
     const owner = JSON.parse(fs.readFileSync(ownerFile, 'utf8'));
     assert.equal(owner.items[0].resolved, 'Skipped: you tapped Implement');
-    assert.equal(JSON.parse(fs.readFileSync(stagedFile, 'utf8'))['t/IWG'], undefined);
   } finally {
     for (const child of Object.values(children)) try { process.kill(-child.pid, 'SIGKILL'); } catch {}
     fs.writeFileSync(ownerFile, '{"items":[]}');
-    fs.rmSync(stagedFile, { force: true });
     fs.rmSync(path.join(site, 'data', 'agents'), { recursive: true, force: true });
   }
 });

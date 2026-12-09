@@ -99,9 +99,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
     source?, context?, url?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is declared, item:<file>/<id> (an ask's
     questions go on its task's). A question on a done task reopens it.
-    A question on an item: topic whose task has a grill or prototype planner running is staged, not published,
-    whoever adds it: it shows nowhere until the planner finishes, fails or is stopped, when every staged question
-    on the task publishes in the order added, with one owner push. The command says "staged" and why.
+    A question posts as it is added, whoever adds it and whatever runs on its task.
     url is http(s), or a site page such as prototype-<topic>.html?q=<id>, stored as given.
     Prototype options keep take order, ids matching take keys; recommended: true tags the recommendation.
     existing: true badges, in grey, the option that keeps today's behaviour unchanged; one per question at most.
@@ -143,15 +141,11 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       card is marked waiting on the owner's Done or Implement (as thread --close or --implement does), so no state
       between reads Implement
   question settle <id> --answered-by <T-N|commit|notes heading> --note <text>
-      a question the board already answers; screening alone is question publish
-    (a screen wait), which the board already answers: it is published resolved "Settled by the
-    orchestrator: <text>", and the answer goes into the task's notes. Refuses the prototype question,
-    which is the owner's. On a staged task, as one whose block ended is staged again, it answers
-    one of the task's questions again the same way, when what landed made its answer stale
-  question publish <file>/<id>   passes the rest of the task's screened questions on to the owner.
-    While a planner of the task runs they stay held, and the output says so: they publish when it ends,
-    or, after a grill, wait to be screened again with its own.
-    The board server publishes any left unscreened 15 minutes on, with a thread line
+      a task's open question the board already answers
+    resolves "Settled by the orchestrator, answered in <where>: <text>", and the answer goes into the task's
+    notes. Refuses the open prototype question, which is the owner's. On a staged task, as one whose block
+    ended is staged again, it answers one of the task's questions again the same way, when what landed made
+    its answer stale
   question move <id>,<id>,… --to <file>/<id> [--block <file>/<id>,…]
       merges open questions that ask one thing onto
     one task: the first id moves to that task (topic item:<task>), the others resolve "Duplicate of

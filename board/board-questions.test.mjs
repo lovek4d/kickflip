@@ -435,40 +435,6 @@ test('question move puts a merged question on one card, resolves the duplicates 
   assert.deepEqual([card('B2').related, card('C3').related], [['w/A1'], ['w/A1']]);
 });
 
-// docs/adr/2026-11-06-0100-a-grills-questions-appear-together-once-the-grill-is-done.md
-test("question add on a card with a planner running stages its questions; the planner's done publishes them together", async () => {
-  const owner = site('orch', 'data', 'owner.json');
-  const add = async (...ids) => { write(path.join(home, 'q.json'), ids.map((id) => question(id, { topic: 'item:w/A1' }))); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
-  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'grill')).code, 0);
-  const staged = await add('q1', 'q2');
-  assert.equal(staged.code, 0, staged.err);
-  assert.match(staged.out, /staged/);
-  assert.match(staged.out, /grill/);
-  assert.deepEqual(read(owner).items, []);
-  assert.equal((await add('q1')).code, 1);
-  assert.equal((await add('q3')).code, 0);
-  assert.equal((await board('--site', 'orch', 'builder', 'done', 'w/A1', '--next', 'x')).code, 0);
-  // docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md: a grill's wait on the orchestrator first.
-  assert.deepEqual(read(owner).items, []);
-  assert.equal((await board('question', 'publish', 'w/A1', '--site', 'orch')).code, 0);
-  assert.deepEqual(read(owner).items.map((q) => q.id), ['q1', 'q2', 'q3']);
-  assert.equal(new Set(read(owner).items.map((q) => q.asked_at)).size, 1);
-  assert.match((await add('q4')).out, /added/);
-  assert.deepEqual(read(owner).items.map((q) => q.id), ['q1', 'q2', 'q3', 'q4']);
-});
-
-test("a planner that is stopped or abandoned publishes the questions staged on its card", async () => {
-  const owner = site('orch', 'data', 'owner.json');
-  write(path.join(home, 'q.json'), question('q1', { topic: 'item:w/A1' }));
-  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'prototype')).code, 0);
-  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
-  assert.deepEqual(read(owner).items, []);
-  // Closing the card abandons its planner.
-  assert.equal((await closeCard('orch', 'w/A1', { text: 'Dropped: no longer wanted.' })).code, 0);
-  assert.deepEqual(read(owner).items.map((q) => q.id), ['q1']);
-  assert.equal(typeof read(at('waves', 'w', 'agents', 'A1.json')).done, 'string');
-});
-
 // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
 test("each batch of questions published on a card stores one Questions added line in its thread, holding its ids and linking to its first", async () => {
   write(path.join(home, 'q.json'), [question('qa', { topic: 'item:w/A1' }), question('qb', { topic: 'item:w/A1' }), question('qc', { topic: 'item:w/ENG-1' }), question('qd')]);

@@ -6,7 +6,7 @@
 (function () {
   // Each wait kind (domain.mjs orchestratorWaitsOf and the waits beside it) in plain words, as the step the orchestrator owes.
   const WAIT_WORDS = Object.freeze({
-    intake: 'sort the new task', screen: "screen the grill's questions", ask: 'answer the ask', staging: 'look over the staged task',
+    intake: 'sort the new task', ask: 'answer the ask', staging: 'look over the staged task',
     answer: "act on the owner's answer", investigate: 'investigate the task', reply: "act on the owner's reply", slack: 'reply in Slack', brief: 'write the planner brief',
     stale: 'find out why it stalled', calls: "verify the builder's calls", checking: 'land the checked build', grill: 'start the grill',
     prototype: 'draw the prototype', unasked: "post the planner's question", run: "answer the agent's output", visual: "place the visual's page",

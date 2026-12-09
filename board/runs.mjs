@@ -62,7 +62,7 @@ import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depCards, depKey, leftTodo, loadItem, openKeys, ownerFile, parseKey, placeIn, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
-import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, publishStaged, resolveAnswered, restoreBrief, setNext, stagedFile, stageImplement, unpickedPrototype } from './questions.mjs';
+import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement, unpickedPrototype } from './questions.mjs';
 import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
@@ -1596,7 +1596,6 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
   const record = await readJSON(file, null);
   if (record && !record.done) await writeJSON(file, { ...record, done: new Date().toISOString() });
   releaseLaunch(site, key, agent);
-  await publishStaged(site, key);
   await appendStatus(site, key, kind, inputs, { run: kind === 'planner-ended' ? record?.started : undefined });
 }
 
@@ -2505,7 +2504,6 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
   }
   await writeJSON(file, stopped);
   if (site) releaseLaunch(site, key, agent);
-  await publishStaged(site, key, { screen: record.kind === 'grill' });
   if (next !== undefined) await writeJSON(source.file, itemFile);
   return file;
 }
@@ -2513,8 +2511,8 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
 // Whether a page (visual add) went on the card's thread since started.
 const placedSince = async (site, key, started) => (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
 
-// A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open,
-// staged or screening for it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
+// A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open for
+// it, a fault line (domain.mjs orchestratorWaitOf reads it as a wait). A grill on a card that keeps its
 // prototype answer (gates.prototype) may have nothing to ask: that card moves on instead (moveOnAnswered). A research
 // planner asks nothing: once its report is on the thread (a visual line since it started) its card goes back to
 // discussing, and with none it is the fault
@@ -2537,8 +2535,7 @@ export async function stopPlanner(site, key, flags) {
     await discuss(site, key);
     return { file, lines: [] };
   }
-  const asked = await hasOpenQuestion(site, key) || Boolean((await readJSON(stagedFile(site), {}))[key]);
-  if (phase !== PLANNER_PHASE[kind] || asked) return { file, lines: [] };
+  if (phase !== PLANNER_PHASE[kind] || await hasOpenQuestion(site, key)) return { file, lines: [] };
   if (kind === 'grill' && gates?.prototype && await moveOnAnswered(site, key)) return { file, lines: [] };
   const { line, lines } = await appendStatus(site, key, 'planner-unasked', { kind });
   return { file, lines: [line.text, ...lines] };
