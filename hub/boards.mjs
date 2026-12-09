@@ -352,11 +352,35 @@ export const watchedCursors = (board) => Object.fromEntries(Object.entries(watch
 // to's first watcher prints every line since mark: a watcher left running after its session stopped may have printed
 // those to nobody. With no cursor for from, mark is the cursor.
 export function carryCursor(board, { from, to = from, mark = null }) {
-  const cursor = readJSON(cursorPath(board, from), null);
-  if (!cursor && !mark) return;
+  const next = carriedCursor(board, { from, mark });
+  if (next) saveJSON(cursorPath(board, to), next);
+}
+// Session from's watcher cursor wound back to mark where it is past it, mark alone when from has none (or is null).
+// → the cursor, or null with neither
+function carriedCursor(board, { from, mark }) {
+  const cursor = from ? readJSON(cursorPath(board, from), null) : null;
+  if (!cursor && !mark) return null;
   const next = Object.assign(Object.create(null), cursor);
   for (const [f, c] of Object.entries(mark || {})) next[f] = routeRecord(next, f) === undefined || cursorPast(next[f], c) ? c : next[f];
-  saveJSON(cursorPath(board, to), next);
+  return next;
+}
+
+// docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
+// data/.watch-start.json: the cursor the next session's first watcher starts from, which the hub writes before it
+// starts a session whose id it can't know yet (sessions.mjs startOrchestrator). It is session from's cursor wound back
+// to mark (carriedCursor); with neither, no file, and the first watcher starts from the logs' ends.
+const startCursorPath = (dir) => path.join(dir, 'data', '.watch-start.json');
+export function markStart(board, { from, mark }) {
+  const next = carriedCursor(board, { from, mark });
+  if (next) saveJSON(startCursorPath(board.dir), next);
+  else fs.rmSync(startCursorPath(board.dir), { force: true });
+}
+// Session `session` takes the start mark as its watcher cursor when it has none of its own. A rename, so the watcher and
+// the hub, whichever comes first, take it once.
+export function claimStart(dir, session) {
+  const own = path.join(dir, 'data', `.watch-cursor-${session}.json`);
+  if (fs.existsSync(own)) return;
+  try { fs.renameSync(startCursorPath(dir), own); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 }
 // The board's watched logs as their parts, as bin/wait-events.mjs reads them: its manifest `watch` logs, each the file
 // of that name or its day files (../shared/retention.mjs logParts), `filter` applied.

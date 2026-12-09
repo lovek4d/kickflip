@@ -101,8 +101,8 @@
 //               `/kickflip board '<board name>'` plus --prompt. Records it as the route's owner, or in `starting` until a
 //               join takes it up when the route has no site yet. Prints {route, session, confirmed, repo, argv, output}
 //   kickflip resume <route>
-//               `claude --resume <id> --bg` for the route's recorded session in its folder, prompting it to rejoin
-//               and relaunch its watcher, and records the id it comes back under as the route's owner. Prints
+//               `claude --resume <id> --bg` for the route's recorded session in its folder, prompting it to relaunch
+//               its watcher under its own id, and records the id it comes back under as the route's owner. Prints
 //               {route, session, previous, confirmed, repo, argv, output}. Exit 1 when no session or folder is recorded
 //   kickflip close <route> --name <board title>
 //               stops its session, closes builder records and removes the site; keeps its folder and open PRs.
@@ -267,6 +267,7 @@ import { currentRoute, joinName, nameProblem, routeFromName, routeRecord, routeT
 import { defaultBranch, githubFromOrigin } from '../hub/repos.mjs';
 import { askStop, auditUpdate, dropStopAsk } from '../hub/hub-runs.mjs';
 import { boardFiles, connects, freePort as findPort } from '../hub/board-site.mjs';
+import { joinHandshake, setUpBoard } from '../hub/board-join.mjs';
 import { uninstallStatusLine, nodeBin, watcherCommand, installPrefix } from './install.mjs';
 import { chooseInstall, ghLogin, initFork, ensureForkBoard, runningCheckout, BOARD_BY_CALLER, switchToBase, dropForkLink } from './fork.mjs';
 import { caffeinate } from '../hub/awake.mjs';
@@ -720,7 +721,7 @@ const commands = {
       if (args.cmd && existing) site.cmd = JSON.parse(args.cmd);
       if (args.template === 'board') {
         const repo = args.repo ? path.resolve(args.repo) : liveSessions()?.get(args.session)?.cwd || process.cwd();
-        site.cmd = await boardFiles(site.dir, { title, items: args.items, repo, ref: site.branch || 'HEAD' });
+        site.cmd = await setUpBoard(site, { title, items: args.items, repo });
         created = !existing;
       }
       site.title = title;
@@ -753,8 +754,7 @@ const commands = {
     let handshake;
     let poll;
     if (args.template === 'board') {
-      const h = readJSON(path.join(result.site.dir, 'data', 'handshake.json'));
-      handshake = h?.ack && (h.ping || h.hello)?.session === args.session ? 'answered before' : await runHandshake(route);
+      handshake = await joinHandshake(route, result.site, args.session, { manifest: readManifest() }).catch((e) => fail(e.message, 2));
       poll = hub ? await pollFor(route) : 'not run (the hub is not running)';
     }
     // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md: a session the hub

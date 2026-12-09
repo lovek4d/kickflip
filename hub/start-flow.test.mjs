@@ -245,24 +245,80 @@ test('a start past the prompt cache, or for a board with no session yet, starts 
     write(path.join(sessions, `${id.length}.json`), { pid: 4242, sessionId: id, jobId: id.slice(0, 8) });
     return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · name` };
   };
-  write(path.join(home, 'sites', 'shop', 'data', '.watch-cursor-s-shop.json'), { 'data/events.jsonl': 7 });
+  const shopData = (file) => path.join(home, 'sites', 'shop', 'data', file);
+  write(shopData('.watch-cursor-s-shop.json'), { 'data/events.jsonl': 7 });
   const argvs = [];
-  const run = (id) => async (argv, { cwd }) => { argvs.push([argv, cwd]); return started(id); };
-  const shop = await startOrchestrator('shop', { now: T0, lastTurn: () => T0 - CACHE_TTL - MIN, live: () => new Map(), run: run('aaaaaaaa-1111-4111-8111-111111111111'), mark: { 'data/events.jsonl': 5 } });
+  // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: at the spawn the board has no
+  // session, so the new session's watcher never reads the old one as the owner, and the start mark is written.
+  const atSpawn = [];
+  const run = (id, route = 'shop') => async (argv, { cwd }) => {
+    argvs.push([argv, cwd]);
+    atSpawn.push({ owner: read(web('manifest.json')).sites[route].owner, mark: fs.existsSync(shopData('.watch-start.json')) ? read(shopData('.watch-start.json')) : null });
+    return started(id);
+  };
+  const polled = [];
+  const shop = await startOrchestrator('shop', { now: T0, lastTurn: () => T0 - CACHE_TTL - MIN, live: () => new Map(), run: run('aaaaaaaa-1111-4111-8111-111111111111'), mark: { 'data/events.jsonl': 5 }, poll: (route) => { polled.push(route); return new Promise(() => {}); } });
   assert.deepEqual([shop.session, shop.previous, shop.fresh], ['aaaaaaaa-1111-4111-8111-111111111111', 's-shop', true]);
   assert.equal(argvs[0][0][0], '--bg');
   assert.equal(argvs[0][1], home);
+  assert.match(argvs[0][0].at(-1), /^\/kickflip board 'Shop'\nThe hub joined this board for you/);
+  assert.deepEqual(atSpawn[0], { owner: { repo: home }, mark: { 'data/events.jsonl': 5 } }, "the old session's cursor wound back to the outage's mark");
   const owner = read(web('manifest.json')).sites.shop.owner;
-  assert.deepEqual(owner, { session: shop.session, repo: home, label: 'Shop', since: ago(CACHE_TTL * 5) });
-  assert.deepEqual(read(path.join(home, 'sites', 'shop', 'data', `.watch-cursor-${shop.session}.json`)), { 'data/events.jsonl': 5 });
+  assert.deepEqual(owner, { since: owner.since, label: 'Shop', repo: home, session: shop.session });
+  assert.notEqual(owner.since, ago(CACHE_TTL * 5), 'the new session is the owner since its start');
+  assert.deepEqual(read(shopData(`.watch-cursor-${shop.session}.json`)), { 'data/events.jsonl': 5 }, 'the hub hands the mark to the new session when its watcher has not taken it');
+  assert.equal(fs.existsSync(shopData('.watch-start.json')), false);
+  const handshake = read(shopData('handshake.json'));
+  assert.deepEqual([handshake.ping.session, handshake.ack], [shop.session, null], 'the hub sends the join handshake for the new session');
+  assert.deepEqual(polled, ['shop'], 'and asks for a GitHub poll it does not wait on');
   assert.equal(freshFor('shop', shop.session), true);
 
-  const made = await startOrchestrator('new', { now: T0, live: () => new Map(), run: run('bbbbbbbb-2222-4222-8222-222222222222') });
+  // A watcher that took the mark first keeps its own cursor.
+  const watcherFirst = async (argv, { cwd }) => {
+    const r = await run('cccccccc-3333-4333-8333-333333333333')(argv, { cwd });
+    fs.renameSync(shopData('.watch-start.json'), shopData('.watch-cursor-cccccccc-3333-4333-8333-333333333333.json'));
+    write(shopData('.watch-cursor-cccccccc-3333-4333-8333-333333333333.json'), { 'data/events.jsonl': 9 });
+    return r;
+  };
+  const again = await startOrchestrator('shop', { now: T0, lastTurn: () => null, live: () => new Map(), run: watcherFirst, mark: { 'data/events.jsonl': 5 }, poll: async () => {} });
+  assert.deepEqual(read(shopData(`.watch-cursor-${again.session}.json`)), { 'data/events.jsonl': 9 });
+
+  const made = await startOrchestrator('new', { now: T0, live: () => new Map(), run: run('bbbbbbbb-2222-4222-8222-222222222222', 'new'), poll: async () => {} });
   assert.deepEqual([made.previous, made.fresh], [null, true]);
   const fresh = read(web('manifest.json')).sites.new.owner;
   assert.deepEqual([fresh.session, fresh.repo, fresh.label, typeof fresh.since], [made.session, home, 'New', 'string']);
   assert.equal(freshFor('new', made.session), true);
   await assert.rejects(startOrchestrator('gone', { live: () => new Map() }), { reason: 'none' });
+});
+
+// docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: a wait is what starts the session,
+// so its first watcher prints the open waits, whatever its cursor says.
+test('the wait that started a fresh session reaches it: its first watcher from the start mark prints the open waits at once', async () => {
+  const manifest = setup(['shop'], { owner: () => ({ session: 's-shop', repo: home, label: 'Shop', since: ago(CACHE_TTL * 5) }) });
+  const dir = manifest.sites.shop.dir;
+  const intake = { key: 'shop/T-1', ref: 'T-1', title: 'Fix the header', kind: 'intake', since: ago(MIN), picked: null, next: 'Triage it' };
+  write(path.join(dir, 'data', 'orchestrator-waits.json'), { waits: [intake] });
+  // As the board server records it: the wait's opening goes to the waits records, before any session runs.
+  write(path.join(dir, 'data', 'waits-history.jsonl'), `${JSON.stringify({ id: 'w1', ts: ago(MIN), kind: 'orchestrator-waits', data: { opened: [intake], again: [] } })}\n`);
+  write(path.join(dir, 'data', '.watch-cursor-s-shop.json'), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 1 });
+  const id = 'dddddddd-4444-4444-8444-444444444444';
+  write(path.join(home, '.claude', 'sessions', 'start-flow.json'), { pid: 4242, sessionId: id, jobId: id.slice(0, 8) });
+  const r = await checkSessions({
+    manifest, now: NOW, live: () => new Map(), listening: () => false, lastTurn: () => null, gateOf: () => ({ state: 'open' }), push: async () => {},
+    start: (route, options) => startOrchestrator(route, { ...options, now: T0, lastTurn: () => null, live: () => new Map(), run: async () => ({ status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · Shop` }) }),
+  });
+  assert.deepEqual(r.started, ['shop']);
+  const { watch } = await import('../bin/wait-events.mjs');
+  const lines = [];
+  let passes = 0;
+  const code = await watch({ route: 'shop', session: id, sleep: async () => { passes += 1; }, sessionGone: () => (passes > 4 ? 'gone' : null), log: (l) => lines.push(l), pid: 900101, links: () => [] });
+  assert.equal(code, 0);
+  assert.ok(lines.some((l) => l.startsWith('waits intake T-1 shop/T-1 since ')), lines.join('\n'));
+  // Once printed, a relaunch waits for the next event.
+  passes = 0;
+  const again = [];
+  await watch({ route: 'shop', session: id, sleep: async () => { passes += 1; }, sessionGone: () => (passes > 4 ? 'gone' : null), log: (l) => again.push(l), pid: 900102, links: () => [] });
+  assert.deepEqual(again, []);
 });
 
 test("the hub board's fresh session starts under the id the owner moves to, and joins without --hub", () => {

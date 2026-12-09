@@ -22,7 +22,8 @@
 //                             (in full when new or changed since the last wake, the rest on one
 //                             `waits still waiting: <kind> <ref>, … · <kind> …` line naming each and the board.mjs waits
 //                             command that prints them in full again),
-//                             which the board server keeps (board/server.mjs checkWaits): handle each one on every wake
+//                             which the board server keeps (board/server.mjs checkWaits); a session's first watcher on a
+//                             board wakes at once to print them while one needs the orchestrator: handle each one on every wake
 //                             (docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md), then
 //   rule hub <text>           each hub rule (settings.json `rules`), then
 //   rule board <text>         each of the board's own (board.json `rules`): the owner's standing instructions,
@@ -56,11 +57,12 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
-import { boardAt, boardWatch, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
+import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
+import { needsOrchestrator } from '../board/domain.mjs';
 import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
@@ -182,6 +184,9 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
   // until inbox read hands them over, not handed when sent (board/domain.mjs handedAt).
   if (boardOf(s0)) await markDelivered(s0.dir, []).catch((e) => log(`delivery stamps not written (${e.message})`));
   try {
+    // A session the hub started has no cursor yet: its first watcher takes the hub's start mark, so lines written while
+    // the board had no session still wake it (docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md).
+    claimStart(s0.dir, session);
     let base;
     try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
     // A log the cursor doesn't name yet, such as a board's waits records on the first watcher after they left the
@@ -192,6 +197,11 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
       writeAtomic(cursorFile, JSON.stringify(base));
     }
+    // A session's first watcher on a board, before any wake printed the waits to it, wakes at once while a wait needs
+    // the orchestrator: a wait is what started the session, and the lines that opened it may sit behind its cursor
+    // (docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md).
+    const shownFile = path.resolve(s0.dir, 'data', `.waits-shown-${session}.json`);
+    const unseenWaits = Boolean(boardOf(s0)) && !fs.existsSync(shownFile) && waitsOf(s0.dir).some(needsOrchestrator);
     // Each pass that finds nothing to wake for counts in watcher.json, which a test waits on instead of a timer.
     let checks = 0;
     for (;;) {
@@ -210,7 +220,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       const wakes = (waiting, gate) => Object.values(waiting).some((lines) => lines.some((line) => eligible(line, gate) && !recordOnly(line)));
       const currentGate = readUsageGate({ dir: s.dir });
       const now = matching(s, base);
-      if (!wakes(pending(now), currentGate)) {
+      if (!unseenWaits && !wakes(pending(now), currentGate)) {
         // Nothing to wake for: record-only lines are kept for the next wake, so the cursor can move past them.
         const fresh = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter(recordOnly)]));
         const rest = Object.fromEntries(Object.entries(now).map(([f, parts]) => [f, unseen(parts, routeRecord(base, f)).filter((l) => !recordOnly(l))]));
@@ -230,7 +240,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       const seen = matching(s, base);
       const gate = readUsageGate({ dir: s.dir });
       const waiting = pending(seen);
-      if (!wakes(waiting, gate)) continue;
+      if (!unseenWaits && !wakes(waiting, gate)) continue;
       const held = Object.create(null);
       const started = [];
       const delivered = [];
@@ -269,7 +279,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (board) await ackPings(s.dir, pings, log);
       // A failure writing the shown file prints every wait in full, so none is dropped.
       if (board) {
-        try { for (const line of waitLines(route, s.dir, path.resolve(s.dir, 'data', `.waits-shown-${session}.json`))) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
+        try { for (const line of waitLines(route, s.dir, shownFile)) log(line); } catch { for (const w of waitsOf(s.dir)) log(waitLine(w)); }
       }
       if (board) for (const line of ruleLines(readHubRules(), rulesOf(board))) log(`rule ${line}`);
       if (board) for (const line of settingsLines(settingsOf(board))) log(line);

@@ -205,6 +205,28 @@ test("a watcher whose session dies exits without taking the next event, so the r
   assert.ok(watcherRecord().woke_at <= watcherRecord().exited_at, 'a wake on an event records woke_at before its exit');
 });
 
+// docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
+test("a session's first watcher starts from the hub's start mark, so the lines written while the board had no session wake it", async (t) => {
+  const { home, dir, add } = shop(t);
+  fs.rmSync(path.join(dir, 'data', '.watch-cursor-s1.json'));
+  add('ask');
+  write(path.join(dir, 'data', '.watch-start.json'), { 'data/events.jsonl': 0 });
+  const first = inProcess(t, home, { pid: 900001 });
+  assert.equal(await first.run(), 0);
+  assert.match(first.out(), /^event data\/events.jsonl .*"kind":"ask"/);
+  assert.equal(fs.existsSync(path.join(dir, 'data', '.watch-start.json')), false, 'the mark is taken once');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'data', '.watch-cursor-s1.json'), 'utf8')), { 'data/events.jsonl': 1 });
+
+  // A watcher that has a cursor of its own leaves a mark alone.
+  write(path.join(dir, 'data', '.watch-start.json'), { 'data/events.jsonl': 0 });
+  const again = inProcess(t, home, { pid: 900002 });
+  await again.pass(2);
+  assert.equal(again.out(), '');
+  assert.equal(fs.existsSync(path.join(dir, 'data', '.watch-start.json')), true);
+  add('ask');
+  assert.equal(await again.run(), 0);
+});
+
 test("a watcher keeps waiting while ps can't answer whether its session runs, and takes the next event", async (t) => {
   const { home, add } = shop(t);
   // ps gives no answer for the parent (undefined) or the live sessions (null) until the test lets it.

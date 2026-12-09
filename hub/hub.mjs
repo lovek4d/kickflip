@@ -937,7 +937,9 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   const sessionCheck = { running: null };
   function runSessionCheck() {
     if (sessionCheck.running || closingResponses.size || restarting.size) return;
-    sessionCheck.running = checkSessions({ manifest: loadManifest() }).then((r) => {
+    // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: a board the hub joins for a
+    // fresh orchestrator gets the poll its own join used to ask for, not waited on.
+    sessionCheck.running = checkSessions({ manifest: loadManifest(), poll: () => runPoll({ flush: false }).catch((e) => log('poll failed:', e.message)) }).then((r) => {
       const named = (list) => list.join(', ') || 'none';
       if (r.started.length || r.restarted.length || r.stopped.length || r.pushed.length || r.failed.length) log(`sessions: started ${named(r.started)}; restarted ${named(r.restarted)}; stopped idle ${named(r.stopped)}; pushed ${named(r.pushed)}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('session check failed:', e.message))

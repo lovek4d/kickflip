@@ -18,7 +18,9 @@
 // once per outage, and if the board still isn't listening COMEBACK_WAIT later, the owner gets one push; a session that
 // ran deaf and then stopped starts a new outage once that start failed or pushed
 // (docs/adr/2026-12-04-0100-a-session-that-stopped-after-a-failed-wake-is-wakeable-again.md). A listening board whose
-// session sat idle past its prompt cache is stopped, and the next wait starts it fresh.
+// session sat idle past its prompt cache is stopped, and the next wait starts it fresh. For a fresh background start the
+// hub joins the board itself, so the session's one step is its watcher
+// (docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md).
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -28,14 +30,16 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, carryCursor, hubBoard, isListening, listBoards, listenState, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, listenState, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { deliver } from './push.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
 import { WAIT_MS, actionOf, pending, readPrompts, shown } from './prompts.mjs';
 import { lastTurn as transcriptWrite, sessionActivity } from './session-activity.mjs';
-import { nodeBin, storedPath } from '../bin/install.mjs';
+import { nodeBin, storedPath, watcherCommand } from '../bin/install.mjs';
+import { joinHandshake, setUpBoard } from './board-join.mjs';
+import { needsOrchestrator } from '../board/domain.mjs';
 import { reposDir } from '../shared/repos.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
@@ -340,15 +344,22 @@ const notYours = (id) => `If your session id (the folder above your scratchpad) 
 // A session kickflip starts runs where kickflip already runs, so its join needs no doctor first (SKILL.md's steps)
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md).
 export const STARTED_LINE = 'kickflip started this session, so skip doctor.';
+// docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: a session the hub joined the board
+// for launches its watcher first. `claude --bg` picks the session's id, so the command names the one the session's
+// shell holds, $CLAUDE_CODE_SESSION_ID.
+const watcherStep = (route) => `as a background task (run_in_background, never &): ${watcherCommand(route, '"$CLAUDE_CODE_SESSION_ID"', SKILL_DIR)}`;
+const joinedLine = (route) => `The hub joined this board for you, so skip doctor and the join: launch its watcher ${watcherStep(route)}, then run kickflip board --site ${route} brief while it waits, and go on with what the board asks.`;
 // first, when given, is the whole first prompt in place of the board line and prompt (a course's /teach, new-course.mjs).
 // dirs are more folders the session may read (a course's source, new-course.mjs): --add-dir takes values until the next
-// flag, so it goes before common's.
-export const startArgv = ({ route, name, prompt, first, dirs = [] }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}\n${STARTED_LINE}`];
-export const resumePrompt = (route, id, title) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening. Rejoin the board as session ${id} and relaunch its watcher as a background task, then go on with what its events ask. ${notYours(id)}`;
+// flag, so it goes before common's. joined: the hub joined the board for the session (startOrchestrator), so its one
+// step is its watcher, then the brief; else the session joins itself, skipping doctor.
+export const startArgv = ({ route, name, prompt, first, dirs = [], joined = false }) => ['--bg', ...dirs.flatMap((dir) => ['--add-dir', dir]), ...common({ name, route: first ? null : route }), first || `${boardLine(route, name)}${prompt ? ` ${prompt}` : ''}\n${joined ? joinedLine(route) : STARTED_LINE}`];
+// The hub records the resumed session as the owner (resumeRecordedSession), so it only relaunches its watcher.
+export const resumePrompt = (route, title) => `${boardLine(route, title)}\nThe hub resumed this session because /${route} had nobody listening, and joined the board for you: relaunch its watcher ${watcherStep(route)}, then go on with what its events ask.`;
 // A background session resumed with any flag starts as a copy under a new id, so one goes without them and keeps the
 // options it started with; a session that never ran in the background gets them (Claude Code's `note:` line says which).
 // prompt, when given, is the whole resume prompt in place of the board's (a course's next lesson, new-course.mjs).
-export const resumeArgv = ({ id, route, name, background, prompt }) => ['--resume', id, '--bg', ...(background ? [] : common({ name, route: prompt ? null : route })), prompt || resumePrompt(route, id, name)];
+export const resumeArgv = ({ id, route, name, background, prompt }) => ['--resume', id, '--bg', ...(background ? [] : common({ name, route: prompt ? null : route })), prompt || resumePrompt(route, name)];
 
 const HUB_PROMPT = `You are the hub session: read \`${path.join(SKILL_DIR, 'docs', 'hub-session.md')}\`.`;
 // The hub board's session in the foreground: the recorded one resumed; with fresh, a new one under id, which the
@@ -435,7 +446,7 @@ function refuseLive(rec, live) {
 // prompt is `/kickflip board '<board name>'` plus prompt, or first in full, and dirs are more folders it may read. Refuses while the route's recorded session is live. Writes nothing to the
 // manifest. A folder that is a clone under clones (repos.mjs isClone), or any folder with trust (a folder the owner picked in New), is first marked trusted for Claude Code (trust.mjs).
 // → {route, session, confirmed, repo, name, argv, output}
-export async function startSession(route, { manifest = readManifest(), repo, prompt, first, dirs, run = runClaude, live = liveSessions, clones = reposDir(), trust = false } = {}) {
+export async function startSession(route, { manifest = readManifest(), repo, prompt, first, dirs, joined, run = runClaude, live = liveSessions, clones = reposDir(), trust = false } = {}) {
   if (routeRecord(manifest.closed, route)) throw new SessionError(`/${route} is closed; use kickflip reopen ${route}`, 'none');
   const rec = sessionOf(manifest, route);
   refuseLive(rec, live);
@@ -445,7 +456,7 @@ export async function startSession(route, { manifest = readManifest(), repo, pro
     try { trustFolder(dir); } catch (e) { throw new SessionError(`Couldn't trust this folder for Claude Code: ${e.message}`, 'failed'); }
   }
   const name = routeRecord(manifest?.sites, route)?.title || routeRecord(manifest?.starting, route)?.title || route;
-  const argv = startArgv({ route, name, prompt, first, dirs });
+  const argv = startArgv({ route, name, prompt, first, dirs, joined });
   const r = await run(argv, { cwd: dir });
   if (r.status !== 0) {
     const output = (r.stderr || '').trim() || (r.stdout || '').trim();
@@ -483,9 +494,7 @@ export const freshFor = (route, session) => routeRecord(readJSON(freshStateFile(
 // The board's open waits on its orchestrator, data/orchestrator-waits.json's list, which its server keeps whether or
 // not a session runs.
 export const waitsOf = (board) => readJSON(path.join(board.dir, 'data', 'orchestrator-waits.json'), {}).waits || [];
-// Whether a wait needs the orchestrator: any but limbo, the backlog that never wakes it, and one in another's hands
-// (owed null, board/domain.mjs owedSince), such as a checking wait while a lander lands.
-export const needsOrchestrator = (w) => w.kind !== 'limbo' && w.owed !== null;
+export { needsOrchestrator };
 // What holds a listening session from its idle stop: a wait it owes that it picked up, a builder's hand-back waiting on
 // verify at any age, or one unpicked past PICKUP_GRACE.
 const holdsIdleStop = (w, now) => needsOrchestrator(w) && (w.kind === 'calls' || Boolean(w.picked) || now - Date.parse(w.since) > PICKUP_GRACE);
@@ -530,13 +539,33 @@ async function moveOwner(route, { from, to, mark = null, label, repo }) {
   });
 }
 
+// docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md
 // A fresh background session for the route in its folder (startSession, trusting a folder the board works in place,
-// such as one the owner picked in New board), recorded as its owner in place of rec's (moveOwner).
-async function freshBackground(route, site, rec, { manifest, live, run, mark }) {
+// such as one the owner picked in New board), for which the hub joins the board, so the session's one step is its
+// watcher. Before the spawn: the board's files (board-join.mjs setUpBoard), its owner record without a session, so the
+// new session's watcher never reads the old one as the owner, and the start mark its first watcher starts from
+// (boards.mjs markStart: rec's cursor wound back to mark). After it: the new session recorded as the owner (moveOwner),
+// the start mark made its cursor unless its watcher took it first (claimStart), the join handshake, and poll(route), the
+// hub's GitHub poll, not waited on.
+async function freshBackground(route, site, rec, { live, run, mark, poll }) {
   const repo = rec?.repo || site.owner?.repo;
   if (!repo) throw new SessionError(`/${route} has no folder recorded to start its orchestrator in`, 'none');
-  const r = await startSession(route, { manifest, repo, run, live, trust: site.local === true });
-  await moveOwner(route, { from: rec?.session ?? null, to: r.session, mark, label: r.name, repo: r.repo });
+  refuseLive(rec, live);
+  await withManifestLock(async () => {
+    const m = readManifest();
+    const s = routeRecord(m.sites, route);
+    s.cmd = await setUpBoard(s, { title: s.title || route, repo });
+    s.owner = { repo };
+    s.updated = new Date().toISOString();
+    await writeManifest(m);
+  });
+  const board = listBoards(readManifest()).find((b) => b.route === route);
+  markStart(board, { from: rec?.session ?? null, mark });
+  const r = await startSession(route, { manifest: readManifest(), repo, run, live, trust: site.local === true, joined: true });
+  await moveOwner(route, { from: null, to: r.session, label: r.name, repo: r.repo });
+  claimStart(board.dir, r.session);
+  await joinHandshake(route, board, r.session);
+  poll(route);
   return { route, session: r.session, previous: rec?.session ?? null };
 }
 
@@ -566,7 +595,7 @@ async function freshHub(route, site, rec, { manifest, tmux, sleep, limit, mark, 
 // back to the lines the hub saw when the board went down. → {route, session, previous, fresh}
 export function startOrchestrator(route, {
   mark = null, deaf = false, now = Date.now(), live = liveSessions, stop = runSessionStop, run = runClaude, tmux = runTmux,
-  sleep, limit, lastTurn = transcriptWrite, id = randomUUID(),
+  sleep, limit, lastTurn = transcriptWrite, id = randomUUID(), poll = () => {},
 } = {}) {
   return withSessionLock(route, async ({ resume }) => {
     const manifest = readManifest();
@@ -580,7 +609,7 @@ export function startOrchestrator(route, {
     const turn = rec?.repo ? lastTurn(rec.repo, rec.session) : null;
     if (turn != null && now - turn < CACHE_TTL) return { ...(await resume({ manifest, live, run, tmux, mark })), fresh: false };
     const r = site.hub === true ? await freshHub(route, site, rec, { manifest, tmux, sleep, limit, mark, id })
-      : await freshBackground(route, site, rec, { manifest, live, run, mark });
+      : await freshBackground(route, site, rec, { live, run, mark, poll });
     const state = Object.assign(Object.create(null), readJSON(freshStateFile(), {}));
     state[route] = { session: r.session, at: new Date(now).toISOString() };
     saveJSON(freshStateFile(), state);
@@ -686,7 +715,7 @@ export async function checkSessions({
   manifest = readManifest(), now = new Date(), live = liveSessions,
   listening = (board, running) => isListening(board, { now: now.getTime(), running }),
   waits = waitsOf, lastTurn = (board) => transcriptWrite(board.owner.repo, board.owner.session),
-  start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), ...options }),
+  poll, start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), poll, ...options }),
   stop = (board) => withSessionLock(board.route, () => stopSession(sessionOf(readManifest(), board.route), { live })),
   push = deliver, held = (board, record) => restartHeld({ dir: board.dir, record }),
   gateOf = (board) => readUsageGate({ now, dir: board.dir }),

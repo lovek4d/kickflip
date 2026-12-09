@@ -336,7 +336,7 @@ test('resume runs claude --resume <id> --bg in the recorded folder, and start an
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', session, '--bg', ...tools('shop'), '--name', 'Shop', '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus']);
   assert.ok(call.argv.at(-1).startsWith("/kickflip board 'Shop'\n"));
-  assert.match(call.argv.at(-1), new RegExp(`Rejoin the board as session ${session} `));
+  assert.ok(call.argv.at(-1).endsWith(`wait-events.mjs shop "$CLAUDE_CODE_SESSION_ID", then go on with what its events ask.`), call.argv.at(-1));
   assert.deepEqual([call.cwd, r.session, r.repo], [repo, session, repo]);
   liveRecord(session, repo);
   const refusals = [await cli(['resume', 'shop']), await cli(['start', 'shop'])];
@@ -372,7 +372,8 @@ test('resume wakes a background session in place with no flags, and records the 
   const r = json(await cli(['resume', 'audit']));
   const call = calls()[before];
   assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg']);
-  assert.match(call.argv.at(-1), new RegExp(`^/kickflip board 'Audit'\\n[^]*as session ${id} `));
+  // A copy comes back under a new id, so the prompt names the id the session's own shell holds.
+  assert.match(call.argv.at(-1), /^\/kickflip board 'Audit'\n[^]*wait-events\.mjs audit "\$CLAUDE_CODE_SESSION_ID"/);
   assert.deepEqual([r.session, r.previous, r.confirmed, manifest().sites.audit.owner.session], [id, id, true, id]);
   write(copyNext, '');
   const copy = json(await cli(['resume', 'audit']));
@@ -386,9 +387,13 @@ test('resume wakes a background session in place with no flags, and records the 
 test('the hub starts and resumes every board session with /kickflip board and its name: the title when it hyphenates to the route, else the route, quoted for its shell', async () => {
   const { startArgv, resumePrompt, hubArgv } = await import('./sessions.mjs');
   assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), `/kickflip board 'Bob'\\''s board'\nkickflip started this session, so skip doctor.`, 'a session kickflip starts skips doctor');
-  const resumed = resumePrompt('ops', 'id-1', 'Operations');
-  assert.ok(resumed.startsWith("/kickflip board 'ops'\n"), resumed);
-  assert.match(resumed, /Rejoin the board as session id-1 and relaunch its watcher/);
+  // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md: the hub joined the board, so the
+  // session's one step is its watcher, under the id the session reads from its own environment.
+  const watcher = (route) => `${nodeBin()} ${path.join(SKILL, 'bin', 'wait-events.mjs')} ${route} "$CLAUDE_CODE_SESSION_ID"`;
+  assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board", joined: true }).at(-1),
+    `/kickflip board 'Bob'\\''s board'\nThe hub joined this board for you, so skip doctor and the join: launch its watcher as a background task (run_in_background, never &): ${watcher('bob-s-board')}, then run kickflip board --site bob-s-board brief while it waits, and go on with what the board asks.`);
+  assert.equal(resumePrompt('ops', 'Operations'),
+    `/kickflip board 'ops'\nThe hub resumed this session because /ops had nobody listening, and joined the board for you: relaunch its watcher as a background task (run_in_background, never &): ${watcher('ops')}, then go on with what its events ask.`);
   assert.ok(hubArgv({ route: 'dev-hub', title: 'Dev hub' }).at(-1).startsWith("/kickflip board 'Dev hub' --hub\n"));
   assert.ok(hubArgv({ route: 'dev-hub', title: 'Dev hub', id: 's-hub' }).at(-1).startsWith("/kickflip board 'Dev hub'\n"));
 });

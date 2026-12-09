@@ -24,7 +24,7 @@ const { reposDir } = await import('../shared/repos.mjs');
 const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
 // The hub's board-github migration through the runner, as a starting hub runs it. → the lines it logged
 const migrateBoardRepos = async ({ run }) => { const lines = []; await runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'board-github'), run, log: (l) => lines.push(l) }); return lines; };
-const { startingBoards, startOrchestrator, STARTING_WAIT, BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
+const { startingBoards, startOrchestrator, startArgv, STARTING_WAIT, BG_SETTINGS } = await import('./sessions.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 const { routeFromName, ROUTE_RE } = await import('./routes.mjs');
 const { saveJSON, readManifest, listBoards, prsOf, linksOf, listenState, isBoardSite } = await import('./boards.mjs');
@@ -114,7 +114,7 @@ test('New board clones, then opens its board with no session, and the start flow
   assert.equal(fs.statSync(claudeConfig).mode & 0o777, 0o640);
   assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR), ['.claude.json']);
   assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
-    `/kickflip board 'Bob'\\''s audit'\n${STARTED_LINE}`] }], 'its description is on the board already');
+    startArgv({ route: 'bob-s-audit', name: "Bob's audit", joined: true }).at(-1)] }], 'its description is on the board already, and the hub joined it');
   const owner = readManifest().sites['bob-s-audit'].owner;
   assert.deepEqual(owner, { since: owner.since, label: "Bob's audit", repo, session: started.session });
   assert.ok(fs.existsSync(path.join(sessionsDir, `${started.session}.json`)));

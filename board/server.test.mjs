@@ -1940,7 +1940,9 @@ test('the watcher prints the hub rules, then the board rules, the board settings
       assert.equal(JSON.parse(fs.readFileSync(path.join(site, 'data', 'handshake.json'), 'utf8')).ack.id, 'ping1', 'the watcher acks the ping');
       await ask();
     };
-    const pinged = await watch('ping', pingThenAsk);
+    // A session's first watcher wakes at once on the open waits (bin/wait-events.mjs), so the quiet pass runs under a
+    // session that has had them printed already.
+    const pinged = await watch('rules2', pingThenAsk);
     assert.match(pinged[0], /^event data\/events\.jsonl .*"id":"ping1"/);
     assert.equal(pinged[1], 'ping ping1 from the hub answered');
     assert.equal(pinged[2], 'new reply on A1: inbox read t/A1');

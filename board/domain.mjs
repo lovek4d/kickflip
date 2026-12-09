@@ -2871,6 +2871,10 @@ function owedFrom(it, facts, kind, since) {
 // and a wait no other hand holds (a New task's intake, an event's, another board's question, a log record from before
 // the stamp) is owed from its since.
 export const owedSince = (w) => (w.owed === undefined ? w.since : w.owed);
+// Whether a wait needs the orchestrator: any but limbo, the backlog that never wakes it, and one in another's hands
+// (owed null), such as a checking wait while a lander lands. It starts a board's orchestrator (hub/sessions.mjs
+// checkSessions) and wakes a session's first watcher (bin/wait-events.mjs).
+export const needsOrchestrator = (w) => w.kind !== 'limbo' && w.owed !== null;
 // The reply wait's Next: on a card In Progress with a builder, the owner's words reach it only through the orchestrator
 // (docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md).
 function replyNext(it) {
