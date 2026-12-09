@@ -79,6 +79,10 @@
 //               router as an external session's, and follows Linear tickets and GitHub issues (tickets below). It
 //               links the kickflip-tickets skill too (../tickets/kickflip-tickets/SKILL.md). This host only. Exit 1
 //               when claude refuses the add, or when ~/.claude/skills/kickflip-tickets is something else
+//   kickflip detach
+//               takes away what attach added: runs `claude mcp remove --scope user kickflip-hub` and removes the
+//               kickflip-tickets skill link when it points into the kickflip skill; anything else at that path stays.
+//               This host only. Exit 0 when nothing was attached
 //   kickflip tickets subscribe|unsubscribe <TEAM-n | TEAM/<project> | owner/repo | owner/repo#n>
 //   kickflip tickets list | read | wait
 //   kickflip tickets comment <TEAM-n | owner/repo#n> (--text <words> | --file <file>) [--answers <comment id>]
@@ -186,7 +190,7 @@
 //   kickflip uninstall
 //               stops the hub and Keep awake's caffeinate and removes its service, kickflip's status-line link and, while the tailnet is on,
 //               Tailscale / and the try ports, and on a fork the npm link;
-//               Claude settings and skill links are kept
+//               the kickflip-hub MCP server and the kickflip-tickets skill link go as `detach` does; other Claude settings and skill links are kept
 //   kickflip update [--no-restart]
 //               installs @lovek4d/kickflip@latest globally with npm. When the version changed it prints
 //               "<old> > <new>" and restarts the hub; otherwise it prints "no new version available" and leaves the hub running.
@@ -324,6 +328,19 @@ function readManifest() {
 const readJSON = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const sessionsModule = () => import(path.join(SKILL, 'hub', 'sessions.mjs'));
 // ../hub/sessions.mjs refusals as exits: a live session 3, no hub board 2, nothing recorded or claude failing 1.
+// What `attach` added, taken away: the kickflip-hub MCP server at user scope, and the kickflip-tickets skill link when it points into kickflip.
+async function detachHost() {
+  const { claudeBin } = await import(path.join(SKILL, 'hub', 'sessions.mjs'));
+  const { HUB_MCP_NAME } = await import(path.join(SKILL, 'hub', 'mcp-hub.mjs'));
+  // None registered is the usual refusal here, so the answer is not read.
+  spawnSync(claudeBin(), ['mcp', 'remove', '--scope', 'user', HUB_MCP_NAME], { encoding: 'utf8' });
+  const skills = path.join(os.homedir(), '.claude', 'skills');
+  const link = path.join(skills, 'kickflip-tickets');
+  if (!fs.lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  const into = path.relative(path.join(skills, 'kickflip'), path.resolve(skills, fs.readlinkSync(link)));
+  if (!into.startsWith('..') && !path.isAbsolute(into)) fs.unlinkSync(link);
+}
+
 async function sessionCall(fn) {
   const { SessionError } = await sessionsModule();
   try { return await fn(); } catch (e) { if (e instanceof SessionError) fail(e.message, e.reason === 'live' ? 3 : e.reason === 'hub' ? 2 : 1); throw e; }
@@ -821,6 +838,11 @@ const commands = {
   },
 
   // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)
+  async detach() {
+    await detachHost();
+    out(`detached: new Claude sessions on this host no longer have the kickflip-hub MCP server or the kickflip-tickets skill`);
+  },
+
   async attach() {
     const { claudeBin } = await import(path.join(SKILL, 'hub', 'sessions.mjs'));
     const { HUB_MCP_NAME } = await import(path.join(SKILL, 'hub', 'mcp-hub.mjs'));
@@ -1203,6 +1225,7 @@ const commands = {
 
   async uninstall() {
     const { readInstall } = await import('../shared/hub-settings.mjs');
+    await detachHost();
     if (uninstallStatusLine()) out(`removed ${path.join(os.homedir(), '.claude', 'statusline.sh')}`);
     const service = hubService();
     service.remove();
@@ -1329,7 +1352,7 @@ const commands = {
 };
 
 // The setup and config commands, the ones help lists; the rest are for scripts and the hub.
-const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach', 'tickets']);
+const LISTED = new Set(['init', 'doctor', 'update', 'uninstall', 'tailnet', 'feedback', 'board', 'page', 'join', 'handoff', 'attach', 'detach', 'tickets']);
 if (!commands[cmd]) {
   const lines = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
   const header = lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, ''));
