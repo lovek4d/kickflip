@@ -238,7 +238,7 @@ test("the owner's own later reply in a Slack-filed task's thread clears the reco
   assert.deepEqual(lines.filter((l) => l.command === 'recommend-cleared').map((l) => l.text), ['Reply to Slack message cleared: you answered there']);
 });
 
-test("a call the connector can't answer reads red with why, is pushed once, and the next answer clears it; nothing it was handed counts as sent", async () => {
+test("a call the connector can't answer reads red with why at once, is pushed once after 10 minutes down, and the next answer clears it; nothing it was handed counts as sent", async () => {
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
   await p.poll.run();
@@ -248,14 +248,34 @@ test("a call the connector can't answer reads red with why, is pushed once, and 
   const failed = await p.tick();
   assert.equal(failed.error, 'not-found');
   assert.equal(slackStatus().error, 'not-found');
-  await p.tick();
+  assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1);
+  await p.tick(); await p.tick(); await p.tick(240);
+  assert.deepEqual(p.pushes, [], 'under 10 minutes down');
+  await p.tick(120);
+  await p.tick(120);
   assert.deepEqual(p.pushes, ['Claude’s Slack connector didn’t answer']);
   assert.deepEqual(p.bodies, ['Slack sends and reads wait until it does: Slack connector not found']);
+  assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1);
   assert.equal((await slackOwed({ boards })).sends.length, 1, 'the send stays owed');
   delete p.world.unreachable;
   await p.tick();
   assert.deepEqual(Object.keys(slackStatus()).sort(), ['answered_at', 'read_at']);
   assert.deepEqual([p.world.messages.map((m) => m.text), (await slackOwed({ boards })).sends], [[`hello${SIGN}`], []]);
+});
+
+test('one failed call between working ones pushes nothing, and a working call ends the outage so the next one counts from its own first failure', async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  p.world.unreachable = 'not-found';
+  await p.tick();
+  delete p.world.unreachable;
+  await p.tick();
+  p.world.unreachable = 'not-found';
+  await p.tick(); await p.tick(480);
+  assert.deepEqual(p.pushes, [], 'nine minutes since this outage began');
+  await p.tick(120);
+  assert.equal(p.pushes.length, 1);
 });
 
 test('the poll calls every minute, at once on a tick when a new send waits, and a send that keeps failing waits for the minute', async () => {

@@ -6,7 +6,9 @@
 // clock (shared/polls.mjs slack-poll): a run goes once slackEvery has passed since the last began, give or take a tick,
 // so every minute, and every 5 minutes in quiet hours; and at once, on any tick, when something new waits to post. One
 // run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
-// which Hub › Integrations › Slack shows, and the first failure after a working call is pushed.
+// which Hub › Integrations › Slack shows, and a connector that has failed every call for DOWN_PUSH_AFTER_MS since a working
+// one is pushed, once per outage: the claude.ai Slack server answers not-found while it is still connecting, so one
+// failed call between good ones is no fault.
 import { readSettings, deliver } from './push.mjs';
 import { slackEvery } from './schedule.mjs';
 import { recordSlackCall, slackStatus } from './slack.mjs';
@@ -41,6 +43,7 @@ async function recordSends(sends, answer) {
   return { posted, failed };
 }
 
+const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 // boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer. Each part's failures log at most
 // hourly. → {run}: run() starts a run when one is due and returns it, the running one while one runs, else null; a run
 // resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
@@ -51,6 +54,9 @@ export function slackPoll({ boards, log, clock = Date.now, settings = readSettin
   // failing goes again on the minute, not every tick.
   let handed = new Set();
   let loggedAt = 0;
+  // When the calls began failing since the last working one, and whether this outage has been pushed.
+  let downSince = null;
+  let downPushed = false;
   async function runOnce(now) {
     const result = { at: now.toISOString(), posted: [], filed: [], copied: [], heard: [], failed: [] };
     const all = boards();
@@ -61,16 +67,21 @@ export function slackPoll({ boards, log, clock = Date.now, settings = readSettin
     const reads = { ...askReads(now), threads: [...follow.reads, ...hear.reads] };
     handed = new Set(owed.sends.map((s) => s.id));
     let answer;
-    const was = slackStatus();
     try { answer = await call({ sends: owed.sends.map(sendShape), reads }); } catch (e) {
       result.error = e.message;
       recordSlackCall({ at: now.toISOString(), error: e.message });
-      if (!was.error || was.answered_at > was.failed_at) {
+      if (downSince === null) {
+        downSince = now.getTime();
         log(`slack: the connector call failed: ${e.message}`);
+      }
+      if (!downPushed && now.getTime() - downSince >= DOWN_PUSH_AFTER_MS) {
+        downPushed = true;
         try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[e.message] || e.message}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
       }
       return result;
     }
+    downSince = null;
+    downPushed = false;
     recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
     const sent = await recordSends(owed.sends, answer);
     result.posted = sent.posted;
