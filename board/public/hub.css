@@ -204,6 +204,7 @@
 .hub-view .prompt-row > .prompt-what b { color: var(--color-danger); font-weight: 600; }
 .hub-view .prompt-row > .prompt-actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; gap: 6px; }
 .hub-view .prompt-row .btn.deny { color: var(--color-danger); }
+.hub-view .prompt-row code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .hub-view .prompt-row.prompt-answered { animation: prompt-fade .8s ease-in forwards; }
 @keyframes prompt-fade { 0% { opacity: 1; max-height: 400px; } 60% { opacity: 0; max-height: 400px; } 100% { opacity: 0; max-height: 0; min-height: 0; margin: 0; padding-top: 0; padding-bottom: 0; border-width: 0; } }
 

@@ -10,6 +10,10 @@ test('sheets and settings modals clip sideways overflow and wrap long text', () 
   assert.match(rules, /\.settings-body \{ overflow-x: hidden; overflow-wrap: anywhere; \}/);
 });
 
+test("a prompt row's command wraps so the whole command shows", () => {
+  assert.match(css('hub.css'), /\.hub-view \.prompt-row code \{ white-space: pre-wrap; overflow-wrap: anywhere; \}/);
+});
+
 test('code inside hub modals wraps instead of holding its full width', () => {
   assert.match(css('hub.css'), /\.hub-view :is\(\.hub-modal, \.sheet\) code \{ white-space: pre-wrap; overflow-wrap: anywhere; \}/);
 });
