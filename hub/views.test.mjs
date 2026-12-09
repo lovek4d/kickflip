@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { miniDom } from '../board/mini-dom.mjs';
 import { DEFAULTS, hold, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
-import { hubView, settingsView, siteHealth, flushView, prEmojiView } from './views.mjs';
+import { hubView, settingsView, siteHealth, prEmojiView } from './views.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
 
@@ -542,13 +542,6 @@ test("a device that loses its push subscription tells the hub, which forgets it;
   await render();
   assert.deepEqual(posts.slice(4), [['/_hub/push/unsubscribe', 'https://push.example/newer']]);
   assert.equal(store.has('kickflip.push.endpoint'), false);
-});
-
-test('Send now says how many queued pushes went, or that none could', () => {
-  assert.deepEqual(flushView(null), { sent: 0, count: 0, ok: true, message: 'Nothing was queued.' });
-  assert.deepEqual(flushView({ count: 2, sent: 2, ok: true }), { sent: 2, count: 2, ok: true, message: 'Sent 2 queued pushes.' });
-  assert.deepEqual(flushView({ count: 1, sent: 1, ok: true }).message, 'Sent 1 queued push.');
-  assert.deepEqual(flushView({ count: 2, sent: 0, ok: false }), { sent: 0, count: 2, ok: false, message: 'Could not send the queue. It stays queued for the next check.' });
 });
 
 test('the hub page shows each session\'s remembered rules under its board, escaped and read-only', async () => {

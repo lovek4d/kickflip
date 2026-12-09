@@ -24,7 +24,6 @@
 // (tickets/github-comments.mjs, docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md).
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { wakesDue, localDay } from './schedule.mjs';

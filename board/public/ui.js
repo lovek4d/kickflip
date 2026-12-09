@@ -201,7 +201,6 @@
   // from (data-since) and its word (data-word), and app-header.js repaints their text each half-minute, so a repaint
   // of the board is no part of the count.
   const withCount = (word, since, now) => [word, globalThis.BoardUI.liveFor(since, now)].filter(Boolean).join(' ');
-  const thinkingFor = (since, now) => withCount('thinking…', since, now);
   const counted = (cls, word, since, dot = WORKING_DOT) => `<span class="${cls}" data-since="${esc(since)}" data-word="${word}">${dot}${withCount(word, since)}</span>`;
   const recount = (root, now = Date.now()) => {
     for (const el of root.querySelectorAll('[data-since][data-word]')) {
@@ -969,6 +968,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();

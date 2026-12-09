@@ -232,7 +232,7 @@ test('a bump orders the land queue: a bumped land goes ahead of the ones asked b
   assert.deepEqual(order, ['#1', '#3', '#5', '#4', '#2']);
 });
 
-test('item bump moves a queued land first with a thread line, item unbump puts it back in ask order, and land queue lists the queue', async (t) => {
+test('item bump moves a queued land first with a thread line, and land queue lists the queue', async (t) => {
   write(kick('land.queue', `${'1'.padStart(15, '0')}-000000-${process.pid}`), { card: 'B9', site: '/other', key: 'w/B9', first: null });
   write(kick('land.queue', `${'2'.padStart(15, '0')}-000001-${process.pid}`), { card: 'A1', site: site('orch'), key: 'w/A1', first: null });
   write(kick('land.lock'), { card: 'C3', pid: process.pid, at: now() });
@@ -245,10 +245,6 @@ test('item bump moves a queued land first with a thread line, item unbump puts i
   assert.deepEqual(eventLog(site('orch')).slice(-1).map((e) => [e.kind, e.data.key]), [['card-bump', 'w/A1']]);
   assert.deepEqual(thread().map((l) => l.text), ['land moved first by orchestrator']);
   assert.equal((await cli('land', 'queue')).out, 'C3 landing now\n1. A1 (bumped)\n2. B9\n');
-  const unbumped = await cli('item', 'unbump', 'w/A1');
-  assert.equal(unbumped.code, 0, unbumped.err);
-  assert.equal(unbumped.out, 'A1 unbumped\n');
-  assert.equal((await cli('land', 'queue')).out, 'C3 landing now\n1. B9\n2. A1\n');
   fs.rmSync(kick('land.lock'));
   fs.rmSync(kick('land.queue'), { recursive: true });
   assert.equal((await board('--site', 'orch', 'land', 'queue')).out, 'no land queued\n');

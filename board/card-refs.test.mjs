@@ -46,16 +46,11 @@ test("cardName reads an archived card by its ticket, and a key on neither the bo
   assert.equal(await cardName(site('audit'), 'audit/T-404'), 'T-404');
 });
 
-test("the withdraw refusal and report timing's first line name the card by its ticket", async () => {
+test("the withdraw refusal names the card by its ticket", async () => {
   await ticketedBoard();
   write(site('audit', 'data', 'agents', 'T-1.json'), { kind: 'claude', started: '2026-11-25T10:05:00Z' });
   const { withdrawRefused } = await import('./store.mjs');
   assert.equal(await withdrawRefused(site('audit'), 'a1'), 'A build has already started on #7. Block it to stop the build.');
-  const live = await board('--site', 'audit', 'report', 'timing', 'audit/T-1');
-  assert.equal(live.code, 0, live.err);
-  assert.match(live.out, /^#7 feat: one: open, /);
-  const archived = await board('--site', 'audit', 'report', 'timing', 'audit/T-3');
-  assert.match(archived.out, /^#9 fix: three: closed /);
 });
 
 test("the board names an archived card by its ticket: a thread line on the board, a Parent, an archived card's own thread, and a question's push body", async (t) => {

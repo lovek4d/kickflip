@@ -1,4 +1,4 @@
-// The hub sends what each board's `review due` owes, as the owner through Claude's Slack connector, recording each send
+// The hub sends what each board owes (board/slack-store.mjs reviewDue), as the owner through Claude's Slack connector, recording each send
 // in the board's files as board/slack-store.mjs posts it
 // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md,
 // docs/adr/2026-11-07-0300-slack-sends-hang-off-prs-and-go-out-from-the-hub-tick.md,

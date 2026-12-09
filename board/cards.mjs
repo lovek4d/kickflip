@@ -312,7 +312,7 @@ export async function freshenPush(site, key, message) {
 export const hiddenFile = (site) => path.join(site, 'data', 'hidden.json');
 export const readHidden = async (site) => new Set((await readJSON(hiddenFile(site), { events: [] })).events || []);
 
-// The owner deleted an event from the page; it leaves every device's list. Writes run one at a
+// A withdrawn ask's event leaves every device's list. Writes run one at a
 // time, since overlapping read-modify-writes drop each other's changes.
 let hiddenWrites = Promise.resolve();
 export function setHidden(site, eventId, hidden) {

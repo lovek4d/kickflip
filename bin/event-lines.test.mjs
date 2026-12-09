@@ -22,12 +22,14 @@ const WRITERS = [
   new RegExp(`\\bevent\\(board, ${KIND}`, 'g'),
   new RegExp(`\\bsend\\(${PICK}`, 'g'),
   new RegExp(`\\w+: \\[${KIND}, \\{ key`, 'g'),
+  new RegExp(`\\benqueue\\([\\w.()]+, \\{ kind: (?:[^?,]+ \\? )?${KIND}(?: : ${KIND})?`, 'g'),
 ];
 // Kinds a page sends that board/server.mjs's POST /_claude/events applies in code and records no event for: the Build
-// and Merge taps, a wave's card move, an answers Send (each answer an owner-answer) and a reviewers Save (reviewers-*).
-const NO_EVENT = ['card-build', 'card-merge', 'wave-move', 'owner-answers', 'reviewers'];
+// and Merge taps, a wave's card move, an answers Send (each answer an owner-answer), a reviewers Save (reviewers-*), and
+// a card's tag, bell and Related to picks and a tag's Archive (board/domain.mjs, each a record with no event).
+const NO_EVENT = ['card-build', 'card-merge', 'wave-move', 'owner-answers', 'reviewers', 'card-tag', 'card-bell', 'card-relate', 'tag-archive'];
 
-// Every kind the code writes: appendEvent and its callers, the hub's sendToBoards, and each page's send, with the
+// Every kind the code writes: appendEvent and its callers, the hub's sendToBoards, and each page's send and enqueue, with the
 // page's request table (ui-requests.js REQUESTS).
 function writtenKinds() {
   const kinds = new Set();

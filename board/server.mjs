@@ -87,7 +87,6 @@
 //                                docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md)
 //   GET  /api/questions?topic=<id>
 //                                {questions}: that topic's resolved questions, as /api/board's owner would list them
-//   GET  /api/links              {links}: the same list alone
 //   GET  /api/blocker?key=<card>&dep=<typed>  {name, kind, route?, ended}: an outside blocker typed in the card's Blocked by
 //                                search as it would be stored, and how it already ended or null; one it can't be → 400 {error}
 //                                (cards.mjs checkBlocker)
@@ -109,7 +108,7 @@
 //                                events whose key is ask:<event id>
 //   GET  /api/notes?item=w/id    {key, ref, title, markdown}: the item's notes file, only a .md inside its item file's
 //                                folder, or with no file its short notes text (questions.mjs readNotes); otherwise 404
-//                                {error}. /api/plan is the same, for pages loaded before the rename
+//                                {error}
 //   GET  /api/notes?all=1        {notes: {<key>: markdown}}: the notes the board's sync carries for every card on it that
 //                                has them, which a page loads after a whole board, since that carries none
 //                                (docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md)
@@ -242,7 +241,7 @@
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
 //                                and no event (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).
-//                                ask-withdrawn {id, key?} also hides that event (POST /api/hide) and drops the card it
+//                                ask-withdrawn {id, key?} also hides that event (cards.mjs setHidden) and drops the card it
 //                                became, in the one request; one whose card's build has started → 400 {error} and no
 //                                event. An ask with a send id is stored under it.
 //                                script-run {key, id, sha} and script-decline {key, id} are the owner's Run and Decline
@@ -304,8 +303,6 @@
 //   POST /api/arch-review        {} starts an architecture review of the board's repo (arch-review.mjs startReview) and appends
 //                                arch-review {key, repo, github, branch, file?, scope?} → {key, id, existing: false};
 //                                while a review is open → {key, ref, existing: true}; a review that must wait → 409 {error}
-//   POST /api/hide               {id, hidden} → data/hidden.json; the page clears an event for
-//                                every device, without waking Claude
 //   POST /api/read               {marks: {card key: time}} → data/read.json (cards.mjs markRead), each mark only moving
 //                                forward, without waking Claude; every board answer carries each card's mark as its
 //                                readAt, and a card new to the board gets one as the server first sees it. A bad body → 400 {error}
@@ -404,7 +401,7 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, owedSince, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, owedSince, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -1171,7 +1168,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         try { return json(res, 200, await checkBlocker(here, String(url.searchParams.get('key') || ''), String(url.searchParams.get('dep') || ''))); }
         catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
       }
-      if (p === '/api/links') return json(res, 200, { links: (await board()).links });
       if (p === '/api/stream' && req.method === 'GET') return stream(req, res);
       if (p === '/_claude/needs') {
         return json(res, 200, needsAnswer(await board()));
@@ -1189,7 +1185,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         const { notes } = await pageBoard(req);
         return json(res, 200, { notes: Object.fromEntries([...notes].filter(([, markdown]) => markdown !== null)) });
       }
-      if (p === '/api/notes' || p === '/api/plan') {
+      if (p === '/api/notes') {
         const key = String(url.searchParams.get('item') || '');
         try {
           const { itemFile, item, markdown } = await readNotes(here, key);
@@ -1500,11 +1496,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/arch-review' && req.method === 'POST') {
         await readBody(req);
         try { return json(res, 200, await runReview()); } catch (e) { if (e instanceof BoardError) return json(res, e.status || 400, { error: e.message }); throw e; }
-      }
-      if (p === '/api/hide' && req.method === 'POST') {
-        const body = await readBody(req);
-        try { await setHidden(here, String(body.id || ''), body.hidden !== false); } catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
-        return json(res, 200, { ok: true });
       }
       if (p === '/api/read' && req.method === 'POST') {
         const { marks } = await readBody(req);

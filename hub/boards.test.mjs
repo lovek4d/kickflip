@@ -537,7 +537,7 @@ test("each board serves its hub links, and the slack link passes once every revi
   assert.notEqual(sub.orch?.status?.word, 'not listening');
   const wave = read(claude('waves', 'w1', 'wave.json'));
   write(claude('waves', 'w1', 'wave.json'), { ...wave, review_link_ts: { 11: { Ann: '1.1', Bea: '1.2' } } });
-  assert.equal(linkState((await (await fetch(`${base}/orch/api/links`)).json()).links).slack, true);
+  assert.equal(linkState((await api('orch')).links).slack, true);
 });
 
 test("sidebar and Hub page serve usage, the shell keeps it inside Hub, and Codex share is Off until Codex is logged in, then Auto or the choice made earlier", async () => {
@@ -590,9 +590,7 @@ test('while the hub runs older code than its files, it reads healthy and the Res
   write(hubCodeFile(), { ...running, hash: 'older' });
   try {
     for (const route of ['orch', 'shop']) {
-      assert.equal((await api(route)).links.some((l) => l.link === 'hub'), false);
-      assert.equal((await (await fetch(`${base}/${route}/api/links`)).json()).links.some((l) => l.link === 'hub'), false);
-    }
+      assert.equal((await api(route)).links.some((l) => l.link === 'hub'), false);    }
     const side = await sidebar();
     assert.equal('newHub' in side, false);
     assert.equal((await page()).hub.restart, true);

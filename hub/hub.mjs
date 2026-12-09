@@ -144,7 +144,6 @@
 //                     setOvernight) → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/presence    POST {route?} from a shell page's tap, key or scroll, at most once a minute: the owner is present,
 //                     seeing route (presence.mjs ownerTracker); coming back from away runs a check at once → 204
-//   /_hub/push/flush  POST sends the queued pushes now → {sent, count, ok, message}
 //   /_hub/settings/rules POST {rules: [{id?, text}], base: [id]} saves the hub rules in settings.json (rules.mjs
 //                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
 //                     removed}` event (boards.mjs sendToBoards). → {rules, events, failed}; a bad list → 400 {error}
@@ -269,7 +268,7 @@ import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrc
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
-import { capital, hubView, settingsView, flushView, prEmojiView, SNOOZE_REFUSED } from './views.mjs';
+import { capital, hubView, settingsView, prEmojiView, SNOOZE_REFUSED } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -1804,11 +1803,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const sent = await sendToBoards(listBoards(loadManifest()), 'rules', { scope: 'hub', ...saved.changes });
       log(`hub rules saved: rules → ${sent.events.map((e) => e.route).join(', ') || 'no board'}${sent.failed.length ? `; ${sent.failed.join('; ')}` : ''}`);
       return sendJSON(200, { rules: saved.rules, changed: true, ...sent });
-    }
-    if (p === '/_hub/push/flush' && req.method === 'POST') {
-      const r = await flushQueue();
-      if (r) log(`push queue: ${r.ok ? 'sent' : 'could not send'} ${r.count} queued (from the settings page)`);
-      return json ? sendJSON(200, flushView(r)) : redirect(res, '/_hub/');
     }
     // The hub page's New task box: its files upload here, to the hub's own data/uploads, and /_hub/route queues the task for
     // the router like any request, with its intent (quick, or request prototype, grill or visual) and files, under the

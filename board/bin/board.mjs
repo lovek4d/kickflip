@@ -392,18 +392,12 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       wait's open and clear, 30 days): per kind, its count and the median and longest wait to pickup and to clear, then each wait 15m
       or more unpicked, worst first, intake (a task stuck in New) first. --since keeps the waits from a date (local
       midnight) or ISO time, --kind one kind
-  report timing [<file>/<id>] [--since <date>]   who each task waited on, from the thread lines and events already
-      stored: on you, on the orchestrator, on a builder or planner, held or queued, and idle for the rest. With a
-      task, its totals and each span; without, each day's closed tasks, with each wait's median and slowest quarter,
-      split between tasks with a builder and without. --since keeps the tasks closed from a date (local midnight) or
-      ISO time
   answer <askId> --text <t>   answers a question another board asked this one (its waits line names it), from what
       this board knows, links welcome: it ends the wait and its New strip entry, posts the answer on the asking task,
       and wakes that board; one asked from another hub before hubs stopped talking is answered here alone
   reviewers set --file <json>   the board's reviewers in board.json, replacing them: [{name, slack_user, dm, github}],
       as in an item file. The settings page lists them; new item files copy them
   reviewers add --file <json>   one reviewer or an array; replaces the same name
-  reviewers remove <name>...   refuses a name the board doesn't have
   slack   Slack identity as JSON; imports slack-bridge config once
   slack set [--self-dm D..] [--user U..]   sets hub Slack identity in ~/.claude/kickflip/slack.json
     [--domain x] [--timezone Area/City]
@@ -431,13 +425,6 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       a request for work in that thread: a new task in item file <file>, filed discussing for the owner's review,
       never ready; the Slack message is its first thread line, by its writer; ends the orchestrator's wait on the
       message
-  integrations   readiness rows as one JSON line
-  review due   one JSON line of the review's Slack sends the hub owes, from local state and data/pr-slack.json: {date,
-      links: [{pr, key, reviewer, slack_user, text}], reactions: [{pr, reviewer, reply?, channel, ts, kind, emoji?}],
-      digest: review digest's answer while due, else null}. links: each open, non-draft PR's link to each reviewer
-      without one, in the reviewer's thread for date; no other message about a PR is owed. reactions: on every posted
-      link and reply, the PR's state (kind approved, merged or closed, its emoji picked in Hub › Slack), once; none is
-      ever removed. The hub sends and records each. While Slack isn't ready: {waiting} and nothing owed
   review overlap <pr>   what a review of a teammate's PR (its link, owner/repo#n or n in the board's repo) reads
       first: the open tasks whose worktree changes its files, the tasks landed on main since it branched that changed
       them, their notes' lines naming those files, every review and comment already on it, the time it was read
@@ -455,9 +442,6 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       the session's review of an incoming PR that was not posted through review post, in data/reviews.json: posted for
       a PR it chose to say nothing on, needs while it waits on the owner, which puts it in Needs you and pushes. Same
       PRs as review post
-  review digest   pending reviews as JSON, one item per PR; a reviewer is owed the day's digest from the digest time
-      on a weekday in the Slack identity timezone, or any day a link to them is owed with no thread open, until
-      data/review-digests.json has it all
   rules list   the hub rules, then with --site the board's, one "<hub|board> <id> <owner|claude> <text>" line each
   rules add --text <t> [--hub] [--by claude]   a rule in board.json, or with --hub in the hub's settings.json for
       every board; prints its id. --by claude when you codify one on the owner's word
@@ -636,8 +620,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       for the task whose open build keeps that worktree, it writes the task's live status: its start and result in the
       status log, its progress every 2 minutes on the live status only. It waits while the host is busy, unless that
       task is bumped.
-  item bump <file>/<id>   the task's bump, as the owner's Bump sends it (card-bump;
-  item unbump <file>/<id>   card-unbump). A bumped task's land goes ahead in the land queue of every land not bumped,
+  item bump <file>/<id>   the task's bump, as the owner's Bump sends it (card-bump). A bumped task's land goes ahead in the land queue of every land not bumped,
       the earliest bump first, without stopping the one running; a bump of a queued land says so in its thread ("land
       moved first by orchestrator")
   lander <file>/<id>   restart a task's land, as after its lander faulted: an open record closes as handed back, the

@@ -270,7 +270,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
    inline-flex box, so no parent has to be flex; the colour colours the icon and the word alike. */
 .it { flex: none; display: inline-flex; align-items: center; gap: 5px; color: var(--it); font-weight: 600; }
 .it-red { --it: var(--color-danger); } .it-orange { --it: var(--color-notice); } .it-blue { --it: var(--color-info); }
-.it-green { --it: var(--color-success); } .it-purple { --it: var(--color-merged); } .it-grey { --it: var(--color-quiet); }
+.it-green { --it: var(--color-success); } .it-grey { --it: var(--color-quiet); }
 .it-i { flex: none; display: inline-flex; align-items: center; justify-content: center; }
 .it-i svg { display: block; width: 12px; height: 12px; }
 .it-question svg { width: 18px; height: 18px; }
@@ -280,11 +280,9 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .it:where(:not(:has(.it-w))) { margin-right: 5px; }
 .it-dot::before, .it-pulse::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--it); }
 @keyframes sb-pulse { 50% { opacity: .35; } }
-@keyframes it-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: no-preference) {
   /* On the icon itself, not its ::before, so ui-progress-bar.js onePulse finds the animation on the event's target. */
   .it-pulse { animation: sb-pulse 1.4s ease-in-out infinite; }
-  .it-spinner svg { animation: it-spin 1s linear infinite; }
 }
 
 @media (min-width: 900px) {

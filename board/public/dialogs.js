@@ -356,7 +356,7 @@
     const { esc } = BoardUI;
     const draft = { name: '', purpose: '', github: '', remote: '', folder: '', branch: '', tickets: { source: 'none' } };
     const courseDraft = { name: '', learn: '', typed: '' };
-    let kind = 'board', boardTyped = '', place = null, gitInit = false;
+    let kind = 'board', boardTyped = '', place = null;
     let tickets, field = null, list = null;
     let selected, edited = false, sending = false, closed = false, generation = 0, linear;
     const controller = new AbortController();
@@ -501,7 +501,7 @@
     function nextStep() {
       const s = field.state();
       if (s.status !== 'ok') return;
-      if (s.place) { place = s.place; gitInit = s.gitInit; folderDetails(); } else pick(s.repo);
+      if (s.place) { place = s.place; folderDetails(); } else pick(s.repo);
     }
     const done = () => { if (!sending) el.close(); };
     form.addEventListener('click', (e) => {

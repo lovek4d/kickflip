@@ -3,8 +3,6 @@
 // "claude" when Claude codified it on the owner's word. Hub rules are `rules` in ~/.claude/kickflip/settings.json and
 // apply to every board; a board's own are `rules` in its board.json. bin/wait-events.mjs prints both after each event.
 import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { read as readSettingsFile, update as updateSettings, settingsFile } from '../shared/hub-settings.mjs';
 
 const RULE_BY = ['owner', 'claude'];

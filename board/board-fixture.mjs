@@ -4,7 +4,6 @@
 import { beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import util from 'node:util';
@@ -296,12 +295,14 @@ export function reviewState() {
 // The hub's last call to Claude's Slack connector answered, or with failed, failed since.
 export const slackAnswered = (failed) => write(at('kickflip', 'slack-call.json'), { answered_at: '2026-11-02T00:00:00Z', ...(failed ? { failed_at: '2026-11-02T00:01:00Z', error: failed } : {}) });
 
-export function digestCommand(args, now) {
-  const script = `import {main} from ${JSON.stringify(new URL('./bin/board.mjs', import.meta.url).href)};
-    process.exitCode = await main(${JSON.stringify(['--site', 'orch', 'review', 'digest', ...args])}, {now: new Date(${JSON.stringify(now)})});`;
+// What the hub reads of the orch board's Slack sends at the time now (slack-store.mjs reviewDigest or reviewDue, as
+// hub/review-send.mjs calls them), in a process of its own under the scratch HOME.
+export function slackOwed(read, now) {
+  const script = `import * as slack from ${JSON.stringify(new URL('./slack-store.mjs', import.meta.url).href)};
+    console.log(JSON.stringify(await slack.${read}(${JSON.stringify(site('orch'))}, {now: new Date(${JSON.stringify(now)})})));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  return args.length ? r.stdout : JSON.parse(r.stdout);
+  return JSON.parse(r.stdout);
 }
 
 // A close the board makes itself (a land, a merge, the owner's Done, item split): no CLI flag asks for it, so the tests

@@ -3,7 +3,6 @@
 // and its tests share that one scratch home. The home's bin holds stand-ins that fail for every tool the hub would
 // otherwise run on the host (gh, launchctl, claude, tmux, …), and the tailnet is the fake adapter.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';

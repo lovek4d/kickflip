@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, digestCommand, closeCard } from './board-fixture.mjs';
+import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -355,7 +355,7 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
   assert.equal(posts().length, 3);
 });
 
-test("reviewers set, add and remove keep the board's own reviewers in its board.json", async () => {
+test("reviewers set and add, and Settings' remove, keep the board's own reviewers in its board.json", async (t) => {
   const ann = { name: 'Ann', slack_user: 'U01ANN', dm: 'D01ANN', github: 'ann' };
   const bob = { name: 'Bob', slack_user: 'U02BOB', dm: 'D02BOB', github: 'bob-b' };
   const cfg = () => read(site('orch', 'board.json'));
@@ -368,7 +368,13 @@ test("reviewers set, add and remove keep the board's own reviewers in its board.
   write(path.join(home, 'ann.json'), [{ ...ann, name: 'ann', github: 'ann-2' }]);
   assert.equal((await board('reviewers', 'add', '--site', 'orch', '--file', path.join(home, 'ann.json'))).code, 0);
   assert.deepEqual(cfg().reviewers, [{ ...ann, name: 'ann', github: 'ann-2' }, bob]);
-  assert.equal((await board('reviewers', 'remove', 'Ann', '--site', 'orch')).code, 0);
+  // Board settings › Reviewers removes by name on Save (server.mjs, settings.mjs removeReviewers); no command does. Its
+  // write finds the item files under HOME.
+  const { removeReviewers } = await import('./store.mjs');
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
+  await removeReviewers(site('orch'), ['Ann']);
   assert.deepEqual(cfg().reviewers, [bob]);
 
   const rejected = [[{ name: 'Cy' }], [{ ...ann, email: 'a@x' }], [{ ...ann, slack_user: 'ann' }], [ann, { ...ann, name: 'ANN' }], ann];
@@ -376,7 +382,7 @@ test("reviewers set, add and remove keep the board's own reviewers in its board.
     write(path.join(home, 'bad.json'), file);
     assert.equal((await board('reviewers', 'set', '--site', 'orch', '--file', path.join(home, 'bad.json'))).code, 1, JSON.stringify(file));
   }
-  assert.match((await board('reviewers', 'remove', 'Bob', 'Zed', '--site', 'orch')).err, /Zed/);
+  await assert.rejects(async () => removeReviewers(site('orch'), ['Bob', 'Zed']), /Zed/);
   assert.equal((await board('reviewers', 'set', '--file', path.join(home, 'r.json'))).code, 1);
   assert.deepEqual(cfg(), { title: 'Orch', items: 'waves', reviewers: [bob] });
   assert.deepEqual([read(at('waves', 'w', 'wave.json')).reviewers, read(at('waves', 'old', 'wave.json')).reviewers], [[bob], undefined]);
@@ -751,7 +757,7 @@ test('slack signature prints the sign-off line, :skateboard: until Hub › Slack
   assert.equal((await board('slack', 'signature')).out, '- :tada:\n');
 });
 
-test('review digest lists one item per hub-checked PR awaiting review, dates old links and stays due until every reviewer has the day’s digest', async () => {
+test('reviewDigest lists one item per hub-checked PR awaiting review, dates old links and stays due until every reviewer has the day’s digest', async () => {
   const now = '2026-11-02T17:00:00Z';
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
@@ -767,7 +773,7 @@ test('review digest lists one item per hub-checked PR awaiting review, dates old
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#1': { head: 'a', links: { Ann: { channel: 'D1', ts: ts(73), reactions: [] } }, replies: [] } });
   write(at('waves', 'empty', 'wave.json'), { reviewers: [{ name: 'Cy', slack_user: 'U3', dm: 'D3' }], items: [] });
   write(at('kickflip', 'github-state.json'), { prs: Object.fromEntries([1, 2, 3, 4, 5, 6, 10, 13, 14].map((pr) => [`o/r#${pr}`, { state: pr === 6 ? 'CLOSED' : 'OPEN', isDraft: pr === 5, reviewDecision: pr === 4 ? 'APPROVED' : 'REVIEW_REQUIRED', reviews: pr === 14 ? { ann: 'APPROVED', 'github-actions[bot]': 'APPROVED' } : {}, ...(pr === 13 ? { failing: ['lint'] } : {}) }])) });
-  const digest = digestCommand([], now);
+  const digest = slackOwed('reviewDigest', now);
   assert.deepEqual([digest.date, digest.due, digest.reviewers.map((r) => [r.name, r.owed])], ['2026-11-02', true, [['Bob', true], ['Ann', true]]]);
   // Ann approved #14 herself and a bot did too: it leaves Ann's digest only; #4's decision is APPROVED, so it leaves both.
   assert.deepEqual(digest.reviewers[0].items.map((i) => i.key), ['w/old', 'w/edge', 'w/recent', 'w/ci', 'w/liked']);
@@ -776,32 +782,21 @@ test('review digest lists one item per hub-checked PR awaiting review, dates old
   assert.deepEqual(ann.items[0], { key: 'w/old', pr: 'o/r#1', title: 'old', url: 'https://github.com/o/r/pull/1', sent_ts: ts(73), days_old: 3, message: { text: '*<https://github.com/o/r/pull/1|old>*\n_(3 days old)_' } });
   for (const item of ann.items.slice(1)) assert.equal(Object.hasOwn(item, 'days_old'), false);
   // Before 09:00 and on a Sunday it is due as the owed links open the day's threads; past 17:00 the day still gets it.
-  assert.equal(digestCommand([], '2026-11-02T16:59:00Z').due, true);
-  assert.equal(digestCommand([], '2026-11-01T17:00:00Z').due, true);
-  assert.equal(digestCommand([], '2026-11-03T01:00:00Z').due, true);
-  assert.equal(digestCommand([], '2026-11-03T07:30:00Z').date, '2026-11-02');
+  assert.equal(slackOwed('reviewDigest', '2026-11-02T16:59:00Z').due, true);
+  assert.equal(slackOwed('reviewDigest', '2026-11-01T17:00:00Z').due, true);
+  assert.equal(slackOwed('reviewDigest', '2026-11-03T01:00:00Z').due, true);
+  assert.equal(slackOwed('reviewDigest', '2026-11-03T07:30:00Z').date, '2026-11-02');
   const sent = (reviewer, channel) => ({ date: '2026-11-02', reviewer, channel, ts: ts(0), replies: [{ pr: 'o/r#1', text: 'x', ts: ts(0) }] });
   write(site('orch', 'data', 'review-digests.json'), { digests: [sent('Ann', 'D1')] });
-  assert.deepEqual([digestCommand([], now).due, digestCommand([], now).reviewers.map((r) => [r.name, r.owed])], [true, [['Bob', true], ['Ann', false]]]);
+  assert.deepEqual([slackOwed('reviewDigest', now).due, slackOwed('reviewDigest', now).reviewers.map((r) => [r.name, r.owed])], [true, [['Bob', true], ['Ann', false]]]);
   write(site('orch', 'data', 'review-digests.json'), { digests: [sent('Ann', 'D1'), { ...sent('Bob', 'D2'), replies: [{ pr: 'o/r#1', text: 'x' }] }] });
-  assert.equal(digestCommand([], now).due, true, "Bob's digest still owes a reply");
+  assert.equal(slackOwed('reviewDigest', now).due, true, "Bob's digest still owes a reply");
   write(site('orch', 'data', 'review-digests.json'), { digests: [sent('Ann', 'D1'), sent('Bob', 'D2')] });
-  assert.equal(digestCommand([], now).due, false);
-  assert.equal(digestCommand([], '2026-11-03T17:00:00Z').due, true);
-  const realClock = await board('review', 'digest', '--site', 'orch');
-  assert.equal(realClock.code, 0, realClock.err);
-  assert.ok(Array.isArray(JSON.parse(realClock.out).reviewers));
-});
+  assert.equal(slackOwed('reviewDigest', now).due, false);
+  assert.equal(slackOwed('reviewDigest', '2026-11-03T17:00:00Z').due, true);});
 
-test("review due lists each PR's owed links, thread replies and reactions, and the digest, and waits while Slack is not ready", async () => {
-  const now = '2026-11-02T17:00:00Z';
-  const due = () => {
-    const script = `import {main} from ${JSON.stringify(new URL('./bin/board.mjs', import.meta.url).href)};
-      process.exitCode = await main(['--site', 'orch', 'review', 'due'], {now: new Date('${now}')});`;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
+test("reviewDue lists each PR's owed links, thread replies and reactions, and the digest, and waits while Slack is not ready", async () => {
+  const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [
@@ -822,7 +817,7 @@ test("review due lists each PR's owed links, thread replies and reactions, and t
   // A bump queued before bumps stopped is never owed.
   assert.equal('replies' in owed, false);
   // Ann's link already has the merge's reaction, recorded by an earlier build by its name; Bob's is owed it. With no
-  // Slack to ask, the CLI names its state alone.
+  // emojis passed, it names its state alone.
   assert.deepEqual(owed.reactions, [{ pr: 'o/r#3', reviewer: 'Bob', channel: 'D2', ts: '3.2', kind: 'merged' }]);
   assert.equal('edits' in owed, false, 'the connector edits no message');
   assert.deepEqual([owed.digest.due, owed.digest.reviewers.map((r) => r.name)], [true, ['Ann', 'Bob']]);
@@ -830,14 +825,8 @@ test("review due lists each PR's owed links, thread replies and reactions, and t
   assert.deepEqual(due(), { waiting: 'Reviewer DMs and digests wait on Slack: Slack connector not found.', links: [], reactions: [], digest: null });
 });
 
-test("review due reacts approved once GitHub's review decision is APPROVED, or on any approval where the branch asks for no review", async () => {
-  const due = () => {
-    const script = `import {main} from ${JSON.stringify(new URL('./bin/board.mjs', import.meta.url).href)};
-      process.exitCode = await main(['--site', 'orch', 'review', 'due'], {now: new Date('2026-11-02T17:00:00Z')});`;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
+test("reviewDue reacts approved once GitHub's review decision is APPROVED, or on any approval where the branch asks for no review", async () => {
+  const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
@@ -853,14 +842,8 @@ test("review due reacts approved once GitHub's review decision is APPROVED, or o
   assert.deepEqual(due().reactions.map((r) => [r.pr, r.kind]), [['o/r#1', 'approved'], ['o/r#3', 'approved']]);
 });
 
-test("review due reacts approved on a reviewer's messages once that reviewer approved or GitHub's decision is APPROVED, never for a bot's or another's approval", async () => {
-  const due = () => {
-    const script = `import {main} from ${JSON.stringify(new URL('./bin/board.mjs', import.meta.url).href)};
-      process.exitCode = await main(['--site', 'orch', 'review', 'due'], {now: new Date('2026-11-02T17:00:00Z')});`;
-    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
+test("reviewDue reacts approved on a reviewer's messages once that reviewer approved or GitHub's decision is APPROVED, never for a bot's or another's approval", async () => {
+  const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
@@ -875,22 +858,22 @@ test("review due reacts approved on a reviewer's messages once that reviewer app
   assert.deepEqual(due().reactions.map((r) => [r.pr, r.reviewer, r.kind]), [['o/r#1', 'Ann', 'approved'], ['o/r#2', 'Ann', 'approved'], ['o/r#2', 'Bob', 'approved']]);
 });
 
-test('review digest waits without changing the record while Slack is not ready', async () => {
+test('reviewDigest waits without changing the record while Slack is not ready', async () => {
   const now = '2026-11-02T17:00:00Z';
   await board('slack', 'set', '--timezone', 'America/Los_Angeles');
   const file = site('orch', 'data', 'review-digests.json');
   const record = { last_date: '2026-10-30', digests: [] };
   write(file, record);
-  const digest = digestCommand([], now);
+  const digest = slackOwed('reviewDigest', now);
   assert.equal(digest.due, false);
   assert.equal(digest.waiting, "Reviewer DMs and digests wait on Slack: Claude's Slack connector hasn't answered yet.");
   assert.equal(digest.date, '2026-11-02');
   assert.deepEqual(digest.reviewers, []);
   assert.deepEqual(read(file), record);
   slackAnswered('not signed in');
-  assert.match(digestCommand([], now).waiting, /Claude's Slack connector didn't answer: not signed in/);
+  assert.match(slackOwed('reviewDigest', now).waiting, /Claude's Slack connector didn't answer: not signed in/);
   slackAnswered();
-  assert.equal(digestCommand([], now).waiting, undefined);
+  assert.equal(slackOwed('reviewDigest', now).waiting, undefined);
   assert.deepEqual(read(file), record);
 });
 

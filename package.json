@@ -32,10 +32,18 @@
     "!**/*.d.ts",
     "!board/mini-dom.mjs",
     "!board/board-fixture.mjs",
+    "!board/manual-clock.mjs",
     "!hub/fake-device.mjs",
+    "!hub/hub-fixture.mjs",
+    "!hub/try-fixture.mjs",
     "!shared/test-helpers.mjs",
     "!shared/scratch-home.mjs",
-    "!shared/package-dirs.mjs"
+    "!shared/package-dirs.mjs",
+    "!shared/fake-gh.mjs",
+    "!shared/fake-tailnet.mjs",
+    "!shared/fixed-clock.mjs",
+    "!shared/start-board.mjs",
+    "!shared/temp-dir.mjs"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

@@ -237,10 +237,3 @@ function nightlyView(s, now, jobs) {
     jobs: jobs.map((job) => ({ id: job.id, title: job.title, icon: job.icon, sub: job.does({ at }), on: job.on, last: lastRun(job) })),
   };
 }
-
-// What Send now answers: push.mjs flushQueue's result, null when nothing was queued.
-export function flushView(r) {
-  if (!r) return { sent: 0, count: 0, ok: true, message: 'Nothing was queued.' };
-  if (!r.ok) return { sent: r.sent, count: r.count, ok: false, message: 'Could not send the queue. It stays queued for the next check.' };
-  return { sent: r.sent, count: r.count, ok: true, message: `Sent ${r.count} queued push${r.count === 1 ? '' : 'es'}.` };
-}

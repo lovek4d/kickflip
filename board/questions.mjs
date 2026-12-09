@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
-import { boardConfig, itemSources, readEvents, readJSON, readLog, replace, writeJSON } from './files.mjs';
+import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
 import { BRIEF_LINE_LIMIT, lineFault } from './hub-lines.mjs';
 import { hasPR } from '../shared/card-prs.mjs';
@@ -653,7 +653,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
     if (from === key) fail(`${key} can't fold its own notes into itself; pass --from <the other task>`);
     const [into, other] = await Promise.all([loadItem(site, key), loadItem(site, from)]);
     const [a, b] = await Promise.all([into, other].map(({ source, item }) => (item.plan ? fs.realpath(path.resolve(source.dir, item.plan)).catch(() => null) : null)));
-    if (a && a === b) fail(`${from} and ${key} name one notes file, ${into.item.plan}, from before the board named each task's own; the board splits it as it starts`);
+    if (a && a === b) fail(`${from} and ${key} name one notes file, ${into.item.plan}, from before the board named each task's own, so there is nothing to fold`);
     body = (await readNotes(site, from)).markdown;
     heading ??= `Folded from ${await cardName(site, from)} "${other.item.title}"`;
   } else {
@@ -675,7 +675,7 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
 }
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md
-// Run by the board server as it starts: of the cards naming one notes file, live or archived, the earliest made keeps
+// The split-notes migration (migrations.mjs) runs it once per board: of the cards naming one notes file, live or archived, the earliest made keeps
 // it and each later live card gets a copy under its own name, with a thread line; an archived card is never rewritten.
 // Every card's notes file is then made read-only. → one line per card given its own copy.
 export const splitSharedNotes = (site, archived = () => readArchive(site)) => ticketWrite(site, async () => {
@@ -908,7 +908,6 @@ export async function writeBrief(site, key, { kind, file }) {
   if (!BRIEF_KINDS.includes(kind)) fail(`item brief needs --kind grill, prototype, ${RESEARCH}, ${VISUAL} or ${REVIEWER}`);
   if (file === undefined) fail('item brief needs --file <draft.md>: what the discussion settled, what is still open, what the agent should cover and the files that matter');
   const name = await cardName(site, key);
-  const { item } = await loadItem(site, key);
   const card = await shownCard(site, key);
   if (card.finished) fail(`${name} is done; there is nothing to brief`);
   if (card.lane === 'todo' && STAGED_PHASES.includes(card.storedPhase)) fail(`${name} is ${card.storedPhase}, so it gets no ${kind} brief until it is back to discussing`);

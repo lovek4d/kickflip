@@ -42,7 +42,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
-import { editJSON, itemSources, readEvents, readJSON, readLog, remove, writeJSON } from './files.mjs';
+import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
@@ -1679,10 +1679,10 @@ export async function landFirst(site, key) {
   const closedAt = [item.closed_at, ...storedPRs(item).map((p) => p.merged_at)].filter(Boolean).map(String).sort().pop() || '';
   return bump > closedAt ? bump : null;
 }
-// The orchestrator's bump (on) or unbump of a card, the event the owner's Bump sends. → the event's time
-export async function bumpCard(site, key, on) {
+// The orchestrator's bump of a card, the event the owner's Bump sends. → the event's time
+export async function bumpCard(site, key) {
   if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is done; there is nothing to bump`);
-  const id = await appendEvent({ dir: site }, on ? 'card-bump' : 'card-unbump', { key });
+  const id = await appendEvent({ dir: site }, 'card-bump', { key });
   return (await readEvents(site)).find((e) => e.id === id).ts;
 }
 
@@ -2492,7 +2492,6 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? stopped : readRecord(f))));
-  const last = !records.some((r) => r?.started && !r.done);
   const source = dir ? { file: path.join(fileDir, 'wave.json') } : (await loadItem(site, key)).source;
   const itemFile = await readJSON(source.file, null);
   const item = itemFile?.items?.find((it) => it.id === id);

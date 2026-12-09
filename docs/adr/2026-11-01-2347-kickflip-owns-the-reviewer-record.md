@@ -14,3 +14,5 @@ Considered:
 - continuing to write slack-bridge topic files: the board would still depend on an optional skill's storage and identity;
 - keeping separate readers for the hub and card: every new record shape could split their state again;
 - having the digest fetch GitHub: a read command would require network access and duplicate the hub's poll.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `review digest` command; the hub reads `slack-store.mjs reviewDigest` through `reviewDue`.

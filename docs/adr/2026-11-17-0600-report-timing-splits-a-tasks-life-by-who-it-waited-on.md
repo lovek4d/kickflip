@@ -19,3 +19,5 @@
 - **Orchestrator time from `waits-history` events.** They give an exact since and cleared, but only since 11/16 ([orchestrator waits keep a history](2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md)). The thread rule times every task the same way, back to its first line.
 - **Waiting versus working inside a run.** Nothing stored tells them apart, so a run is one span.
 - **A board or hub page.** It comes later, as its own task, over the same `timing.mjs`.
+
+Superseded by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): `report timing` and `board/timing.mjs` are gone.

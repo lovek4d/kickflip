@@ -22,3 +22,5 @@ The owner asked, on a card waiting on them: "should not have full plan visible t
 Considered:
 - an orange Build button in the Action needed chip's place on a card the session marked `--await-build`, sending `card-build` and reading "Starting…" until the session acted. It was built (hub/INT-121) and dropped, since every tap only confirmed what the answered questions had already settled. A follow-up's Build ([follow-ups are Todo cards of their wave](2026-10-29-1639-follow-ups-are-todo-cards-of-their-wave.md)) is a different feature and stays;
 - renaming the stored `plan` field to match, which would mean migrating every wave file on read for no change the owner sees.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): `/api/plan` is gone; `/api/notes` alone serves the notes.

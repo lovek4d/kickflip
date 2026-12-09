@@ -1,6 +1,6 @@
 // The board view's shared helpers, which the other parts take from B. Register it first, after app.js.
 BoardView.part((B) => {
-  const { $, store, state } = B;
+  const { $, state } = B;
 
   const focusedField = () => {
     const a = document.activeElement;

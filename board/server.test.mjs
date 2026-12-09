@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
-import { addPrototype, addQuestions, writeBrief } from './store.mjs';
+import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
 import { appendEvents } from './files.mjs';
 
 import { watch as watchEvents } from '../bin/wait-events.mjs';
@@ -101,6 +101,12 @@ after(async () => { await board?.close(); });
 const heard = async (...files) => {
   for (const file of files) board.changed(file);
   await board.settled();
+};
+
+// Hides events, or shows them again, as a withdrawn ask hides its event (cards.mjs setHidden), all at once.
+const hide = async (ids, hidden = true) => {
+  await Promise.all(ids.map((id) => setHidden(site, id, hidden)));
+  await heard(hiddenFile(site));
 };
 
 // Replaces the item file once every pass so far has finished, the launches of builders and planners (KICKFLIP_CLAUDE=true,
@@ -446,7 +452,7 @@ test('board writes refuse cross-site requests and non-JSON bodies before their h
     assert.equal(r.status, 403, JSON.stringify(headers));
     assert.match(r.headers.get('content-type'), /^text\/plain/);
   }
-  for (const p of ['/_claude/events', '/api/settings', '/api/try', '/api/rules', '/api/hide', '/api/read', '/api/drafts']) {
+  for (const p of ['/_claude/events', '/api/settings', '/api/try', '/api/rules', '/api/read', '/api/drafts']) {
     assert.equal((await fetch(base + p, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{' })).status, 403, p);
   }
   assert.equal((await fetch(`${base}/_claude/health`, { method: 'DELETE', headers: { 'sec-fetch-site': 'cross-site' } })).status, 403);
@@ -960,7 +966,7 @@ test("a hidden thread message leaves the item's thread", async () => {
   const { id } = await post('/_claude/events', { kind: 'item-message', key: 't/A1', text: 'Fix it' });
   const thread = async () => (await (await fetch(`${base}/api/thread?key=t%2FA1`)).json()).map((m) => [m.eventId, m.state]);
   assert.deepEqual(await thread(), [[id, 'waiting']]);
-  await post('/api/hide', { id, hidden: true });
+  await hide([id]);
   assert.deepEqual(await thread(), []);
 });
 
@@ -1004,7 +1010,7 @@ test("a Quick build ask carries quick: true to the session, and its thread holds
   assert.deepEqual((await thread('t/Q1')).filter(([, request]) => request), [['Grill requested', true], ['Prototype requested', true]]);
   const card = (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/Q1');
   assert.deepEqual([card.grilling, card.prototyping], [true, true]);
-  for (const e of [{ id }, ...taps]) await post('/api/hide', { id: e.id, hidden: true });
+  await hide([id, ...taps.map((e) => e.id)]);
   await putWave(JSON.stringify(wave));
   fs.rmSync(path.join(site, 'data', 'agents'), { recursive: true, force: true });
 });
@@ -1024,7 +1030,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
     const shown = (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).find((m) => m.eventId === id);
     assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reviewer: 'Review requested' }[request]]);
   }
-  for (const id of sent) await post('/api/hide', { id, hidden: true });
+  await hide(sent);
   await putWave(before);
 });
 
@@ -1397,14 +1403,14 @@ test('hiding and unhiding many events at once keeps every change', async () => {
   const post = (p, body) => fetch(base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
   const ids = (await Promise.all(Array.from({ length: 8 }, (_, i) => post('/_claude/events', { kind: 'ask', text: `Ask ${i}` })))).map((e) => e.id);
   const shown = async () => new Set((await (await fetch(`${base}/_claude/events?kind=ask&limit=500`)).json()).map((e) => e.id));
-  await Promise.all(ids.map((id) => post('/api/hide', { id, hidden: true })));
+  await hide(ids);
   const afterHide = await shown();
   assert.deepEqual(ids.filter((id) => afterHide.has(id)), []);
-  await Promise.all(ids.map((id) => post('/api/hide', { id, hidden: false })));
+  await hide(ids, false);
   const afterUndo = await shown();
   assert.deepEqual(ids.filter((id) => !afterUndo.has(id)), []);
   // Hidden again so later tests that replace the item file don't see these asks come back as New cards.
-  await Promise.all(ids.map((id) => post('/api/hide', { id, hidden: true })));
+  await hide(ids);
 });
 
 // docs/adr/2026-11-16-2000-the-server-applies-the-owners-post-or-skip-on-a-held-review.md
@@ -1461,11 +1467,10 @@ test("an item's notes are served only from a markdown file inside its wave's fol
     { id: 'P7', title: 'Short', notes: 'Asked for X; Y is settled.' }, { id: 'P8', title: 'Both', plan: 'P1-plan.md', notes: 'Old line' },
     { id: 'P10', title: 'Bad file', plan: '../secret.md', notes: 'Old line' },
   ] }));
-  const notes = (id, api = 'notes') => fetch(`${base}/api/${api}?item=t%2F${id}`);
+  const notes = (id) => fetch(`${base}/api/notes?item=t%2F${id}`);
   const ok = await notes('P1');
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), { key: 't/P1', ref: 'P1', title: 'Planned', markdown: '# The plan\n\nBody.' });
-  assert.deepEqual(await (await notes('P1', 'plan')).json(), { key: 't/P1', ref: 'P1', title: 'Planned', markdown: '# The plan\n\nBody.' });
   assert.equal((await (await notes('P7')).json()).markdown, 'Asked for X; Y is settled.');
   assert.equal((await (await notes('P8')).json()).markdown, '# The plan\n\nBody.');
   for (const id of ['P2', 'P3', 'P4', 'P5', 'P6', 'P9', 'P10']) assert.equal((await notes(id)).status, 404, id);

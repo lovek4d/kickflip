@@ -74,7 +74,7 @@ test('light mode takes the kickflip icon orange, and its red is crimson', () => 
 });
 
 test('no page or script reads an OLED setting any more', () => {
-  for (const f of ['app.html', 'log.html', 'progress-review.html', 'prototype.html', 'prototype-stage.html', 'prototype-kit.js', 'view-hub-settings.js']) {
+  for (const f of ['app.html', 'log.html', 'prototype.html', 'prototype-stage.html', 'prototype-kit.js', 'view-hub-settings.js']) {
     assert.doesNotMatch(fs.readFileSync(new URL(`./public/${f}`, import.meta.url), 'utf8'), /oled/i, f);
   }
 });
@@ -1494,9 +1494,7 @@ test('thinking… counts up from when the message was marked: bare under a minut
   assert.equal(ui.liveFor(marked(0.5), NOW), '');
   assert.equal(ui.liveFor(marked(26 * 60), NOW), '(1d 2h)');
   assert.equal(ui.liveFor(marked(48 * 60), NOW), '(2d)');
-  assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'x', eventId: 'e1', reply: null, state: 'working', since: marked(3) }]), new RegExp(`<span class="thinking" data-since="${ui.esc(marked(3))}" data-word="thinking…">`));
-  assert.equal(ui.thinkingFor(marked(7), NOW), 'thinking… (7m)');
-});
+  assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'x', eventId: 'e1', reply: null, state: 'working', since: marked(3) }]), new RegExp(`<span class="thinking" data-since="${ui.esc(marked(3))}" data-word="thinking…">`));});
 
 test('the New strip counts thinking… up the same way', () => {
   const since = new Date(NOW - 4 * 60000).toISOString();

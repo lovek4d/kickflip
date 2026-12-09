@@ -59,13 +59,12 @@ export async function stopLand(site, key, runner = {}) {
   return { lines: stoppedLines(ref, 'land', processes) };
 }
 
-// The orchestrator's bump (on) or unbump: the board's bump of the card, and its place in the land queue.
-export async function bump(site, key, on) {
+// The orchestrator's bump: the board's bump of the card, and its place in the land queue.
+export async function bump(site, key) {
   const ref = await cardName(site, key);
-  const at = await bumpCard(site, key, on);
-  const moved = moveQueuedLand(site, key, on ? at : null);
-  if (on && moved) await appendStatus(site, key, 'land-moved-first', { words: orchestratorDid('land', 'moved first') });
-  return { lines: [on ? `${ref} bumped${moved ? ': its land moved first' : ''}` : `${ref} unbumped`] };
+  const moved = moveQueuedLand(site, key, await bumpCard(site, key));
+  if (moved) await appendStatus(site, key, 'land-moved-first', { words: orchestratorDid('land', 'moved first') });
+  return { lines: [`${ref} bumped${moved ? ': its land moved first' : ''}`] };
 }
 
 // The host's land queue, one line each: the land running, then the waiting ones in their order.

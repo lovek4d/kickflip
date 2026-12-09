@@ -58,19 +58,19 @@ async function postOnce(file, find, post) {
   return ts;
 }
 
-// due: one of review due's links; thread: the reviewer's day thread {channel, ts}; post() → ts.
+// due: one of reviewDue's links; thread: the reviewer's day thread {channel, ts}; post() → ts.
 export const postLink = (site, due, thread, post) => postOnce(prSlackFile(site), (all) => {
   const rec = all[due.pr] ||= { links: {}, replies: [] };
   return Object.assign(rec.links[due.reviewer] ||= { reactions: [] }, { channel: thread.channel, thread_ts: thread.ts });
 }, post);
-// The message one of review due's reactions is for. due.reply is the reply's index in the PR's replies, and
+// The message one of reviewDue's reactions is for. due.reply is the reply's index in the PR's replies, and
 // absent for the reviewer's link; a due whose message isn't there is a bug.
 function dueMessage(all, due) {
   const rec = all[due.pr];
   return (due.reply === undefined ? rec?.links[due.reviewer] : rec?.replies[due.reply]?.to[due.reviewer])
     || fail(`no recorded Slack message for ${due.reviewer} on ${due.pr}${due.reply === undefined ? '' : ` reply ${due.reply}`}`);
 }
-// due: one of review due's reactions, once Slack has added it.
+// due: one of reviewDue's reactions, once Slack has added it.
 export const recordReaction = (site, due) => editJSON(prSlackFile(site), (all) => {
   const message = dueMessage(all, due);
   message.reactions = [...reactionsOf(message).filter((r) => r.name !== due.emoji), { kind: due.kind, name: due.emoji }];
@@ -114,11 +114,11 @@ const waitsOn = (gh, github) => Boolean(gh.reviewDecision) && gh.reviewDecision 
 const approved = (gh) => (gh?.reviewDecision ? gh.reviewDecision === 'APPROVED' : Boolean(gh?.approved));
 
 // docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
-// `review due`: each Slack send still owed, from local state with no GitHub call; the hub sends them each poll.
+// Each Slack send still owed, from local state with no GitHub call; the hub sends them each poll.
 // date: the Slack day, whose thread a link goes in. links: a fresh link to each reviewer of a card's PR that the hub
 // last read open and out of draft, once per PR. reactions: on each posted link and reply to a reviewer of a card's PR,
 // the reaction of the state the PR is in now (prKind) once; the connector can't remove one, so an earlier state's stays
-// beside it. A PR the hub holds no state for is left as it is. digest: review digest's answer while one is due, else
+// beside it. A PR the hub holds no state for is left as it is. digest: reviewDigest's answer while one is due, else
 // null. emojis() → {<state kind>: emoji name}, the hub's (hub/slack.mjs prEmojis). While Slack isn't ready → waiting
 // and nothing owed.
 export async function reviewDue(site, options) {
@@ -177,7 +177,7 @@ export async function reviewDue(site, options) {
 
 const digestFile = (site) => path.join(needSite(site), 'data', 'review-digests.json');
 
-// `review digest`: each reviewer's PRs the hub last read open, out of draft and not approved (failing checks included), one item per PR
+// Each reviewer's PRs the hub last read open, out of draft and not approved (failing checks included), one item per PR
 // with its digest reply's message, the PR's bar (prLink) with its age for a link over two days old.
 // data/review-digests.json {digests: [{date, reviewer, channel, ts, heard?, replies?: [{pr, text, attachments, ts}]}]} holds
 // each reviewer's thread for each day, posted as postOnce posts: ts is its opener, the digest's header or the header
@@ -478,7 +478,7 @@ export async function slackSay(site, name, words, { now = new Date() } = {}) {
 }
 
 // `slack link`: a PR's message in the one PR layout (prLink), queued for the hub's next Slack call to the reviewer
-// (reviewerPlace). The PR's link to them is marked posting at once, so review due owes no second, and recorded with its
+// (reviewerPlace). The PR's link to them is marked posting at once, so reviewDue owes no second, and recorded with its
 // ts once posted (recordQueuedLink), so the PR's reactions follow it. pr: owner/repo#n, a PR URL or a number in the
 // board's repo. The size is the hub's last read of the PR, else from GitHub (readPR); the risk and ticket are the card's
 // holding the PR, none without one.
@@ -537,7 +537,7 @@ export async function dayThread(site, date, name) {
   return opened?.ts ? { channel: opened.channel, ts: opened.ts } : null;
 }
 
-// The sends that post a reviewer's owed digest for date, one of review digest's reviewers, into channel: their DM, or
+// The sends that post a reviewer's owed digest for date, one of reviewDigest's reviewers, into channel: their DM, or
 // their Slack user id while the board knows no DM. Opening the day's thread, it is the header, then one reply per PR,
 // each the PR's message (prLink), and nothing mentions the reviewer; a thread an earlier build opened gets the replies
 // alone. A digest already begun keeps the PRs it began with. → [{part: 'header' | the reply's index, channel,

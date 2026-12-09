@@ -4,7 +4,7 @@
 // (docs/adr/2026-11-12-2030-a-thread-message-shows-at-once-and-the-browser-keeps-it-until-sent.md).
 // Needs app-core.js and app-threads.js.
 BoardView.part((B) => {
-  const { $, state, toast, seen, markRead } = B;
+  const { $, state, seen, markRead } = B;
   const { keyedSend } = BoardUI;
 
   // The tasks the page hasn't sent yet follow the board's, in the order they were sent (app-threads.js unsentAsks). An

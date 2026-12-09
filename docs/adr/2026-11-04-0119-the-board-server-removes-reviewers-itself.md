@@ -15,3 +15,5 @@ Considered:
 - a separate `POST /api/reviewers` like `/api/settings`: one Save carries both lists, and the events route already answers with the board the page redraws from;
 - a single `reviewers {add, removed}` event: a remove-only Save would then read as something waiting on Claude, both on the page and to the session;
 - asking GitHub whether a login exists: it needs a network call per save. The CLI doesn't make one either.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `reviewers remove` command; Save's server write is the only removal.

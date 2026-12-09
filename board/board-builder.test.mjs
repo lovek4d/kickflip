@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
+import { appendEvents } from './files.mjs';
 import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
 
 test('agent.mjs still writes builder records, beside the wave file it names', async () => {
@@ -827,7 +828,8 @@ test("a bumped card's builder start passes a busy host, and an unbump puts the h
   write(at('kickflip', 'machine-state.json'), { state: 'busy', reason: 'load high' });
   launched('orch', 'w/A1');
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
-  assert.equal((await board('--site', 'orch', 'item', 'unbump', 'w/A1')).code, 0);
+  // The owner's Unbump.
+  await appendEvents(site('orch'), [['card-unbump', { key: 'w/A1' }]]);
   assert.match((await board('--site', 'orch', 'builder', 'start', 'w/A1')).err, /the host is busy/);
   assert.equal((await board('--site', 'orch', 'item', 'bump', 'w/A1')).code, 0);
   const r = await board('--site', 'orch', 'builder', 'start', 'w/A1');

@@ -2,7 +2,6 @@
 // The board's commands, apart from the argv that names them: each is [positional args, allowed flags, run], and
 // runCommand checks a call's arguments and flags and runs it. The CLI (bin/board.mjs main) parses argv into a call;
 // the board server's MCP endpoint (mcp.mjs) maps a tool's input onto one. Both print or return the lines it gives.
-import { readiness } from '../hub/readiness.mjs';
 import { readSlack, setSlack, signOffLine } from '../hub/slack.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
@@ -13,8 +12,7 @@ import { queueLinearReply } from './linear-store.mjs';
 import { queueGithubIssueReply } from './github-issue-store.mjs';
 import { followReleaseHome } from './permissions.mjs';
 import * as schedules from './schedules.mjs';
-import { keyRef, VISUAL, waitsHistory, waitsHistoryLines } from './domain.mjs';
-import { cardTiming, cardTimingLines, timingDays, timingDaysLines } from './timing.mjs';
+import { VISUAL, waitsHistory, waitsHistoryLines } from './domain.mjs';
 import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, removeClosedWorktree, repoRun, worktreePath } from './worktree.mjs';
 import { ownTests } from './affected.mjs';
 import { pidAlive } from './headless.mjs';
@@ -23,7 +21,6 @@ import { finishCard, landHeld } from './finish.mjs';
 import { bump, queueLines, stallCard, stopLand } from './stop.mjs';
 import * as runs from './runs.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { boardRepo } from '../hub/board-repo.mjs';
 import { checkTakesRender, checkVisualReads } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
 import { readEvents, readWaitsRecords } from './files.mjs';
@@ -181,11 +178,6 @@ function readJSONInput(file) {
 function refuseNotesFile(f, instead) {
   const flag = ['notes-file', 'plan'].find((name) => f[name] !== undefined);
   if (flag) throw new UsageError(`--${flag} is gone: the board names a task's notes file, <id>-notes.md, and writes it itself; ${instead}`);
-}
-
-function noteOf(f) {
-  if (f.note !== undefined && f.file !== undefined) throw new UsageError('pass --note or --file, not both');
-  return f.file === undefined ? f.note : readInput(f.file);
 }
 
 // name: [positional args, allowed flags (...<flag> may repeat, and run gets its values as a list), run(site, args, flags) → message]
@@ -444,28 +436,6 @@ export const COMMANDS = {
     const open = (await store.readJSON(path.join(data, 'orchestrator-waits.json'), {})).waits || [];
     return { lines: waitsHistoryLines(waitsHistory(log, { from, kind: f.kind ?? null, open, now: new Date() })) };
   }],
-  // docs/adr/2026-11-17-0600-report-timing-splits-a-tasks-life-by-who-it-waited-on.md
-  'report timing': [['...file/id?'], ['since'], async (site, keys, f) => {
-    if (keys.length > 1) throw new UsageError('report timing takes one <file>/<id>, or none for the day summary');
-    const from = f.since === undefined ? null : Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(f.since) ? `${f.since}T00:00` : f.since);
-    if (Number.isNaN(from)) throw new UsageError(`report timing --since takes a date or an ISO time, not "${f.since}"`);
-    const dir = needSite(site, 'report timing');
-    const data = path.join(dir, 'data');
-    const archive = await store.readArchive(dir);
-    const live = await Promise.all((await store.itemSources(dir)).map(async (s) => ((await store.readJSON(s.file, {})).items || []).map((item) => ({ key: `${s.slug}/${item.id}`, item }))));
-    const cards = [...live.flat(), ...archive.map((a) => ({ key: a.key, item: { lane: 'done', ...a.item, closed_at: a.item.closed_at || a.closed_at } }))]
-      .filter((c) => !keys.length || c.key === keys[0]);
-    if (keys.length && !cards.length) throw new store.BoardError(`report timing: this board has no task ${keys[0]}`);
-    const questions = [...((await store.readJSON(path.join(data, 'owner.json'), {})).items || []), ...archive.flatMap((a) => a.questions || [])];
-    const events = [...await readEvents(dir), ...await readWaitsRecords(dir)];
-    const now = new Date();
-    const refs = await store.refsOf(dir, cards.map((c) => c.key));
-    const timings = await Promise.all(cards.map(async ({ key, item }) => cardTiming({
-      key, ref: keyRef(key, refs), item, lines: await store.readThreadLog(store.threadFile(dir, key)), events, now,
-      questions: new Set(questions.filter((q) => q.topic === `item:${key}`).map((q) => q.id)),
-    })));
-    return { lines: keys.length ? cardTimingLines(timings[0]) : timingDaysLines(timingDays(timings, { from })) };
-  }],
   answer: [['askId'], ['text'], (site, [id], f) => store.answerBoardAsk(needSite(site, 'answer'), id, f.text)],
   handoff: [['file/id|eventId'], ['to', 'note'], (site, [ref], f) => store.handoff(site, ref, { to: f.to, note: f.note })],
   'ticket file': [['file/id'], ['to', 'title', 'text', 'file'], (site, [key], f, options) => {
@@ -503,7 +473,6 @@ export const COMMANDS = {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
     return slackStore.slackTask(needSite(site, 'slack task'), id, file, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], refs: refsGiven(f) });
   }],
-  integrations: [[], [], async () => ({ lines: [JSON.stringify(await readiness.rows())] })],
   'review record': [['pr'], ['state', 'text', 'file'], (site, [pr], f) => {
     if ((f.text === undefined) === (f.file === undefined)) throw new UsageError('review record takes --text or --file');
     return store.recordReview(site, pr, { state: f.state, text: f.text ?? readInput(f.file) });
@@ -516,11 +485,8 @@ export const COMMANDS = {
     await store.refuseCites(site, [words]);
     return store.postIncomingReview(site, pr, { words, readAt: f['read-at'], task: f.task });
   }],
-  'review digest': [[], [], async (site, _, f, options) => ({ lines: [JSON.stringify(await slackStore.reviewDigest(site, options))] })],
-  'review due': [[], [], async (site, _, f, options) => ({ lines: [JSON.stringify(await slackStore.reviewDue(site, options))] })],
   'reviewers set': [[], ['file'], (site, _, f) => store.setReviewers(site, readJSONInput(f.file))],
   'reviewers add': [[], ['file'], (site, _, f) => store.addReviewers(site, readJSONInput(f.file))],
-  'reviewers remove': [['...name'], [], (site, names) => store.removeReviewers(site, names)],
   'rules list': [[], [], (site) => store.listRules(site)],
   'rules add': [[], ['text', 'hub', 'by'], (site, _, f) => store.addRuleTo(site, f)],
   'rules edit': [['id'], ['text', 'hub'], (site, [id], f) => store.editRuleIn(site, id, f)],
@@ -670,8 +636,7 @@ export const COMMANDS = {
     const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
-  'item bump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item bump'), key, true)],
-  'item unbump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item unbump'), key, false)],
+  'item bump': [['file/id'], [], (site, [key]) => bump(needSite(site, 'item bump'), key)],
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);
@@ -738,7 +703,6 @@ const SAID = {
   'review record': (site, [pr], f) => `review of PR #${pr} recorded: ${f.state === 'needs' ? 'needs you' : 'posted'}`,
   'reviewers set': () => 'reviewers replaced',
   'reviewers add': () => 'reviewers added',
-  'reviewers remove': (site, names) => `${plural(names, 'reviewer')} removed`,
   'rules add': (site, _, f) => `${f.hub ? 'hub' : 'board'} rule added`,
   'rules edit': (site, [id], f) => `${f.hub ? 'hub' : 'board'} rule ${id} reworded`,
   'rules remove': (site, [id], f) => `${f.hub ? 'hub' : 'board'} rule ${id} removed`,
@@ -768,7 +732,7 @@ const SAID = {
 // name: (site, args, flags, result) → [card key]
 const onCard = (site, [key]) => [key];
 const ACTS = {
-  'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard, 'item unbump': onCard,
+  'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard,
   'item relate-ask': (site, [, key]) => [key],
   'item triage': (site, [key], f) => (f['fold-into'] !== undefined ? [f['fold-into']] : [key]),
   reply: (site, [id]) => (id.includes('/') ? [id] : []),

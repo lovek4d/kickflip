@@ -23,8 +23,6 @@ import { withFileLock } from './locks.mjs';
 import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
-import { cloneRoot } from '../shared/repos.mjs';
-import { githubFromOrigin } from './repos.mjs';
 import { prLinks, reviewLinks, topicItems } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
@@ -480,7 +478,6 @@ export async function handshake(route, manifest = readManifest()) {
 // ---------- links ----------
 // Notifications are no board link: whether a device gets pushes is the hub's, in Integrations (readiness.mjs;
 // docs/adr/2026-11-03-0501-the-hub-reads-healthy-degraded-or-a-site-down.md).
-const LINKS = ['github', 'repo-fetch', 'events', 'wakes', 'slack'];
 
 // A board on another git remote has no PRs, so nothing to poll (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
 function githubLink(board, state) {
@@ -604,7 +601,7 @@ function settle(route, links, { now, faults }) {
   return out;
 }
 
-// Whether each hub link reaches the board → [{link, ok, detail, state, since?}] in LINKS order. ok is the link's
+// Whether each hub link reaches the board → [{link, ok, detail, state, since?}] in the order below. ok is the link's
 // state now; state is what the board shows, broken only once ok has stayed false past the link's GRACE.
 //   github      every open PR on a card was in the hub's last check, and that check reached the board; a board on
 //               another git remote has none

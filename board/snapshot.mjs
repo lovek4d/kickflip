@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { boardConfig, itemSources, readEvents, readJSON, readLog } from './files.mjs';
+import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
 import { askedCard, buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { topicItems } from './review.mjs';

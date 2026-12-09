@@ -1,16 +1,13 @@
 // Shared by hub/try.test.mjs and the hub/try-*.test.mjs files: a scratch home with stand-in tools, a board in a git repo with a
 // card worktree, and a try manager over it, made fresh for each test.
-import { home, bin, inProcessHub } from './hub-fixture.mjs';
+import { home, bin } from './hub-fixture.mjs';
 import { beforeEach, afterEach } from 'node:test';
-import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { Duplex } from 'node:stream';
 import net from 'node:net';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { until as waitUntil } from '../shared/test-helpers.mjs';

@@ -14,3 +14,5 @@ Considered:
 - Per-feature checks: duplicated checks and words drift from the hub’s explanation.
 
 Superseded in part (2026-11-05): the Slack row reads Hub’s Slack token, and sessions no longer report a connector ([the hub sends reviewer Slack messages with its own token](2026-11-05-0141-the-hub-sends-reviewer-slack-messages-with-its-own-token.md)).
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `board.mjs integrations`; the Hub page reads the rows from `/_hub/api/hub`.

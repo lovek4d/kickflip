@@ -54,3 +54,5 @@ The poll's GraphQL query also reads each PR's title, additions, deletions, chang
 - **Sending Updated inline from the command.** Rejected: a Slack failure lost the reply, and a failed reviewer stopped the rest. Queued replies get the same retry and record as every other send.
 - **Filtering Updated to reviewers who haven't approved.** Rejected: the owner wants one shared thread per PR.
 - **Showing failed sends on the card or the hub page.** Rejected: the owner chose the hub log only, since sending will change when Slack moves to an API key.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): `review due` and `review digest` are no commands; the hub calls `reviewDue` and `digestSends` in-process.

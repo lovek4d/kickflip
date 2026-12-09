@@ -209,7 +209,7 @@ test('the literal paths of a module are its quoted strings, single or joined in 
 // server is checked to refuse, a path outside the repo, or words in a title or a fixture.
 const OTHER = new Set([
   'board/headless.test.mjs SKILL.md', 'board/phases.test.mjs colors.css',
-  'board/progress-review.test.mjs claude.js', 'board/ui.test.mjs sw.js', 'board/ui.test.mjs boards.mjs',
+  'board/ui.test.mjs sw.js', 'board/ui.test.mjs boards.mjs',
   'shared/service.test.mjs hub.mjs', 'hub/files.test.mjs index.html', 'hooks-plugin/hooks/waits-filter-gate.test.mjs wait-events.mjs',
 ]);
 // The two whole-repo tests below read the same checkout, so the graph is built once for the file.

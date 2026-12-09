@@ -13,3 +13,5 @@ The owner asked that Keep awake, Linear and Slack not sit under modals: they go 
 - The Polling status heading and row go, with `hubView`'s `polling` data, the cadence and poll-line words that fed it, and the page's Send now button. `POST /_hub/push/flush`, `node $KF poll-now` and Quiet hours' cadence hint stay.
 
 This replaces [hub settings open as modals](2026-11-01-1221-hub-settings-open-as-modals.md)'s modals for these three.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): `POST /_hub/push/flush` is gone too.

@@ -1409,7 +1409,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   @keyframes glance-wash-landed { from { background: color-mix(in srgb, var(--color-success) 22%, transparent); } to { background: transparent; } }
   .board-pane * { min-width: 0; overflow-wrap: anywhere; }
   .board-pane pre, .board-pane code { white-space: pre-wrap; }
-  .board-pane :is(.row, .actions, .btns) { flex-wrap: wrap; }
+  .board-pane :is(.row, .actions) { flex-wrap: wrap; }
   /* A card page in the reader sheet (app-reader.js openPage) takes the same width, the lanes still beside it; a wide visual
      scrolls inside its frame. */
 }

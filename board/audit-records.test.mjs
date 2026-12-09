@@ -4,13 +4,11 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
 import { board, home, lines, site } from './board-fixture.mjs';
 import { appendRecord, appendStatus, appendWaitOver, readRecords, readThreadLog, threadFile } from './cards.mjs';
 import { clearRefusal } from './runs.mjs';
 import { threadOf } from './domain.mjs';
 import { builtCards } from './snapshot.mjs';
-import { cardTiming } from './timing.mjs';
 import { asActor, BOARD } from './actor.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 
@@ -60,19 +58,6 @@ test("a refused start's record after its refusal line still lets builder pick re
   await appendRecord(orch(), 'w/A1', { call: 'pull', result: 'refused', reason: 'Its title is no Conventional subject.', inputs: {} });
   await clearRefusal(orch(), 'w/A1');
   assert.equal(thread('w/A1').at(-1).line, 'refusal-cleared');
-});
-
-test("report timing reads no record as a turn: neither a task's call nor a wait's end hands the task to the owner", async () => {
-  const t0 = Date.parse('2026-12-08T10:00:00Z');
-  const at = (minutes) => new Date(t0 + minutes * 60000).toISOString();
-  const file = threadFile(orch(), 'w/A1');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify({ ts: at(0), who: 'love', text: 'Build it' })}\n`);
-  const timing = async () => cardTiming({ key: 'w/A1', ref: 'A1', item: { created: at(0), lane: 'todo' }, lines: await readThreadLog(file), events: [], questions: new Set(), now: new Date(t0 + 60 * 60000) }).totals;
-  const before = await timing();
-  fs.appendFileSync(file, [{ ts: at(10), kind: 'audit', call: 'pull', result: 'started', reason: 'x', inputs: {}, actor: BOARD },
-    { ts: at(20), who: 'claude', kind: 'wait-over', of: at(5), actor: BOARD }].map((l) => `${JSON.stringify(l)}\n`).join(''));
-  assert.deepEqual(await timing(), before);
 });
 
 test('the one thread reader strips records, so a record changes no unread count, turn, answer or ask state', async () => {

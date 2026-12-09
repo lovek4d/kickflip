@@ -13,7 +13,7 @@ import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { readPermissions } from './permissions.mjs';
 import { validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
-import { BoardError, fail, needSite, text, bool, domId, onlyKeys } from './checks.mjs';
+import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
 import { loadItem, openKeys } from './cards.mjs';
 
 // The join handshake (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md): data/handshake.json

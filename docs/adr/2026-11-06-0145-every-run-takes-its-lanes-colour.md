@@ -11,3 +11,5 @@ Considered:
 - a table by lane, one row per bar (gh324-proto-look take A): the owner picked the board itself;
 - moving a card back to In Progress while its rebase run works (gh324-rebase-lane): it stays In Review;
 - the build-step names: #340 leaves them to this page's review rather than renaming them here.
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): `progress-review.html` is gone.

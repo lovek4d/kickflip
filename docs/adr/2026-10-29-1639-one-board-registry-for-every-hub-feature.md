@@ -26,3 +26,5 @@ Considered:
 - A check in the terminal on join, or none (hb-join `doctor`, `none`).
 - Keeping `monitor.json` for the waves (hb-poll `monitor`): a card's PR would still need a second opt-in.
 - Showing a stalled board only on the board, or another session taking it over (hb-down `board-only`, `adopt`).
+
+Superseded in part by [dead routes, commands and pages go rather than wait for a caller](2026-12-09-1903-dead-routes-commands-and-pages-go-rather-than-wait-for-a-caller.md): there is no `/api/links`; the links come in `/api/board` alone.

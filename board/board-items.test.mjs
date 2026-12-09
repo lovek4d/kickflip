@@ -314,7 +314,7 @@ test("a draft that is any card's notes file, live, done or archived, is refused 
   const items = read(at('waves', 'w', 'wave.json'));
   items.items[1].plan = 'b2-notes.md';
   write(at('waves', 'w', 'wave.json'), items);
-  assert.match((await board('item', 'notes', 'w/B2', '--site', 'orch', '--from', 'w/ENG-1')).err, /w\/ENG-1 and w\/B2 name one notes file/);
+  assert.match((await board('item', 'notes', 'w/B2', '--site', 'orch', '--from', 'w/ENG-1')).err, /w\/ENG-1 and w\/B2 name one notes file, .+, so there is nothing to fold$/m);
 });
 
 test("appends from several commands at once each survive, under the card's lock", async () => {

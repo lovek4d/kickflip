@@ -415,11 +415,6 @@ export const TOOLS = {
     properties: { since: TEXT('a date (local midnight) or ISO time'), kind: TEXT('one wait kind') },
     read: true,
   }),
-  report_timing: tool('report timing', 'Who each task waited on (the owner, the orchestrator, a builder or planner, held or queued, idle): with a task, its totals and each span; without, each day\'s closed tasks with medians.', {
-    args: ['key'],
-    properties: { key: KEY, since: TEXT('keeps tasks closed from a date (local midnight) or ISO time') },
-    required: [], read: true,
-  }),
   answer: tool('answer', "Answers a question another board asked this one (its waits line names it), from what this board knows: ends the wait, posts the answer on the asking task and wakes that board.", {
     args: ['ask'],
     properties: { ask: TEXT('the question\'s id'), text: TEXT('the answer, links welcome') },
@@ -494,7 +489,6 @@ export const TOOLS = {
     },
     required: ['event', 'file', 'title'],
   }),
-  integrations: tool('integrations', "Prints the hub's integrations' readiness as one JSON line.", { read: true }),
   review_record: tool('review record', "Records the session's review of an incoming PR not posted through review_post: posted for one it says nothing on, needs while it waits on the owner (which puts it in Needs you).", {
     args: ['pr'],
     properties: {
@@ -520,16 +514,11 @@ export const TOOLS = {
     },
     required: ['pr', 'file', 'read-at'],
   }),
-  review_digest: tool('review digest', 'Prints the pending reviews as JSON, one item per PR.', { read: true }),
-  review_due: tool('review due', "Prints one JSON line of the review Slack sends the hub owes: each PR's links to reviewers, its reactions, and the digest while due.", { read: true }),
   reviewers_set: tool('reviewers set', "Replaces the board's reviewers from a JSON file: [{name, slack_user, dm, github}].", {
     properties: { file: PATH('the reviewers JSON') }, required: ['file'],
   }),
   reviewers_add: tool('reviewers add', 'Adds one reviewer or an array from a JSON file, replacing one of the same name.', {
     properties: { file: PATH('the reviewer JSON') }, required: ['file'],
-  }),
-  reviewers_remove: tool('reviewers remove', "Removes reviewers by name; refuses a name the board doesn't have.", {
-    args: ['names'], properties: { names: LIST('the reviewers\' names') },
   }),
   rules_list: tool('rules list', 'Prints the hub\'s rules, then the board\'s, one "<hub|board> <id> <owner|claude> <text>" line each.', { read: true }),
   rules_add: tool('rules add', "Adds a rule to the board, or with hub to every board; prints its id.", {
@@ -648,9 +637,6 @@ export const TOOLS = {
   }),
   land_queue: tool('land queue', "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.", { read: true }),
   item_bump: tool('item bump', "Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.", {
-    args: ['key'], properties: { key: KEY },
-  }),
-  item_unbump: tool('item unbump', "Takes the task's bump off.", {
     args: ['key'], properties: { key: KEY },
   }),
   lander: tool('lander', "Restarts a task's land, as after its lander faulted: the server launches a new lander within a minute. Refused with no open record and no lander.", {
