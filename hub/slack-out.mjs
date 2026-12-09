@@ -1,6 +1,6 @@
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 // Every Slack send the hub owes, each with its exact text and where it goes, and how each is recorded once posted, so
-// nothing goes twice: the queued ones (slack-queue.mjs), the replies, end lines, wait lines and status reactions of
+// nothing goes twice: the queued ones (slack-queue.mjs), the replies and status reactions of
 // Slack-filed tasks (slack-intake.mjs), and the boards' reviewer digests, links and PR reactions (review-send.mjs).
 // A send is {id, what, channel, thread_ts? | thread_of?, text} or {id, what, react: {channel, ts, name}}, as the
 // connector takes it (slack-connector.mjs), plus record({channel, ts, thread_ts}) once posted and fail?(error). Every

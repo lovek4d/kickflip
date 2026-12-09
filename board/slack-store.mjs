@@ -299,71 +299,36 @@ export async function followedSlackThreads(site) {
 export const markSlackThreadHeard = (site, thread, ts) => editJSON(slackThreadsFile(site), (all) => { all.threads = { ...all.threads, [slackThreadId(thread)]: ts }; });
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
 // slack-threads.json's replies {"<reply file name>": {key, ts?, failed?}}, in the order written: each reply to post, with
-// the ts Slack gave it once posted and failed once a post failed and the card's fault line was written; and ends
-// {"<channel>:<thread_ts>": {ts?, failed?}}: each thread seen while its task was open, so its end line posts once.
+// the ts Slack gave it once posted and failed once a post failed and the card's fault line was written.
 // thread, {channel, thread_ts}, is the Slack thread of the message it answers; none means the task's own ask's.
 export const queueSlackReply = (site, key, name, thread) => editJSON(slackThreadsFile(site), (all) => { all.replies = { ...all.replies, [name]: { key, ...(thread ? { thread } : {}) } }; });
-// docs/adr/2026-11-22-0100-a-slack-filed-task-tells-its-thread-when-it-waits-on-the-owner.md
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
-// Whether a Slack-filed card waits on the owner as its requester sees it, in its thread's wait line and its messages' ✋:
-// only while it has an open question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall)
-// stay on the board.
+// Whether a Slack-filed card waits on the owner as its requester sees it, in its messages' ✋: only while it has an open
+// question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall) stay on the board.
 const waitsOnOwner = (card) => card.questions?.open > 0;
-// [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
-// the wait line is the board's fixed words; the question it waits on stays on the board.
-export const WAIT_LINE = 'Waiting on owner to answer a question';
-// The open question a card waits on the owner for, by its id, or null.
-const ownerWaitOf = (card) => (waitsOnOwner(card) ? card.questions.first : null);
-// slack-threads.json's waits {"<channel>:<thread_ts>": {words, ts}}: the wait line posted for the wait a thread's task
-// has now, words its question's id, dropped once the task waits on nobody, so its next wait posts again.
-// What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text, failed?}],
-// end: {text, failed?} | null, wait: question id | null}], its replies not yet posted, then, once the task is Done, its
-// end line, "Closed: <title>" or "Built and landed: <title>", and while it is open, wait: the id of the question it waits
-// on the owner for, when no wait line was posted for that wait. Records each thread whose task is open, so a task Done
-// before its thread was first read posts no end line.
+// What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text, failed?}]}],
+// its replies not yet posted. Where the task stands is the orchestrator's to tell, in its replies.
 export async function slackOutbox(site) {
   const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
-  const { replies = {}, ends = {}, waits = {} } = await readJSON(slackThreadsFile(site), {});
+  const { replies = {} } = await readJSON(slackThreadsFile(site), {});
   const out = [];
-  const opened = [];
-  const cleared = [];
-  let cards;
   for (const e of asks) {
     const card = await askTaskOf(site, e.id);
     if (!card) continue;
     const { channel, thread_ts } = e.data.routed.slack;
     const id = slackThreadId({ channel, thread_ts });
-    const done = card.item.lane === 'done';
-    if (!card.folded && !done && !ends[id]) opened.push(id);
     // A reply goes to the thread it names, else to the task's own ask's thread.
     const owed = await Promise.all(Object.entries(replies).filter(([, r]) => r.key === card.key && !r.ts && (r.thread ? slackThreadId(r.thread) === id : !card.folded))
       .map(async ([name, r]) => ({ name, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8'), ...(r.failed ? { failed: true } : {}) })));
-    const end = !card.folded && done && ends[id] && !ends[id].ts ? { text: `${card.item.phase === 'merged' ? 'Built and landed' : 'Closed'}: ${card.item.title}`, ...(ends[id].failed ? { failed: true } : {}) } : null;
-    let wait = null;
-    if (!done && !card.folded) {
-      cards ??= await builtCards(site);
-      const words = ownerWaitOf(cards.get(card.key));
-      if (!words) { if (waits[id]) cleared.push(id); } else if (waits[id]?.words !== words) wait = words;
-    }
-    if (owed.length || end || wait) out.push({ key: card.key, channel, thread_ts, replies: owed, end, wait });
-  }
-  if (opened.length || cleared.length) {
-    await editJSON(slackThreadsFile(site), (all) => {
-      all.ends = { ...all.ends, ...Object.fromEntries(opened.map((id) => [id, {}])) };
-      all.waits = Object.fromEntries(Object.entries(all.waits || {}).filter(([id]) => !cleared.includes(id)));
-    });
+    if (owed.length) out.push({ key: card.key, channel, thread_ts, replies: owed });
   }
   return out;
 }
-// Records a post of slackOutbox's: thread's end line when reply is null, else reply, a reply's name; ts, the ts Slack
-// gave it, or failed, after its first failed post.
-export const markSlackPost = (site, thread, reply, { ts, failed }) => editJSON(slackThreadsFile(site), (all) => {
-  const [field, id] = reply ? ['replies', reply] : ['ends', slackThreadId(thread)];
-  all[field] = { ...all[field], [id]: { ...all[field]?.[id], ...(ts ? { ts } : { failed }) } };
+// Records a reply of slackOutbox's, by its name; ts, the ts Slack gave it, or failed, after its first failed post.
+export const markSlackPost = (site, reply, { ts, failed }) => editJSON(slackThreadsFile(site), (all) => {
+  all.replies = { ...all.replies, [reply]: { ...all.replies?.[reply], ...(ts ? { ts } : { failed }) } };
 });
-// Records thread's wait line, posted for words, with the ts Slack gave it.
-export const markSlackWait = (site, thread, words, ts) => editJSON(slackThreadsFile(site), (all) => { all.waits = { ...all.waits, [slackThreadId(thread)]: { words, ts } }; });
 
 // docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md
 // slack-threads.json's reactions {"<channel>:<ts>": [{kind, name}]}: the status reactions the hub put on each Slack
