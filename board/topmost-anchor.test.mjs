@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openTab } from '../shared/chrome.mjs';
 import { chromeInstalled, sharedChrome } from '../shared/test-helpers.mjs';
 
 const chrome = sharedChrome();
@@ -185,20 +186,21 @@ function scenario() {
   });
 }
 
-// A script that throws reports at once, rather than leaving the probe to time out.
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+// The board's page running script, a function's source. A script that throws reports at once, rather than leaving the
+// probe to time out.
+const pageOf = (script) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="/app/style.css">
 <script>addEventListener('error', (e) => { if (!document.getElementById('probe')) document.documentElement.append(Object.assign(document.createElement('pre'), { id: 'probe', textContent: JSON.stringify({ error: e.message + ' at ' + e.filename + ':' + e.lineno }) })); });</script>
 </head><body>
 ${SCRIPTS.map((f) => `<script src="/app/${f}"></script>`).join('\n')}
-<script>(${scenario})()</script></body></html>`;
+<script>(${script})()</script></body></html>`;
 
-// Serves the page, board/public under /app/, and a 200px-tall image, which the page asks for only once the board has
-// taken its anchor.
-async function serve(run) {
+// Serves the page running script, board/public under /app/, and a 200px-tall image, which the page asks for only once
+// the board has taken its anchor.
+async function serve(script, run) {
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://x').pathname;
-    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(PAGE);
+    if (p === '/page.html') return res.setHeader('content-type', 'text/html').end(pageOf(script));
     if (p === '/tall.svg') return res.setHeader('content-type', 'image/svg+xml').end('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="200"></svg>');
     const file = path.join(pub, p.replace(/^\/app\//, ''));
     if (!p.startsWith('/app/') || !file.startsWith(pub) || !fs.existsSync(file)) return res.writeHead(404).end();
@@ -211,7 +213,7 @@ async function serve(run) {
 
 for (const width of [390, 1280]) {
   test(`at ${width}px the topmost card on screen holds within 1px through an image loading and a card collapsing above it and a lane change below it, and the page follows the only card on screen as it moves`, { skip: !chromeInstalled }, async () => {
-    const got = await serve((url) => chrome.probe(url, width));
+    const got = await serve(scenario, (url) => chrome.probe(url, width));
     assert.equal(got.error, undefined, got.error);
     const held = (name, id) => {
       assert.equal(got[name].id, id, `${name}: the topmost card on screen`);
@@ -232,5 +234,151 @@ for (const width of [390, 1280]) {
     assert.ok(Math.abs(got.blurred.after - got.blurred.before) <= 1, `the blurred box moved from ${got.blurred.before} to ${got.blurred.after}`);
     assert.equal(got.field.grew, 200, 'the image loaded at its height');
     assert.ok(Math.abs(got.field.after - got.field.before) <= 1, `the focused box moved from ${got.field.before} to ${got.field.after}`);
+  });
+}
+
+// docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
+// A card link the owner taps lands its card's title row at the top of the screen, or leaves the page still when it is
+// on screen already, and the card stays put while the card above it grows, open or closed. A link to a Done card the
+// archive holds opens it in Done without moving Show more's cursor; a key nobody holds shows a notice. Runs in the page:
+// mounts board-a over a stub server and leaves T, the steps the test drives with real clicks.
+function linkScenario() {
+  const card = (id, lane, sortAt) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id} with a title long enough to wrap on a phone`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], sortAt });
+  const items = [...Array.from({ length: 40 }, (_, i) => card(`t${i}`, 'todo')), ...Array.from({ length: 25 }, (_, i) => card(`d${i}`, 'done', `2026-10-${String(30 - i).padStart(2, '0')}T00:00:00Z`))];
+  const board = { title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items, files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 300 };
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  // Every GET /api/done, its query. The archive holds a0…a298 and, oldest, gone1, and pages them 100 at a time
+  // past the before= cursor.
+  const doneAsks = [];
+  const archive = [...Array.from({ length: 299 }, (_, i) => card(`a${i}`, 'done', new Date(Date.UTC(2026, 8, 1) - i * 60000).toISOString())), card('gone1', 'done', '2025-01-01T00:00:00.000Z')];
+  window.fetch = async (url) => {
+    const u = new URL(url, location.href);
+    if (u.pathname.endsWith('/api/board')) return json(board);
+    if (u.pathname.endsWith('/api/thread')) return json([]);
+    if (u.pathname.endsWith('/api/notes')) return json({ notes: {} });
+    if (u.pathname.endsWith('/api/done')) {
+      doneAsks.push(u.search);
+      const key = u.searchParams.get('key');
+      if (key) return json({ cards: archive.filter((c) => c.key === key), left: 0 });
+      const before = u.searchParams.get('before');
+      const older = archive.filter((c) => !before || `${c.sortAt}|${c.key}` < before);
+      return json({ cards: older.slice(0, 100), left: Math.max(0, older.length - 100) });
+    }
+    return json({});
+  };
+  window.ClaudeSite = { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) };
+  window.BoardAttach = { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} };
+  document.body.style.paddingBottom = '3000px';
+  const root = document.body.appendChild(document.createElement('div'));
+  root.className = 'view-board';
+  root.innerHTML = BoardView.markup({ title: 'A' });
+  root.querySelector('.split > main').style.paddingBottom = '3000px';
+  BoardView.create(root, '/board-a', { signal: () => () => {} }).mount();
+  // The links the owner taps, pinned to the screen's bottom inside the board.
+  const bar = root.appendChild(document.createElement('div'));
+  bar.style.cssText = 'position:fixed;left:0;bottom:0;z-index:50;background:#fff';
+
+  const desk = () => innerWidth >= 900;
+  const scroller = () => (desk() ? root.querySelector('.split > main') : window);
+  const scrollNow = () => (desk() ? scroller().scrollTop : scrollY);
+  const screenTop = () => (desk() ? root.querySelector('.split > main').getBoundingClientRect().top : 0);
+  const el = (id) => root.querySelector(`details.item[data-key="w/${id}"]`);
+  const titleTop = (id) => Math.round(el(id).querySelector('summary').getBoundingClientRect().top - screenTop());
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
+  window.T = {
+    ready: () => drawn(() => el('t39')),
+    // Puts a link to card id in the bar, opens card `open` first and scrolls card `at` to `y` px below the screen's
+    // top. → the link's centre, for a real click.
+    async setup({ to, open, at, y }) {
+      bar.innerHTML = `<a href="#selectedCard=${encodeURIComponent(`w/${to}`)}" style="display:inline-block;padding:8px">Link ${to}</a>`;
+      if (open) { el(open).open = true; await drawn(() => el(open).querySelector('.detail')); }
+      if (at) scroller().scrollBy(0, el(at).getBoundingClientRect().top - screenTop() - y);
+      await settle();
+      const r = bar.firstChild.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    },
+    // Waits for card id's title on screen, → where it sits and the page's scroll.
+    async landed(id) {
+      await drawn(() => el(id)?.open && el(id).querySelector('summary').getBoundingClientRect().height > 0);
+      return { top: titleTop(id), scroll: scrollNow(), lane: el(id).closest('details.lane')?.dataset.lane };
+    },
+    scrollNow,
+    // The card just above id grows by 300px, in its body when open, else in its title row. → id's title top before and after.
+    async growAbove(id) {
+      const shown = [...root.querySelectorAll('details.item')].filter((d) => d.getBoundingClientRect().height > 0);
+      const above = shown[shown.indexOf(el(id)) - 1];
+      const before = titleTop(id);
+      const block = document.createElement('div');
+      block.style.height = '300px';
+      (above.open ? above.querySelector('.detail') : above.querySelector('summary')).append(block);
+      await settle();
+      return { above: above.dataset.key, open: above.open, before, after: titleTop(id) };
+    },
+    // Done's count, the GET /api/done queries made and the dialog showing, if any.
+    async archive() {
+      await settle(20);
+      return { count: root.querySelector('details.lane[data-lane="done"] .count')?.textContent, asks: doneAsks, hash: location.hash,
+        dialog: document.querySelector('dialog[open]')?.textContent.trim() || null };
+    },
+  };
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px a tapped card link lands its card and holds it through growth above, and opens an archived card in Done or says it is gone`, { skip: !chromeInstalled }, async () => {
+    await serve(linkScenario, async (url) => {
+      const tab = await openTab(chrome.port);
+      try {
+        const ev = async (expr) => {
+          const r = await tab.cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+          if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+          return r.result.value;
+        };
+        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await tab.cdp('Page.enable');
+        // The page's scripts run before its load event, so T is there once it fires.
+        const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(); } }); });
+        await tab.cdp('Page.navigate', { url });
+        await loaded;
+        await ev('T.ready()');
+        const tap = async (c) => {
+          const { x, y } = await ev(`T.setup(${JSON.stringify(c)})`);
+          for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+        };
+        // Below, with the card above it closed; then with the card above it open.
+        for (const c of [{ to: 't30', at: 't3', y: 40 }, { to: 't20', open: 't19', at: 't2', y: 40 }]) {
+          await tap(c);
+          const landed = await ev(`T.landed('${c.to}')`);
+          assert.ok(landed.top >= 0 && landed.top <= 40, `${c.to} landed ${landed.top}px below the screen's top`);
+          const grew = await ev(`T.growAbove('${c.to}')`);
+          assert.equal(grew.open, Boolean(c.open), `the card above ${c.to} is ${c.open ? 'open' : 'closed'}`);
+          assert.ok(Math.abs(grew.after - grew.before) <= 1, `${c.to} moved from ${grew.before} to ${grew.after} as ${grew.above} grew`);
+        }
+        // Already on screen: the page stays, and the card holds as the card above it grows.
+        await tap({ to: 't15', at: 't15', y: 400 });
+        const scroll = await ev('T.scrollNow()');
+        const still = await ev(`T.landed('t15')`);
+        assert.ok(Math.abs(still.scroll - scroll) <= 1 && Math.abs(still.top - 400) <= 1, `a card on screen stays where it is: ${still.top}px, scroll ${scroll} → ${still.scroll}`);
+        const held = await ev(`T.growAbove('t15')`);
+        assert.ok(Math.abs(held.after - held.before) <= 1, `t15 moved from ${held.before} to ${held.after} as ${held.above} grew`);
+        // An archived card opens in Done, which keeps its count and pages Show more from its newest card.
+        const countBefore = (await ev('T.archive()')).count;
+        await tap({ to: 'gone1' });
+        const gone = await ev(`T.landed('gone1')`);
+        assert.equal(gone.lane, 'done', 'the archived card opens in Done');
+        assert.ok(gone.top >= 0 && gone.top <= 40, `gone1 landed ${gone.top}px below the screen's top`);
+        const archive = await ev('T.archive()');
+        assert.deepEqual([countBefore, archive.count], ['325', '325'], "Done's count stays the board's and the archive's cards");
+        assert.ok(archive.asks.includes('?key=w%2Fgone1'), `the card came by its exact key: ${archive.asks}`);
+        const pages = archive.asks.filter((q) => !q.includes('key='));
+        assert.equal(pages[0], '', `Show more's first page starts at the archive's newest: ${pages}`);
+        // A key nothing holds shows a notice and leaves the address.
+        await tap({ to: 'nope' });
+        const none = await ev('T.archive()');
+        assert.match(none.dialog || '', /T-nope|w\/nope/, 'a notice names the missing task');
+        assert.equal(none.hash, '', 'the address drops it');
+      } finally { await tab.close(); }
+    });
   });
 }

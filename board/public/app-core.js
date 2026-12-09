@@ -51,7 +51,7 @@ BoardView.part((B) => {
   const laneOf = (card) => card.closest('details.lane')?.dataset.lane;
   // On screen: any part of the card's box is in the viewport. A card in a closed lane or fold has an empty box.
   // The screen is the scrolling column below the header from 900px, the window below that.
-  const screen = () => { const r = column()?.getBoundingClientRect(); return { top: r?.top ?? 0, bottom: Math.min(r?.bottom ?? innerHeight, innerHeight) }; };
+  const screen = () => { const r = column()?.getBoundingClientRect(); return { top: Math.max(r?.top ?? 0, 0), bottom: Math.min(r?.bottom ?? innerHeight, innerHeight) }; };
   const onScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.bottom > Math.max(r.top, s.top) && r.top < s.bottom; };
   // Filling the screen: the card's box spans all of it, so the card moving leaves the screen looking the same.
   const fillsScreen = (card) => { const r = card.getBoundingClientRect(); const s = screen(); return r.top <= s.top && r.bottom >= s.bottom; };
@@ -76,7 +76,7 @@ BoardView.part((B) => {
   }
   // The field a repaint blurred, which stays the anchor, drawn anew or not yet, until the owner scrolls or presses
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
-  // without the owner doing either.
+  // without the owner doing either. A card a link landed on (land) is pinned the same way.
   let pinned = null;
   // The anchor between repaints: the field being typed in, else the pinned one, else the topmost card on screen, wherever it goes. Taken
   // again after each steady and holdBelow, and on each scroll, so the owner's own scrolling moves it.
@@ -186,6 +186,22 @@ BoardView.part((B) => {
     box.scrollTop = p.box.top;
   }
 
+  // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
+  // Lands the page on card, as a link to it does: its title row comes to the top of the screen, a gap clear of the
+  // status bar or the header above it, unless it is on screen already
+  // (docs/adr/2026-11-12-0000-a-topic-pill-tap-keeps-the-page-scroll.md), and the card is the anchor, held through
+  // any growth above it, until the owner scrolls or presses.
+  function land(card) {
+    const r = card.querySelector('summary').getBoundingClientRect();
+    const s = screen();
+    if (!(r.bottom > r.top && r.top >= s.top && r.bottom <= s.bottom)) {
+      card.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
+      card.scrollIntoView({ block: 'start' });
+    }
+    pinned = { find: findCard(card.dataset.key), top: topOf(card) };
+    take(pinned);
+  }
+
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   // Read marks live on the board, one set for every device: each card's readAt, the newest message the owner has seen
@@ -226,5 +242,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

@@ -192,6 +192,10 @@ test('the server archives Done cards past the newest 100 as it starts, sends the
   assert.deepEqual([first.cards[0].title, first.cards[0].lane, first.cards[0].sortAt, first.cards[0].laneSince, first.cards[0].file], ['Done 100', 'done', at(100), at(100), 't'], 'a paged task is built as it pages in');
   const found = await (await fetch(`${base}/api/done?q=${encodeURIComponent('DONE  150')}`)).json();
   assert.deepEqual([found.cards.map((c) => c.key), found.left], [['t/D150'], 0], 'q keeps the archived tasks holding every word, any case');
+  const exact = await (await fetch(`${base}/api/done?key=${encodeURIComponent('t/D150')}`)).json();
+  assert.deepEqual([exact.cards.map((c) => c.key), exact.left], [['t/D150'], 0], 'key= is that one archived task');
+  const none = await (await fetch(`${base}/api/done?key=${encodeURIComponent('t/D15')}`)).json();
+  assert.deepEqual(none.cards, [], 'key= matches the whole key, not a part of it');
   const wide = await (await fetch(`${base}/api/done?q=done`)).json();
   assert.deepEqual([wide.cards.length, wide.cards[0].key, wide.left], [DONE_KEPT, 't/D100', count - DONE_KEPT - 3 - DONE_KEPT], 'matches page 100 at a time, newest first');
   const wideNext = await (await fetch(`${base}/api/done?q=done&before=${encodeURIComponent(`${wide.cards.at(-1).sortAt}|${wide.cards.at(-1).key}`)}`)).json();

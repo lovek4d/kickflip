@@ -148,7 +148,7 @@ globalThis.AppRouter = (function () {
   }
 
   // A board's fragment is &-joined keys: selectedCard=<key> (the focused card), review=<PR number>, a bare reply, and
-  // show=<box>,… (the board filter's boxes to show, app.js readHash). The older #item=<key> reads as selectedCard.
+  // show=<box>,… (the board filter's boxes to show, app.js readFragment). The older #item=<key> reads as selectedCard.
   // → {selectedCard, review, reply, show}, each null or false when absent.
   function fragmentOf(hash) {
     const out = { selectedCard: null, review: null, reply: false, show: null };

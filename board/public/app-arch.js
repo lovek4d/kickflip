@@ -29,9 +29,7 @@ BoardView.part((B) => {
 
   function openCard(key) {
     sheet.close();
-    const hash = `#selectedCard=${encodeURIComponent(key)}`;
-    if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
-    else location.hash = hash;
+    B.openCard(key);
   }
 
   async function run() {

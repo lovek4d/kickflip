@@ -4,7 +4,7 @@
 // cardMatches; app-lanes.js, app-asks.js), and Done also fetches the archive's matches (app-lanes.js findArchived). Enter opens the top match on a desktop; on a phone the keyboard's Search key,
 // or a drag on the page, hides the keyboard and keeps the filter. Esc or the × clears the search and closes the bar. The
 // words live in memory only, so a reload ends the search. The card chain filter, a card menu's Linked, lives here too
-// (below). Needs app-core.js, app.js's render and app-selection.js's select.
+// (below). Needs app-core.js, and app.js's render and focusCard.
 BoardView.part((B) => {
   const { $, state } = B;
   const bar = $('#searchBar');
@@ -61,7 +61,7 @@ BoardView.part((B) => {
     const top = $('#newStrip .new-entry[data-new]') || $('#lanes details.rv-card, #lanes details.rv-line, #lanes details.item');
     if (!top) return;
     if (top.dataset.review) B.openReview(Number(top.dataset.review));
-    else if (top.dataset.key) B.select(top.dataset.key);
+    else if (top.dataset.key) B.focusCard(top.dataset.key);
     else { top.scrollIntoView({ block: 'center' }); B.highlight(top); }
   }
 
@@ -132,7 +132,7 @@ BoardView.part((B) => {
   const linkedTo = () => linked;
   function linkedKeys() {
     if (!linked) return null;
-    const byKey = new Map([...state.found.cards, ...state.archived.cards, ...state.board.items].map((c) => [c.key, c]));
+    const byKey = new Map([...state.found.cards, ...state.archived.linked, ...state.archived.cards, ...state.board.items].map((c) => [c.key, c]));
     return BoardUI.linkedKeys(byKey, linked.key);
   }
   function showLinked(key) {
@@ -159,7 +159,7 @@ BoardView.part((B) => {
   const carries = (it) => (it.tags || []).some((t) => t.toLowerCase() === tagged.name.toLowerCase());
   const taggedHides = (it) => tagged !== null && !carries(it);
   const taggedCards = () => {
-    const byKey = new Map([...state.found.cards, ...state.archived.cards, ...state.board.items].map((c) => [c.key, c]));
+    const byKey = new Map([...state.found.cards, ...state.archived.linked, ...state.archived.cards, ...state.board.items].map((c) => [c.key, c]));
     return [...byKey.values()].filter((c) => !c.isNew && carries(c));
   };
   function showTag(name, key) {

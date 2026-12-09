@@ -1,0 +1,14 @@
+# A card link lands through one focusCard, and the scroll anchor holds the card
+
+The owner: "Sometimes clicking a ticket link does not scroll to it properly, see if we can simplify the logic there and improve this".
+
+Two faults. A link to a Done card the board had archived did nothing: no card to open, no element to scroll to, and the focus cleared silently. Most card links in this hub's threads name an archived card. And a landed card drifted down: the scroll put its title 8px below the top, which left the card above with a sliver on screen, so that card stayed app-core.js's topmost anchor, and when it grew the anchor held it still and pushed the target down.
+
+- **One way in.** `focusCard(key, {reply})` in app.js is the only path to a card: the hashchange, a link whose hash is already the page's, the pane's glance rows and question links, the search's top match, and the address on load. It resolves a moved key, finds the card on the board or among the Done cards the page holds, and opens it and its lane. The hashchange handler (`readFragment`) parses the fragment itself, so focusCard holds no hash parsing.
+- **What the address named waits for the first load.** `pending` holds it until then: the saved copy tries it and keeps it, and the first load runs it again and drops it. Landing is idempotent, so the second run of a card the copy already showed moves nothing.
+- **The anchor lands the card.** `B.land(card)` in app-core.js brings the title row to the top unless it is on screen already (the rule of [A topic pill tap keeps the page scroll](2026-11-12-0000-a-topic-pill-tap-keeps-the-page-scroll.md)), tested against the anchor's own screen, and pins the card as the anchor until the owner scrolls or presses, as a blurred field is pinned. The drift came from the scroll rule in app.js and the topmost rule in app-core.js disagreeing across their seam; both now live in one file.
+- **An archived card opens in Done.** A card the page doesn't hold is fetched by its exact key (`GET /api/done?key=`, app-lanes.js `fetchArchived`) into `state.archived.linked`, which Done draws once among its cards and counts as drawn. It never joins `archived.cards`, whose last card is Show more's `before=` cursor: an old card there would make the next page skip every card between. The search's `q=` is a substring match and would not do: a key matches every longer key it begins, and the exact card can fall past its first page.
+- **A key nothing holds says so.** A notice names it, and the address drops it.
+- **One opener.** `B.openCard(key)` serves the waits sheet, the architecture review sheet and the answers banner: a new address adds a Back entry and its hashchange lands the card; the same address lands it at once. app-selection.js and focusOnBoard are gone: a card the owner opens by its title only writes the fragment.
+
+Making a tapped title (holdTitle) a pin too, so it stays put through later paints, was left out: no fault was measured.

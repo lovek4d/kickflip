@@ -278,7 +278,7 @@ window.AppShell = (function () {
         const board = { kind: 'board', route: view.route, hash: '' };
         const boardHref = new URL(AppRouter.urlOf(board), location.href).href;
         if (how === 'pop') history.replaceState(history.state, '', boardHref);
-        // On its own board it only asks the board, which sets the selection (app-selection.js), so the history stays as it is.
+        // On its own board it only asks the board, which opens its card (app.js focusCard), so the history stays as it is.
         else if (current?.view.kind === 'board' && current.route === view.route && !settings) {
           askPane(ask);
           sidebar.close();

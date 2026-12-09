@@ -17,13 +17,6 @@ BoardView.part((B) => {
     setHTML($('#waitsBody'), waitsList(rows, d.items));
   }
 
-  function openCard(key) {
-    sheet.close();
-    const hash = `#selectedCard=${encodeURIComponent(key)}`;
-    if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
-    else location.hash = hash;
-  }
-
   B.on($('#boardMenu'), 'click', (ev) => {
     if (!ev.target.closest('[data-waits]') || ev.target.closest('[aria-disabled="true"]') || sheet.open) return;
     BoardUI.openSheet(sheet);
@@ -34,7 +27,7 @@ BoardView.part((B) => {
   B.on(sheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, sheet) || ev.target.closest('#waitsClose')) { sheet.close(); return; }
     const open = ev.target.closest('[data-wait-open]');
-    if (open) openCard(open.dataset.waitOpen);
+    if (open) { sheet.close(); B.openCard(open.dataset.waitOpen); }
   });
 
   Object.assign(B, { renderWaits });

@@ -144,7 +144,7 @@ BoardView.part((B) => {
     const lane = ev.target.closest?.('[data-glance-lane]');
     if (lane) { B.openLane(lane.dataset.glanceLane); return; }
     const open = ev.target.closest?.('[data-glance-open]');
-    if (open) B.select(open.dataset.glanceOpen);
+    if (open) B.focusCard(open.dataset.glanceOpen);
   });
 
   // The header's toggle, its right half filled while the pane is open (style.css).
@@ -170,7 +170,7 @@ BoardView.part((B) => {
   function focusQuestion(id) {
     if (!state.board) return false;
     const card = BoardUI.cardOfQuestion(state.board, id);
-    if (card) B.select(card);
+    if (card) B.focusCard(card);
     if (id && B.openQuestionsSheet(id)) return true;
     if (card) return true;
     if (id) {

@@ -82,7 +82,7 @@
 //   GET  /api/done?before=<sortAt>|<key>&q=<words>
 //                                {cards, left}: the next 100 archived Done cards, slim, newest first, older than the
 //                                cursor (none: from the newest), and how many older ones are left after them, each
-//                                built from its archive entry as it pages in
+//                                built from its archive entry as it pages in; key=<key>: that one card, or none
 //                                (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md,
 //                                docs/adr/2026-11-04-1056-archived-done-cards-are-built-as-they-page-in.md)
 //   GET  /api/questions?topic=<id>
@@ -418,7 +418,8 @@ import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveRank, archiveMatching, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { archivePage } from './done-archive.mjs';
 import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, takeFile, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
@@ -1159,10 +1160,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         return json(res, 200, { questions: built.owner.filter((q) => ids.has(q.id) && q.state === 'resolved') });
       }
       if (p === '/api/done') {
-        const before = String(url.searchParams.get('before') || '');
-        const words = String(url.searchParams.get('q') || '').toLowerCase().split(/\s+/).filter(Boolean);
-        const older = archiveMatching(await readArchive(here), words).filter((a) => !before || archiveRank(a) < before);
-        return json(res, 200, { cards: await archivedCards(older.slice(0, DONE_KEPT)), left: Math.max(0, older.length - DONE_KEPT) });
+        const { picked, left } = archivePage(await readArchive(here), url.searchParams);
+        return json(res, 200, { cards: await archivedCards(picked), left });
       }
       // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
       if (p === '/api/blocker') {

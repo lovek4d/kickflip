@@ -142,8 +142,8 @@ window.BoardView = (function () {
       // Main's refresh icon (ui-cards.js mainPull): a tap waiting on the server, and the failed pull's reason open on touch.
       mainPull: { open: false },
       // The Done cards Show more paged in from the archive past the board's own (app-lanes.js), and how many older ones
-      // the archive holds past them, null before the first page.
-      archived: { cards: [], left: null },
+      // the archive holds past them, null before the first page; linked: those a link fetched by key (app.js focusCard).
+      archived: { cards: [], left: null, linked: [] },
       // While the search has words: the archive's Done cards matching them, fetched as the owner types (app-lanes.js
       // findArchived), and how many more matches the archive holds past them. key is the words they answer.
       found: { key: '', cards: [], left: 0 },
@@ -283,91 +283,98 @@ window.BoardView = (function () {
       render();
     }));
 
+    // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
     // #review=<PR number> opens that review in the Auto Review lane (app-lanes.js openReview), as a held review's push does.
-    // #selectedCard=<file>/<id> (or the older #item=) opens that card; push notifications link here, with &reply to land in the thread's reply box
-    // (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md). An ask now in a work item's thread opens that item.
+    // #selectedCard=<file>/<id> (or the older #item=) opens that card (focusCard); push notifications link here, with &reply to land in the thread's reply box
+    // (docs/adr/2026-10-29-1639-a-push-lands-where-the-owner-answers.md).
     // #show=<box>,… sets the board filter to show only those boxes (app-lanes.js showOnly), as a needs-you push does, and
     // leaves the address (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md).
-    let focusKey = null;
-    let replyKey = null;
-    let hashRead = false;
-    // A board this page left goes back to where the owner left it once it first renders, unless its URL names a card.
-    const returnToPlace = () => B.restorePlace({ linked: /^#(?:selectedCard|item|review)=/.test(location.hash) });
-    function readHash() {
+    // What the address named before the board's first load, {review} or {key, reply}: the saved copy tries it and keeps
+    // it, and the first load runs it again and drops it.
+    let pending = null;
+    let loaded = false;
+    function readFragment() {
       const { selectedCard, review, reply, show } = AppRouter.fragmentOf(location.hash);
-      if (review && state.board) { B.openReview(review); return; }
       if (show) { B.saveFragment({}); B.showOnly(show); }
-      if (!selectedCard) return;
-      const key = BoardUI.record(state.board?.moved, selectedCard) || selectedCard;
-      const hidden = state.board?.items.find((i) => i.key === key);
-      if (hidden && B.hiddenOnBoard(hidden)) {
-        // The address stays until the owner answers; a no drops the card from it.
-        showHidden(() => { readHash(); render(); scrollToFocus(); }, () => B.saveFragment({ selectedCard: null }));
+      if (review) {
+        if (!loaded) pending = { review };
+        if (state.board) B.openReview(review);
+      } else if (selectedCard) focusCard(selectedCard, { reply });
+    }
+    function runPending() {
+      if (pending?.review) B.openReview(pending.review);
+      else if (pending) focusCard(pending.key, pending);
+    }
+    // A board this page left goes back to where the owner left it once it first renders, unless its URL names a card.
+    const returnToPlace = () => B.restorePlace({ linked: Boolean(pending) });
+    // Every way to a card goes here: a link, a push, a pick in the pane or the search, and the address on load. Opens
+    // card key, moved or not, and lands the page on it (app-core.js land), the address naming it; reply lands in its
+    // thread's reply box. A card not on the board is a Done card the archive holds, fetched by its key and opened in
+    // Done (app-lanes.js fetchArchived), else a notice says so. A task still in New goes to its New strip row
+    // (docs/adr/2026-11-16-0946-a-link-onto-a-card-awaiting-a-reply-needs-that-reply-first.md); a card the filters or
+    // the search hide asks to reset them. Before the first load the card is pending, and a card the saved copy lacks
+    // waits for it.
+    function focusCard(key, { reply = false } = {}) {
+      if (!loaded) pending = { key, reply };
+      if (!state.board) return;
+      key = BoardUI.record(state.board.moved, key) || key;
+      const it = [...state.board.items, ...state.archived.cards, ...state.archived.linked].find((i) => i.key === key);
+      if (it) show(it, reply);
+      else if (loaded) fromArchive(key, reply);
+    }
+    async function fromArchive(key, reply) {
+      let card;
+      try { card = await B.fetchArchived(key); } catch (e) { failed(e); return; }
+      if (!B.alive()) return;
+      if (card) { show(card, reply); return; }
+      B.saveFragment({ selectedCard: null });
+      B.notice(`There is no task ${key} on this board, nor in its Done archive.`);
+    }
+    function show(it, reply) {
+      B.saveFragment({ selectedCard: it.key });
+      if (it.isNew) {
+        const row = $(`#newStrip .new-entry[data-key="${CSS.escape(it.key)}"]`);
+        if (row) { row.scrollIntoView({ block: 'center' }); B.highlight(row); }
         return;
       }
-      focusKey = key;
-      const it = state.board?.items.find((i) => i.key === focusKey);
-      // docs/adr/2026-11-16-0946-a-link-onto-a-card-awaiting-a-reply-needs-that-reply-first.md: a task still in New has
-      // no card to open, so its link goes to its New strip row (scrollToFocus).
-      if (it?.isNew) { replyKey = null; return; }
-      replyKey = reply ? focusKey : null;
-      state.openItems.add(focusKey);
-      state.restored.delete(focusKey);
-      if (it) { const s = store.get('lanes', {}); s[it.lane] = true; store.set('lanes', s); }
+      // The address stays until the owner answers; a no drops the card from it. The saved copy leaves the asking to
+      // the first load.
+      if (B.hiddenOnBoard(it)) {
+        if (loaded) showHidden(() => show(it, reply), () => B.saveFragment({ selectedCard: null }));
+        return;
+      }
+      state.openItems.add(it.key);
+      state.restored.delete(it.key);
+      const s = store.get('lanes', {}); s[it.lane] = true; store.set('lanes', s);
+      render();
+      const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);
+      if (!el) return;
+      B.land(el);
+      if (reply) focusReply(it.key);
+    }
+    // A tap that opens card key: a new address adds a Back entry and its hashchange opens the card; the address already
+    // naming it fires none, so the card opens here.
+    function openCard(key) {
+      const hash = `#selectedCard=${encodeURIComponent(key)}`;
+      if (location.hash === hash) focusCard(key); else location.hash = hash;
     }
     // The owner's own moves rewrite the fragment in place, with no history entry and no hashchange.
     B.saveFragment = (changes) => {
       const hash = AppRouter.hashWith(location.hash, changes);
       if (hash !== location.hash) history.replaceState(history.state, '', location.pathname + location.search + hash);
     };
-    B.on(window, 'hashchange', () => { readHash(); if (state.board) { render(); scrollToFocus(); } });
+    B.on(window, 'hashchange', readFragment);
     // A card link whose hash is already the page's fires no hashchange, so its tap opens the card here.
     B.on(B.root, 'click', (ev) => {
       const a = ev.target.closest?.('a[href^="#item="], a[href^="#selectedCard="]');
       if (!a || ev.defaultPrevented || a.getAttribute('href') !== location.hash || !state.board) return;
       ev.preventDefault();
-      readHash(); render(); scrollToFocus();
+      readFragment();
     });
-    // Opens and scrolls to the card key on the board, the fragment's changes set in the same write → whether the board
-    // shows it. The write replaces the page's entry: a pick adds none.
-    function focusOnBoard({ key, changes }) {
-      const it = state.board?.items.find((i) => i.key === key);
-      if (!it) return false;
-      const open = () => { B.saveFragment(changes); readHash(); render(); scrollToFocus(); };
-      if (B.hiddenOnBoard(it)) showHidden(open);
-      else open();
-      return true;
-    }
     // A card the Todo filter or the board search hides opens on the owner's yes to resetting the filters; a no leaves everything as it was
     // (declined runs then, for what the address must drop).
     async function showHidden(open, declined = () => {}) {
       if (await B.resetFilterToShow()) open(); else declined();
-    }
-    // A card missing from the last visit's board waits for the fresh one, which is final.
-    function scrollToFocus(final = true) {
-      if (!focusKey) return;
-      const row = state.board?.items.find((i) => i.key === focusKey)?.isNew && $(`#newStrip .new-entry[data-key="${CSS.escape(focusKey)}"]`);
-      if (row) {
-        row.scrollIntoView({ block: 'center' });
-        B.highlight(row);
-        focusKey = replyKey = null;
-        return;
-      }
-      const el = $(`details.item[data-key="${CSS.escape(focusKey)}"]`);
-      // The desktop header, or below 900px the status bar, would cover the card's title row.
-      // A card whose title row is already on screen stays where it is
-      // (docs/adr/2026-11-12-0000-a-topic-pill-tap-keeps-the-page-scroll.md).
-      if (el && !titleOnScreen(el)) {
-        el.style.scrollMarginTop = 'calc(env(safe-area-inset-top) + 8px)';
-        el.scrollIntoView({ block: 'start' });
-      }
-      if (el && replyKey === focusKey) focusReply(replyKey);
-      if (el || final) focusKey = replyKey = null;
-    }
-    function titleOnScreen(el) {
-      const r = el.querySelector('summary')?.getBoundingClientRect();
-      const pane = matchMedia('(min-width: 900px)').matches ? B.root.querySelector('.split > main')?.getBoundingClientRect() : null;
-      return !!r && r.bottom > r.top && r.top >= Math.max(0, pane?.top ?? 0) && r.bottom <= Math.min(innerHeight, pane?.bottom ?? innerHeight);
     }
     // The thread loads after the card opens, so its reply box is waited for, briefly. iOS shows no keyboard for a
     // focus that no tap started, so the box is also brought into view: one tap on it then types.
@@ -390,12 +397,10 @@ window.BoardView = (function () {
       for (const [key, notes] of Object.entries(copy.notes)) state.notesCache.set(key, notes);
       state.fresh = { at: copy.savedAt, sig: null };
       B.setView('fresh');
-      readHash();
-      hashRead = true;
       render();
       // The saved copy's lanes are not a lane change seen live: a card that moved while the page was closed stays open.
       state.laneOf = new Map();
-      scrollToFocus(false);
+      runPending();
       returnToPlace();
       B.holdForFlash();
       B.linkUp();
@@ -518,15 +523,18 @@ window.BoardView = (function () {
         B.root.classList.remove('down');
       }
       B.setView('fresh');
-      if (!hashRead || (first && focusKey)) { readHash(); hashRead = true; }
       B.linkUp();
       try { render(load); } catch (e) { drawFailed(e); return true; }
       B.heldAsks(state.board);
       if (first) { B.resendOutbox(); B.resendAnswers(); }
       filling = B.fillThreads({ whole: answer.since === undefined });
       if (answer.since === undefined) B.fillNotes();
-      scrollToFocus();
-      returnToPlace();
+      if (!loaded) {
+        returnToPlace();
+        loaded = true;
+        runPending();
+        pending = null;
+      }
       B.site.syncBadge();
       B.saveCopySoon();
       return true;
@@ -594,7 +602,7 @@ window.BoardView = (function () {
       return sent;
     }
     function checkShown() { for (const check of [...showing]) check(); }
-    Object.assign(B, { render, focusOnBoard, loadBoard, send, failed, stillWaiting, spinUntil, checkShown, reload: signalled });
+    Object.assign(B, { render, focusCard, openCard, loadBoard, send, failed, stillWaiting, spinUntil, checkShown, reload: signalled });
     B.headerWired();
     B.on(document, 'visibilitychange', () => {
       if (document.hidden) return;
@@ -602,6 +610,7 @@ window.BoardView = (function () {
       state.laneOf = new Map();
       if (signalMissed) { signalMissed = false; signalled(); } else loadBoard();
     });
+    readFragment();
     B.readCopy().then(paintCopy).catch((e) => console.error(e)).then(() => { if (B.alive()) loadBoard(); });
     B.signal?.(signalled);
     // The board's change signal reloads it; the page's down-check does too while the stream is down

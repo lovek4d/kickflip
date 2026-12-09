@@ -389,7 +389,7 @@ BoardView.part((B) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
     if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-confirm], button[data-recommend-dismiss]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
-    B.select(card.dataset.key, { board: false });
+    B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
   });
 
@@ -400,7 +400,7 @@ BoardView.part((B) => {
     if (el.open) {
       state.openItems.add(key);
       state.restored.delete(key);
-      const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
+      const it = state.board.items.find((i) => i.key === key) || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
       markSeen(it);
       B.renderBanner(state.board);
       const unread = el.querySelector('summary .card-unread');
@@ -489,7 +489,7 @@ BoardView.part((B) => {
   let menuKey = null;
   const moreOf = (key) => $(`details.item[data-key="${CSS.escape(key)}"] button[data-card-menu]`);
   const menuCard = (key) => BoardUI.tapped(state.board.items, store.get('outbox', [])).find((i) => i.key === key)
-    || state.archived.cards.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
+    || state.archived.cards.find((i) => i.key === key) || state.archived.linked.find((i) => i.key === key) || state.found.cards.find((i) => i.key === key);
   function drawCardMenu(button) {
     const menu = $('#cardMenu');
     menu.dataset.key = menuKey;

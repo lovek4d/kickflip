@@ -6,10 +6,10 @@ import fs from 'node:fs';
 
 const src = fs.readFileSync(new URL('./public/app-cards.js', import.meta.url), 'utf8');
 const handler = src.slice(src.indexOf("B.on(B.root, 'click', (ev) => {\n    const card = ev.target.closest?.('details.item > summary')"));
-const skip = handler.slice(0, handler.indexOf('B.select(')).match(/closest\('([^']*)'\)/g)?.join(' ') ?? '';
+const skip = handler.slice(0, handler.indexOf('B.saveFragment(')).match(/closest\('([^']*)'\)/g)?.join(' ') ?? '';
 
 test('the card-opening click skips the summary quick actions, so only expanding a card opens the pane', () => {
   assert.match(skip, /button\[data-confirm\]/);
   assert.match(skip, /button\[data-card-menu\]/);
-  assert.match(handler.slice(0, 600), /B\.select\(card\.dataset\.key, \{ board: false \}\);\s*B\.followCardNotes/);
+  assert.match(handler.slice(0, 600), /B\.saveFragment\(\{ selectedCard: card\.dataset\.key \}\);\s*B\.followCardNotes/);
 });

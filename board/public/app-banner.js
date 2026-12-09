@@ -38,9 +38,7 @@ BoardView.part((B) => {
     if (!open) return;
     const key = open.dataset.answer;
     markSeen(d.items.find((i) => i.key === key));
-    const hash = `#selectedCard=${encodeURIComponent(key)}`;
-    if (location.hash === hash) history.replaceState(null, '', location.pathname + location.search);
-    location.hash = hash;
+    B.openCard(key);
   });
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
@@ -53,7 +51,7 @@ BoardView.part((B) => {
     const linked = B.linkedTo();
     el.hidden = !linked;
     if (!linked) { BoardUI.setHTML(el, ''); return; }
-    const root = [...state.board.items, ...state.archived.cards, ...state.found.cards].find((c) => c.key === linked.key);
+    const root = [...state.board.items, ...state.archived.cards, ...state.archived.linked, ...state.found.cards].find((c) => c.key === linked.key);
     BoardUI.setHTML(el, `<div class="hold-banner linked" role="status">${BoardUI.LINK}<span>Linked to <b>${esc(root?.ref || linked.key)}</b></span>`
       + `<button type="button" class="btn quiet" data-linked-end aria-label="Show every card" title="Show every card (Esc)">${X}</button></div>`);
   }

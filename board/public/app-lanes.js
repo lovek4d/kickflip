@@ -41,15 +41,18 @@ BoardView.part((B) => {
   // docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md
   // Done shows the board's Done cards, then those paged in from the archive (GET /api/done), 100 a page, newest first.
   // The board says how many the archive holds (doneArchived), so Done's count is the true total before any page is fetched.
+  // A card a link fetched from the archive by its key (fetchArchived) is drawn among them, once, but never pages: Show
+  // more pages on from archived.cards' last.
   const { archived } = state;
-  const olderThanBoard = (d) => Math.max(0, d.doneArchived - archived.cards.filter((c) => !d.items.some((i) => i.key === c.key)).length);
+  const fromArchive = (onBoard) => [...archived.cards, ...archived.linked.filter((c) => !archived.cards.some((a) => a.key === c.key))].filter((c) => !onBoard.has(c.key));
+  const olderThanBoard = (d) => Math.max(0, d.doneArchived - fromArchive(new Set(d.items.map((i) => i.key))).length);
   // docs/adr/2026-11-17-1230-search-also-finds-old-done-tasks-in-the-archive.md
   // While the search has words, the archive's matches (state.found) follow the loaded Done cards, and "n older tasks" counts the
   // matches not yet fetched, not the archive's other cards.
   const { found } = state;
   function doneCards(d, open) {
     const onBoard = new Set(d.items.map((i) => i.key));
-    const loaded = [...open, ...archived.cards.filter((c) => !onBoard.has(c.key))].sort((a, b) => String(b.sortAt || '').localeCompare(String(a.sortAt || '')));
+    const loaded = [...open, ...fromArchive(onBoard)].sort((a, b) => String(b.sortAt || '').localeCompare(String(a.sortAt || '')));
     if (!B.searchWords().length) return loaded;
     const held = new Set(loaded.map((c) => c.key));
     return [...loaded, ...found.cards.filter((c) => !onBoard.has(c.key) && !held.has(c.key))];
@@ -64,7 +67,7 @@ BoardView.part((B) => {
   function doneCount(d, items) {
     const onBoard = new Set(d.items.map((i) => i.key));
     const older = olderThanBoard(d);
-    return `${items.length + archived.cards.filter((c) => !onBoard.has(c.key)).length + older}`;
+    return `${items.length + fromArchive(onBoard).length + older}`;
   }
   // One page fetch runs at a time: a tap that lands while a preload is out waits on that fetch instead of starting another.
   let fetching = null;
@@ -76,6 +79,15 @@ BoardView.part((B) => {
     const r = await fetch(B.site.url(`api/done${params.size ? `?${params}` : ''}`), { cache: 'no-store' });
     if (!r.ok) throw new Error(`done ${r.status}`);
     return r.json();
+  }
+  // The archived Done card key, by GET /api/done?key=, kept in archived.linked → the card, or null when the archive
+  // holds none.
+  async function fetchArchived(key) {
+    const r = await fetch(B.site.url(`api/done?key=${encodeURIComponent(key)}`), { cache: 'no-store' });
+    if (!r.ok) throw new Error(`done ${r.status}`);
+    const [card = null] = (await r.json()).cards;
+    if (card && !archived.linked.some((c) => c.key === key)) archived.linked.push(card);
+    return card;
   }
   function fetchOlder() {
     fetching ||= (async () => {
@@ -266,5 +278,5 @@ BoardView.part((B) => {
     }
   });
 
-  Object.assign(B, { LANES, FOLDS, lanesHtml, laneCards, openLane, openReview, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
+  Object.assign(B, { LANES, FOLDS, fetchArchived, lanesHtml, laneCards, openLane, openReview, hiddenOnBoard, resetFilterToShow, showOnly, clearFilter, showsOnly });
 });
