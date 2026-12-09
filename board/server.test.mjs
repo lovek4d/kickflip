@@ -1584,6 +1584,36 @@ test("a take-file round's stage and every file of the site's own public/ come sa
   }
 });
 
+// A board started on a symlink to its site folder, as one whose site lives under another folder is.
+test("a board started through a symlink to its site folder still sends its take modules and pages sandboxed", async () => {
+  const dir = tempDir('board-symlink-');
+  const real = path.join(dir, 'real');
+  fs.mkdirSync(path.join(real, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(real, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 'l' }));
+  fs.writeFileSync(path.join(real, 'data', 'owner.json'), '{"items":[]}');
+  fs.mkdirSync(path.join(real, 'public', 'prototypes', 'moon'), { recursive: true });
+  fs.writeFileSync(path.join(real, 'public', 'prototypes', 'moon', 'A.js'), 'export function render(stage) {}');
+  fs.writeFileSync(path.join(real, 'public', 'look.html'), '<title>Look</title><body>x</body>');
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(real, link);
+  const { startServer } = await import('./server.mjs');
+  const options = { site: link, signedIn: () => true };
+  const linked = await startServer(options);
+  try {
+    await linked.settled();
+    const { port } = /** @type {import('node:net').AddressInfo} */ (linked.server.address());
+    const get = (p) => fetch(`http://127.0.0.1:${port}${p}`);
+    const take = await get('/prototypes/moon/A.js');
+    assert.deepEqual([take.status, take.headers.get('content-security-policy'), take.headers.get('access-control-allow-origin')], [200, 'sandbox allow-scripts', 'null']);
+    const page = await get('/look.html');
+    assert.deepEqual([page.status, page.headers.get('content-security-policy')], [200, 'sandbox allow-scripts']);
+    assert.match(await page.text(), /kickflip: 'page-link'/);
+  } finally {
+    await linked.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a site's public/ file named like a board script never replaces it, and a site-only file is still served", async () => {
   const pub = path.join(site, 'public');
   fs.mkdirSync(pub, { recursive: true });

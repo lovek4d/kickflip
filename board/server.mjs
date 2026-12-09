@@ -577,7 +577,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const dir = p.endsWith('/') ? p : path.posix.dirname(p);
     const refs = [...new Set([...html.matchAll(ASSET)].map((m) => m[2]))];
     const versions = new Map(await Promise.all(refs.map(async (ref) => {
-      const file = await staticFile(path.posix.join(dir, ref));
+      const file = (await staticFile(path.posix.join(dir, ref)))?.file;
       const st = file ? await fs.stat(file).catch(() => null) : null;
       return [ref, st ? versionOf(st) : null];
     })));
@@ -955,16 +955,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
   }
 
-
+  // → {file: its real path, own: whether it's the site's}
   async function staticFile(rel) {
     for (const root of roots) {
       let file = path.resolve(root, '.' + rel);
       if (file !== root && !file.startsWith(root + path.sep)) return null;
-      const st = await fs.stat(file).catch(() => null);
-      if (st?.isDirectory()) file = path.join(file, 'index.html');
-      if (!(await fs.stat(file).then((x) => x.isFile(), () => false))) continue;
+      if ((await fs.stat(file).catch(() => null))?.isDirectory()) file = path.join(file, 'index.html');
       const real = await realFileUnder(root, file);
-      if (real) return real;
+      if (real) return { file: real, own: root === siteRoot };
     }
     return null;
   }
@@ -1531,14 +1529,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
       const shell = VIEW_PAGES.has(p.slice(1));
       const recorded = shell ? null : await recordedPrototype(p);
-      const file = shell ? null : recorded ? (recorded.stage ? STAGE_TEMPLATE : PROTOTYPE_TEMPLATE)
-        : ['/prototype.html', '/prototype-stage.html'].includes(p) ? null : await staticFile(decodeURIComponent(p));
+      const found = shell || recorded || ['/prototype.html', '/prototype-stage.html'].includes(p) ? null : await staticFile(decodeURIComponent(p));
+      const file = recorded ? (recorded.stage ? STAGE_TEMPLATE : PROTOTYPE_TEMPLATE) : found?.file;
       if (!shell && !file) { res.writeHead(404).end(); return; }
       const ext = shell ? '.html' : path.extname(file).toLowerCase();
       if (!owner && ext === '.html') return refuse(req, res, 'signed-out');
       const st = shell ? null : await fs.stat(file);
       // A preview: a stage, or any file of the site's own public/, which agents write.
-      const preview = Boolean(recorded?.stage) || Boolean(file?.startsWith(siteRoot + path.sep));
+      const preview = Boolean(recorded?.stage || found?.own);
       let body = shell ? Buffer.from(shellHtml({ touchIcon: await touchIcon() }))
         : recorded ? Buffer.from(await (recorded.stage ? prototypeStage : prototypePage)(here, recorded.proto)) : await fs.readFile(file);
       if (!shell && ext === '.html') body = (await pageHeaders(body.toString('utf8'))).replaceAll('{{title}}', esc((await config()).title)).replaceAll('{{touchIcon}}', await touchIcon());
