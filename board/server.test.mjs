@@ -293,7 +293,7 @@ test("a review or visual request from a question settles it at once, noted with 
     const card = b.items.find((i) => i.key === 't/RV1');
     assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['reviewer']]);
     await ok200(send({ kind: 'visual-request', key: 't/RV2', question: 'look', note: '', choice: 'B' }));
-    assert.equal(stored()[1].resolved, 'Artifact requested · B. Icon');
+    assert.equal(stored()[1].resolved, 'Visual requested · B. Icon');
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
@@ -1026,7 +1026,7 @@ test("a new task sent from its Prototype, Grill or Visual carries its request: i
     assert.deepEqual([owed.tap, owed.asks ?? [owed.ask]], [true, [{ text: `Draw the ${request}` }]], request);
     const key = (await (await fetch(`${base}/api/board`)).json()).moved[`ask:${id}`];
     const shown = (await (await fetch(`${base}/api/thread?key=${encodeURIComponent(key)}`)).json()).find((m) => m.eventId === id);
-    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Artifact requested', reviewer: 'Review requested' }[request]]);
+    assert.deepEqual([shown.text, shown.status], [`Draw the ${request}`, { prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', reviewer: 'Review requested' }[request]]);
   }
   for (const id of sent) await post('/api/hide', { id, hidden: true });
   await putWave(before);

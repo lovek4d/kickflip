@@ -155,7 +155,7 @@ export const TOOLS = {
   }),
   prototype_base: tool('prototype base', "Makes the board's base prototype worktree, a detached checkout of its repo's main, or moves it to main's tip; prints its path, whether its build script is there and the listener a page loads.", {}),
   prototype_list: tool('prototype list', 'One line per recorded prototype.', { read: true }),
-  artifact_add: tool('artifact add', "Posts an artifact agent's page or Markdown report on the task's thread and prints its link. An .html page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
+  visual_add: tool('visual add', "Posts a visual agent's page or Markdown report on the task's thread and prints its link. An .html page must read to its end at 390px and 1280px in headless Chrome (it scrolls, opens no modal, is no wider than the screen and throws nothing), else it is refused naming each fault.", {
     args: ['key'],
     properties: { key: KEY, file: PATH('the page (.html) or report (.md)'), title: TEXT('its title') },
     required: ['key', 'file', 'title'],
@@ -243,7 +243,7 @@ export const TOOLS = {
     args: ['key'],
     properties: {
       key: KEY,
-      kind: TEXT('grill, prototype, research, artifact or reviewer'),
+      kind: TEXT('grill, prototype, research, visual or reviewer'),
       file: PATH('the brief\'s draft: what is settled, what is open, what the round should cover and the files that matter'),
     },
     required: ['key', 'kind', 'file'],
@@ -353,7 +353,7 @@ export const TOOLS = {
       tag: LIST('live tags to put on it, as item_triage; not with ask'),
       'from-ask': TEXT('the ask event it is filed from, with text and phase'),
       ask: TEXT('your plain-text request, filed as an ask in New; refuses title, notes and phase'),
-      request: TEXT('with ask: grill, prototype, artifact or reviewer, the agent whose brief it owes'),
+      request: TEXT('with ask: grill, prototype, visual or reviewer, the agent whose brief it owes'),
       by: TEXT('with ask: builder or planner, who asked'),
       from: TEXT('with ask: the task it was filed from, <file>/<id>'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
@@ -376,7 +376,7 @@ export const TOOLS = {
     properties: {
       key: KEY,
       title: TEXT('its title, Conventional'),
-      phase: TEXT('discussing, grilling, prototyping, researching or artifact'),
+      phase: TEXT('discussing, grilling, prototyping, researching or visual'),
       summary: TEXT('a summary line'),
       relate: TEXT('tasks it touches, "<id>,<file>/<id>"'),
       parent: TEXT('the task it came from, <file>/<id>'),
@@ -692,8 +692,8 @@ export const TOOLS = {
 const CHECK_IN = ['builder_start', 'builder_progress', 'builder_notes', 'builder_done', 'builder_call', 'item_thread', 'ask', 'asks', 'boards'];
 export const ROLES = {
   builder: [...CHECK_IN, 'builder_ask', 'builder_asks', 'agent_launch', 'agent_wait', 'agent_merge', 'test'],
-  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'artifact_add'],
-  visual: [...CHECK_IN, 'artifact_add'],
+  planner: [...CHECK_IN, 'question_add', 'item_notes', 'item_set', 'prototype_add', 'prototype_base', 'prototype_list', 'visual_add'],
+  visual: [...CHECK_IN, 'visual_add'],
   reviewer: [...CHECK_IN, 'reviewer_post'],
   // A session the board never launched, through the hub's endpoint (hub/mcp-hub.mjs): reads alone.
   reader: ['item_thread', 'waits'],

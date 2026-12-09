@@ -261,11 +261,11 @@ BoardView.part((B) => {
   }
 
   // docs/adr/2026-11-05-0430-the-eye-and-fire-send-their-request-at-once.md
-  // The composer's Artifact asks for an artifact, its Grill for a grill and its Prototype for prototypes: a tap sends the
-  // request at once, with whatever is typed, as /artifact, /grill or /prototype in the text does on Reply. Nothing typed sends the
+  // The composer's Visual asks for a visual, its Grill for a grill and its Prototype for prototypes: a tap sends the
+  // request at once, with whatever is typed, as /visual, /grill or /prototype in the text does on Reply. Nothing typed sends the
   // bare request (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md). /review, or the Review button,
   // asks for a reviewer (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
-  const PLACEHOLDER = 'Reply in this thread… (/artifact, /grill, /prototype or /review asks for one)';
+  const PLACEHOLDER = 'Reply in this thread… (/visual, /grill, /prototype or /review asks for one)';
 
   // docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md: every card's thread rides the board's sync, so the page
   // holds them all (state.threadCache, saved with the board's copy) and opening a card loads nothing. A board patch's

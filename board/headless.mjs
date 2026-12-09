@@ -266,7 +266,7 @@ export function researchBrief({ route, key, ref, title, notes, repo, brief, rule
     `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
     '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
-    `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} artifact add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; artifact add names each fault it refuses, so fix it and add it again.`,
+    `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} visual add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; visual add names each fault it refuses, so fix it and add it again.`,
     `6. Record the findings in the task's notes: write them in ${DRAFT}, then run ${notesCommand(b, key, 'Research (<MM/DD>)')}, which appends them as a section. The notes file is read-only; never write into it. Notes hold what you found and what it means for the code, never quotes of the owner's words, so a build from them later stands on its own.`,
     "7. Ask no questions and no Implement: once the report is on the thread the board takes the task back to discussing, where the owner closes it with Done, asks for another round, or Implements it as a build.",
     // A /research ask's question is its brief already.
@@ -283,28 +283,28 @@ export function researchBrief({ route, key, ref, title, notes, repo, brief, rule
 
 // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md
 // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
-// The page an artifact agent copies and fills: a header saying what was decided, captioned frames, light and dark.
-export const ARTIFACT_SHELL = fileURLToPath(new URL('./artifact-shell.html', import.meta.url));
-// How an artifact reads, the rules Claude's own artifacts follow.
+// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
+// The page a visual agent copies and fills: a header saying what was decided, captioned frames, light and dark.
+export const VISUAL_SHELL = fileURLToPath(new URL('./visual-shell.html', import.meta.url));
+// How a visual reads, the rules Claude's own artifacts follow.
 const DESIGN_RULES = 'Design rules: lead with the answer, the header saying what was decided in one line and two or three sentences under it; one idea per section, each frame captioned with its point; the shell\'s type scale and spacing, body text at 16px and lines no longer than about 70 characters; neutral surfaces with one accent colour, used for what the owner should notice; no gradients, shadows, emoji or decoration that carries no meaning; real content, never lorem ipsum or placeholders; a table for a comparison, a diagram for a flow, a screen for a look; every colour from the shell\'s variables, so it reads in the dark and the light theme alike.';
 
-// The brief for an artifact agent (the visual kind the board stores): one HTML page answering the owner's request in
-// the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
+// The brief for a visual agent: one HTML page answering the owner's request in the card's thread. card as plannerBrief's, with agent its record's name and the owner's text and files when the
 // request carried them.
 export function visualBrief({ route, key, ref, title, notes, thread, repo, agent, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
   return [
-    `You are the headless artifact agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants an artifact: one HTML page that answers in a way the owner can see, such as a diagram, a flow, a comparison or the screens of a design. It is not a prototype or a grill: no question, no takes. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
+    `You are the headless visual agent for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The task's thread wants a visual: one HTML page that answers in a way the owner can see, such as a diagram, a flow, a comparison or the screens of a design. It is not a prototype or a grill: no question, no takes. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code there, never restart the hub or a board server, and never push.`,
     '',
     ...orchestratorsBrief(brief, 'page'),
-    `1. Run \`${b} builder start ${key} --kind artifact --agent ${agent}\`. If it refuses, stop.`,
+    `1. Run \`${b} builder start ${key} --kind visual --agent ${agent}\`. If it refuses, stop.`,
     notesStep(b, key, agent),
     `2. Gather what the page needs: ${notes ? `the task's notes, ${notes}; ` : ''}its thread, ${threadCommand(b, key)}, and the code or docs it is about.`,
     ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
-    `3. Copy the artifact shell, ${ARTIFACT_SHELL}, to a temporary folder outside the repo and fill it: keep its <style> block whole, write the header, and draw each screen or diagram in its own captioned frame at its natural size. A screen of the app copies only the CSS rules that frame draws into a style block scoped to that frame: no board stylesheet or script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS and script inline; it may load a library such as Mermaid or D3 from a CDN.`,
+    `3. Copy the visual shell, ${VISUAL_SHELL}, to a temporary folder outside the repo and fill it: keep its <style> block whole, write the header, and draw each screen or diagram in its own captioned frame at its natural size. A screen of the app copies only the CSS rules that frame draws into a style block scoped to that frame: no board stylesheet or script, no dialog, nothing fixed or sticky, and no overflow hidden on html or body. Keep its own CSS and script inline; it may load a library such as Mermaid or D3 from a CDN.`,
     `   ${DESIGN_RULES}`,
-    `4. Place it with \`${b} artifact add ${key} --file <page.html> --title "<what it shows>"\`, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
+    `4. Place it with \`${b} visual add ${key} --file <page.html> --title "<what it shows>"\`, which first loads it in headless Chrome at 390px and 1280px and refuses it, naming each fault, unless it scrolls to its end at both, opens no modal dialog, runs no wider than the screen and throws nothing; fix what it names and add it again. Once placed it is copied to the board and linked in the thread.`,
     '',
     'Write nothing else: no task notes, questions, task state, Next or progress lines.',
     '',

@@ -917,19 +917,17 @@ const runWaits = (a, agents, lines, replies) => plans(a) && Boolean(a.done) && S
 // Whether a build agent's record places its card: not a read-only helper, as pullOf's running counts it.
 export const movesCard = (agent) => builds(agent) && !(agent.kind === HELPER && !agent.writes);
 // A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with
-// it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running artifact agent's card
-// reads generating artifact.
-export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating artifact' };
+// it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running visual agent's card
+// reads generating visual.
+export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
 // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
 // The kinds of agent the board launches only from the orchestrator's brief, and a card's status word while the
 // orchestrator owes that brief (a reviewer's has none).
 export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
-const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning artifact' };
+const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning visual' };
 // The brief kinds an ask's --request names, one for each of the page's request rows (ui.js REQUESTS). Research has no
 // row: an ask asks for it with /research in its words (slashAsk).
 export const ASK_REQUESTS = BRIEF_KINDS.filter((k) => k !== RESEARCH);
-// A brief kind as the orchestrator writes it: the visual kind is an artifact.
-export const briefName = (kind) => (kind === VISUAL ? 'artifact' : kind);
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
@@ -1153,7 +1151,7 @@ function agentName(a) {
   const { kind } = a;
   const label = a.label?.replace(/\bbuilder\b/, 'implementer').replace(/\bBuilder\b/, 'Implementer');
   const lower = (t) => t[0].toLowerCase() + t.slice(1);
-  if (model && plans(a)) return `${model} ${kind === VISUAL ? 'artifact' : kind}`;
+  if (model && plans(a)) return `${model} ${kind}`;
   if (model) return `${model} ${lower(label?.replace(/^(?:claude\s+)?(?:opus|sonnet|codex)\b\s*/i, '') || 'implementer')}`;
   const k = kind ? kind[0].toUpperCase() + kind.slice(1) : '';
   if (!k) return label || 'Implementer';
@@ -1279,8 +1277,8 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // with a request and an answer are the owner's messages, with the tap's words as their footer's status
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
 export const COMMANDS = {
-  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Artifact requested', [REVIEWER]: 'Review requested',
-  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Artifact started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
+  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', [REVIEWER]: 'Review requested',
+  'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
   reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Implement',
   discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
   related: 'Related to', unrelated: 'Unrelated from', followup: 'Follow-up', 'followup-of': 'Follow-up of', filed: 'Filed',
@@ -2923,7 +2921,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       : `Reply to ${facts.run.name}'s output: read its lines and notes log in the thread, then answer it in the thread, brief the next agent, or decline it in a thread line` },
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: the board launches no grill,
     // prototype or visual agent until the orchestrator writes its brief, whatever else the card asks of the owner.
-    owed && { kind: 'brief', since: owed.at, next: `Write the ${briefName(owed.kind)} brief: item brief ${it.key} --kind ${briefName(owed.kind)} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [RESEARCH]: 'report', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
+    owed && { kind: 'brief', since: owed.at, next: `Write the ${owed.kind} brief: item brief ${it.key} --kind ${owed.kind} --file <draft.md>, with what the discussion settled, what is still open, what the ${{ grill: 'questions', prototype: 'takes', [RESEARCH]: 'report', visual: 'page', [REVIEWER]: 'review' }[owed.kind]} should cover and the files that matter${owed.kind === 'prototype' ? PROTOTYPE_ROUNDS : ''}` },
     // While the owner owes the card an answer, the waits below are theirs to unblock.
     ...(ASKING.has(it.action?.kind) ? [] : [
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
@@ -2944,10 +2942,10 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       // docs/adr/2026-11-11-1300-a-planner-that-ends-without-its-question-waits-on-the-orchestrator.md: held until the card
       // has a question (the owner's answer it owes, above), a planner of that kind running or started since, or a new phase.
       unasked && { kind: 'unasked', since: unasked.at, next: unasked.kind === RESEARCH
-        ? `Its research planner ended without its report: read its log, then place the report with artifact add ${it.key}, start the planner again, or move the task's phase`
+        ? `Its research planner ended without its report: read its log, then place the report with visual add ${it.key}, start the planner again, or move the task's phase`
         : `Its ${unasked.kind} planner ended without its question: read its log, then post the question, start the planner again, or move the task's phase` },
       // docs/adr/2026-11-14-2015-a-clean-visual-end-with-no-page-reads-unplaced.md: held until a page lands or a newer visual agent starts.
-      unplaced && { kind: 'visual', since: unplaced, next: 'Its artifact agent ended without placing its page: read its log, then place the page with artifact add, or ask for the artifact again' },
+      unplaced && { kind: 'visual', since: unplaced, next: 'Its visual agent ended without placing its page: read its log, then place the page with visual add, or ask for the visual again' },
       it.refusal && facts.refusedAt && { kind: 'refused', since: facts.refusedAt, next: `${it.refusal}: fix what refused the build and start it, or say on the task why it waits` },
       it.next === NO_NEXT && lastBuild && { kind: 'unowned', since: lastBuild, next: UNOWNED_NEXT(it.key) },
       // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: a sorted

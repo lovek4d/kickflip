@@ -268,7 +268,7 @@ async function launchPlanner(site, key, kind, kept, io, pass, queuedKey = null) 
 // (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md, startVisual). One that can't
 // start or launch leaves a thread line and its record, if any, closed.
 async function launchBeside(site, key, kind, io) {
-  const named = kind === VISUAL ? 'artifact agent' : kind;
+  const named = kind === VISUAL ? 'visual agent' : kind;
   try {
     const started = await (kind === VISUAL ? startVisual : startReviewer)(site, key);
     if (!started) return;
@@ -1849,8 +1849,8 @@ export async function isPlanner(site, key, agent = 'main') {
   return Boolean(record?.started && !record.done && plans(record));
 }
 
-// `artifact add <file/id> --file <html or md> --title <t>` (or visual add): the artifact agent's page, which
-// readsCheck (render-check.mjs checkArtifactReads) refuses unless it reads to its end, or a Markdown report drawn into
+// `visual add <file/id> --file <html or md> --title <t>` (or artifact add, its old name): the visual agent's page,
+// which readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, or a Markdown report drawn into
 // one (markdown-page.mjs), copied to the site's
 // public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
 // → {lines: [the page's site-relative link]}
@@ -2510,7 +2510,7 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
   return file;
 }
 
-// Whether a page (artifact add) went on the card's thread since started.
+// Whether a page (visual add) went on the card's thread since started.
 const placedSince = async (site, key, started) => (await readThreadLog(threadFile(site, key))).some((m) => m.kind === VISUAL && String(m.ts) >= started);
 
 // A planner's `builder done`: closeRecord, then, if the card is still in the planner's phase with no question open,
@@ -2574,7 +2574,7 @@ export async function closeGonePlanners(site, { alive, failure, limited = () => 
         continue;
       }
       const failed = failure(record);
-      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'artifact agent' : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
+      if (failed) await abandonPlanner(site, key, ['planner-ended', { kind: record.kind === VISUAL ? 'visual agent' : record.kind, after: ranFor(Date.now() - Date.parse(record.started)), error: failed }], agent);
       else await stopPlanner(site, key, { agent });
       closed.push({ key, kind: record.kind, failed });
     }

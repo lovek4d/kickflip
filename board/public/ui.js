@@ -93,19 +93,18 @@
   const escText = (s) => esc(s).replace(/\u2197\uFE0E?/g, LINK_ARROW);
   const TRASH = icon('<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>');
   // docs/adr/2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md
-  // The request row's words: Artifact, Grill, Prototype and Review, small outlined
+  // The request row's words: Visual, Grill, Prototype and Review, small outlined
   // buttons spread evenly, each with its Alt+letter (⌥ on a Mac) as a faint hint at the right where style.css shows
   // key hints. A thread's reply box, each open question and the New task box draw the row through requestRow.
-  const REQUEST_KEYS = { KeyP: 'data-proto', KeyG: 'data-grill', KeyA: 'data-visual', KeyR: 'data-review' };
+  const REQUEST_KEYS = { KeyP: 'data-proto', KeyG: 'data-grill', KeyV: 'data-visual', KeyR: 'data-review' };
   const ALT = MAC ? '⌥' : 'Alt+';
   const requestButton = (attr, word, letter, label, extra = '') => `<button type="button" class="req" ${attr}${extra} aria-label="${esc(label)}" title="${esc(label)}"><span class="req-word">${word}</span><span class="key-hint" aria-hidden="true">${ALT}${letter}</span></button>`;
   // A question's Prototype asks for one instead of the pick; a thread's and the New task's ask for prototypes.
   const protoButton = (id, { label = 'Ask for prototypes' } = {}) => requestButton(`data-proto="${esc(id)}"`, 'Prototype', 'P', label);
   const grillButton = (id) => requestButton(`data-grill="${esc(id)}"`, 'Grill', 'G', 'Ask for a grill');
-  // The artifact: a page an agent draws to answer in the thread (app-threads.js;
-  // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md), the visual kind the board stores
-  // (docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md).
-  const visualButton = (id) => requestButton(`data-visual="${esc(id)}"`, 'Artifact', 'A', 'Ask for an artifact');
+  // The visual: a page an agent draws to answer in the thread (app-threads.js;
+  // docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md; docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md).
+  const visualButton = (id) => requestButton(`data-visual="${esc(id)}"`, 'Visual', 'V', 'Ask for a visual');
   // Review sends what typing /review does (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md).
   const reviewButton = (id) => requestButton(`data-review="${esc(id)}"`, 'Review', 'R', 'Ask for a review');
   // docs/adr/2026-11-15-0730-each-question-has-the-threads-request-row.md
@@ -128,7 +127,7 @@
   // it as (domain.mjs BRIEF_KINDS); words, the board's words for it (domain.mjs COMMANDS). The thread's request row, the
   // questions sheet, the New task box and the outbox's lines all read it.
   const REQUESTS = [
-    { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Artifact requested' },
+    { flag: 'visual', event: 'visual-request', brief: 'visual', words: 'Visual requested' },
     { flag: 'grill', event: 'grill-more', brief: 'grill', words: 'Grill requested' },
     { flag: 'prototype', event: 'prototype-request', brief: 'prototype', words: 'Prototype requested' },
     { flag: 'review', event: 'review-request', brief: 'reviewer', words: 'Review requested' },
@@ -143,8 +142,8 @@
   };
   // The request a row's icon asks for: prototype, grill, visual or review.
   const requestOf = (button) => (button.hasAttribute('data-proto') ? 'prototype' : button.hasAttribute('data-grill') ? 'grill' : button.hasAttribute('data-review') ? 'review' : 'visual');
-  // A /prototype, /grill, /artifact or /review word in a message, the last one winning, and the message without it:
-  // {flag, text}. /visual, the artifact's old word, still asks for one.
+  // A /visual, /grill, /prototype or /review word in a message, the last one winning, and the message without it:
+  // {flag, text}. /artifact, the visual's old word, still asks for one.
   // docs/adr/2026-11-19-0930-review-sits-in-every-request-row.md
   const SLASH = /(^|\s)\/(grill|prototype|artifact|visual|review)(?=\s|$)/g;
   const slashOf = (value) => {
@@ -160,15 +159,17 @@
   const MARK_ICONS = {
     'Prototype requested': shape('eye'),
     'Grill requested': shape('flame'),
-    'Artifact requested': shape('image'),
+    'Visual requested': shape('image'),
     'Review requested': shape('search'),
     'Prototype started': shape('eye'),
     'Grill started': shape('flame'),
-    'Artifact started': shape('image'),
+    'Visual started': shape('image'),
     'Review started': shape('search'),
     'Research started': shape('search'),
     'Re-ask requested': shape('retry'),
-    visual: shape('image'), artifact: shape('image'),
+    // Request lines written while the visual was named artifact keep their words.
+    'Artifact requested': shape('image'), 'Artifact started': shape('image'),
+    visual: shape('image'),
     'ask-link': shape('arrow'),
     move: shape('move'),
     'Marked as discussing': shape('chat'), 'Cancelled Implement': shape('chat'),
@@ -988,6 +989,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, ALT, requestRow, requestShown, keyedRequest, requestOf, REQUESTS, requestBy, requestWords, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, REQUESTS, requestBy, requestWords, slashOf, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, thinkingFor, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();

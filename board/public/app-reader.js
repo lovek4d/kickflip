@@ -12,8 +12,7 @@
 // while the run it shows is live.
 // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: a card page, a prototype round's page or a
 // visual (router.js isCardPage), opens here too (openPage), whatever way it was reached: its body the page in a frame,
-// its header the kind, the card's ref and the page's title, the card's Round pill for a prototype, an artifact's Publish
-// (docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md), and Open alone ↗.
+// its header the kind, the card's ref and the page's title, the card's Round pill for a prototype, and Open alone ↗.
 // From 900px the sheet widens for a page (.reader-page); on a phone it is the modal sheet near full height. A link in
 // the page to another card page of this board opens over it, as any link in the sheet does.
 BoardView.part((B) => {
@@ -275,7 +274,7 @@ BoardView.part((B) => {
   }
 
   // A card page: the board's route, whose card pages open here (router.js isCardPage); the card a page belongs to, a
-  // prototype's by its question's round or topic, an artifact's by the card id in its path (board/store.mjs addVisual).
+  // prototype's by its question's round or topic, a visual's by the card id in its path (board/store.mjs addVisual).
   const here = new Set([decodeURIComponent(new URL(B.site.url(''), location.href).pathname.split('/')[1])]);
   const isCardPage = (href) => AppRouter.isCardPage(AppRouter.viewOf(href, { boards: here }), here);
   function cardOfPage(url) {
@@ -286,18 +285,14 @@ BoardView.part((B) => {
     const topic = state.board?.owner.find((x) => x.id === q)?.topic;
     return items.find((i) => i.prototypes?.rounds?.some((r) => r.q === q) || `item:${i.key}` === topic) || null;
   }
-  // The artifact page the sheet shows, its link within the site (visuals/<card id>/<name>.html), else null.
-  const artifactLink = () => (page && sheet.open ? /(?:^|\/)(visuals\/[\w-]+\/[\w-]+\.html)$/.exec(new URL(page.url).pathname)?.[1] ?? null : null);
   function paintPage(title = page.title) {
     page.title = title;
     const url = new URL(page.url);
     const card = cardOfPage(url);
     const rounds = card?.prototypes?.rounds;
-    const artifact = artifactLink();
-    sheet.querySelector('#readerTitle').textContent = artifact ? 'artifact' : 'prototype';
+    sheet.querySelector('#readerTitle').textContent = /\/visuals\//.test(url.pathname) ? 'visual' : 'prototype';
     sheet.querySelector('.reader-ref').textContent = [card?.ref, title].filter(Boolean).join(' · ');
-    const publish = artifact && card ? `<button type="button" class="reader-publish" data-reader="publish" title="Publish as a Claude artifact" aria-label="Publish as a Claude artifact">Publish<span class="key-hint" aria-hidden="true">${BoardUI.ALT}A</span></button>` : '';
-    tools.innerHTML = `${BoardUI.roundPill(rounds, page.q)}${publish}<a class="reader-alone" href="${esc(BoardUI.aloneHref(page.url))}" target="_blank" rel="noopener">Open alone ${BoardUI.LINK_ARROW}</a>`;
+    tools.innerHTML = `${BoardUI.roundPill(rounds, page.q)}<a class="reader-alone" href="${esc(BoardUI.aloneHref(page.url))}" target="_blank" rel="noopener">Open alone ${BoardUI.LINK_ARROW}</a>`;
     sheet.querySelector('.ps-sheet')?.remove();
     if (page.rounds && rounds) body.insertAdjacentHTML('beforebegin', BoardUI.roundSheet({ ref: card.ref, rounds, qid: page.q }));
   }
@@ -456,29 +451,10 @@ BoardView.part((B) => {
     else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'));
     else openNotes(href.slice(href.indexOf('?')));
   });
-  // Publish: the board puts the artifact shown up as a private Claude artifact, and its link comes in the card's thread.
-  async function publishShown() {
-    const link = artifactLink();
-    const card = link && cardOfPage(new URL(page.url));
-    if (!card) return;
-    try {
-      const r = await fetch(B.site.url('api/artifact-publish'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: card.key, link }) });
-      const answer = await r.json().catch(() => ({}));
-      if (!r.ok) { B.notice(answer.error || 'Could not publish it. Is the host awake?'); return; }
-      B.toast('Publishing: its link comes in the thread.');
-    } catch { B.notice('Could not publish it. Is the host awake?'); }
-  }
-  // Alt+A (⌥A on a Mac) is Publish while an artifact shows, outside a reply box, where it is the box's Artifact.
-  B.on(document, 'keydown', (ev) => {
-    if (!ev.altKey || ev.metaKey || ev.ctrlKey || ev.isComposing || ev.code !== 'KeyA' || ev.target?.closest?.('form') || !artifactLink()) return;
-    ev.preventDefault();
-    publishShown();
-  });
   B.on(sheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, sheet)) { close(); return; }
     const act = ev.target.closest('[data-reader]')?.dataset.reader;
     if (act === 'close') close();
-    else if (act === 'publish') publishShown();
     else if (act === 'source') { flow.source = !flow.source; flow.lines = null; if (runView) { const run = runOf(); if (run) paintRun(run); } else paintNotes(notesKey, drawn.md, refOf(notesKey)); }
     else if (act === 'end') follow();
     // A prototype's Round pill opens its card's rounds, and a round opens in the pill's place.

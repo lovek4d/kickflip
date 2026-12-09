@@ -9,3 +9,5 @@ The owner, on #1408's final page: "can't scroll in the visual? we need to improv
 - **Why claude -p.** No API publishes an artifact without a session. The claude-artifacts MCP server comes with the Claude login, so a headless run is the only way the board can publish. On 12/05 it was off for this Mac's login: a `claude -p` run listed no claude-artifacts tools. Until it is on, Publish ends on its red line, which says so.
 
 Amends [a visual is a page an agent draws for a thread](2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md) and [the request row is outlined buttons spread with key hints](2026-11-16-0630-the-request-row-is-outlined-buttons-spread-with-key-hints.md) (⌥V becomes ⌥A).
+
+Superseded by [visuals are visuals again, and Publish goes](2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md): the word is visual, the key ⌥V, and Publish is gone; the shell and the scroll check stay.

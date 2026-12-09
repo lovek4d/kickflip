@@ -124,11 +124,6 @@ export const HUB_LINES = {
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => fit('Started an architecture review of ', card, '; its report becomes the notes') },
-  // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md: an artifact
-  // page the owner published (artifact-publish.mjs), the published line linking the Claude artifact.
-  'artifact-publishing': { tone: 'blue', mark: 'artifact', text: ({ title }) => fit('Publishing as a Claude artifact: ', title) },
-  'artifact-published': { tone: 'blue', mark: 'artifact', text: ({ title, again }) => fit(again ? 'Republished as a Claude artifact: ' : 'Published as a Claude artifact: ', title), longest: { again: true } },
-  'artifact-publish-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why }) => fit("Couldn't publish the artifact: ", why) },
   'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered' },
   'prototype-round': { tone: 'blue', mark: PROTOTYPE, text: () => 'You asked for a prototype round, so the board moved the task to prototyping' },
   'discussing-start': { tone: 'blue', mark: 'Marked as discussing', text: ({ from }) => (from ? fit('Filed from ', from, ': it starts discussing') : 'Filed with no phase: it starts discussing') },
@@ -240,11 +235,11 @@ export const HUB_LINES = {
   // as its red status line (denials.mjs recordDenial).
   'tool-denied': { mark: FAULT, fault: true, detail: ({ tool, input }) => `${tool} ${JSON.stringify(input)}`, text: ({ tool, input, reason }) => fit(`Auto mode denied ${deniedWhat(tool, input)}: `, reason) },
   'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
-  'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its artifact agent ended without placing its page, so it waits on the orchestrator' },
+  'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
   // A planner run that started and then died (runs.mjs closeGonePlanners), after the time it ran (ranFor); its row reads failed.
-  'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => fit(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'artifact agent', after: '99 h 59 m' } },
-  'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'artifact agent' } },
+  'planner-ended': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, after, error }) => fit(`${kind[0].toUpperCase()}${kind.slice(1)} ended after ${after}: `, error), longest: { kind: 'visual agent', after: '99 h 59 m' } },
+  'planner-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ kind, error }) => fit(`Couldn't start the ${kind}: `, error), longest: { kind: 'visual agent' } },
   'helper-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ name, error }) => fit(`Couldn't start helper ${name}: `, error), longest: { name: 'a-helper-name-of-24-char' } },
   // run names what exited: the builder, the lander or the rebase run (runs.mjs reviveHeadless, launchLanders, launchRebases).
   'exited-twice': { mark: FAULT, fault: true, text: ({ run = 'builder' }) => `Its ${run} exited twice unfinished; it waits on the orchestrator`, longest: { run: 'rebase run' } },

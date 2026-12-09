@@ -211,7 +211,8 @@ export async function checkTakesRender(site, topic) {
 }
 
 // docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
-// What keeps an artifact page from reading to its end on a screen this wide: a modal dialog left open, a page that
+// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
+// What keeps a visual page from reading to its end on a screen this wide: a modal dialog left open, a page that
 // does not scroll to its bottom (overflow hidden on html or body, a sheet's scroll lock), or one wider than the screen.
 const READS = `(() => {
   const d = document.documentElement;
@@ -228,9 +229,9 @@ const READS = `(() => {
   return found;
 })()`;
 
-// Throws a BoardError naming each width and what keeps the artifact page at file from reading to its end there, or
+// Throws a BoardError naming each width and what keeps the visual page at file from reading to its end there, or
 // returns when it scrolls to its end at both widths, opens no dialog and throws nothing.
-export async function checkArtifactReads(file) {
+export async function checkVisualReads(file) {
   const url = new URL(`file://${path.resolve(file)}`).href;
   const failures = await withChrome(async (chrome) => {
     const found = [];

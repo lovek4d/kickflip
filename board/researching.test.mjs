@@ -97,7 +97,7 @@ test('the research brief reads and measures without committing, posts its report
   assert.match(brief, /^You are the headless research planner for task #7/);
   assert.match(brief, /builder start w\/A1 --kind research/);
   assert.match(brief, /never commit/i);
-  assert.match(brief, /artifact add w\/A1 --file <report\.(?:html|md)> --title/);
+  assert.match(brief, /visual add w\/A1 --file <report\.(?:html|md)> --title/);
   assert.match(brief, /item notes w\/A1/);
   assert.match(brief, /back to discussing/);
   assert.doesNotMatch(brief, /question add/);

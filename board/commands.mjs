@@ -24,7 +24,7 @@ import { bump, queueLines, stallCard, stopLand } from './stop.mjs';
 import * as runs from './runs.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
-import { checkArtifactReads, checkTakesRender } from './render-check.mjs';
+import { checkTakesRender, checkVisualReads } from './render-check.mjs';
 import { builtCards } from './snapshot.mjs';
 import { readEvents, readWaitsRecords } from './files.mjs';
 import { recommendReply } from './recommend.mjs';
@@ -44,9 +44,9 @@ export const BOOLEAN = new Set(['new-ticket', 'done', 'clear-status', 'clear-nex
 // commands took before each was named for its row on the card.
 const RENAMED_LINKS = { from: '--parent', 'split-of': '--parent <task> --split', after: '--blocked-by', before: '--blocks', deps: '--blocked-by' };
 // A command's flags, each a value, or a list for a flag its allowed list names as ...<name>, which may repeat.
-// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md: artifact is the
-// owner's word for the visual kind the board stores, so --kind, --phase and --request artifact read visual.
-const ARTIFACT_FLAGS = ['kind', 'phase', 'request'];
+// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md: artifact, the visual's old name, still
+// reads visual in --kind, --phase and --request, so briefs and notes written with it still run.
+const OLD_VISUAL_FLAGS = ['kind', 'phase', 'request'];
 function flagsOf(name, allowed, flags) {
   const repeated = new Set(allowed.filter((a) => a.startsWith('...')).map((a) => a.slice(3)));
   const known = new Set(allowed.map((a) => a.replace(/^\.\.\./, '')));
@@ -57,7 +57,7 @@ function flagsOf(name, allowed, flags) {
   return Object.fromEntries(Object.entries(flags).map(([k, v]) => {
     if (v === true || repeated.has(k)) return [k, v];
     if (v.length > 1) throw new UsageError(`--${k} is given twice`);
-    return [k, ARTIFACT_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
+    return [k, OLD_VISUAL_FLAGS.includes(k) && v[0] === 'artifact' ? VISUAL : v[0]];
   }));
 }
 
@@ -130,7 +130,7 @@ function questionsWithRefs(input, refs) {
 }
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
 const renderCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkTakesRender);
-const artifactCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkArtifactReads);
+const visualCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : checkVisualReads);
 
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: with --questions <json>, post()
 // writes the message and the file's questions are added after it, so the thread reads message then questions. The
@@ -264,8 +264,8 @@ export const ITEM_SET_SAYS = {
 export const ITEM_SET_FLAGS = ['status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', '...ref'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
-// artifact add, and visual add, its old name.
-const ARTIFACT_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, artifactCheck())];
+// visual add, and artifact add, its old name.
+const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
 export const COMMANDS = {
   pr: [['file/id'], [], async (site, [key]) => ({ lines: (await store.prReport(site, key)).map((r) => JSON.stringify(r)) })],
   'pr comment': [['pr'], ['body', 'answers'], (site, [pr], f) => {
@@ -325,8 +325,8 @@ export const COMMANDS = {
     } else if (f.ref !== undefined) throw new UsageError('--ref goes with your own words; a comment brought in with --via stays as its author wrote it');
     return withQuestions(site, f, questionsWithRefs(asked, refs), () => store.appendMessage(site, key, { ...f, refs }));
   }],
-  'artifact add': ARTIFACT_ADD,
-  'visual add': ARTIFACT_ADD,
+  'visual add': VISUAL_ADD,
+  'artifact add': VISUAL_ADD,
   'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
   'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
   'topic add': [['id'], ['title', 'summary'], (site, [id], f) => store.addTopic(site, { id, ...f })],

@@ -182,7 +182,7 @@
   };
   const VISUAL_PAGE = /(?:^|\/)visuals\/[\w-]+\/[\w-]+\.html(?:[?#]|$)/;
   const questionLink = (url) => !url ? ''
-    : VISUAL_PAGE.test(url) ? `<div class="small" style="margin-bottom:8px"><a href="${esc(url)}">See the artifact ${LINK_ARROW}</a></div>`
+    : VISUAL_PAGE.test(url) ? `<div class="small" style="margin-bottom:8px"><a href="${esc(url)}">See the visual ${LINK_ARROW}</a></div>`
     : isPrototype(url) ? `<a class="button proto-view" href="${esc(url)}">View prototypes</a>`
     : `<div class="small" style="margin-bottom:8px"><a href="${esc(url)}"${opensHere(url) ? '' : ' target="_blank" rel="noopener"'}>${esc(url.replace(/^https:\/\/(linear\.app\/[^/]+\/issue|github\.com)\//, ''))} ${LINK_ARROW}</a></div>`;
 

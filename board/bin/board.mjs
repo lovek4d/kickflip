@@ -80,14 +80,14 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
     A Claude thread line, or a reply to an ask or item-message, rewrites the body of the thread's
     queued push (tag ask-<eventId> or item-<file>/<id>) to the message's first line, keeping
     "· and N replies", and prints the new body. It never pushes: the thread's unread mark carries it
-  artifact add <file>/<id> --file <page.html|report.md> --title <t>
-      an artifact agent's page or a Markdown report: an .html page must read to its end at 390px and 1280px in
+  visual add <file>/<id> --file <page.html|report.md> --title <t>
+      a visual agent's page or a Markdown report: an .html page must read to its end at 390px and 1280px in
       headless Chrome (it scrolls, opens no modal dialog, runs no wider than the screen and throws nothing), else it is
-      refused naming each fault; copied to public/visuals/<id>/<slug>.html (a new name each time), linked by an
-      artifact line in the item's thread; prints the page's link. visual add is the same command
+      refused naming each fault; copied to public/visuals/<id>/<slug>.html (a new name each time), linked by a
+      visual line in the item's thread; prints the page's link. artifact add, its old name, is the same command
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
-  item brief <file>/<id> --kind grill|prototype|research|artifact|reviewer
+  item brief <file>/<id> --kind grill|prototype|research|visual|reviewer
     --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
       settled, what is still open, what the questions, takes, report, page or review should cover and the files that
       matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
@@ -295,7 +295,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
     line, for your judgment. Off, or for a Parent not staging, it is refused for the --ask form,
     and --ask --split of a staged task is refused for this one while it is on
   item add <file> --ask <request> [--parent <file>/<id> [--split]] [--relate <ids>] [--blocked-by <ids>] [--blocks
-    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|artifact|reviewer]
+    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|visual|reviewer]
       a task you file comes in as an ask through New, as the owner's do: an ask event, your plain-text request, filed
       at once as a New T-<n> task in <file>, born with the links it carries; it waits in intake for your triage,
       investigation and one reply. --request makes it owe that agent's brief, as the owner's New task does. Its thread
@@ -341,7 +341,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       the first move on a new task, from what you know of the board, reading no code: one call sets the title
       (Conventional),
     [--parent <key> [--split]] [--blocked-by <ids>] the phase (discussing, grilling, prototyping, researching, or
-      artifact, which reads discussing for the artifact's brief) and the links as item set's and item add's, which sorts the New
+      visual, which reads discussing for the visual's brief) and the links as item set's and item add's, which sorts the New
       task and ends its intake wait. Posts nothing in its thread: the owner's message reads thinking until your first
       reply. Investigate after: notes, questions, a reply, ready. A Quick build ask (the owner's Implement, from New
       task or on its New card) takes no --phase but staging: it lands staging with a Marked as staged line, the tap

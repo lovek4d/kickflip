@@ -3942,7 +3942,7 @@ test("the thread's Prototype and Grill send their request at once: nothing typed
   const box = () => form().querySelector('textarea');
   const tap = async (button, text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: button }); await b.settle(); };
   const send = async (text) => { box().value = text; b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('button[data-nth="0"]') }); await b.settle(); };
-  assert.match(box().getAttribute('placeholder'), /\/artifact, \/grill, \/prototype or \/review/);
+  assert.match(box().getAttribute('placeholder'), /\/visual, \/grill, \/prototype or \/review/);
   assert.equal(form().querySelector('[data-hint]'), null);
   assert.deepEqual([eye().getAttribute('aria-pressed'), fire().getAttribute('aria-pressed')], [null, null]);
   await tap(eye());
@@ -4024,8 +4024,8 @@ test("the New task box has the thread's request words spread under its text box,
   await b.settle();
   const form = b.root.querySelector('#askForm');
   assert.deepEqual(form.querySelector('.note-tools').children.map((c) => c.getAttribute('class')), ['pending-files', 'request-row']);
-  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for an artifact', 'Ask for a grill', 'Ask for prototypes', 'Ask for a review']);
-  assert.deepEqual(form.querySelector('.request-row').children.slice(0, 4).map((c) => c.textContent), ['Artifact⌥A', 'Grill⌥G', 'Prototype⌥P', 'Review⌥R']);
+  assert.deepEqual(form.querySelector('.note-tools .request-row').children.map((c) => c.getAttribute('title')), ['Ask for a visual', 'Ask for a grill', 'Ask for prototypes', 'Ask for a review']);
+  assert.deepEqual(form.querySelector('.request-row').children.slice(0, 4).map((c) => c.textContent), ['Visual⌥V', 'Grill⌥G', 'Prototype⌥P', 'Review⌥R']);
   assert.ok(form.querySelector('.dz .attach'));
   assert.equal(form.querySelector('.request-row .attach'), null);
   const tap = async (text, sel) => {
@@ -4789,7 +4789,7 @@ test("a Todo card's thread box has Reply (⌘↵) and Implement (⌥↵), which 
 });
 
 // docs/adr/2026-11-05-1918-done-shows-only-in-in-review-beside-reply.md
-test("a thread box's row holds only Artifact, Grill, Prototype and Review, with the attach icon inside the text box, and the send pair below", async () => {
+test("a thread box's row holds only Visual, Grill, Prototype and Review, with the attach icon inside the text box, and the send pair below", async () => {
   const b = boardOnDom({ open: ['w/T1', 'w/P1'], board: boardOf([workCard('T1'), workCard('P1', { lane: 'progress' })]), threads: { 'w/T1': [], 'w/P1': [] } });
   await b.settle();
   const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
@@ -5745,7 +5745,7 @@ const SENDING_TAPS = [
   { name: 'Reopen', card: workCard('D1', { lane: 'done' }), button: 'form[data-reply] [data-confirm="reopen"]', submit: true },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), button: '[data-confirm="merge"]', clears: true },
   { name: 'Bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 1 }), bump: true },
-  ...[['Artifact', 'visual'], ['Grill', 'grill'], ['Prototype', 'proto'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
+  ...[['Visual', 'visual'], ['Grill', 'grill'], ['Prototype', 'proto'], ['Review', 'review']].map(([name, attr]) => ({ name, card: workCard('A1'), button: `form[data-reply] button[data-${attr}]` })),
 ];
 const PENDING = [true, false, null];
 for (const row of SENDING_TAPS) {
@@ -6820,7 +6820,7 @@ test("a request the board can't be reached for reads not sent with Retry and X i
   const tapIn = async (sel) => { v.page.fire(v.sheet(), 'click', { target: $(sel) }); await v.settle(); };
   v.answer('q1');
   await tapIn('section.q[data-q="q1"] [data-visual]');
-  assert.match(v.footer('q1'), /^Artifact requested\. · \S.* · not sent$/);
+  assert.match(v.footer('q1'), /^Visual requested\. · \S.* · not sent$/);
   assert.ok($('section.q[data-q="q1"] [data-resend]') && $('section.q[data-q="q1"] [data-unsend]'));
   gate.down = false;
   await tapIn('section.q[data-q="q1"] [data-resend]');
@@ -7965,7 +7965,7 @@ test("a visual or a log linked in the reader opens over the page it shows, makin
     notesBody.scrollTop = 120;
 
     r.page.fire(r.sheet(), 'click', { target: linkTo('/board-a/visuals/A1/flow.html'), button: 0 });
-    assert.deepEqual([r.sheet().open, head(), r.inSheet('iframe.reader-frame')?.getAttribute('src'), notesBody.hidden], [true, 'artifact', visual, true], `${width}: the artifact opens over the notes, kept hidden`);
+    assert.deepEqual([r.sheet().open, head(), r.inSheet('iframe.reader-frame')?.getAttribute('src'), notesBody.hidden], [true, 'visual', visual, true], `${width}: the visual opens over the notes, kept hidden`);
     r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="close"]') });
     assert.deepEqual([r.sheet().open, head(), shownBody(), notesBody.scrollTop, r.inSheet('iframe.reader-frame')], [true, 'notes', notesBody, 120, null], "its ✕ shows the notes again where they were");
     assert.deepEqual(r.moves, [], 'the visual makes no history entry');
@@ -7982,7 +7982,7 @@ test("a visual or a log linked in the reader opens over the page it shows, makin
     r.page.fire(r.sheet(), 'click', { target: linkTo('/board-a/questions.html#q1'), button: 0 });
     assert.deepEqual([questions.open, top(questions)], [true, true]);
     r.view.B.openPage(visual);
-    assert.deepEqual([top(r.sheet()), questions.open, head()], [true, true, 'artifact'], 'a page from the questions sheet opens on top');
+    assert.deepEqual([top(r.sheet()), questions.open, head()], [true, true, 'visual'], 'a page from the questions sheet opens on top');
     r.page.fire(r.sheet(), 'click', { target: r.inSheet('[data-reader="close"]') });
     assert.deepEqual([top(questions), r.sheet().open, head(), shownBody(), notesBody.scrollTop], [true, true, 'notes', notesBody, 120], 'its ✕ returns to the questions sheet, the notes under it as they were');
     r.view.B.openPage(visual);
@@ -8089,7 +8089,7 @@ test("the thread's Review button, fifth after Visual, sends what /review sends: 
   await b.settle();
   const form = () => b.root.querySelector('form[data-reply="w/A1"]');
   const box = () => form().querySelector('textarea');
-  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Artifact', 'Grill', 'Prototype', 'Review']);
+  assert.deepEqual(form().querySelector('.request-row').children.map((c) => c.textContent).map((t) => t.replace(/(⌥|Alt\+).$/, '')), ['Visual', 'Grill', 'Prototype', 'Review']);
   const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: form().querySelector('button[data-review]') }); await b.settle(); };
   await tap();
   await tap('Check the diff');
@@ -8115,16 +8115,16 @@ test("Prototype, Grill and Visual show their line at once as sending…, each bu
   await tap('button[data-grill]', 'Ask about the colours');
   await tap('button[data-visual]');
   assert.deepEqual([waitState(button('button[data-grill]')), waitState(button('button[data-visual]')), threadLines(b, 'w/A1')],
-    [PENDING, PENDING, ['Prototype requested · sending…', 'Ask about the colours (Grill requested · sending…)', 'Artifact requested · sending…']]);
+    [PENDING, PENDING, ['Prototype requested · sending…', 'Ask about the colours (Grill requested · sending…)', 'Visual requested · sending…']]);
   assert.equal(b.sent.length, 1, 'one at a time, in order');
   b.server.threads['w/A1'] = [{ ts: '2026-10-30T10:00:00.000Z', who: 'love', via: 'site', kind: 'prototype-request', text: 'Prototype requested', request: true, command: 'prototype', eventId: 'e1', reply: null, state: 'waiting' }];
   sends.answer();
   await b.settle();
-  assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · sending…)', 'Artifact requested · sending…']);
+  assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · sending…)', 'Visual requested · sending…']);
   assert.deepEqual(waitState(button('button[data-proto]')), IDLE, 'the board has the prototype request');
   sends.answer(false, REFUSED);
   await b.settle();
-  assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · not sent)', 'Artifact requested · sending…']);
+  assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · not sent)', 'Visual requested · sending…']);
   assert.deepEqual([waitState(button('button[data-grill]')), waitState(button('button[data-visual]'))], [IDLE, PENDING]);
   assert.equal(b.root.querySelector('.toast').textContent, REFUSED);
   const grillId = b.sent[1][1].sendId;
@@ -8742,9 +8742,9 @@ test("a request sent from the sheet shows at once in its card's thread in the bo
   s.page.fire(s.root, 'click', { target: s.line(), button: 0 });
   s.page.fire(s.sheet(), 'click', { target: s.sheet().querySelector('section.q[data-q="qa"] [data-visual]') });
   await s.settle();
-  assert.equal(body('Artifact requested'), 'Question 1 · Question qa?', 'with no pick or note, the question alone');
-  assert.match(line('Artifact requested').querySelector('.msg-foot').textContent, /Artifact requested·not sent/);
-  assert.ok(line('Artifact requested').querySelector('[data-resend]') && line('Artifact requested').querySelector('[data-unsend]'), 'Retry and X in the thread');
+  assert.equal(body('Visual requested'), 'Question 1 · Question qa?', 'with no pick or note, the question alone');
+  assert.match(line('Visual requested').querySelector('.msg-foot').textContent, /Visual requested·not sent/);
+  assert.ok(line('Visual requested').querySelector('[data-resend]') && line('Visual requested').querySelector('[data-unsend]'), 'Retry and X in the thread');
   s.view.unmount();
 });
 
@@ -8986,7 +8986,7 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   const roundFrame = frame();
   const linkOut = land('https://mac.ts.net/board-a/prototype-x1.html?q=q0', 'Round 1');
   assert.equal(linkOut('https://mac.ts.net/board-a/visuals/T1/flow.html').defaultPrevented, true);
-  assert.deepEqual([frame().getAttribute('src'), head()], ['https://mac.ts.net/board-a/visuals/T1/flow.html', ['artifact', 'T1']], "an artifact it links opens over it, under its card's ref");
+  assert.deepEqual([frame().getAttribute('src'), head()], ['https://mac.ts.net/board-a/visuals/T1/flow.html', ['visual', 'T1']], "a visual it links opens over it, under its card's ref");
   assert.deepEqual(sheet.querySelectorAll('.reader-body').map((el) => el.hidden), [false, true, true], 'the pages beneath keep their frames, hidden');
   assert.deepEqual(moves, [], 'no history entry for any page');
 
@@ -9015,32 +9015,24 @@ test("a prototype or a visual opens in the reader sheet: the page framed under i
   phone.view.unmount();
 });
 
-// docs/adr/2026-12-05-0243-an-artifact-is-checked-to-scroll-and-publishes-as-a-claude-artifact.md
-test("an artifact in the reader has Publish and its Alt+A in the header: a tap or the key posts the card's page to be published, and a prototype has none", async () => {
+// docs/adr/2026-12-09-0341-visuals-are-visuals-again-and-publish-goes.md
+test("a visual in the reader reads visual with no Publish, and in a thread's box Alt+V presses Visual while Alt+A does nothing", async () => {
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, width: 1280 });
   await b.settle();
   const sheet = b.root.querySelector('#readerSheet');
-  const reply = b.root.querySelector('form[data-reply="w/T1"] textarea');
-  assert.ok(reply);
-  const published = () => b.posts.filter(([p]) => p.endsWith('/api/artifact-publish'));
   b.view.B.openPage('https://mac.ts.net/board-a/visuals/T1/flow.html');
-  const publish = sheet.querySelector('.reader-tools button[data-reader="publish"]');
-  assert.match(publish.textContent, /^Publish(⌥|Alt\+)A$/);
-  assert.equal(publish.getAttribute('title'), 'Publish as a Claude artifact');
-  b.page.fire(sheet, 'click', { target: publish, button: 0 });
+  assert.equal(sheet.querySelector('#readerTitle').textContent, 'visual');
+  assert.deepEqual(sheet.querySelector('.reader-tools').children.map((c) => c.textContent.replace(/\s+/g, ' ').trim()), ['Open alone'], 'Open alone is its only tool');
+  const form = () => b.root.querySelector('form[data-reply="w/T1"]');
+  const box = () => form().querySelector('textarea');
+  for (const btn of form().querySelectorAll('button[data-visual]')) btn.click = () => b.page.fire(b.root, 'click', { target: btn });
+  const key = (code) => b.page.fire(b.root, 'keydown', { key: 'x', code, altKey: true, target: box() }).defaultPrevented;
+  assert.equal(key('KeyA'), false);
+  box().value = 'Draw the land queue';
+  assert.equal(key('KeyV'), true);
   await b.settle();
-  assert.deepEqual(published(), [['/board-a/api/artifact-publish', { key: 'w/T1', link: 'visuals/T1/flow.html' }]]);
-  b.page.fire(b.page.win.document, 'keydown', { code: 'KeyA', altKey: true, target: sheet });
-  await b.settle();
-  assert.equal(published().length, 2, 'Alt+A publishes the artifact the reader shows');
-  b.page.fire(b.page.win.document, 'keydown', { code: 'KeyA', altKey: true, target: reply });
-  await b.settle();
-  assert.equal(published().length, 2, "in a reply box Alt+A is that box's Artifact, not Publish");
-  b.view.B.openPage('https://mac.ts.net/board-a/prototype-x2.html?q=q2');
-  assert.equal(sheet.querySelector('.reader-tools [data-reader="publish"]'), null, 'a prototype has no Publish');
-  b.page.fire(b.page.win.document, 'keydown', { code: 'KeyA', altKey: true, target: sheet });
-  await b.settle();
-  assert.equal(published().length, 2, 'and Alt+A does nothing there');
+  assert.deepEqual(sentNoIds(b), [['visual-request', { key: 'w/T1', text: 'Draw the land queue' }]]);
+  assert.equal(b.posts.filter(([p]) => p.includes('publish')).length, 0, 'nothing is published');
   b.view.unmount();
 });
 
@@ -9334,9 +9326,9 @@ test("the thread's Visual button, before Grill and Prototype, asks for a visual 
   const image = () => form().querySelector('button[data-visual]');
   const box = () => form().querySelector('textarea');
   const icons = [...form().querySelector('.request-row').children];
-  assert.equal(icons[0], image(), 'Artifact leads, then Grill and Prototype, Review last');
-  assert.equal(image().getAttribute('aria-label'), 'Ask for an artifact');
-  assert.match(box().getAttribute('placeholder'), /\/artifact, \/grill, \/prototype or \/review asks for one/);
+  assert.equal(icons[0], image(), 'Visual leads, then Grill and Prototype, Review last');
+  assert.equal(image().getAttribute('aria-label'), 'Ask for a visual');
+  assert.match(box().getAttribute('placeholder'), /\/visual, \/grill, \/prototype or \/review asks for one/);
   const tap = async (text = '') => { box().value = text; b.page.fire(b.root, 'click', { target: image() }); await b.settle(); };
   await tap();
   await tap('Draw the land queue');

@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-  The artifact page shell (board/headless.mjs artifactBrief). An artifact agent copies this file, keeps its <style>
+  The visual page shell (board/headless.mjs visualBrief). A visual agent copies this file, keeps its <style>
   block whole, and fills the header and the frames. One frame draws one screen or one diagram at its natural size; a
   frame wider than the screen scrolls inside itself, never the page. The board's own styles a frame needs are copied
   into the frame's scoped block, selectors prefixed with its .frame-body, and only the rules the frame draws: no board
@@ -10,7 +10,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What this artifact shows</title>
+<title>What this visual shows</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -47,7 +47,7 @@ a { color: var(--accent); }
 <body>
 <main>
   <header class="decided">
-    <p class="kicker">Artifact · the task's ref</p>
+    <p class="kicker">Visual · the task's ref</p>
     <h1>What was decided, in one line</h1>
     <p>Two or three sentences: what the owner is looking at and what to take from it.</p>
   </header>
