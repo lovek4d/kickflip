@@ -3,15 +3,15 @@
 // loading the host: {ts, load, cores, busy, groups: [{name, count, cpu}], rows: [{pid, ppid, command, cpu, age, group}]}.
 // The first write of a new local day moves the file to host-load-<its day>.jsonl, and the days past KEEP_DAYS are deleted.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { RETENTION, localDay } from '../shared/retention.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 
 export const KEEP_DAYS = RETENTION['host-load'];
 const ROTATED = /^host-load-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 // data: machineLoad's {load, cores, busy (load | memory | both, or null), groups}; a null groups (ps gave no answer) writes empty ones.
-export function logHostLoad(data, { dir = path.join(os.homedir(), '.claude', 'kickflip', 'logs'), now = new Date() } = {}) {
+export function logHostLoad(data, { dir = logsDir(), now = new Date() } = {}) {
   const file = path.join(dir, 'host-load.jsonl');
   fs.mkdirSync(dir, { recursive: true });
   // Every line in the file is one local day's, the day of its last write, since the next day's first write moves it aside.

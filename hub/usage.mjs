@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { audit, hubAudit } from '../shared/audit.mjs';
 import { FOREVER } from './duration.mjs';
+import { isoOf, lastMatch, lastRateLimit, launchedAt, logsDir } from '../shared/run-log.mjs';
 
 const CODEX_FILES = 6;
 const CLAUDE_LOGS = 12;
@@ -10,39 +11,7 @@ const SAME_WINDOW_S = 180;
 const WINDOW_MS = { five_hour: 5 * 3600_000, seven_day: 7 * 86400_000 };
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const num = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-const isoOf = (v) => {
-  if (v == null || v === '') return null;
-  const numeric = typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v));
-  const ms = numeric ? (Number(v) > 1e12 ? Number(v) : Number(v) * 1000) : Date.parse(String(v));
-  return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
-};
 const win = (pct, resets) => ({ used_percentage: num(pct), resets_at: isoOf(resets) });
-
-// The last line of file, from its end, that holds needle and that pick turns into a value, or null. It reads the last
-// 256KB first, then 2MB.
-export function lastMatch(file, needle, pick) {
-  let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const size = fs.fstatSync(fd).size;
-    for (const span of [256 * 1024, 2 * 1024 * 1024]) {
-      const start = Math.max(0, size - span);
-      const buf = Buffer.alloc(size - start);
-      fs.readSync(fd, buf, 0, buf.length, start);
-      const lines = buf.toString('utf8').split('\n');
-      if (start > 0) lines.shift();
-      for (let i = lines.length - 1; i >= 0; i--) {
-        if (!lines[i].includes(needle)) continue;
-        try {
-          const found = pick(JSON.parse(lines[i]));
-          if (found) return found;
-        } catch { /* a cut or odd line */ }
-      }
-      if (start === 0) break;
-    }
-  } catch { /* unreadable */ } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
-  return null;
-}
 
 const lastRateLimits = (file) => lastMatch(file, 'rate_limits', (o) => {
   const rl = o?.payload?.rate_limits ?? o?.rate_limits;
@@ -50,10 +19,8 @@ const lastRateLimits = (file) => lastMatch(file, 'rate_limits', (o) => {
 });
 
 // docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
-// A headless Claude run's log (board/agents.mjs) is stream-json, one event a line, with a rate_limit_event on each turn:
-// {status, rateLimitType, resetsAt, unifiedWindows: {five_hour: {utilization 0..1, resetsAt, status}, seven_day}}, status
-// allowed, allowed_warning or rejected. A rejected window reads 100%.
-const lastRateLimitEvent = (file) => lastMatch(file, '"rate_limit_event"', (o) => (o?.type === 'rate_limit_event' && o.rate_limit_info ? o.rate_limit_info : null));
+// A headless Claude run's newest rate_limit_event (shared/run-log.mjs lastRateLimit) as its windows. A rejected window
+// reads 100%.
 function eventWindows(info) {
   const window = (key) => {
     const w = info.unifiedWindows?.[key];
@@ -64,51 +31,26 @@ function eventWindows(info) {
   return { five_hour: window('five_hour'), seven_day: window('seven_day') };
 }
 
-// When a run whose log is file stopped on the limit: the reset of the window its last rate_limit_event rejected, while
-// that reset is after now, else null. → an ISO time or null.
-export function runLimit(file, now = Date.now()) {
-  const info = lastRateLimitEvent(file);
-  if (info?.status !== 'rejected') return null;
-  const rejected = Object.values(info.unifiedWindows || {}).find((w) => w?.status === 'rejected');
-  const at = isoOf(rejected?.resetsAt ?? info.resetsAt);
-  return at && Date.parse(at) > now ? at : null;
-}
-
-// Whether a run's log holds a Bash result that is the host-busy refusal of `builder start`: a user event's tool_result
-// whose content is a string that, after an optional "Exit code 1" line, starts "Work is held: the host is busy (". It ends
-// a lander before it began and nothing failed, so the run spends no relaunch. A result that only quotes the phrase
-// inside a file the run read doesn't start with it.
-const BUSY_REFUSAL = /^(Exit code 1\n)?Work is held: the host is busy \(/;
-export const runHeld = (file) => Boolean(lastMatch(file, 'Work is held: the host is busy (', (o) => (
-  o?.type === 'user' && Array.isArray(o.message?.content) && o.message.content.some((c) => c?.type === 'tool_result' && typeof c.content === 'string' && BUSY_REFUSAL.test(c.content)) ? true : null)));
-
-// The board's run logs, ~/.claude/kickflip/logs/<role>-<id>-<launch time>.log, newest written first: the CLAUDE_LOGS
-// newest, each with its launch time, whether it is a Claude run (its first line a stream-json event) and its newest
-// rate_limit_event's windows. A file is read again only once its size or mtime changes.
-const RUN_LOG = /-(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/;
+// The logs in dir named with a launch time (shared/run-log.mjs launchedAt), newest written first: the CLAUDE_LOGS
+// newest, each with its newest rate_limit_event's windows. A file is read again only once its size or mtime changes.
 function runLogs(dir, seen) {
   let names;
   try { names = fs.readdirSync(dir); } catch { return []; }
   const files = [];
   for (const name of names) {
-    const m = name.match(RUN_LOG);
-    if (!m) continue;
-    try { const st = fs.statSync(path.join(dir, name)); files.push({ file: path.join(dir, name), started: `${m[1]}:${m[2]}:${m[3]}.${m[4]}Z`, mtime: st.mtimeMs, size: st.size }); } catch {}
+    if (Number.isNaN(launchedAt(name))) continue;
+    try { const st = fs.statSync(path.join(dir, name)); files.push({ file: path.join(dir, name), mtime: st.mtimeMs, size: st.size }); } catch {}
   }
   return files.sort((a, b) => b.mtime - a.mtime).slice(0, CLAUDE_LOGS).map((f) => {
     const key = `${f.size}:${f.mtime}`;
     let parsed = seen.get(f.file);
     if (parsed?.key !== key) {
-      const info = f.size ? lastRateLimitEvent(f.file) : null;
-      parsed = { key, claude: f.size > 0 && firstByte(f.file) === '{', windows: info ? eventWindows(info) : null };
+      const info = f.size ? lastRateLimit(f.file) : null;
+      parsed = { key, windows: info ? eventWindows(info) : null };
       seen.set(f.file, parsed);
     }
-    return { ...f, claude: parsed.claude, windows: parsed.windows };
+    return { ...f, windows: parsed.windows };
   });
-}
-function firstByte(file) {
-  let fd;
-  try { fd = fs.openSync(file, 'r'); const b = Buffer.alloc(1); fs.readSync(fd, b, 0, 1, 0); return b.toString(); } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
 }
 
 // Claude's reading from the status line's usage.json (saved, its own {at, five_hour, seven_day}) and the run logs: per
@@ -191,7 +133,7 @@ function readingOf(reading, now, line) {
 // Claude's reading is the status line's usage.json and every headless run's log together.
 export function usageReader({ home = os.homedir(), now = Date.now, cacheMs = 60_000 } = {}) {
   const sessions = path.join(home, '.codex', 'sessions');
-  const logDir = path.join(home, '.claude', 'kickflip', 'logs');
+  const logDir = logsDir(home);
   const seen = new Map();
   let cached = null;
   let checked = -Infinity;

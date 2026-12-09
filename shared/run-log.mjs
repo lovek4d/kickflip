@@ -1,0 +1,213 @@
+// docs/adr/2026-12-09-1844-one-run-log-module-reads-every-agents-log.md
+// An agent run's log, as agents.mjs launchAgent writes it to logsDir: every reader of one goes through here. A Claude
+// run's log is stream-json, one event a line; a Codex run's is plain text, whose banner names its session. Each format
+// is an adapter (ADAPTERS): the line that names the session and a line's steps. The rest reads Claude's events, which a
+// Codex log holds none of, so there it finds nothing.
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+// The folder of every run log, the board servers' and scripts' logs beside them.
+export const logsDir = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'logs');
+
+// A run's log name, <role>-<card id>-<launch time, ":" and "." as "-">.log, role the first word of the run's role
+// (Builder, Visual agent, Helper tests…) lower-cased, which AGENT_LOG matches.
+export const logName = (role, id, at = new Date()) => `${role}-${id}-${at.toISOString().replace(/[:.]/g, '-')}.log`;
+export const AGENT_LOG = /^(?:builder|visual|reviewer|helper|planner|lander|rebase)-.+\.log$/;
+// When the run whose log is name was launched, from its name (logName): ms, NaN for another name.
+export function launchedAt(name) {
+  const [, day, h, m, s, ms] = /(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z\.log$/.exec(name) || [];
+  return day ? Date.parse(`${day}T${h}:${m}:${s}.${ms}Z`) : NaN;
+}
+
+const STEP_TEXT = 2000;
+const STEP_ARG = 300;
+const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
+
+export const ADAPTERS = {
+  claude: {
+    // The init event carries the session id.
+    session: (line) => { const e = parse(line); return e?.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; },
+    // A line's steps: the agent's own text and tool calls, each {at, text} or {at, tool, arg}. Its thinking, the tool
+    // results and its subagents' steps (parent_tool_use_id) are left out, as is a line that is not stream-json.
+    steps: (line) => {
+      const e = parse(line);
+      if (e?.type !== 'assistant' || e.parent_tool_use_id || !Array.isArray(e.message?.content)) return [];
+      const at = e.timestamp ?? null;
+      return e.message.content.flatMap((c) => {
+        if (c.type === 'text' && c.text?.trim()) return [{ at, text: c.text.trim().slice(0, STEP_TEXT) }];
+        if (c.type === 'tool_use') return [{ at, tool: toolName(c.name), arg: mainArg(c.input).slice(0, STEP_ARG) }];
+        return [];
+      });
+    },
+  },
+  codex: {
+    session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
+    // Codex prints no events or times: each non-blank line is a step of text.
+    steps: (line) => (line.trim() ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
+  },
+};
+
+// An MCP tool's name as its server and tool, mcp__kickflip__builder_progress as "kickflip builder_progress".
+const toolName = (name = '') => name.replace(/^mcp__([^_]+)__/, '$1 ');
+// The argument that says what a tool call does: its command, file, pattern, address or words, else its first string.
+const ARG_KEYS = ['command', 'file_path', 'notebook_path', 'path', 'pattern', 'url', 'query', 'text', 'description', 'prompt', 'skill', 'key'];
+function mainArg(input) {
+  if (!input || typeof input !== 'object') return '';
+  const named = ARG_KEYS.find((k) => typeof input[k] === 'string' && input[k]);
+  return named ? input[named] : Object.values(input).find((v) => typeof v === 'string') ?? '';
+}
+
+const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+
+// The session a run's log names, a Claude or Codex one, which a launch cut off before it recorded the id still has, else null.
+export function sessionId(file) {
+  const text = readText(file);
+  if (text === null) return null;
+  for (const line of text.split('\n')) {
+    const id = ADAPTERS.claude.session(line) ?? ADAPTERS.codex.session(line);
+    if (id) return id;
+  }
+  return null;
+}
+
+// Why a run whose process is gone failed, read from its log: null when its last result event is a clean one, that
+// event's text when it is an error, and words of its own when the log has no result event (the run was killed or
+// crashed, or it is a Codex run) or can't be read: "crashed" only when the log shows a crash (a Bun panic's Trap
+// instruction or a fatal signal), else "ended without a result".
+export const NO_RESULT = 'its process ended without a result';
+const CRASHED = 'its process crashed';
+const CRASH = /Trap instruction|SIG(?:SEGV|ABRT|ILL|BUS|TRAP|FPE)/;
+export function runFailure(file) {
+  const text = readText(file);
+  if (text === null) return NO_RESULT;
+  for (const line of text.split('\n').reverse()) {
+    const e = parse(line);
+    if (e?.type === 'result') return e.is_error ? String(e.result || e.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
+  }
+  return CRASH.test(text) ? CRASHED : NO_RESULT;
+}
+
+// A Claude session's state from its run's log: context, the tokens its last top-level turn (not a sub-agent's) read,
+// input, cache read and cache write; at, that turn's time; and last, the run's last message, its result's text, else its
+// last top-level text. null when the log can't be read or holds no top-level turn.
+export function sessionState(file) {
+  const text = readText(file);
+  if (text === null) return null;
+  let state = null;
+  let result = null;
+  for (const line of text.split('\n')) {
+    const e = parse(line);
+    if (e?.type === 'result') result = typeof e.result === 'string' ? e.result.trim() : null;
+    if (e?.type !== 'assistant' || e.parent_tool_use_id || !e.message?.usage) continue;
+    const u = e.message.usage;
+    const words = (e.message.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
+    state = { context: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), at: e.timestamp, last: words || state?.last || null };
+  }
+  return state && { ...state, last: result || state.last };
+}
+
+// The last line of file, from its end, that holds needle and that pick turns into a value, or null. It reads the last
+// 256KB first, then 2MB.
+export function lastMatch(file, needle, pick) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const size = fs.fstatSync(fd).size;
+    for (const span of [256 * 1024, 2 * 1024 * 1024]) {
+      const start = Math.max(0, size - span);
+      const buf = Buffer.alloc(size - start);
+      fs.readSync(fd, buf, 0, buf.length, start);
+      const lines = buf.toString('utf8').split('\n');
+      if (start > 0) lines.shift();
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i].includes(needle)) continue;
+        try {
+          const found = pick(JSON.parse(lines[i]));
+          if (found) return found;
+        } catch { /* a cut or odd line */ }
+      }
+      if (start === 0) break;
+    }
+  } catch { /* unreadable */ } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+  return null;
+}
+
+// A run's newest result event, else null.
+export const lastResult = (file) => lastMatch(file, '"type":"result"', (e) => (e?.type === 'result' ? e : null));
+
+// docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md
+// A run's newest rate_limit_event's info, one on each Claude turn: {status, rateLimitType, resetsAt, unifiedWindows:
+// {five_hour: {utilization 0..1, resetsAt, status}, seven_day}}, status allowed, allowed_warning or rejected. null with none.
+export const lastRateLimit = (file) => lastMatch(file, '"rate_limit_event"', (e) => (e?.type === 'rate_limit_event' && e.rate_limit_info ? e.rate_limit_info : null));
+
+// A time a log gives, epoch seconds or ms or a date string, as ISO, else null.
+export const isoOf = (v) => {
+  if (v == null || v === '') return null;
+  const numeric = typeof v === 'number' || /^\d+(\.\d+)?$/.test(String(v));
+  const ms = numeric ? (Number(v) > 1e12 ? Number(v) : Number(v) * 1000) : Date.parse(String(v));
+  return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
+};
+
+// When a run whose log is file stopped on the limit: the reset of the window its last rate_limit_event rejected, while
+// that reset is after now, else null. → an ISO time or null.
+export function runLimit(file, now = Date.now()) {
+  const info = lastRateLimit(file);
+  if (info?.status !== 'rejected') return null;
+  const rejected = Object.values(info.unifiedWindows || {}).find((w) => w?.status === 'rejected');
+  const at = isoOf(rejected?.resetsAt ?? info.resetsAt);
+  return at && Date.parse(at) > now ? at : null;
+}
+
+// Whether a run's log holds a Bash result that is the host-busy refusal of `builder start`: a user event's tool_result
+// whose content is a string that, after an optional "Exit code 1" line, starts "Work is held: the host is busy (". It ends
+// a lander before it began and nothing failed, so the run spends no relaunch. A result that only quotes the phrase
+// inside a file the run read doesn't start with it.
+const BUSY_REFUSAL = /^(Exit code 1\n)?Work is held: the host is busy \(/;
+export const runHeld = (file) => Boolean(lastMatch(file, 'Work is held: the host is busy (', (e) => (
+  e?.type === 'user' && Array.isArray(e.message?.content) && e.message.content.some((c) => c?.type === 'tool_result' && typeof c.content === 'string' && BUSY_REFUSAL.test(c.content)) ? true : null)));
+
+const CHUNK = 256 * 1024;
+// The last n steps of the log at file, a run of kind's (an ADAPTERS key), oldest first, read backward a chunk at a time
+// so a long log costs what its end does; null when the file is gone.
+export async function lastSteps(file, n, kind = 'claude') {
+  const stepsOf = ADAPTERS[kind].steps;
+  let handle;
+  try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try {
+    let end = (await handle.stat()).size;
+    let rest = Buffer.alloc(0);
+    const steps = [];
+    while (steps.length < n && end > 0) {
+      const start = Math.max(0, end - CHUNK);
+      const chunk = Buffer.alloc(end - start);
+      await handle.read(chunk, 0, chunk.length, start);
+      const text = Buffer.concat([chunk, rest]);
+      end = start;
+      // The chunk's first line may begin before it; it waits for the next chunk, unless the file starts here.
+      const newline = text.indexOf(10);
+      if (start && newline < 0) { rest = text; continue; }
+      const cut = start ? newline + 1 : 0;
+      rest = text.subarray(0, cut);
+      const lines = text.subarray(cut).toString('utf8').split('\n');
+      for (let i = lines.length - 1; i >= 0 && steps.length < n; i--) steps.push(...stepsOf(lines[i]).reverse().slice(0, n - steps.length));
+    }
+    return steps.reverse();
+  } finally { await handle.close(); }
+}
+
+// The last bytes of the log at file from its first whole line, as the log sheet shows it (GET /api/log): {text,
+// truncated: whether it began earlier, size}, null when the file is gone.
+export async function readTail(file, bytes = 256 * 1024) {
+  let handle;
+  try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try {
+    const { size } = await handle.stat();
+    const start = Math.max(0, size - bytes);
+    const buffer = Buffer.alloc(size - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const text = buffer.subarray(0, bytesRead).toString('utf8');
+    return { text: start ? text.slice(text.indexOf('\n') + 1) : text, truncated: start > 0, size };
+  } finally { await handle.close(); }
+}

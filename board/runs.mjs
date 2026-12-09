@@ -43,7 +43,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { editJSON, itemSources, readEvents, readJSON, readLog, remove, writeJSON } from './files.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, runFailure, NO_RESULT,sessionIdOf, stopRuns, underClaim } from './headless.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -51,7 +51,7 @@ import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktre
 import { builderPick, heldFor, launchHeldWords, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
-import { runLimit, runHeld } from '../hub/usage.mjs';
+import { logsDir, NO_RESULT, runFailure, runHeld, runLimit } from '../shared/run-log.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -139,7 +139,7 @@ export async function alive(site) {
 
 // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md
 // Each tracked headless build (headless-builders.json) with alive, whether its process lives, and limited, whether its
-// gone run ended on the usage limit (hub/usage.mjs runLimit), as domain.mjs reviveStep reads them.
+// gone run ended on the usage limit (shared/run-log.mjs runLimit), as domain.mjs reviveStep reads them.
 async function readTracked(site) {
   return Object.fromEntries(Object.entries(await readJSON(fileOf(site, TRACKED), {})).map(([key, entry]) => {
     const alive = entry.pid !== null && pidAlive(entry.pid);
@@ -194,7 +194,7 @@ export const startResult = (started) => (!started ? 'refused' : started.bumped ?
 // the first launch off after it spawned), or null.
 async function liveSpawn(site, key) {
   const { session } = (await readJSON(await builderFile(site, key), null)) ?? {};
-  return session?.pid && pidAlive(session.pid) ? { pid: session.pid, log: path.join(os.homedir(), '.claude', 'kickflip', 'logs', session.log ?? '') } : null;
+  return session?.pid && pidAlive(session.pid) ? { pid: session.pid, log: path.join(logsDir(), session.log ?? '') } : null;
 }
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
@@ -432,7 +432,7 @@ export async function restartLander(site, key) {
 // launches in this pass. → whether any closed
 export async function closeGone(site, io) {
   io = ioOf(io);
-  const logs = path.join(io.home, '.claude', 'kickflip', 'logs');
+  const logs = logsDir(io.home);
   const gone = await closeGonePlanners(site, {
     alive: (record) => agentMayRun({ pid: record.session.pid, at: record.session.at }),
     failure: (record) => runFailure(path.join(logs, record.session.log ?? '')),
@@ -844,7 +844,7 @@ export async function reviveBuilders(tracked, open, { launch, handBack, alive: l
 
 // Once a minute: a headless builder whose usage isn't held and whose process exited with its record open launches again
 // once, and after that leaves a thread line; its record stays open, so its stale wait brings in the orchestrator. One
-// whose run log ends on the usage limit (hub/usage.mjs runLimit) keeps its relaunch: it reads paused, and the pause pass
+// whose run log ends on the usage limit (shared/run-log.mjs runLimit) keeps its relaunch: it reads paused, and the pause pass
 // resumes it once the limit resets (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md). A
 // paused build is never relaunched. One pass per site at a time.
 const reviving = new Set();
@@ -862,7 +862,7 @@ async function reviveHeadless(site, built, io) {
       // A builder that started and died also reads ended, so its row reads failed (planner-ended).
       const record = await readJSON(await builderFile(site, card.key), null);
       if (record?.started) {
-        const failed = runFailure(path.join(ioOf(io).home, '.claude', 'kickflip', 'logs', tracked[card.key]?.log ?? '')) ?? NO_RESULT;
+        const failed = runFailure(path.join(logsDir(ioOf(io).home), tracked[card.key]?.log ?? '')) ?? NO_RESULT;
         await appendStatus(site, card.key, 'planner-ended', { kind: 'builder', after: ranFor(Date.now() - Date.parse(record.started)), error: failed }, { run: record.started });
       }
       await appendStatus(site, card.key, 'exited-twice');

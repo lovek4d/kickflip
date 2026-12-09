@@ -23,6 +23,7 @@ import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 
 const dataOf = (site) => path.join(site, 'data');
 const repliesOf = (site) => path.join(dataOf(site), 'replies');
@@ -121,7 +122,7 @@ export async function liveFiles(site) {
 // (hub/login-error.mjs), its logs under home. A run that resumes after /login writes a new log, which the record names
 // from then on.
 export async function loggedOutCards(files, home = os.homedir()) {
-  const logs = path.join(home, '.claude', 'kickflip', 'logs');
+  const logs = logsDir(home);
   const out = Object.create(null);
   for (const { slug, agents } of files) {
     for (const [id, byAgent] of Object.entries(agents || {})) {

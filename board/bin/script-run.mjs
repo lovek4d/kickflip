@@ -6,7 +6,8 @@
 import path from 'node:path';
 import { recordScriptResult } from '../cards.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { logsDir, runScript, scriptLogName, scriptPidName } from '../scripts.mjs';
+import { runScript, scriptLogName, scriptPidName } from '../scripts.mjs';
+import { logsDir } from '../../shared/run-log.mjs';
 
 const [site, key, id, cwd] = process.argv.slice(2);
 mkdirSync(logsDir(), { recursive: true });

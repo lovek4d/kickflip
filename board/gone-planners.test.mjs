@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { addQuestions, closeGonePlanners } from './store.mjs';
-import { runFailure } from './headless.mjs';
+import { runFailure } from '../shared/run-log.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function world(phase = 'grilling') {

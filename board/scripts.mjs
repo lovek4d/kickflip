@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { heard } from './heard.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 
 // The longest script an offer takes; the owner reads every line of it before Run.
 export const SCRIPT_LIMIT = 64 * 1024;
@@ -16,9 +17,8 @@ export const OUTPUT_CAP = 64 * 1024;
 const SCRIPT_TIMEOUT = 10 * 60000;
 
 export const scriptSha = (body) => createHash('sha256').update(body).digest('hex');
-// The run's log in ~/.claude/kickflip/logs, which GET /api/log and log.html read by name.
+// The run's log in logsDir (shared/run-log.mjs), which GET /api/log and log.html read by name.
 export const scriptLogName = (id) => `script-${id}.log`;
-export const logsDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'logs');
 // Where the offer says it runs: the host's name without .local, and the user.
 export const runsAs = () => ({ host: os.hostname().replace(/\.local$/, ''), user: os.userInfo().username });
 

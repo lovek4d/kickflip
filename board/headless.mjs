@@ -7,7 +7,6 @@
 // the board's CLI. A builder finishes its own work with builder done (finish.mjs), resolving any rebase conflict itself;
 // only judgment calls and deferred asks go to the session.
 import fs from 'node:fs';
-import os from 'node:os';
 import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +23,7 @@ import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, plans, RESEARCH, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
+import { logName, logsDir, sessionId, sessionState } from '../shared/run-log.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 const cli = boardCli;
@@ -447,11 +447,8 @@ export async function stopRuns(leaders, { grace = 5000, ps: ask = ps } = {}) {
 
 export const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
-const logsDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'logs');
-// A run's log, <role>-<card id>-<time>.log, role the first word of the run's role (Builder, Visual agent, Helper
-// tests…) lower-cased, which AGENT_LOG matches.
-const logFile = (id, role) => path.join(logsDir(), `${role}-${id}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
-export const AGENT_LOG = /^(?:builder|visual|reviewer|helper|planner|lander|rebase)-.+\.log$/;
+// A new run's log (run-log.mjs logName).
+const logFile = (id, role) => path.join(logsDir(), logName(role, id));
 
 // docs/adr/2026-11-18-2030-a-launch-is-one-exclusive-claim.md
 // The folder of the launch claims of the board at site, one file per run: its card and agent.
@@ -533,38 +530,9 @@ export async function launchBuilder(site, { key, kind = 'claude', model, agent =
   return launched;
 }
 
-// The Claude session id a record's session names: its id, else the id its log's init line gave, which a launch cut off
-// before it recorded the id still has. null when neither.
-export function sessionIdOf(session) {
-  if (session?.id) return session.id;
-  if (!session?.log) return null;
-  let text;
-  try { text = fs.readFileSync(path.join(logsDir(), session.log), 'utf8'); } catch { return null; }
-  for (const line of text.split('\n')) {
-    try { const e = JSON.parse(line); if (e.session_id) return e.session_id; } catch { /* not a stream-json line */ }
-  }
-  return null;
-}
-
-// Why a Claude run whose process is gone failed, read from its stream-json log: null when its last result event is a
-// clean one, that event's text when it is an error, and words of its own when the log has no result event (the run was
-// killed or crashed) or can't be read: "crashed" only when the log shows a crash (a Bun panic's Trap instruction or a
-// fatal signal), else "ended without a result".
-export const NO_RESULT = 'its process ended without a result';
-const CRASHED = 'its process crashed';
-const CRASH = /Trap instruction|SIG(?:SEGV|ABRT|ILL|BUS|TRAP|FPE)/;
-export function runFailure(file) {
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return NO_RESULT; }
-  const none = CRASH.test(text) ? CRASHED : NO_RESULT;
-  for (const line of text.split('\n').reverse()) {
-    try {
-      const e = JSON.parse(line);
-      if (e.type === 'result') return e.is_error ? String(e.result || e.subtype || NO_RESULT).split('\n')[0].slice(0, 200) : null;
-    } catch {}
-  }
-  return none;
-}
+// The session id a record's session names: its id, else the id its log names (run-log.mjs sessionId), which a launch
+// cut off before it recorded the id still has. null when neither.
+export const sessionIdOf = (session) => session?.id || (session?.log ? sessionId(path.join(logsDir(), session.log)) : null);
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // docs/adr/2026-11-09-1500-a-builder-resumes-to-land-its-own-conflict.md
@@ -587,27 +555,7 @@ export const rerunBrief = ({ ref, worktree, news, land = false }) => [
 export const CONTEXT_CAP = 150_000;
 const WARM = 60 * 60_000;
 
-// A Claude session's state from its newest run's stream-json log: context, the tokens its last top-level turn (not a
-// sub-agent's) read, input, cache read and cache write; at, that turn's time; and last, the run's last message, its
-// result's text, else its last top-level text. null when the log can't be read or holds no top-level turn.
-export function sessionState(file) {
-  let lines;
-  try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch { return null; }
-  let state = null;
-  let result = null;
-  for (const line of lines) {
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    if (e.type === 'result') result = typeof e.result === 'string' ? e.result.trim() : null;
-    if (e.type !== 'assistant' || e.parent_tool_use_id || !e.message?.usage) continue;
-    const u = e.message.usage;
-    const text = (e.message.content ?? []).filter((c) => c.type === 'text').map((c) => c.text).join('\n').trim();
-    state = { context: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), at: e.timestamp, last: text || state?.last || null };
-  }
-  return state && { ...state, last: result || state.last };
-}
-
-// Whether a card's builder session resumes, from its sessionState (null: its size is unknown, so it resumes, as before
+// Whether a card's builder session resumes, from its run log's sessionState (run-log.mjs) (null: its size is unknown, so it resumes, as before
 // the cap): under CONTEXT_CAP, or with its last turn under WARM old, it does. Otherwise a fresh agent carries on: a land
 // (a lander or rebase run) on Sonnet, and a build's carry-on on the build's own model.
 // → {resume: true} or {resume: false, model}.

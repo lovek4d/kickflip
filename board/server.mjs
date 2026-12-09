@@ -446,7 +446,8 @@ import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { collator } from '../shared/a-to-z.mjs';
 import { deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, scriptHomeOf, writeScript } from './build-script.mjs';
-import { diedRuns, logTail, logsDir, readRunnerPid, scriptLogName, scriptSha } from './scripts.mjs';
+import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha } from './scripts.mjs';
+import { logsDir, readTail } from '../shared/run-log.mjs';
 import { reviewerPeople } from './reviewer-people.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { collaborators, githubUser } from '../hub/pr-report.mjs';
@@ -1437,19 +1438,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (p === '/api/log' && req.method === 'GET') {
         const name = url.searchParams.get('file') || '';
         if (!/^[\w.-]+\.log$/.test(name) || name.startsWith('.')) return json(res, 400, { error: 'file takes a log file’s name.' });
-        let file;
-        try {
-          file = await fs.open(path.join(home, '.claude', 'kickflip', 'logs', name), 'r');
-          const { size } = await file.stat();
-          const start = Math.max(0, size - 256 * 1024);
-          const buffer = Buffer.alloc(size - start);
-          const { bytesRead } = await file.read(buffer, 0, buffer.length, start);
-          const text = buffer.subarray(0, bytesRead).toString('utf8');
-          return json(res, 200, { text: start ? text.slice(text.indexOf('\n') + 1) : text, truncated: start > 0, size });
-        } catch (e) {
-          if (e.code === 'ENOENT') return json(res, 404, { error: 'No such log.' });
-          throw e;
-        } finally { await file?.close(); }
+        const tail = await readTail(path.join(logsDir(home), name));
+        return tail ? json(res, 200, tail) : json(res, 404, { error: 'No such log.' });
       }
       // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md
       // docs/adr/2026-12-09-1154-a-runs-reader-shows-its-notes-and-its-activity.md
@@ -1764,7 +1754,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The land a held card's Merge tap starts: `board.mjs merge <key>`, detached so a land that restarts this server
   // finishes, writing its outcome to the card's thread itself (finish.mjs landHeld).
   function runHeldMerge(key) {
-    const logs = path.join(home, '.claude', 'kickflip', 'logs');
+    const logs = logsDir(home);
     mkdirSync(logs, { recursive: true });
     const out = openSync(path.join(logs, `merge-${key.split('/')[1]}-${now().toISOString().replace(/[:.]/g, '-')}.log`), 'a');
     const cmd = process.env.KICKFLIP_MERGE_CMD ? JSON.parse(process.env.KICKFLIP_MERGE_CMD) : [nodeBin(), BOARD_CLI];

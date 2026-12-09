@@ -12,7 +12,8 @@ import { isBoardSite, readManifest } from './boards.mjs';
 import { liveLogs } from '../board/runs.mjs';
 import { eventsLog, itemSources, readJSON, waitsLog } from '../board/files.mjs';
 import { readArchive } from '../board/cards.mjs';
-import { AGENT_LOG, launchLives } from '../board/headless.mjs';
+import { launchLives } from '../board/headless.mjs';
+import { AGENT_LOG, logsDir } from '../shared/run-log.mjs';
 import { LAND_LOG, gitAsync, removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
@@ -59,7 +60,7 @@ async function listed(dir) {
 }
 
 // The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
-// (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) but for one a board's tracked live
+// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) but for one a board's tracked live
 // run writes (board/runs.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
 // each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log all updates shared before).
 // → their names
@@ -96,8 +97,8 @@ async function expireDays(home, now, manifest) {
   const deleted = [];
   for (const [base, days, options] of logs) deleted.push(...await sweepDays(base, days, at, options));
   trimTimedLog(path.join(home, '.claude', 'kickflip', 'hub.log'), RETENTION['hub.log'], at);
-  for (const name of await list(path.join(home, '.claude', 'kickflip', 'logs'))) {
-    if (name.endsWith('.log') && !runLogDays(name) && manifest.sites?.[name.slice(0, -4)]) trimTimedLog(path.join(home, '.claude', 'kickflip', 'logs', name), RETENTION['board-server'], at);
+  for (const name of await list(logsDir(home))) {
+    if (name.endsWith('.log') && !runLogDays(name) && manifest.sites?.[name.slice(0, -4)]) trimTimedLog(path.join(logsDir(home), name), RETENTION['board-server'], at);
   }
   return deleted;
 }
@@ -169,6 +170,6 @@ export async function sweepLeftovers({ manifest = readManifest(), now = Date.now
   // docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: the outbox of asks between hubs, which nothing reads.
   await fs.rm(path.join(os.homedir(), '.claude', 'kickflip', 'peer-outbox.json'), { force: true });
   const home = os.homedir();
-  const logs = [...await expireLogs(path.join(home, '.claude', 'kickflip', 'logs'), now, manifest), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
+  const logs = [...await expireLogs(logsDir(home), now, manifest), ...await expireTryLogs(now, manifest), ...await expireDays(home, now, manifest)];
   return { worktrees, logs, failed };
 }

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { readAudit } from '../shared/audit.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { usageReader, checkUsagePause, contextReading, runLimit, runHeld, toneOf } from './usage.mjs';
+import { usageReader, checkUsagePause, contextReading, toneOf } from './usage.mjs';
+import { runLimit, runHeld } from '../shared/run-log.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const originalHome = process.env.HOME;

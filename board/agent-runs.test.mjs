@@ -208,6 +208,22 @@ test('readRun keeps the latest steps of a long log, read from its end', async (t
   assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4), { steps: 1000 })).activity.map((s) => s.text), Array.from({ length: 300 }, (_, n) => `step ${n}`), 'no line is lost across the chunks');
 });
 
+// docs/adr/2026-12-09-1844-one-run-log-module-reads-every-agents-log.md
+test("readRun reads a Codex build's plain-text log as its lines, and a Claude log whose head isn't stream-json as Claude's", async (t) => {
+  withHome(t);
+  write(homeAt('waves', 'w', 'wave.json'), wave());
+  const codex = logName('builder', at(3));
+  const claude = logName('builder', at(6));
+  records({
+    [`A1@past-${Date.parse(at(4))}.json`]: { kind: 'codex', started: at(4), done: at(5), session: { id: 'x', log: codex } },
+    'A1.json': { kind: 'claude', started: at(7), session: { id: 's', pid: 1, log: claude, at: at(6) } },
+  });
+  writeLog(codex, ['OpenAI Codex v0.50.0', 'session id: x', '', 'exec npm test']);
+  writeLog(claude, ['a warning on stderr', assistant(at(8), [{ type: 'text', text: 'Building.' }])]);
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(4), { steps: 2 })).activity, [{ at: null, text: 'session id: x' }, { at: null, text: 'exec npm test' }]);
+  assert.deepEqual((await readRun(site('orch'), 'w/A1', at(7))).activity, [{ at: at(8), text: 'Building.' }]);
+});
+
 test("readRun reads a past run's own log, refuses a log launched after its run was done, and says when its log has expired", async (t) => {
   withHome(t);
   write(homeAt('waves', 'w', 'wave.json'), wave());

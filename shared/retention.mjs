@@ -10,7 +10,7 @@ import path from 'node:path';
 export const RETENTION = {
   // hub/host-load-log.mjs, ~3 KB a tick: its own days, which its writer sweeps.
   'host-load': 7,
-  // Agent logs (board/headless.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG), about 2 GB a week
+  // Agent logs (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG), about 2 GB a week
   // (docs/adr/2026-12-01-2200-run-logs-and-land-taps-keep-7-days-and-a-live-run-keeps-its-log.md).
   'run-logs': 7,
   // Each kickflip update's log (hub/hub.mjs runUpdate), one file per pull.

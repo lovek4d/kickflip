@@ -29,6 +29,7 @@ import { testSuiteArgv } from './background.mjs';
 import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
 import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 
 export const skillRepo = cloneRoot;
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');
@@ -479,7 +480,7 @@ function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }
 // land-<uuid>.tap or .log, which LAND_LOG matches. → {log: the file} or {logError}
 export const LAND_LOG = /^land-[0-9a-f-]{36}\.(?:tap|log)$/;
 function saveLog(output, left, extension) {
-  const logs = path.join(os.homedir(), '.claude', 'kickflip', 'logs');
+  const logs = logsDir();
   try {
     fs.mkdirSync(logs, { recursive: true });
     const log = path.join(logs, `land-${randomUUID()}.${extension}`);

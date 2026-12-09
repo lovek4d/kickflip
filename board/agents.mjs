@@ -11,6 +11,7 @@ import { denialHookSettings } from './denials.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
+import { ADAPTERS } from '../shared/run-log.mjs';
 
 // The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
 function gitCommonDir(cwd) {
@@ -33,7 +34,7 @@ const AGENTS = {
       ...(run ? ['--settings', denialHookSettings(site, run.key, run.agent)] : []),
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
-    session: (line) => { try { const e = JSON.parse(line); return e.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; } catch { return null; } },
+    session: ADAPTERS.claude.session,
   },
   // codex exec under workspace-write: a worker runs the board CLI, which writes the board's site folder, and commits,
   // which write the repo's .git outside a worktree, so both are writable too; network is on for gh. Its log is plain
@@ -45,7 +46,7 @@ const AGENTS = {
       ...[site, gitCommonDir(cwd)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
       '-c', 'sandbox_workspace_write.network_access=true', prompt,
     ],
-    session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
+    session: ADAPTERS.codex.session,
   },
 };
 

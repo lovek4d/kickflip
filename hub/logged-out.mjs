@@ -9,6 +9,7 @@ import { hubBoard, listBoards, readJSON, saveJSON } from './boards.mjs';
 import { tmuxName, runTmux } from './sessions.mjs';
 import { deliver } from './push.mjs';
 import { loggedOutText, openRunLogs, runLoggedOut } from './login-error.mjs';
+import { logsDir } from '../shared/run-log.mjs';
 
 export { LOGIN_TEXT, loggedOutText } from './login-error.mjs';
 const HEADLESS_RECENT_MS = 10 * 60_000;
@@ -31,7 +32,7 @@ function headlessLoggedOut(dir, now, skip) {
 }
 
 // → {loggedOut: [route or 'headless'], pushed: [..], failed: [message]}
-export async function checkLoggedOut({ manifest, now = new Date(), tmux = runTmux, logDir = path.join(os.homedir(), '.claude', 'kickflip', 'logs'), stateFile = loggedOutFile(), push = deliver } = {}) {
+export async function checkLoggedOut({ manifest, now = new Date(), tmux = runTmux, logDir = logsDir(), stateFile = loggedOutFile(), push = deliver } = {}) {
   const state = readJSON(stateFile, {});
   const next = {};
   const out = { loggedOut: [], pushed: [], failed: [] };
