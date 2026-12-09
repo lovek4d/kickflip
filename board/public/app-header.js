@@ -1,9 +1,7 @@
 // The board view's header and GitHub status: the time since the last change signal or refresh, refresh, the In Review
 // header's GitHub line (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md);
 // the GitHub mark's Hub links sheet and a new board's setup checklist (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md);
-// and the wake: any tap on an asleep board's page, refresh included, asks the hub to resume its session
-// (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md); and the board menu the board's
-// name opens, with Active waits, Join in terminal, Settings, Repo review and Pause. Needs app-core.js.
+// and the board menu the board's name opens, with Active waits, Join in terminal, Settings, Repo review and Pause. Needs app-core.js.
 BoardView.part((B) => {
   const { $, state, toast } = B;
   const { statusLine, quiet, githubLine, remoteLine, linksList, setupCard, pendingCheck, githubRefresh, headerControls } = BoardUI;
@@ -95,32 +93,16 @@ BoardView.part((B) => {
     if (state.link === 'online' && state.board && !pendingCheck(state.board.checks)) askGitHub();
   });
 
-  // The wake: a tap asks the hub once, and the header reads waking… when the board's reload says (checks.watcher) the hub took it up.
-  state.waking = false;
-  async function wake() {
-    state.waking = true;
-    renderJoin();
-    try {
-      const r = await fetch('/_hub/wake', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `the hub answered ${r.status}`);
-      await B.loadBoard();
-    } catch (e) { toast(`Couldn't wake this board's session: ${e.message}`); }
-    finally { state.waking = false; renderJoin(); }
-  }
-  const wakeOnTap = () => { if (state.board?.checks?.watcher === 'asleep' && !state.waking && state.link === 'online') wake(); };
-  B.on(B.root, 'click', wakeOnTap, true);
-  B.on(B.root, 'submit', wakeOnTap, true);
-
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // The board menu, which the board's name opens, and its Join in terminal sheet (ui-header.js boardMenu, joinSheet). Each
-  // repaints with the header's status while open, so a wake, the session's watcher or the link going down shows at once.
+  // repaints with the header's status while open, so a start, the session's watcher or the link going down shows at once.
   // The menu shows its rows, or the Show row's second level in their place (ui-header.js boardShowMenu;
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md): level, which each opening resets.
   const menu = $('#boardMenu');
   const menuOpen = $('#boardMenuOpen');
   const joinSheet = $('#joinSheet');
   let level = 'rows';
-  const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link, waking: state.waking });
+  const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link });
   // The pause row reads the hub's pause for this board (B.pause): the owner's Pause board is manual 'board'.
   const menuOptions = () => {
     const pause = B.pause?.();
@@ -228,7 +210,6 @@ BoardView.part((B) => {
   B.on($('#joinClose'), 'click', closeJoin);
   B.on(joinSheet, 'click', (ev) => {
     if (BoardUI.onBackdrop(ev, joinSheet)) { closeJoin(); return; }
-    if (ev.target.closest('[data-join-wake]') && !state.waking) wake();
     if (ev.target.closest('[data-join-copy]')) {
       Promise.resolve().then(() => navigator.clipboard.writeText(state.board.join.command)).then(() => toast('Copied'), () => toast('Couldn’t copy'));
     }

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isBoardSite, listBoards, readManifest, samePath, saveJSON, stopPreviousWatcher, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, nameProblem, routeFromName, routeRecord, routeTaken, validRoute } from './routes.mjs';
-import { closeTmux, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
+import { clearOutage, closeTmux, sessionOf, stopSession, withSessionLock } from './sessions.mjs';
 import { restartHeld } from './auto-restarts.mjs';
 import { withFileLock } from './locks.mjs';
 import { editJSON, itemSources, sitesDir } from '../board/files.mjs';
@@ -205,15 +205,18 @@ async function follow(route, to, title, moves) {
 // Renames the board at route to route `to`, titled title (else its title stays); to the route it has is a new title alone.
 // It refuses while a builder of the board is open or a land is queued or landing on the host. Under both routes' session
 // locks it stops the board's try runs (stopTries(route)), session and watcher, then its server (whileStopped(route, fn)
-// runs fn once it is gone), moves its folders and its manifest entry, and starts its server (serverUp(to)) and its
-// session again under the new route. sites/<route> stays, a link to the new folder: it keeps paths, --site and /<route>/
-// working (routes.mjs currentRoute). → {route, title, session, left: what still names the old route}
-export async function renameBoard(route, to, { title: typed, live, stop, run, tmux, stopTries, whileStopped, serverUp } = {}) {
+// runs fn once it is gone), moves its folders and its manifest entry, and starts its server (serverUp(to)). Its outage
+// record ends under both routes (sessions.mjs clearOutage), and the start flow starts its orchestrator under the new
+// route, or the old one after a refusal, once a wait needs one
+// (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md). sites/<route> stays, a link to
+// the new folder: it keeps paths, --site and /<route>/ working (routes.mjs currentRoute).
+// → {route, title, left: what still names the old route}
+export async function renameBoard(route, to, { title: typed, live, stop, tmux, stopTries, whileStopped, serverUp } = {}) {
   if (typed !== undefined && typeof typed !== 'string') refuse('A title is text.');
   const title = typed?.trim().replace(/\s+/g, ' ');
   if (to === route) return retitle(route, title);
   await checkRename(route, to);
-  return withSessionLock(route, ({ resume: resumeOld }) => withSessionLock(to, async ({ resume }) => {
+  return withSessionLock(route, () => withSessionLock(to, async () => {
     const { board, back } = await checkRename(route, to);
     const owner = sessionOf(readManifest(), route);
     let left;
@@ -229,13 +232,11 @@ export async function renameBoard(route, to, { title: typed, live, stop, run, tm
         await setManifest(route, to, title, folders);
         return folders;
       }).then((folders) => follow(route, to, title, folders)));
-    } catch (e) {
-      // Refused or failed with nothing moved: the session goes on under the old route.
-      if (owner) await resumeOld({ run, tmux, live }).catch(() => {});
-      throw e;
+    } finally {
+      clearOutage(route);
+      clearOutage(to);
     }
     await serverUp(to);
-    const resumed = owner ? await resume({ run, tmux, live }) : null;
-    return { route: to, title: title || board.title, session: resumed?.session ?? null, left };
+    return { route: to, title: title || board.title, left };
   }));
 }

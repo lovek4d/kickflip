@@ -24,7 +24,7 @@ test("a board's join command is the hub board's tmux session, else claude attach
   assert.equal(joinOf({ route: 'hub-orchestrator', hub: true, owner: {} }), null);
 });
 
-test("the join's state reads the server's link first, then the session's watcher, and a page's own wake as waking", () => {
+test("the join's state reads the server's link first, then the session's watcher", () => {
   const st = (join, o) => ui.joinState(join, o);
   assert.equal(st(null, { watcher: 'running', link: 'online' }), 'none');
   assert.equal(st(null, { watcher: 'running', link: 'offline' }), 'none');
@@ -32,7 +32,6 @@ test("the join's state reads the server's link first, then the session's watcher
   assert.equal(st(BG, { watcher: 'running', link: 'online' }), 'awake');
   assert.equal(st(BG, { watcher: 'running', link: 'reconnecting' }), 'awake');
   assert.equal(st(BG, { watcher: 'asleep', link: 'online' }), 'asleep');
-  assert.equal(st(BG, { watcher: 'asleep', link: 'online', waking: true }), 'waking');
   assert.equal(st(BG, { watcher: 'waking', link: 'online' }), 'waking');
   assert.equal(st(BG, { watcher: 'starting', link: 'online' }), 'none');
   assert.equal(st(BG, { watcher: 'stopped', link: 'online' }), 'deaf');
@@ -45,21 +44,21 @@ test('an awake session shows its command with Copy and how to leave it running, 
   assert.doesNotMatch(hub, /data-join-wake/);
   assert.match(text(hub), /Running/);
   assert.match(text(hub), /ctrl-b d leaves it running/);
-  assert.match(text(hub), /\/exit ends the session; the hub wakes it on the next event\./);
+  assert.match(text(hub), /\/exit ends the session; the hub starts one when something next waits on it\./);
   const bg = ui.joinSheet(BG, 'awake');
   assert.match(bg, /<code[^>]*>claude attach 3f9a1c7e<\/code>/);
   assert.match(text(bg), /← \(agent view\) or Ctrl\+Z \(shell\) leaves it running/);
   assert.doesNotMatch(text(bg), /ctrl-b/);
 });
 
-test('an asleep session shows its command greyed with Wake, and waking keeps the button with the standard spinner and no text', () => {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test('an asleep session shows its command greyed with no button, since only a wait starts it, and waking shows the standard spinner with no text', () => {
   const asleep = ui.joinSheet(BG, 'asleep');
   assert.match(asleep, /class="join-cmd asleep"/);
-  assert.match(asleep, /<button[^>]*data-join-wake[^>]*>Wake<\/button>/);
-  assert.doesNotMatch(asleep, /data-join-copy/);
-  assert.match(text(asleep), /Asleep: it wakes when you open the board or an event lands\./);
+  assert.doesNotMatch(asleep, /<button[^>]*class="join-(wake|copy)"/);
+  assert.match(text(asleep), /Asleep: the hub starts it when something waits on it\./);
   const waking = ui.joinSheet(BG, 'waking');
-  assert.match(waking, /<button[^>]*data-join-wake[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
+  assert.match(waking, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*><\/button>/);
   assert.match(waking, /aria-label="Waking"/);
   assert.doesNotMatch(waking, /data-join-copy/);
 });

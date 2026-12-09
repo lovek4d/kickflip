@@ -139,8 +139,9 @@ test('an unlisted public repo lists branches and prepares a verified clone with 
   saveJSON(manifestFile, { sites: { board: { ...board, github: 'outside/public', owner: { repo: path.join(base, 'outside/public') } } } });
   const result = await changeBoardRepo('board', { branch: 'release/next' }, { repos, event: async () => 'event' });
   assert.equal(result.repo, path.join(base, 'outside/public'));
-  const request = await requestBoard({ name: 'Unlisted public', github: 'outside/public', branch: 'trunk', purpose: 'Public work' }, { repos, run: async () => ({ status: 1, stderr: 'test session' }) });
-  assert.equal((await request.started).error, 'claude --bg failed (1): test session');
+  const request = await requestBoard({ name: 'Unlisted public', github: 'outside/public', branch: 'trunk', purpose: 'Public work' }, { repos });
+  assert.deepEqual(await request.started, {});
+  assert.equal(readManifest().sites['unlisted-public'].owner.repo, path.join(base, 'outside/public'));
   assert.equal(calls.filter(([command, argv]) => command === 'git' && argv.includes('clone')).length, 1);
   assert.equal(calls.some(([, argv]) => argv.includes('list')), false);
   assert.ok(calls.some(([, argv]) => argv.includes('+refs/heads/release/next:refs/remotes/origin/release/next')));

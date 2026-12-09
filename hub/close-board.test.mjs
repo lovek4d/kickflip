@@ -1,18 +1,17 @@
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { lockWaited } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('close-board-'));
 process.env.HOME = home;
 const { boardClosure, closeBoard, closedBoards, deleteClosedBoard, reopenBoard } = await import('./close-board.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
-const { readManifest, saveJSON, listBoards, hubBoard, withManifestLock } = await import('./boards.mjs');
+const { readManifest, saveJSON, listBoards, hubBoard } = await import('./boards.mjs');
 const { checkSessions, resumeSession, runSessionStop, stopSession } = await import('./sessions.mjs');
 const { requestBoard } = await import('./new-board.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
@@ -40,7 +39,8 @@ function fixture({ hub = false, waves = false } = {}) {
   return { dir, data, site };
 }
 
-test('close and reopen retain the folder and complete manifest entry, stop the session and builders, and resume the recorded session, the hub board like any other', async () => {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test('close and reopen retain the folder and complete manifest entry, close stops the session and builders, and reopen starts nothing, leaving the start to the start flow, the hub board like any other', async () => {
   for (const waves of [false, true]) {
     const { dir, data, site } = fixture({ waves, hub: waves });
     const warning = await boardClosure('shop');
@@ -69,23 +69,15 @@ test('close and reopen retain the folder and complete manifest entry, stop the s
     assert.equal(read(path.join(data, waves ? 'wave.json' : 'cards.json')).items[0].pr, 42);
     assert.equal(fs.readFileSync(path.join(dir, 'data', 'notes.md'), 'utf8'), 'Kept notes');
     assert.doesNotMatch(fs.readFileSync(path.join(dir, 'data', 'threads', 'shop__S1.jsonl'), 'utf8'), /Board closed/);
-    let wakes = 0;
-    await checkSessions({ live, resume: async () => { wakes++; } });
-    assert.equal(wakes, 0);
-    const calls = [];
-    const tmuxCalls = [];
-    const reopened = await reopenBoard('shop', { live, run: async (argv, opts) => {
-      calls.push([argv, opts.cwd]);
-      return { status: 0, stdout: argv[0] === 'agents' ? JSON.stringify([{ sessionId: id, kind: 'background' }]) : 'backgrounded · 12345678 · Shop', stderr: '' };
-    }, tmux: (argv) => { tmuxCalls.push(argv); return { status: argv[0] === 'has-session' ? 1 : 0, stdout: '', stderr: '' }; } });
+    let starts = 0;
+    await checkSessions({ live, waits: () => [{ kind: 'intake', since: new Date().toISOString() }], start: async () => { starts++; } });
+    assert.equal(starts, 0, 'a closed board starts nothing');
+    write(web('resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', pushed_at: new Date().toISOString() } });
+    const reopened = await reopenBoard('shop');
     assert.deepEqual(reopened, { route: 'shop', session: id });
     assert.deepEqual(readManifest().sites.shop, site);
     assert.equal(readManifest().closed, undefined);
-    // The hub board comes back in the foreground in its tmux session; any other board in the background.
-    if (waves) assert.deepEqual([calls.length, tmuxCalls.map((a) => a.slice(0, 6)), tmuxCalls[1][tmuxCalls[1].indexOf('--resume') + 1]], [0, [['has-session', '-t', '=kickflip-shop'], ['new-session', '-d', '-s', 'kickflip-shop', '-c', home]], id]);
-    else {
-      assert.deepEqual([calls[1][0].slice(0, 3), calls[1][1], tmuxCalls], [['--resume', id, '--bg'], home, []]);
-    }
+    assert.equal(read(web('resume-state.json')).shop, undefined, 'its old outage ended');
   }
 });
 
@@ -99,16 +91,23 @@ test('an incorrect typed title is refused without changing records or stopping a
   }
 });
 
-test('a failed stop keeps the board open, and a failed resume leaves the closed entry available to retry', async () => {
+test('a failed stop keeps the board open; reopen needs no session, only the folder its orchestrator starts in', async () => {
   const { data } = fixture();
   const before = readManifest();
   await assert.rejects(closeBoard('shop', 'The Shop', { live: () => new Map([[id, { pid: 1 }]]), stop: async () => { throw new Error('stop refused'); } }), /stop refused/);
   assert.deepEqual(readManifest(), before);
   assert.equal(read(path.join(data, 'agents', 'S1.json')).done, undefined);
   await closeBoard('shop', 'The Shop', { live });
-  const closed = readManifest();
-  await assert.rejects(reopenBoard('shop', { live, run: async () => ({ status: 1, stdout: '', stderr: 'Not signed in' }) }), /Not signed in/);
-  assert.deepEqual(readManifest(), closed);
+  const noFolder = readManifest();
+  delete noFolder.closed.shop.site.owner.repo;
+  saveJSON(web('manifest.json'), noFolder);
+  await assert.rejects(reopenBoard('shop'), { status: 409, message: 'The board has no folder recorded for its orchestrator.' });
+  assert.deepEqual(readManifest(), noFolder);
+  const noSession = readManifest();
+  noSession.closed.shop.site.owner = { repo: home };
+  saveJSON(web('manifest.json'), noSession);
+  assert.deepEqual(await reopenBoard('shop'), { route: 'shop', session: null });
+  assert.deepEqual(readManifest().sites.shop.owner, { repo: home });
 });
 
 test('closed routes are reserved against new boards, starts and joins, and CLI close validates the title', async () => {
@@ -210,47 +209,6 @@ test('close refuses a session shared with another board, including the flagged h
   }
 });
 
-test('failed reopen keeps the session lock until rollback so a queued resume cannot launch into a closed board', async () => {
-  fixture();
-  await closeBoard('shop', 'The Shop', { live });
-  let fail;
-  let entered;
-  const inRunner = new Promise((resolve) => { entered = resolve; });
-  const reopening = reopenBoard('shop', { live, run: async (argv) => {
-    if (argv[0] === 'agents') return { status: 0, stdout: JSON.stringify([{ sessionId: id, kind: 'background' }]) };
-    entered();
-    return new Promise((resolve) => { fail = () => resolve({ status: 1, stderr: 'Resume refused' }); });
-  } }).then(() => null, (error) => error);
-  await inRunner;
-  let release;
-  let locked;
-  const holding = new Promise((resolve) => { locked = resolve; });
-  const writer = withManifestLock(async () => { locked(); await new Promise((resolve) => { release = resolve; }); });
-  await holding;
-  let launches = 0;
-  const queued = resumeSession('shop', { live, run: async (argv) => {
-    if (argv[0] === 'agents') return { status: 0, stdout: JSON.stringify([{ sessionId: id, kind: 'background' }]) };
-    launches++;
-    return { status: 0, stdout: 'backgrounded · 12345678 · Shop' };
-  } }).then(() => null, (error) => error);
-  // The failed reopen waits for the manifest lock to roll back, and the queued resume, trying the session lock after
-  // that, still finds it held.
-  const rollingBack = lockWaited(web('manifest.json'));
-  fail();
-  await rollingBack;
-  await Promise.race([lockWaited(web('session-locks', 'shop')), queued.then(() => assert.fail('the queued resume ran before the rollback'))]);
-  const launchedBeforeRollback = launches;
-  release();
-  await writer;
-  const [refused, blocked] = await Promise.all([reopening, queued]);
-  assert.match(refused.message, /Resume refused/);
-  assert.equal(launchedBeforeRollback, 0);
-  assert.equal(launches, 0);
-  assert.match(blocked.message, /closed/);
-  assert.equal(readManifest().sites.shop, undefined);
-  assert.ok(readManifest().closed.shop);
-});
-
 test('reopen rewinds to the cursor saved before stopping even if the old watcher advanced while closed', async () => {
   const { dir } = fixture();
   const cursor = path.join(dir, 'data', `.watch-cursor-${id}.json`);
@@ -262,11 +220,7 @@ test('reopen rewinds to the cursor saved before stopping even if the old watcher
   write(cursor, { 'data/events.jsonl': 1 });
   // The waits records' cursor is saved and rewound with the event log's (hub/boards.mjs boardWatch).
   assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
-  await reopenBoard('shop', { live, run: async (argv) => {
-    if (argv[0] === 'agents') return { status: 0, stdout: JSON.stringify([{ sessionId: id, kind: 'background' }]) };
-    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
-    return { status: 0, stdout: 'backgrounded · 12345678 · Shop' };
-  } });
+  await reopenBoard('shop');
   assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 });
   // The reopened board's watcher, in this process on a sleep that returns at once and its session alive, wakes on the
   // line the rewound cursor puts back in front of it.
@@ -277,7 +231,7 @@ test('reopen rewinds to the cursor saved before stopping even if the old watcher
 });
 
 
-test('a resumed copy inherits the saved cursor and a missing cursor replays every pending watched line', async () => {
+test('a session with no cursor of its own takes the saved one on reopen, replaying every pending watched line', async () => {
   const { dir } = fixture();
   const cursor = path.join(dir, 'data', `.watch-cursor-${id}.json`);
   fs.rmSync(cursor, { force: true });
@@ -286,17 +240,8 @@ test('a resumed copy inherits the saved cursor and a missing cursor replays ever
   saveJSON(web('manifest.json'), manifest);
   await closeBoard('shop', 'The Shop', { live });
   assert.deepEqual(readManifest().closed.shop.cursor, { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
-  write(cursor, { 'data/events.jsonl': 5, 'data/other.jsonl': 2 });
-  const copy = 'abcdef01-1234-1234-1234-123456789abc';
-  write(path.join(home, '.claude', 'sessions', 'copy.json'), { pid: 1, sessionId: copy, jobId: copy.slice(0, 8) });
-  const reopened = await reopenBoard('shop', { live, run: async (argv) => {
-    if (argv[0] === 'agents') return { status: 0, stdout: '[]' };
-    assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
-    return { status: 0, stdout: 'backgrounded · abcdef01 · Shop' };
-  } });
-  assert.equal(reopened.session, copy);
-  assert.equal(readManifest().sites.shop.owner.session, copy);
-  assert.deepEqual(read(path.join(dir, 'data', `.watch-cursor-${copy}.json`)), { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
+  await reopenBoard('shop');
+  assert.deepEqual(read(cursor), { 'data/events.jsonl': 0, 'data/other.jsonl': 0, 'data/waits-history.jsonl': 0 });
 });
 
 // A git repo at dir with one commit on main.

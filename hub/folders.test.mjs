@@ -15,6 +15,7 @@ const claudeConfig = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json');
 fs.writeFileSync(claudeConfig, '{}');
 const { folderInfo, folderSuggestions, makeRepo, readableFolder, recentSources } = await import('./folders.mjs');
 const { requestBoard } = await import('./new-board.mjs');
+const { startOrchestrator } = await import('./sessions.mjs');
 const { boardRepo } = await import('./board-repo.mjs');
 const { saveJSON, readManifest, listBoards } = await import('./boards.mjs');
 const { builderRepo } = await import('../board/worktree.mjs');
@@ -134,10 +135,11 @@ test('a New board on a folder works there in place: no clone, trusted, a GitHub 
   saveJSON(manifestFile, { sites: {} });
   const dir = repo('dev/shop', { origin: 'https://github.com/acme/shop.git', branch: 'trunk' });
   const { calls, run } = claude();
-  const request = await requestBoard({ name: 'Shop', folder: '~/dev/shop', purpose: 'Shop work', tickets: { source: 'github' } }, { run, live, repos });
+  const request = await requestBoard({ name: 'Shop', folder: '~/dev/shop', purpose: 'Shop work', tickets: { source: 'github' } }, { repos });
   const pending = readManifest().starting.shop;
   assert.deepEqual([pending.repo, pending.github, pending.folder, pending.branch], [dir, 'acme/shop', true, 'trunk']);
-  const { session } = await request.started;
+  assert.deepEqual(await request.started, {});
+  const { session } = await startOrchestrator('shop', { run, live });
   assert.deepEqual(calls.map((c) => c.cwd), [dir]);
   assert.equal(JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects[dir].hasTrustDialogAccepted, true);
   join('shop', session, 4721);
@@ -145,7 +147,7 @@ test('a New board on a folder works there in place: no clone, trusted, a GitHub 
   const site = readManifest().sites.shop;
   assert.deepEqual(builderRepo(site.dir), { repo: dir, base: 'trunk', remote: false }, 'builders branch from the folder’s own trunk, never origin’s');
   assert.equal(listBoards().find((b) => b.route === 'shop').github, 'acme/shop');
-  await assert.rejects(requestBoard({ name: 'Shop again', folder: '~/dev/shop', purpose: 'x' }, { run, live, repos }), { status: 409, message: /Already \/shop’s repo/ });
+  await assert.rejects(requestBoard({ name: 'Shop again', folder: '~/dev/shop', purpose: 'x' }, { repos }),{ status: 409, message: /Already \/shop’s repo/ });
 });
 
 test('a folder with no remote makes a local board on its branch, and refuses GitHub issues and a branch it lacks', async () => {
@@ -153,11 +155,12 @@ test('a folder with no remote makes a local board on its branch, and refuses Git
   const dir = repo('dev/diary');
   const { run } = claude();
   const diary = { name: 'Diary', folder: '~/dev/diary', purpose: 'Notes' };
-  await assert.rejects(requestBoard({ ...diary, tickets: { source: 'github' } }, { run, live, repos }), { status: 400, message: /GitHub issues need a repo on GitHub/ });
-  await assert.rejects(requestBoard({ ...diary, branch: 'nope' }, { run, live, repos }), { status: 400, message: /no branch nope/ });
-  await assert.rejects(requestBoard({ ...diary, github: 'acme/diary' }, { run, live, repos }), { status: 400, message: /github, remote or folder/ });
-  await assert.rejects(requestBoard({ ...diary, git_init: false }, { run, live, repos }), { status: 400 });
-  const { session } = await (await requestBoard(diary, { run, live, repos })).started;
+  await assert.rejects(requestBoard({ ...diary, tickets: { source: 'github' } }, { repos }), { status: 400, message: /GitHub issues need a repo on GitHub/ });
+  await assert.rejects(requestBoard({ ...diary, branch: 'nope' }, { repos }), { status: 400, message: /no branch nope/ });
+  await assert.rejects(requestBoard({ ...diary, github: 'acme/diary' }, { repos }), { status: 400, message: /github, remote or folder/ });
+  await assert.rejects(requestBoard({ ...diary, git_init: false }, { repos }), { status: 400 });
+  assert.deepEqual(await (await requestBoard(diary, { repos })).started, {});
+  const { session } = await startOrchestrator('diary', { run, live });
   join('diary', session, 4722);
   assert.deepEqual(boardRepo('diary'), { github: '', branch: 'main', repo: dir, local: true });
 });
@@ -165,16 +168,16 @@ test('a folder with no remote makes a local board on its branch, and refuses Git
 test('a folder that is not a repo needs Make it a git repo; with it the board opens on main after git init, even when its orchestrator fails to start', async () => {
   saveJSON(manifestFile, { sites: {} });
   const dir = folder('dev/poems', { 'one.txt': 'o' });
-  const { run } = claude();
   const poems = { name: 'Poems', folder: '~/dev/poems', purpose: 'Poems' };
-  await assert.rejects(requestBoard(poems, { run, live, repos }), { status: 400, message: 'Not a git repo. Turn on Make it a git repo to use it.' });
+  await assert.rejects(requestBoard(poems, { repos }), { status: 400, message: 'Not a git repo. Turn on Make it a git repo to use it.' });
   assert.equal(fs.existsSync(path.join(dir, '.git')), false);
   saveJSON(manifestFile, { sites: {}, starting: { poems: { title: 'Taken' } } });
-  await assert.rejects(requestBoard({ ...poems, git_init: true }, { run, live, repos }), { status: 400, message: /route already exists/ });
+  await assert.rejects(requestBoard({ ...poems, git_init: true }, { repos }), { status: 400, message: /route already exists/ });
   assert.equal(fs.existsSync(path.join(dir, '.git')), false, 'a taken route makes no repo');
   saveJSON(manifestFile, { sites: {} });
   const failing = async () => ({ status: 1, stdout: '', stderr: 'Not signed in' });
-  assert.match((await (await requestBoard({ ...poems, git_init: true }, { run: failing, live, repos })).started).error, /Not signed in/);
+  assert.deepEqual(await (await requestBoard({ ...poems, git_init: true }, { repos })).started, {});
+  await assert.rejects(startOrchestrator('poems', { run: failing, live }), /Not signed in/);
   assert.equal(git(dir, 'log', '--format=%s'), 'Initial commit');
   assert.equal(readManifest().starting, undefined);
   assert.deepEqual(boardRepo('poems'), { github: '', branch: 'main', repo: dir, local: true });

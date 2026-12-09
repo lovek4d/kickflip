@@ -52,7 +52,8 @@
 //                     course's folder for the next lesson, or starts a fresh /teach there; its row reads starting till it runs
 //   /_hub/close-board/<route> GET the board's title, hub flag, open PRs and running builder records
 //   /_hub/close-board POST {route, name} stops the session, closes builder records and keeps the site under `closed`
-//   /_hub/reopen-board POST {route} restores that entry and resumes its recorded session (close-board.mjs)
+//   /_hub/reopen-board POST {route} restores that entry; the start flow starts its orchestrator when a wait needs one
+//                     (close-board.mjs)
 //   /_hub/delete-board POST {route} deletes a closed board for good: its entry, folder, worktrees, branches and a clone
 //                     only it used (close-board.mjs deleteClosedBoard)
 //   /_hub/rename-board/<route>?name= GET what a rename to name would be and what stops it now → {title, name, to, problem,
@@ -60,15 +61,13 @@
 //   /_hub/rename-board POST {route, to, title?} renames a board with its route, or with to its route, its title alone →
 //                     {route, title, session?, left?}, or {error} (rename-board.mjs). A path under a route a board was
 //                     renamed from is redirected to its new one (routes.mjs currentRoute)
-//   /_hub/restart-board POST {route} stops the board's session, restarts its server and, once that answers, resumes
-//                     the session → {route, title, session}, or {error} (restart-board.mjs)
+//   /_hub/restart-board POST {route} stops the board's session and restarts its server; the start flow starts its
+//                     orchestrator when a wait needs one → {route, title}, or {error} (restart-board.mjs)
 //   /_hub/check-update POST from the version in the hub page's footer: runs upgrade.mjs check() now and answers its result
 //                     ({state: clone | same | pulling | failed, latest?, error?, commit?})
 //   /_hub/restart-hub POST from the hub page's Restart hub: answers {restarting, command} (the hub service's restart
 //                     command, for a restart by hand), then restarts the hub through close() (restartSelf); 409 while
 //                     one is out
-//   /_hub/wake       POST {route} from a board page's tap while the board is asleep: the session check resumes its
-//                     session now, as for an event that landed → {route, listen} (boards.mjs listenState)
 //   /_hub/machine.json GET what is loading this Mac, for the sheet the Hub row's busy word opens: {load, cores, busy,
 //                     memory, samples, groups} (machine-load.mjs machineLoad); /_hub/machine/stop POST {pid} (application/json)
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
@@ -229,13 +228,12 @@
 // files changed under it (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md), and
 // runs, before any board starts, each hub migration its manifest's `migrated` list doesn't name (board/migrations.mjs
 // runMigrations), such as making a hub board that built on the kickflip clone a local board of its folder.
-// Every 15 seconds it counts each board's watched lines, and resumes the recorded session of a board that got an event
-// while that session wasn't running, and pushes once when that doesn't bring it back (sessions.mjs checkSessions;
-// docs/adr/2026-10-30-1601-a-boards-session-wakes-when-an-event-arrives.md). A tap on an asleep board's page wakes it at once
-// through /_hub/wake (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md). The same check
-// restarts a board's session that runs idle without listening, and reconcile a board server that is up but doesn't
-// answer, each logged to auto-restarts.jsonl
-// (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md).
+// Every 15 seconds it runs the one start flow (sessions.mjs checkSessions;
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
+// orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
+// stopped, and one that doesn't come back pushes once; restarts of a deaf session are logged to auto-restarts.jsonl
+// (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md), as is the
+// reconcile of a board server that is up but doesn't answer.
 // Every 15 seconds it drops the pending prompts whose hook has gone (prompts.mjs expired).
 // It runs caffeinate -s while Keep awake is on; a hub that stops leaves it running and the next one takes it over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
@@ -288,7 +286,7 @@ import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
 import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, sidebarPause } from './home.mjs';
-import { changeOrchestratorModel, checkSessions, compactFullContexts, freshIdleSessions, logStartPrompt, sessionOf, startSignals, startingBoards } from './sessions.mjs';
+import { changeOrchestratorModel, checkSessions, compactFullContexts, logStartPrompt, sessionOf, startSignals, startingBoards } from './sessions.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartLines } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutRoutes } from './logged-out.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
@@ -936,20 +934,13 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return track(sweeping);
   }
 
-  // Routes whose page asked for a wake (/_hub/wake) that no session check has taken up yet.
-  const wakeAsks = new Set();
   const sessionCheck = { running: null };
   function runSessionCheck() {
     if (sessionCheck.running || closingResponses.size || restarting.size) return;
-    const asked = new Set(wakeAsks);
-    wakeAsks.clear();
-    sessionCheck.running = checkSessions({ manifest: loadManifest(), asked }).then((r) => {
-      if (r.resumed.length || r.restarted.length || r.pushed.length || r.failed.length) log(`sessions: resumed ${r.resumed.join(', ') || 'none'}; restarted ${r.restarted.join(', ') || 'none'}; pushed ${r.pushed.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
+    sessionCheck.running = checkSessions({ manifest: loadManifest() }).then((r) => {
+      const named = (list) => list.join(', ') || 'none';
+      if (r.started.length || r.restarted.length || r.stopped.length || r.pushed.length || r.failed.length) log(`sessions: started ${named(r.started)}; restarted ${named(r.restarted)}; stopped idle ${named(r.stopped)}; pushed ${named(r.pushed)}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('session check failed:', e.message))
-      // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md
-      .then(() => freshIdleSessions({ manifest: loadManifest() })).then((r) => {
-        if (r.started.length || r.failed.length) log(`idle past its cache: started fresh ${r.started.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
-      }).catch((e) => log('fresh start check failed:', e.message))
       // docs/adr/2026-11-03-1823-a-board-session-compacts-before-its-context-fills.md
       .then(() => compactFullContexts({ manifest: loadManifest() })).then((r) => {
         if (r.compacted.length || r.failed.length) log(`context full: sent /compact to ${r.compacted.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
@@ -1463,8 +1454,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         if (restarting.has(route)) return sendJSON(409, { error: 'That board is already restarting.' });
         restarting.add(route);
         await sessionCheck.running;
-        const result = await restartBoard(route, { serverUp: serverAnswers, portUp: probe, onStarting: (title) => log(`restart /${route}: ${title}’s session is back, its server is still starting`) });
-        log(`restarted /${route}: server answers, session ${result.session} resumed`);
+        const result = await restartBoard(route, { serverUp: serverAnswers, portUp: probe, onStarting: (title) => log(`restart /${route}: ${title}’s server is still starting`) });
+        log(`restarted /${route}: server answers; its orchestrator starts when a wait needs one`);
         return sendJSON(200, result);
       } catch (e) {
         if (route) log(`restart /${route} failed: ${e.message}`);
@@ -1525,20 +1516,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       presenceChanged(owner.beat());
       res.writeHead(204, { 'cache-control': 'no-store' });
       return res.end();
-    }
-    if (p === '/_hub/wake' && req.method === 'POST') {
-      try {
-        const { route } = await readJSONBody(req);
-        const board = listBoards(loadManifest()).find((b) => b.route === route);
-        if (!board) return sendJSON(404, { error: 'That board is not open.' });
-        wakeAsks.add(route);
-        await sessionCheck.running;
-        runSessionCheck();
-        await sessionCheck.running;
-        linksCache.clear();
-        stream.changed(route);
-        return sendJSON(200, { route, listen: listenState(board) });
-      } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     // The Polls page (polls-page.mjs), a page of its own the hub settings' Polls row links, outside the app shell.
     if (p === '/_hub/polls' && req.method === 'GET') return send(200, 'text/html; charset=utf-8', `${head('Polls')}${pollsPage()}</main></body></html>`);

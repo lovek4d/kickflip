@@ -90,7 +90,7 @@
   // A closed board's detail sheet: where it lived and when it closed, then Reopen and a red Delete.
   const closedDetail = (b) => `<div class="group">${HubUI.row({ title: 'Route', trail: `<span class="muted">/${esc(b.route)}</span>` })}${b.closedAt ? HubUI.row({ title: 'Closed', trail: `<span class="muted">${esc(BoardUI.cardTime(b.closedAt))}</span>` }) : ''}${b.repo ? HubUI.row({ title: 'Repo', sub: esc(b.repo), wrap: true }) : ''}</div>`
     + `<div class="closed-actions"><button class="btn" type="button" data-closed-reopen="${esc(b.route)}">Reopen</button><button class="btn danger" type="button" data-closed-delete="${esc(b.route)}">Delete</button></div>`;
-  const reopenConfirm = (b) => `Reopen ${b.title}? /${b.route} and its port are taken back and its session starts.`;
+  const reopenConfirm = (b) => `Reopen ${b.title}? /${b.route} and its port are taken back, and the hub starts its orchestrator when something waits on it.`;
   // What the Delete sheet says goes and stays.
   const deleteWords = (b) => `<p><b>Goes:</b> its closed entry, freeing /${esc(b.route)} and its port; its site folder with its tasks, threads, notes and visuals; its builders’ worktrees and local branches; and its clone in the hub’s repos folder unless another board uses it.</p><p><b>Kept:</b> your own repo folder, anything another board still uses, and GitHub’s issues, PRs and branches.</p><p class="muted small">This can’t be undone and touches no GitHub data.</p>`;
 
@@ -366,7 +366,7 @@
           if (!r.ok) throw new Error(out.error || `Could not ${kind} the board.`);
           last.closed = (last.closed || []).filter((b) => b.route !== route);
           ctx.sidebarChanged?.();
-          if (kind === 'reopen') flash = { text: 'Board reopened. Its recorded session is resuming.' };
+          if (kind === 'reopen') flash = { text: 'Board reopened. The hub starts its orchestrator when something waits on it.' };
         } catch (error) { failed[route] = { act: kind, error: error.message || `Could not ${kind} the board. Is the host awake?` }; }
         pending = null;
         if (B.alive()) paint();

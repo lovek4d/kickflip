@@ -1,3 +1,7 @@
+---
+status: superseded in part by 2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one
+---
+
 # An idle orchestrator restarts fresh once its prompt cache lapses
 
 Card #1014 (T-470). The owner asked (11/15): "What are your thoughts about whether we should have the orchestrator

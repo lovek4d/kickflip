@@ -65,7 +65,8 @@ else if (argv[0] === '--resume') {
   return file;
 }
 
-test('a rename moves a running board to its new route, and the old one leads there', async (t) => {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test('a rename moves a running board to its new route, stopping its session for the start flow to start under the new one, and the old one leads there', async (t) => {
   reset();
   const [shopPort, otherPort] = await freePorts(2);
   const repo = path.join(home, 'repo');
@@ -100,6 +101,7 @@ test('a rename moves a running board to its new route, and the old one leads the
   write(path.join(web, 'push', 'queue.json'), { items: [{ url: '/shop/#x', body: 'see /shop/' }] });
   write(path.join(web, 'suite-state.json'), { last: { runs: [{ route: 'shop', href: '/shop/#c' }] } });
   write(path.join(web, 'land.turn'), { last: site('shop') });
+  write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), error: 'old', pushed_at: new Date().toISOString() } });
 
   const hub = await inProcessHub(t, { backoff: () => 0 });
   await signal.up();
@@ -110,7 +112,7 @@ test('a rename moves a running board to its new route, and the old one leads the
   assert.equal((await rename({ route: 'shop', to: 'other' })).status, 409);
 
   const r = await rename({ route: 'shop', to: 'store', title: 'kickflip' });
-  assert.deepEqual([r.status, await r.json()], [200, { route: 'store', title: 'kickflip', session: id, left: [] }]);
+  assert.deepEqual([r.status, await r.json()], [200, { route: 'store', title: 'kickflip', left: [] }]);
   const sites = manifest().sites;
   assert.deepEqual(Object.keys(sites), ['store', 'other']);
   assert.deepEqual([sites.store.dir, sites.store.cmd.at(-1), sites.store.title, sites.store.owner.session], [site('store'), site('store'), 'kickflip', id]);
@@ -125,8 +127,9 @@ test('a rename moves a running board to its new route, and the old one leads the
   assert.deepEqual(read(path.join(web, 'push', 'queue.json')).items, [{ url: '/store/#x', body: 'see /shop/' }]);
   assert.deepEqual(read(path.join(web, 'suite-state.json')).last.runs, [{ route: 'store', href: '/store/#c' }]);
   assert.equal(read(path.join(web, 'land.turn')).last, site('store'));
-  const resumed = fs.readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).find((a) => a[0] === '--resume');
-  assert.ok(resumed.some((a) => a.includes('/kickflip board') && a.includes('kickflip')), resumed.join(' '));
+  const made = fs.readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(made.map((a) => a[0]), ['stop'], 'its session stopped, and nothing resumed');
+  assert.deepEqual(read(path.join(web, 'resume-state.json')), {}, 'its outage ended under both routes');
 
   assert.ok((await fetch(`${hub.base}/store/_claude/health`)).ok);
   const old = await fetch(`${hub.base}/shop/api/board?x=1`, { redirect: 'manual' });

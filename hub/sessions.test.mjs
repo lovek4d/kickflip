@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readAudit } from '../shared/audit.mjs';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +13,6 @@ import { fakePs, stallingPs, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { PACKAGE_DIRS } from '../shared/package-dirs.mjs';
 
-// Removes the auto-restarts day files beside file (shared/retention.mjs dayFile).
-const clearRestarts = (file) => {
-  const dir = path.dirname(file);
-  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (name.startsWith('auto-restarts-')) fs.rmSync(path.join(dir, name));
-};
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const home = fs.realpathSync(tempDir('sessions-'));
 process.env.HOME = home;
@@ -27,7 +21,7 @@ process.env.CLAUDE_CONFIG_DIR = path.join(home, 'claude-config');
 const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
-const { checkSessions, RESUME_AFTER, COMEBACK_WAIT, BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
+const { BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 // A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
 const tools = (route) => mcpArgs(route, 'orchestrator', 1);
@@ -389,116 +383,6 @@ test('resume wakes a background session in place with no flags, and records the 
   assert.deepEqual(read(path.join(dir, 'data', `.watch-cursor-${copy.session}.json`)), { 'data/events.jsonl': 4 });
 });
 
-test("the hub wakes a board's session as soon as an event lands while it isn't running, once per outage and never while it is live, falls back after a few minutes for an event it never heard, then pushes once", async () => {
-  const boards = {};
-  const owners = { quiet: { session: 's-quiet', repo }, busy: { session: 's-busy', repo }, bare: { session: 's-bare' }, lost: { session: 's-lost', repo }, old: { session: 's-old', repo, since: '2026-10-29T00:00:00Z' } };
-  const events = (route) => path.join(home, 'hub-boards', route, 'data', 'events.jsonl');
-  for (const [route, owner] of Object.entries(owners)) {
-    const dir = path.join(home, 'hub-boards', route);
-    write(path.join(dir, 'board.json'), { title: route[0].toUpperCase() + route.slice(1) });
-    write(events(route), '');
-    boards[route] = { dir, port: 1, cmd: boardCmd(dir), owner };
-  }
-  const t0 = Date.parse('2026-10-29T12:00:00Z');
-  const event = (route, min) => fs.appendFileSync(events(route), JSON.stringify({ id: crypto.randomUUID(), ts: new Date(t0 + min * 60_000).toISOString(), kind: 'ask' }) + '\n');
-  const lines = (route) => ({ 'data/events.jsonl': fs.readFileSync(events(route), 'utf8').split('\n').filter(Boolean).length, 'data/waits-history.jsonl': 0 });
-  event('old', -1);
-  const m = { sites: boards };
-  const listeningNow = new Set();
-  const resumed = [];
-  const pushed = [];
-  const check = (min) => checkSessions({
-    manifest: m, now: new Date(t0 + min * 60_000),
-    live: () => new Map([['s-busy', { pid: 1, kind: 'interactive' }]]),
-    listening: (b) => listeningNow.has(b.route),
-    resume: async (route, mark) => { resumed.push([min, route, mark]); if (route === 'lost') throw new Error('no such session'); },
-    push: async (msg, opts) => { pushed.push([min, msg.title, msg.tag, msg.body, opts.kind]); },
-  });
-  const comeback = COMEBACK_WAIT / 60_000;
-  const resumeMin = RESUME_AFTER / 60_000;
-  await check(0);
-  assert.deepEqual(resumed, []);
-  for (const route of ['quiet', 'busy', 'bare', 'lost']) event(route, 0.2);
-  assert.deepEqual(await check(0.25), { resumed: ['quiet'], restarted: [], pushed: [], failed: ['lost: could not resume its session (no such session)'] });
-  assert.deepEqual(resumed, [[0.25, 'quiet', { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 }], [0.25, 'lost', { 'data/events.jsonl': 0, 'data/waits-history.jsonl': 0 }]]);
-  await check(0.5);
-  assert.deepEqual(pushed.map((p) => p.slice(0, 3)), [[0.5, "Lost's session didn't come back", 'resume-lost']]);
-  assert.match(pushed[0][3], /couldn't resume it: no such session/);
-  event('quiet', 1);
-  await check(1.25);
-  assert.equal(resumed.length, 2, 'one wake per outage');
-  await check(resumeMin - 0.25);
-  assert.equal(resumed.length, 2);
-  await check(resumeMin);
-  assert.deepEqual(resumed.at(-1), [resumeMin, 'old', { 'data/events.jsonl': 1, 'data/waits-history.jsonl': 0 }]);
-  await check(0.25 + comeback - 0.25);
-  assert.equal(pushed.length, 1);
-  await check(0.25 + comeback);
-  assert.deepEqual(pushed.map((p) => p.slice(0, 3)).at(-1), [0.25 + comeback, "Quiet's session didn't come back", 'resume-quiet']);
-  assert.deepEqual(pushed.map((p) => p[4]), ['fault', 'fault']);
-  listeningNow.add('quiet');
-  await check(10);
-  assert.equal(read(web('resume-state.json')).quiet, undefined);
-  listeningNow.delete('quiet');
-  await check(11);
-  const mark = lines('quiet');
-  event('quiet', 11.1);
-  await check(11.25);
-  assert.deepEqual(resumed.at(-1), [11.25, 'quiet', mark]);
-  assert.ok(resumed.every(([, route]) => route !== 'busy' && route !== 'bare'));
-});
-
-test('the wake resumes the session in place with a prompt naming its id, and winds its watcher cursor back to the lines it had when the hub saw it stopped', async () => {
-  const dir = path.join(home, 'boards', 'wake');
-  const file = path.join(dir, 'data', 'events.jsonl');
-  write(path.join(dir, 'board.json'), { title: 'Wake' });
-  const line = (n) => JSON.stringify({ id: `w${n}`, ts: new Date().toISOString(), kind: 'ask' }) + '\n';
-  write(file, line(1));
-  const id = crypto.randomUUID();
-  const cursor = path.join(dir, 'data', `.watch-cursor-${id}.json`);
-  write(cursor, { 'data/events.jsonl': 1 });
-  const m = manifest();
-  m.sites.wake = { dir, port: 4, cmd: boardCmd(dir), title: 'Wake', owner: { session: id, label: 'Wake', repo, since: '2026-10-30T00:00:00Z' } };
-  write(web('manifest.json'), m);
-  write(agentsFile, [{ id: id.slice(0, 8), sessionId: id, kind: 'background' }]);
-  const check = () => checkSessions({ manifest: manifest(), live: () => new Map() });
-  assert.deepEqual((await check()).resumed, []);
-  fs.appendFileSync(file, line(2));
-  write(cursor, { 'data/events.jsonl': 2 });
-  const before = calls().length;
-  assert.deepEqual((await check()).resumed, ['wake']);
-  const [call] = calls().slice(before);
-  assert.deepEqual(call.argv.slice(0, -1), ['--resume', id, '--bg']);
-  assert.match(call.argv.at(-1), new RegExp(`^/kickflip board 'Wake'\\n[^]*as session ${id} `));
-  assert.deepEqual([read(cursor), manifest().sites.wake.owner.session], [{ 'data/events.jsonl': 1, 'data/waits-history.jsonl': 0 }, id]);
-  assert.deepEqual((await check()).resumed, []);
-  // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md
-  const logged = readAudit(path.join(dir, 'data', 'audit.jsonl'));
-  assert.deepEqual(logged.map((e) => [e.call, e.result, e.reason, e.inputs.listening, e.inputs.live, e.inputs.asked]), [
-    ['session-resume', 'resumed', "An event waited while the board's session wasn't listening.", false, false, false],
-  ]);
-});
-
-test('the wake gives a session with no watcher cursor the mark as its cursor, for a watched file named __proto__', async () => {
-  const dir = path.join(home, 'boards', 'proto-watch');
-  const file = path.join(dir, '__proto__');
-  write(path.join(dir, 'board.json'), { title: 'Proto watch' });
-  const line = (n) => JSON.stringify({ id: `p${n}`, ts: new Date().toISOString(), kind: 'ask' }) + '\n';
-  write(file, line(1));
-  const id = crypto.randomUUID();
-  const cursor = path.join(dir, 'data', `.watch-cursor-${id}.json`);
-  const m = fs.existsSync(web('manifest.json')) ? manifest() : { sites: {} };
-  m.sites['proto-watch'] = { dir, port: 5, cmd: boardCmd(dir), title: 'Proto watch', watch: ['__proto__'], owner: { session: id, label: 'Proto', repo, since: '2026-10-30T00:00:00Z' } };
-  write(web('manifest.json'), m);
-  write(agentsFile, [{ id: id.slice(0, 8), sessionId: id, kind: 'background' }]);
-  const check = () => checkSessions({ manifest: manifest(), live: () => new Map() });
-  await check();
-  fs.appendFileSync(file, line(2));
-  assert.ok((await check()).resumed.includes('proto-watch'));
-  assert.deepEqual(Object.entries(read(cursor)), [['__proto__', 1], ['data/waits-history.jsonl', 0]]);
-});
-
-
 test('the hub starts and resumes every board session with /kickflip board and its name: the title when it hyphenates to the route, else the route, quoted for its shell', async () => {
   const { startArgv, resumePrompt, hubArgv } = await import('./sessions.mjs');
   assert.equal(startArgv({ route: 'bob-s-board', name: "Bob's board" }).at(-1), `/kickflip board 'Bob'\\''s board'\nkickflip started this session, so skip doctor.`, 'a session kickflip starts skips doctor');
@@ -539,42 +423,6 @@ test('route lookups ignore inherited site and starting records, including __prot
     assert.equal(startingBoards({ sites: {}, starting })[0].route, route);
     assert.deepEqual(startingBoards({ sites, starting }), []);
   }
-});
-
-test('resume state starts a fresh outage and resumes once for object property routes', async () => {
-  const routes = ['constructor', 'tostring', 'hasownproperty', 'valueof', 'toString', 'hasOwnProperty', 'valueOf', '__proto__'];
-  const sites = Object.fromEntries(routes.map((route, i) => {
-    const dir = path.join(home, 'resume-names', route);
-    write(path.join(dir, 'board.json'), { title: route });
-    return [route, { dir, port: 4800 + i, cmd: boardCmd(dir), owner: { session: route, repo, since: new Date().toISOString() } }];
-  }));
-  write(web('resume-state.json'), {});
-  const resumed = [];
-  const pushed = [];
-  const at = Date.now();
-  const check = (ms, listening = false) => checkSessions({ manifest: { sites }, now: new Date(at + ms), live: () => new Map(),
-    listening: () => listening, resume: async (route) => { resumed.push(route); }, push: async (p) => { pushed.push(p.tag); } });
-  assert.deepEqual(await check(0), { resumed: [], restarted: [], pushed: [], failed: [] });
-  const state = read(web('resume-state.json'));
-  for (const route of routes) {
-    assert.equal(state[route].down_since, new Date(at).toISOString());
-    write(path.join(sites[route].dir, 'data', 'events.jsonl'), JSON.stringify({ id: route, ts: new Date(at + 1).toISOString(), kind: 'ask', data: {} }) + '\n');
-  }
-  assert.deepEqual((await check(2)).resumed, routes);
-  assert.deepEqual((await check(3)).resumed, []);
-  assert.deepEqual((await check(COMEBACK_WAIT + 2)).pushed, routes);
-  assert.deepEqual(resumed, routes);
-  assert.deepEqual(pushed, routes.map((route) => `resume-${route}`));
-  await check(COMEBACK_WAIT + 3, true);
-  assert.deepEqual(read(web('resume-state.json')), {});
-  const { checkListening } = await import('./boards.mjs');
-  write(web('settings.json'), { notifications: { on: false } });
-  write(web('deaf-state.json'), {});
-  for (const site of Object.values(sites)) delete site.owner.repo;
-  const listen = () => checkListening({ manifest: { sites }, now: new Date(at + 20 * 60_000), running: new Map() });
-  assert.deepEqual((await listen()).pushed, routes);
-  assert.deepEqual((await listen()).pushed, []);
-  for (const route of routes) assert.equal(read(web('deaf-state.json'))[route].since, new Date(at + 1).toISOString());
 });
 
 const hubManifest = (owner) => {
@@ -730,219 +578,6 @@ test('hub uses injected tmux and attach runners and refuses a live owner or a mi
   noTmux();
 });
 
-test("a tap on an asleep board's page wakes its session at once with no event, once per outage, and never while it runs", async () => {
-  const dir = path.join(home, 'tap-board');
-  write(path.join(dir, 'board.json'), { title: 'Tap' });
-  write(path.join(dir, 'data', 'events.jsonl'), '');
-  const m = { sites: { tap: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-tap', repo } } } };
-  const resumed = [];
-  let running = new Map();
-  const check = (asked) => checkSessions({ manifest: m, asked: new Set(asked), live: () => running, listening: () => false,
-    resume: async (route) => { resumed.push(route); }, push: async () => {} });
-  fs.rmSync(web('resume-state.json'), { force: true });
-  await check([]);
-  assert.deepEqual(resumed, []);
-  assert.deepEqual(await check(['tap']), { resumed: ['tap'], restarted: [], pushed: [], failed: [] });
-  assert.ok(read(web('resume-state.json')).tap.resumed_at);
-  await check(['tap']);
-  assert.deepEqual(resumed, ['tap']);
-  fs.rmSync(web('resume-state.json'));
-  running = new Map([['s-tap', { pid: 1, kind: 'bg' }]]);
-  await check(['tap']);
-  assert.deepEqual(resumed, ['tap']);
-  fs.rmSync(web('resume-state.json'), { force: true });
-});
-
-test("the hub restarts a running session that has idled without listening for 2 minutes, never while it is busy or something holds it, once per outage, logs each restart and whether it came back, and pushes only when it didn't", async () => {
-  const { RESTART_AFTER } = await import('./sessions.mjs');
-  const { readRestarts, autoRestartsFile } = await import('./auto-restarts.mjs');
-  const { readAudit, boardAudit } = await import('../shared/audit.mjs');
-  const sites = {};
-  for (const route of ['deaf', 'held', 'broken']) {
-    const dir = path.join(home, 'restart-boards', route);
-    write(path.join(dir, 'board.json'), { title: route[0].toUpperCase() + route.slice(1) });
-    write(path.join(dir, 'data', 'events.jsonl'), '');
-    sites[route] = { dir, port: 1, cmd: boardCmd(dir), owner: { session: `s-${route}`, repo } };
-  }
-  fs.rmSync(web('resume-state.json'), { force: true });
-  clearRestarts(autoRestartsFile());
-  const t0 = Date.parse('2026-11-15T12:00:00Z');
-  const status = { deaf: 'busy', held: 'idle', broken: 'idle' };
-  const listeningNow = new Set();
-  const restarted = [];
-  const pushed = [];
-  let holds = 'a builder is open';
-  const check = (min) => checkSessions({
-    manifest: { sites }, now: new Date(t0 + min * 60_000),
-    live: () => new Map(Object.entries(status).map(([route, s]) => [`s-${route}`, { pid: 1, kind: 'bg', status: s }])),
-    listening: (b) => listeningNow.has(b.route),
-    resume: async () => assert.fail('a running session is restarted, never resumed'),
-    restart: async (route) => { restarted.push([min, route]); if (route === 'broken') throw new Error('claude stop failed'); },
-    held: async (board, record) => { assert.equal(record.status, 'idle', 'only an idle session gets as far as its hold'); return board.route === 'held' ? holds : null; },
-    push: async (msg) => { pushed.push([min, msg.title, msg.body]); },
-    gateOf: () => ({ state: 'normal' }),
-  });
-  const after = RESTART_AFTER / 60_000;
-  await check(0);
-  await check(after - 0.25);
-  assert.deepEqual(restarted, [], 'nothing restarts before 2 minutes');
-  const first = await check(after);
-  assert.deepEqual(restarted, [[after, 'broken']], 'a busy session waits, and a held one waits');
-  assert.deepEqual([first.restarted, first.failed], [[], ['broken: could not restart its session (claude stop failed)']]);
-  assert.deepEqual(readAudit(boardAudit(sites.held.dir), { now: new Date(t0) }).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'held', "Its session isn't listening, but a builder is open."]]);
-  await check(after + 0.25);
-  assert.equal(readAudit(boardAudit(sites.held.dir), { now: new Date(t0) }).length, 1, 'a hold is logged once while its reason stays');
-  assert.deepEqual(pushed, [[after + 0.25, "Broken's session didn't come back", "The hub couldn't restart it: claude stop failed"]], 'a failed restart pushes at once');
-
-  status.deaf = 'idle';
-  holds = null;
-  assert.deepEqual((await check(after + 0.5)).restarted, ['deaf', 'held'], 'a busy session restarts once idle, a held one once nothing holds it');
-  await check(after + 1);
-  assert.equal(restarted.length, 3, 'one restart per outage');
-  listeningNow.add('deaf');
-  await check(after + 1.25);
-  await check(after + 0.5 + COMEBACK_WAIT / 60_000);
-  assert.deepEqual(pushed.slice(1), [[after + 0.5 + COMEBACK_WAIT / 60_000, "Held's session didn't come back", "The hub restarted it because it wasn't listening, and it still isn't."]]);
-  assert.deepEqual(readRestarts({ now: new Date(t0) }).map((e) => [e.board, e.what, e.why, e.outcome, e.error]), [
-    ['broken', 'session', 'not listening', 'failed', 'claude stop failed'],
-    ['deaf', 'session', 'not listening', 'restarted', undefined],
-    ['held', 'session', 'not listening', 'restarted', undefined],
-    ['deaf', 'session', 'not listening', 'back', undefined],
-    ['held', 'session', 'not listening', 'not back', undefined],
-  ]);
-  assert.equal(pushed.length, 2, 'a restart that worked pushes nothing');
-  fs.rmSync(web('resume-state.json'), { force: true });
-});
-
-test('an event landing after a running session was first seen not listening restarts it once it idles and nothing holds it, without the 2-minute wait', async () => {
-  const { resumeStep } = await import('./sessions.mjs');
-  const t0 = Date.parse('2026-12-04T12:00:00Z');
-  const before = { 'data/events.jsonl': 2 };
-  const after = { 'data/events.jsonl': 3 };
-  let holds = false;
-  const step = (entry, secs, counts, more = {}) => resumeStep(entry, {
-    listening: false, live: true, recorded: true, waiting: false, idle: true, held: async () => holds, counts, now: t0 + secs * 1000, ...more,
-  });
-
-  const first = await step(undefined, 0, before);
-  assert.equal(first.action, 'none', 'an event already there when it was first seen deaf waits out the 2 minutes');
-  assert.equal((await step(first.entry, 15, before)).action, 'none');
-
-  const busy = await step(first.entry, 30, after, { idle: false });
-  assert.equal(busy.action, 'none', 'a busy session waits, as a turn may be running');
-  holds = true;
-  const heldBack = await step(busy.entry, 45, after);
-  assert.equal(heldBack.action, 'none', 'a held restart waits');
-  holds = false;
-  const restart = await step(heldBack.entry, 60, after);
-  assert.deepEqual([restart.action, restart.landed, restart.entry.restarted], ['restart', true, true]);
-  assert.equal((await step(restart.entry, 75, { 'data/events.jsonl': 4 })).action, 'none', 'one restart per outage');
-
-  const idled = await step(first.entry, 120, before);
-  assert.deepEqual([idled.action, idled.landed], ['restart', false], 'with nothing landing, it restarts after 2 minutes');
-
-  // A session that stops and runs again counts from when it is seen deaf anew.
-  const stopped = await step(first.entry, 15, after, { live: false, recorded: false });
-  const back = await step(stopped.entry, 30, after);
-  assert.equal(back.action, 'none');
-  assert.equal((await step(back.entry, 45, { 'data/events.jsonl': 4 })).action, 'restart');
-});
-
-test('the hub restarts an idle session that isn\'t listening on the check after an ask lands on its board, and its audit log says so', async () => {
-  const { readAudit, boardAudit } = await import('../shared/audit.mjs');
-  const { autoRestartsFile } = await import('./auto-restarts.mjs');
-  const dir = path.join(home, 'asked-deaf');
-  const events = path.join(dir, 'data', 'events.jsonl');
-  write(path.join(dir, 'board.json'), { title: 'Asked' });
-  write(events, '');
-  const m = { sites: { asked: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner: { session: 's-asked', repo } } } };
-  fs.rmSync(web('resume-state.json'), { force: true });
-  clearRestarts(autoRestartsFile());
-  const t0 = Date.parse('2026-12-04T12:00:00Z');
-  const restarted = [];
-  const check = (secs) => checkSessions({
-    manifest: m, now: new Date(t0 + secs * 1000), live: () => new Map([['s-asked', { pid: 1, kind: 'bg', status: 'idle' }]]), listening: () => false,
-    restart: async (route) => { restarted.push(route); }, resume: async () => assert.fail('a running session is restarted, never resumed'),
-    held: async () => null, push: async () => {}, gateOf: () => ({ state: 'normal' }),
-  });
-  await check(0);
-  assert.deepEqual(restarted, []);
-  write(events, JSON.stringify({ id: 'e1', ts: new Date(t0 + 5000).toISOString(), kind: 'ask' }) + '\n');
-  await check(15);
-  assert.deepEqual(restarted, ['asked']);
-  assert.deepEqual(readAudit(boardAudit(dir), { now: new Date(t0) }).map((e) => [e.call, e.result, e.reason]), [['session-restart', 'restarted', "An event landed while its session sat idle without listening."]]);
-  fs.rmSync(web('resume-state.json'), { force: true });
-});
-
-test('a session seen stopped after its failed restart pushed is wakeable again: its page offers tap-to-wake and the next landed event resumes it', async () => {
-  const { RESTART_AFTER } = await import('./sessions.mjs');
-  const { autoRestartsFile } = await import('./auto-restarts.mjs');
-  const { listenState } = await import('./boards.mjs');
-  const dir = path.join(home, 'stopped-after');
-  const events = path.join(dir, 'data', 'events.jsonl');
-  write(path.join(dir, 'board.json'), { title: 'Stopped' });
-  write(events, '');
-  const owner = { session: 's-stopped', repo };
-  const m = { sites: { stopped: { dir, port: 1, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner } } };
-  fs.rmSync(web('resume-state.json'), { force: true });
-  clearRestarts(autoRestartsFile());
-  const t0 = Date.parse('2026-12-03T06:00:00Z');
-  let running = new Map([['s-stopped', { pid: 1, kind: 'bg', status: 'idle' }]]);
-  const resumed = [];
-  const pushed = [];
-  const check = (min) => checkSessions({
-    manifest: m, now: new Date(t0 + min * 60_000), live: () => running, listening: () => false,
-    restart: async () => { throw new Error('claude stop timed out after 8 s'); },
-    resume: async (route) => { resumed.push(route); }, held: async () => null,
-    push: async (msg) => { pushed.push(msg.title); }, gateOf: () => ({ state: 'normal' }),
-  });
-  const listen = () => listenState({ route: 'stopped', dir, owner }, { running, wakes: read(web('resume-state.json')), now: t0 });
-  const after = RESTART_AFTER / 60_000;
-  await check(0);
-  await check(after);
-  await check(after + 0.25);
-  assert.deepEqual([pushed.length, listen()], [1, 'deaf'], 'the failed restart pushed, and the running session reads deaf');
-
-  running = new Map();
-  await check(after + 60);
-  assert.equal(listen(), 'asleep');
-  assert.deepEqual(resumed, [], 'being stopped resumes nothing by itself');
-  write(events, JSON.stringify({ id: 'e1', ts: new Date(t0).toISOString(), kind: 'ask' }) + '\n');
-  assert.deepEqual((await check(after + 60.25)).resumed, ['stopped']);
-  assert.equal(pushed.length, 1);
-});
-
-test('a wake still waiting to come back keeps its record when its session stops, so it pushes, and only then is the board wakeable again', async () => {
-  const { RESTART_AFTER } = await import('./sessions.mjs');
-  const { autoRestartsFile } = await import('./auto-restarts.mjs');
-  const dir = path.join(home, 'died-waking');
-  write(path.join(dir, 'board.json'), { title: 'Died' });
-  const m = { sites: { died: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-died', repo } } } };
-  fs.rmSync(web('resume-state.json'), { force: true });
-  clearRestarts(autoRestartsFile());
-  const t0 = Date.parse('2026-12-03T06:00:00Z');
-  let running = new Map([['s-died', { pid: 1, kind: 'bg', status: 'idle' }]]);
-  const asked = [];
-  const pushed = [];
-  const check = (min, tap = false) => checkSessions({
-    manifest: m, now: new Date(t0 + min * 60_000), live: () => running, listening: () => false,
-    asked: new Set(tap ? ['died'] : []), restart: async () => {}, resume: async () => { asked.push(min); }, held: async () => null,
-    push: async (msg) => { pushed.push(msg.title); }, gateOf: () => ({ state: 'normal' }),
-  });
-  const after = RESTART_AFTER / 60_000;
-  const wait = COMEBACK_WAIT / 60_000;
-  await check(0);
-  await check(after);
-  running = new Map();
-  await check(after + 0.25, true);
-  assert.deepEqual([asked, pushed], [[], []], 'the restart is still the one wake of this outage');
-  await check(after + wait);
-  assert.equal(pushed.length, 1);
-  await check(after + wait + 0.25, true);
-  assert.deepEqual(asked, [after + wait + 0.25]);
-  fs.rmSync(web('resume-state.json'), { force: true });
-});
-
 test('a session stop that times out says so', async () => {
   const { runClaude, runSessionStop } = await import('./sessions.mjs');
   const hung = path.join(home, 'bin', 'hung-claude');
@@ -977,29 +612,9 @@ test('runClaude settles KICKFLIP_CLAUDE_SETTLE_MS after a claude whose leftover 
   assert.equal(timers(), before, 'neither the time limit nor the settle is left pending');
 });
 
-test('a session restart stops the running session, then resumes it in its folder with the rejoin prompt', async () => {
-  const { restartSession } = await import('./sessions.mjs');
-  const dir = path.join(home, 'restart-one');
-  write(path.join(dir, 'board.json'), { title: 'Again' });
-  const m = { sites: { again: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-again', repo } } } };
-  const steps = [];
-  let running = new Map([['s-again', { pid: 1, sessionId: 's-again', kind: 'bg', jobId: 's-again' }]]);
-  const r = await restartSession('again', {
-    manifest: m, live: () => running,
-    stop: async (record, { cwd }) => { steps.push(['stop', record.sessionId, cwd]); running = new Map(); },
-    run: async (argv, { cwd }) => {
-      if (argv[0] === 'agents') return { status: 0, stdout: JSON.stringify([{ sessionId: 's-again', kind: 'background' }]) };
-      steps.push(['run', argv.slice(0, 3), cwd]);
-      return { status: 0, stdout: '' };
-    },
-  });
-  assert.deepEqual(steps, [['stop', 's-again', repo], ['run', ['--resume', 's-again', '--bg'], repo]]);
-  assert.deepEqual([r.route, r.session, r.previous], ['again', 's-again', 's-again']);
-});
-
-// A hub board's session runs in a tmux session SIGTERM closes a moment later: a restart waits for it, and kills one that stays.
-test("a hub board's session restart waits for its old tmux session to close before resuming, and kills one that never closes", async () => {
-  const { restartSession } = await import('./sessions.mjs');
+// A hub board's session runs in a tmux session SIGTERM closes a moment later: a start that stops it waits for it, and kills one that stays.
+test("a hub board's deaf session start waits for its old tmux session to close before resuming, and kills one that never closes", async () => {
+  const { startOrchestrator } = await import('./sessions.mjs');
   const dir = path.join(home, 'restart-tmux');
   write(path.join(dir, 'board.json'), { title: 'Tmuxed' });
   const m = { sites: { tmuxed: { dir, port: 1, cmd: boardCmd(dir), hub: true, owner: { session: 's-tmuxed', repo } } } };
@@ -1014,8 +629,12 @@ test("a hub board's session restart waits for its old tmux session to close befo
       if (argv[0] === 'kill-session') open = false;
       return { status: 0, stdout: '', stderr: '' };
     };
-    const r = await restartSession('tmuxed', { manifest: m, live: () => running, stop: async () => { running = new Map(); }, tmux, sleep: async () => {}, limit: 10 });
-    return { steps, r };
+    const saved = fs.existsSync(web('manifest.json')) ? manifest() : { sites: {} };
+    write(web('manifest.json'), { ...saved, sites: { ...saved.sites, ...m.sites } });
+    try {
+      const r = await startOrchestrator('tmuxed', { deaf: true, lastTurn: () => Date.now(), live: () => running, stop: async () => { running = new Map(); }, tmux, sleep: async () => {}, limit: 10 });
+      return { steps, r };
+    } finally { write(web('manifest.json'), saved); }
   };
   const slow = await attempt(3);
   assert.deepEqual(slow.steps.filter((s) => s !== 'has-session'), ['new-session'], 'a slow exit is waited out, not killed');
@@ -1026,7 +645,7 @@ test("a hub board's session restart waits for its old tmux session to close befo
   assert.equal(stuck.steps.filter((s) => s === 'has-session').length >= 10, true);
 });
 
-test("while ps can't answer whether a session runs, the wake, the deaf push and the compact check wait for the next check, and start, resume, stop and hub refuse", async () => {
+test("while ps can't answer whether a session runs, the deaf push and the compact check wait for the next check, and start, resume, stop and hub refuse", async () => {
   const { stopSession, hubSession, compactFullContexts } = await import('./sessions.mjs');
   const { checkListening, listenState } = await import('./boards.mjs');
   const dir = path.join(home, 'unknown-board');
@@ -1034,15 +653,6 @@ test("while ps can't answer whether a session runs, the wake, the deaf push and 
   write(path.join(dir, 'data', 'events.jsonl'), JSON.stringify({ id: 'u1', ts: new Date(Date.now() - 3600_000).toISOString(), kind: 'ask' }) + '\n');
   const m = { sites: { unknown: { dir, port: 1, cmd: boardCmd(dir), owner: { session: 's-unknown', repo, since: '2026-10-30T00:00:00Z' } } } };
   const board = { route: 'unknown', dir, watch: ['data/events.jsonl'], owner: m.sites.unknown.owner };
-  const outage = { unknown: { down_since: new Date(Date.now() - 3600_000).toISOString(), mark: { 'data/events.jsonl': 0 } } };
-  write(web('resume-state.json'), outage);
-  const nobody = { resume: async () => assert.fail('resumed'), push: async () => assert.fail('pushed') };
-  assert.deepEqual(await checkSessions({ manifest: m, live: () => null, asked: new Set(['unknown']), listening: () => false, ...nobody }), { resumed: [], restarted: [], pushed: [], failed: [] });
-  assert.deepEqual(read(web('resume-state.json')), outage, 'the outage and its mark are kept');
-  const unknown = Object.assign(new Error('unknown'), { reason: 'unknown' });
-  const tried = await checkSessions({ manifest: m, live: () => new Map(), asked: new Set(['unknown']), listening: () => false, resume: async () => { throw unknown; }, push: nobody.push });
-  assert.equal(tried.failed.length, 1);
-  assert.deepEqual([read(web('resume-state.json')).unknown.resumed_at, read(web('resume-state.json')).unknown.error], [undefined, undefined], 'the next check tries the resume again');
   write(web('deaf-state.json'), {});
   assert.deepEqual(await checkListening({ manifest: m, running: null }), { pushed: [], failed: [] });
   assert.deepEqual(read(web('deaf-state.json')), {});
@@ -1126,31 +736,6 @@ test('join, start and resume keep clone paths under the installed link across a 
   assert.ok(fs.statSync(saved.sites.linked.cmd[1]).isFile());
   json(await cli(['join', '--name', 'linked', '--session', resumed.session, '--template', 'board'], { cwd: moved, entry: link }));
   assert.deepEqual(manifest().sites.linked.cmd, storedCmd);
-});
-
-test('a paused session wake holds only hub work events, then wakes for an owner or resumed usage', async () => {
-  const dir = path.join(home, 'boards', 'paused');
-  const file = path.join(dir, 'data', 'events.jsonl');
-  write(path.join(dir, 'board.json'), { title: 'Paused' });
-  write(file, '');
-  write(path.join(dir, 'data', '.watch-cursor-paused.json'), { 'data/events.jsonl': 0 });
-  const m = { sites: { paused: { dir, cmd: boardCmd(dir), watch: ['data/events.jsonl'], owner: { session: 'paused', repo, since: new Date(0).toISOString() } } } };
-  const resumed = [];
-  const check = (state = 'paused') => checkSessions({ manifest: m, now: new Date(), live: () => new Map(), listening: () => false, gateOf: (board) => { assert.equal(board.dir, dir, "each board's own gate, which reads its own pause"); return { state }; }, resume: async (route) => resumed.push(route), push: async () => assert.fail('no push expected') });
-  await check();
-  for (const kind of ['github-change', 'check-github', 'card-unblocked']) fs.appendFileSync(file, JSON.stringify({ kind, ts: new Date().toISOString() }) + '\n');
-  await check();
-  assert.deepEqual(resumed, []);
-  assert.equal(read(web('resume-state.json')).paused.resumed_at, undefined);
-  fs.appendFileSync(file, JSON.stringify({ kind: 'item-message', ts: new Date().toISOString() }) + '\n');
-  await check();
-  assert.deepEqual(resumed, ['paused']);
-  fs.rmSync(web('resume-state.json'));
-  write(file, JSON.stringify({ kind: 'github-change', ts: new Date().toISOString() }) + '\n');
-  await check();
-  fs.appendFileSync(file, JSON.stringify({ kind: 'usage-resumed', ts: new Date().toISOString() }) + '\n');
-  await check('normal');
-  assert.deepEqual(resumed, ['paused', 'paused']);
 });
 
 test('export bundles a board with its portable entry fields and the three hub settings once no builder is open, and import adds it to another host once with the join line that takes it over', async () => {

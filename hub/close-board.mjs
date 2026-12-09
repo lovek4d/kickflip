@@ -3,8 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { carryCursor, isBoardSite, listBoards, readManifest, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { currentRoute, routeRecord, validRoute } from './routes.mjs';
-import { stopSession, withSessionLock } from './sessions.mjs';
-import { liveSessions } from './live.mjs';
+import { clearOutage, stopSession, withSessionLock } from './sessions.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 import { closeBoardBuilders } from '../board/runs.mjs';
 import { itemSources, sitesDir } from '../board/files.mjs';
@@ -51,41 +50,29 @@ export async function closeBoard(route, name, { live, stop } = {}) {
   }));
 }
 
-export async function reopenBoard(route, { run, tmux, live } = {}) {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+// Under the route's session lock: restores the closed entry, its recorded session's watcher cursor wound back to the
+// one saved at close, and ends its outage record (sessions.mjs clearOutage); the start flow starts its orchestrator
+// once a wait needs one. → {route, session: the recorded one, or null}
+export async function reopenBoard(route) {
   checkRoute(route);
-  return withSessionLock(route, async ({ resume }) => {
-    const saved = await withManifestLock(async () => {
-      const manifest = readManifest();
-      const entry = routeRecord(manifest.closed, route);
-      if (!isBoardSite(entry?.site)) refuse('That board is not closed.', 404);
-      if (routeRecord(manifest.sites, route) || routeRecord(manifest.starting, route)) refuse('That route is already in use.', 409);
-      if (Object.values(manifest.sites || {}).some((site) => site.port === entry.site.port)) refuse('The board’s recorded port is in use by another site.', 409);
-      if (!fs.statSync(entry.site.dir, { throwIfNoEntry: false })?.isDirectory()) refuse('The board’s folder is missing.', 409);
-      if (!entry.site.owner?.session || !entry.site.owner.repo) refuse('The board has no recorded session and folder to resume.', 409);
-      manifest.sites ||= {};
-      manifest.sites[route] = entry.site;
-      if (entry.cursor) carryCursor(boardOf(route, manifest), { from: entry.site.owner.session, mark: entry.cursor });
-      delete manifest.closed[route];
-      if (!Object.keys(manifest.closed).length) delete manifest.closed;
-      await writeManifest(manifest);
-      return entry;
-    });
-    try {
-      const session = await resume({ run, tmux, live, mark: saved.cursor });
-      return { route, session: session.session };
-    } catch (error) {
-      const current = routeRecord(readManifest().sites, route);
-      if (error.reason === 'live' && current?.owner?.session && (live || liveSessions)()?.has(current.owner.session)) return { route, session: current.owner.session };
-      await withManifestLock(async () => {
-        const manifest = readManifest();
-        if (JSON.stringify(routeRecord(manifest.sites, route)) !== JSON.stringify(saved.site)) return;
-        delete manifest.sites[route];
-        manifest.closed = { ...manifest.closed, [route]: saved };
-        await writeManifest(manifest);
-      });
-      throw error;
-    }
-  });
+  return withSessionLock(route, () => withManifestLock(async () => {
+    const manifest = readManifest();
+    const entry = routeRecord(manifest.closed, route);
+    if (!isBoardSite(entry?.site)) refuse('That board is not closed.', 404);
+    if (routeRecord(manifest.sites, route) || routeRecord(manifest.starting, route)) refuse('That route is already in use.', 409);
+    if (Object.values(manifest.sites || {}).some((site) => site.port === entry.site.port)) refuse('The board’s recorded port is in use by another site.', 409);
+    if (!fs.statSync(entry.site.dir, { throwIfNoEntry: false })?.isDirectory()) refuse('The board’s folder is missing.', 409);
+    if (!entry.site.owner?.repo) refuse('The board has no folder recorded for its orchestrator.', 409);
+    manifest.sites ||= {};
+    manifest.sites[route] = entry.site;
+    if (entry.cursor && entry.site.owner.session) carryCursor(boardOf(route, manifest), { from: entry.site.owner.session, mark: entry.cursor });
+    delete manifest.closed[route];
+    if (!Object.keys(manifest.closed).length) delete manifest.closed;
+    await writeManifest(manifest);
+    clearOutage(route);
+    return { route, session: entry.site.owner.session ?? null };
+  }));
 }
 
 const git = (cwd, ...args) => {

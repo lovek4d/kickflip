@@ -12,8 +12,8 @@
       : watcher === 'stopped' ? 'Claude not listening'
       : paused ? `Paused ${BoardUI.pauseUntilWords(pause.resets_at)}`
       : link === 'reconnecting' ? 'Reconnecting…'
-      : watcher === 'waking' ? 'Waking: the hub is resuming its session'
-      : watcher === 'asleep' ? 'Asleep: its session idled out. Refresh, or any tap on the page, wakes it' : '';
+      : watcher === 'waking' ? 'Waking: the hub is starting its orchestrator'
+      : watcher === 'asleep' ? 'Asleep: the hub starts its orchestrator when something waits on it' : '';
     if (!at && !reason) return '';
     const title = [reason, at && `Updated ${since(at)}: the host last answered`].filter(Boolean).join('. ');
     const late = at && Date.now() - Date.parse(at) > 60000;
@@ -95,11 +95,11 @@
   // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
   // Join in terminal, in the board menu the board's name opens. join is /api/board's (hub/sessions.mjs joinOf),
   // {command, tmux} or null, which the saved copy holds too. Its state: 'down' while the server doesn't answer (link
-  // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'waking' (the hub resuming it,
-  // or the page's own wake on its way), 'none' with no session yet or one starting, else 'deaf', not listening.
-  const joinState = (join, { watcher, link = 'online', waking = false } = {}) => (!join ? 'none'
+  // offline), else by the session's watcher (checks.watcher): 'awake' running, 'asleep', 'waking' (the hub starting
+  // it), 'none' with no session yet or one starting, else 'deaf', not listening.
+  const joinState = (join, { watcher, link = 'online' } = {}) => (!join ? 'none'
     : link === 'offline' ? 'down'
-    : waking || watcher === 'waking' ? 'waking'
+    : watcher === 'waking' ? 'waking'
     : watcher === 'asleep' ? 'asleep'
     : watcher === 'running' ? 'awake'
     : watcher === 'starting' ? 'none' : 'deaf');
@@ -149,24 +149,25 @@
   // one shown ticked; with several boxes shown none is.
   const boardShowMenu = (choices) => '<button type="button" role="menuitem" class="board-menu-item show-back" data-show-back aria-label="Back to the board menu"><span class="show-chev big" aria-hidden="true">‹</span><span>Show</span></button><div class="show-hr" role="separator"></div>'
     + choices.map(({ id, name, count, tone, on }) => `<button type="button" role="menuitemradio" class="board-menu-item show-opt" data-show-pick="${id}" aria-checked="${on}"><span class="show-radio"></span><span>${esc(name)}</span><span class="show-n${tone ? ` ${tone}` : ''}">${count}</span></button>`).join('');
-  // The sheet's inside: the state, the command with Copy (greyed with Wake while asleep, Wake's spinner with no text
-  // while waking, no Wake while the server is down), how to leave it running, and what /exit does.
+  // The sheet's inside: the state, the command with Copy (greyed with no Copy while asleep, a spinner with no text while
+  // waking), how to leave it running, and what /exit does. Only a wait starts the orchestrator
+  // (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
   const joinSheet = (join, state) => {
     const s = JOIN_STATES[state];
     const head = `<p class="join-state">${globalThis.BoardUI.iconText('dot', s.colour, s.word)}</p>`;
-    if (state === 'none') return `${head}<p>This board has no orchestrator session yet, so there is nothing to join.</p><p class="muted small">The hub starts one when the board's first event arrives; the command appears here then.</p>`;
+    if (state === 'none') return `${head}<p>This board has no orchestrator session yet, so there is nothing to join.</p><p class="muted small">The hub starts one when something first waits on it; the command appears here then.</p>`;
     const copy = `<button type="button" class="join-copy" data-join-copy aria-label="Copy the command">${COPY}<span>Copy</span></button>`;
-    const button = state === 'asleep' ? '<button type="button" class="join-wake" data-join-wake>Wake</button>'
-      : state === 'waking' ? '<button type="button" class="join-wake" data-join-wake aria-busy="true" aria-label="Waking" disabled></button>' : copy;
+    const button = state === 'asleep' ? ''
+      : state === 'waking' ? '<button type="button" class="join-wake" aria-busy="true" aria-label="Waking" disabled></button>' : copy;
     const greyed = state === 'asleep' || state === 'waking';
-    const note = state === 'asleep' ? 'Asleep: it wakes when you open the board or an event lands. Wake it now to join.'
-      : state === 'waking' ? 'The hub is resuming the session. The command works once it runs.'
+    const note = state === 'asleep' ? 'Asleep: the hub starts it when something waits on it.'
+      : state === 'waking' ? 'The hub is starting the orchestrator. The command works once it runs.'
       : state === 'down' ? 'From the saved copy, while the server doesn’t answer.'
       : state === 'deaf' ? 'Its session isn’t listening for the board’s events. The command opens it while it runs.' : '';
     const leave = join.tmux ? '<kbd>ctrl-b</kbd> <kbd>d</kbd> leaves it running.'
       : '<kbd>←</kbd> (agent view) or <kbd>Ctrl+Z</kbd> (shell) leaves it running.';
     return `${head}<div class="join-cmd${greyed ? ' asleep' : ''}"><code>${esc(join.command)}</code>${button}</div>`
-      + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small">${leave}</p><p class="muted small">/exit ends the session; the hub wakes it on the next event.</p>`;
+      + `${note ? `<p class="muted small">${note}</p>` : ''}<p class="small">${leave}</p><p class="muted small">/exit ends the session; the hub starts one when something next waits on it.</p>`;
   };
 
   Object.assign(globalThis.BoardUI, { statusLine, quiet, githubLine, remoteLine, brokenLinks, linksList, setupCard, pendingCheck, githubRefresh, refreshIcon, headerControls, joinState, JOIN_STATES, boardMenu, boardShowMenu, joinSheet });

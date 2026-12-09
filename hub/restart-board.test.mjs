@@ -62,7 +62,8 @@ function board(home, route, port, extra, args = []) {
   return { dir, port, cmd: [process.execPath, ...args, boardServer, dir], ...extra };
 }
 
-test("Restart stops a board's session, restarts its server and resumes the session once the new server answers, the hub board's in its tmux session", async (t) => {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test("Restart stops a board's session, waits out the hub board's tmux session, restarts its server and ends its outage, leaving the start to the start flow", async (t) => {
   const home = scratch;
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
   const [shopPort, hubPort] = await freePorts(2);
@@ -103,17 +104,17 @@ test("Restart stops a board's session, restarts its server and resumes the sessi
     const stranger = await fetch(`${base}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '100.70.1.4' }, body: JSON.stringify({ route: 'shop' }) });
     assert.deepEqual([stranger.status, await stranger.json()], [403, {}]);
     assert.equal(fs.existsSync(path.join(home, 'calls.jsonl')), false);
+    write(path.join(web, 'resume-state.json'), { shop: { down_since: new Date().toISOString(), started_at: new Date().toISOString(), error: 'claude stop failed', pushed_at: new Date().toISOString() } });
     const r = await restart('shop');
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { route: 'shop', title: 'The Shop', session: id });
+    assert.deepEqual(await r.json(), { route: 'shop', title: 'The Shop' });
     const made = calls();
-    assert.deepEqual(made.map((c) => c.argv[0]), ['stop', 'agents', '--resume']);
-    assert.deepEqual(made[0].argv, ['stop', id.slice(0, 8)]);
-    assert.deepEqual(made.at(-1).argv.slice(0, 3), ['--resume', id, '--bg']);
-    assert.ok(made.every((c) => c.cwd === repo));
+    assert.deepEqual(made.map((c) => c.argv), [['stop', id.slice(0, 8)]], 'nothing resumed or started');
+    assert.equal(made[0].cwd, repo);
     assert.equal(made[0].server, before);
-    assert.notEqual(made.at(-1).server, before);
-    assert.ok(made.at(-1).server);
+    const after = fs.readFileSync(path.join(home, '.claude', 'kickflip', 'run', 'shop.pid'), 'utf8');
+    assert.ok(after && after !== before, 'its server restarted');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(web, 'resume-state.json'), 'utf8')).shop, undefined, 'its outage ended');
     if (sleeper.exitCode === null && sleeper.signalCode === null) await once(sleeper, 'exit');
     assert.equal(sleeper.exitCode ?? sleeper.signalCode, 'SIGTERM');
     const manifest = JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
@@ -125,12 +126,9 @@ test("Restart stops a board's session, restarts its server and resumes the sessi
 
     const hubRestart = await restart('hub-orchestrator');
     assert.equal(hubRestart.status, 200);
-    assert.deepEqual(await hubRestart.json(), { route: 'hub-orchestrator', title: 'Hub', session: hubId });
+    assert.deepEqual(await hubRestart.json(), { route: 'hub-orchestrator', title: 'Hub' });
     const tmuxCalls = fs.readFileSync(path.join(home, 'tmux.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    assert.deepEqual(tmuxCalls.map((a) => a.slice(0, 6)), [['has-session', '-t', '=kickflip-hub-orchestrator'], ['has-session', '-t', '=kickflip-hub-orchestrator'], ['new-session', '-d', '-s', 'kickflip-hub-orchestrator', '-c', repo]]);
-    const started = tmuxCalls[2];
-    assert.deepEqual([started.includes(claude), started[started.indexOf('--resume') + 1], started.includes('--bg')], [true, hubId, false]);
-    assert.ok(started.includes('--settings'));
+    assert.deepEqual(tmuxCalls.map((a) => a.slice(0, 3)), [['has-session', '-t', '=kickflip-hub-orchestrator']], 'its tmux session is waited out, and none started');
     assert.equal(calls().length, made.length);
   }
 });
@@ -147,7 +145,7 @@ function setupShop(port) {
   return { value: new Map([[id, { sessionId: id, pid: 1, kind: 'bg', jobId: id.slice(0, 8) }]]) };
 }
 
-test("a session back before its server answers keeps waiting on the server's port, and the restart succeeds once it answers", async () => {
+test("a server that hasn't answered keeps being waited on at its port, and the restart succeeds once it answers", async () => {
   const { steps, opts } = unitRun(setupShop(4321));
   let t = 0;
   const checked = [];
@@ -163,10 +161,10 @@ test("a session back before its server answers keeps waiting on the server's por
   assert.deepEqual([result.route, result.title], ['shop', 'The Shop']);
   assert.deepEqual(starting, ['The Shop']);
   assert.ok(checked.every(([port]) => port === 4321) && checked.length > 1);
-  assert.deepEqual(steps, ['stop', 'agents', '--resume']);
+  assert.deepEqual(steps, ['stop']);
 });
 
-test("a server whose port never answers within the limit is reported still starting, after its session is resumed", async () => {
+test("a server whose port never answers within the limit is reported still starting", async () => {
   const { steps, opts } = unitRun(setupShop(4321));
   let t = 0;
   await assert.rejects(restartBoard('shop', {
@@ -176,9 +174,9 @@ test("a server whose port never answers within the limit is reported still start
     now: () => t,
     sleep: async (ms) => { t += ms; },
     onStarting() {},
-  }), (e) => e.status === 504 && /The Shop’s session is back, but its server is still starting after 2 minutes\. See kickflip logs shop\./.test(e.message));
+  }), (e) => e.status === 504 && /The Shop’s server is still starting after 2 minutes\. See kickflip logs shop\./.test(e.message));
   assert.ok(t >= 120_000 && t < 130_000, `waited ${t}ms`);
-  assert.deepEqual(steps, ['stop', 'agents', '--resume']);
+  assert.deepEqual(steps, ['stop']);
 });
 
 test("a server that answers at once is not waited on", async () => {
@@ -186,4 +184,16 @@ test("a server that answers at once is not waited on", async () => {
   const starting = [];
   await restartBoard('shop', { ...opts, serverUp: async () => true, portUp: async () => { throw new Error('polled'); }, onStarting: (t) => starting.push(t) });
   assert.deepEqual(starting, []);
+});
+
+test('a board with no session gets Restart too: its server restarts, and nothing is stopped', async () => {
+  const { restartable } = await import('./restart-board.mjs');
+  const running = setupShop(4321);
+  const m = JSON.parse(fs.readFileSync(path.join(web, 'manifest.json'), 'utf8'));
+  m.sites.shop.owner = { repo: m.sites.shop.owner.repo };
+  write(path.join(web, 'manifest.json'), m);
+  assert.equal(restartable(m.sites.shop), true);
+  const { steps, opts } = unitRun(running);
+  const result = await restartBoard('shop', { ...opts, serverUp: async () => true, portUp: async () => true });
+  assert.deepEqual([result, steps], [{ route: 'shop', title: 'The Shop' }, []]);
 });

@@ -230,7 +230,7 @@ test('the header reads the time since the last change signal or refresh, and the
   assert.equal(cls(ui.statusLine(fresh, { watcher: 'stopped', pause: { paused: true, resets_at: ago(-1) } })), 'fresh');
   assert.equal(cls(ui.statusLine(fresh, { link: 'reconnecting' })), 'fresh');
   assert.match(ui.statusLine(fresh, { link: 'reconnecting' }), /title="Reconnecting…\. Updated /);
-  assert.match(ui.statusLine(fresh, { watcher: 'asleep' }), /title="Asleep: [^"]*wakes it\. Updated /);
+  assert.match(ui.statusLine(fresh, { watcher: 'asleep' }), /title="Asleep: [^"]*waits on it\. Updated /);
   assert.match(ui.statusLine(fresh, { watcher: 'waking' }), /title="Waking: /);
   assert.match(ui.statusLine(fresh, { watcher: 'asleep', waking: true }), /title="Asleep: /, 'a client flag no longer says waking');
   // The time and the arrow go orange (class late) only once the data is more than 60 s old, whatever else the header says.

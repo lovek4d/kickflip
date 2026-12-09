@@ -102,7 +102,7 @@
       <h2 id="renameBoardTitle">Rename board</h2>
       <label>Name<input id="renameBoardName" autocomplete="off" spellcheck="false"></label>
       <div id="renameBoardUnder"></div>
-      <p id="renameBoardRestart" hidden>The board’s session and server restart under the new address. The old address redirects to it.</p>
+      <p id="renameBoardRestart" hidden>The board’s session stops and its server restarts under the new address; the hub starts its orchestrator when something waits on it. The old address redirects to it.</p>
       <p class="small danger" id="renameBoardStatus" role="status"></p>
       <div class="row sheet-actions"><button type="button" id="renameBoardCancel">Cancel</button><button type="submit" class="primary" id="renameBoardConfirm" disabled>Rename</button></div>
     </form>

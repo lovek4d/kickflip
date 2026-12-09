@@ -372,10 +372,13 @@ test('closing a board through the hub requires JSON, same-origin access and its 
     assert.equal(fs.existsSync(claude('kickflip', 'run', `${route}.pid`)), false);
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
     assert.ok(fs.existsSync(site(route, 'data', 'items.json')));
+    // Reopen starts no session: the hub's start flow starts one once a wait needs it.
     const reopened = await post('/_hub/reopen-board', { route });
-    assert.equal(reopened.status, 400);
-    assert.match((await reopened.json()).error, /claude --resume failed/);
-    assert.equal(read(file).sites[route], undefined);
+    assert.equal(reopened.status, 200);
+    assert.deepEqual(await reopened.json(), { route, session: 's-close' });
+    assert.deepEqual(read(file).sites[route], entry);
+    assert.equal(read(file).closed?.[route], undefined);
+    assert.equal((await post('/_hub/close-board', body)).status, 200);
     assert.deepEqual(read(file).closed[route].site, entry);
     const deleted = await post('/_hub/delete-board', { route });
     assert.equal(deleted.status, 200);
@@ -730,7 +733,7 @@ test("a board whose watcher exited reads listening while its session is busy sin
   }
 });
 
-test('a board whose stopped session the hub can wake is asleep, then waking once the hub resumed it, and pushes nothing; one it cannot wake is deaf and pushes once', async () => {
+test('a board whose stopped session the hub can start is asleep, then waking once the hub started it, and pushes nothing; one it cannot wake is deaf and pushes once', async () => {
   write(site('nap', 'board.json'), { title: 'Nap', items: 'data/items.json' });
   write(site('nap', 'data', 'events.jsonl'), JSON.stringify({ id: 'e-nap', ts: ago(30), kind: 'ask', data: {} }) + '\n');
   const owner = { session: 's-nap', since: NOW_SINCE, repo: home };
@@ -743,7 +746,8 @@ test('a board whose stopped session the hub can wake is asleep, then waking once
   assert.equal(listenState(nap, { running: none, wakes: {} }), 'asleep');
   assert.deepEqual((await checkListening({ manifest: manifest(), running: none, wakes: {} })).pushed, []);
   assert.equal(listenState(listBoards(manifest({ ...owner, repo: undefined }))[0], { running: none, wakes: {} }), 'deaf');
-  const resumed = { nap: { down_since: ago(1), resumed_at: ago(1) } };
+  assert.equal(listenState(listBoards(manifest({ repo: home }))[0], { running: none, wakes: {} }), 'asleep', 'a folder with no session yet waits on the start flow');
+  const resumed = { nap: { down_since: ago(1), started_at: ago(1) } };
   // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md: a running session on a board that
   // never had a watcher is its orchestrator booting, through the hub's restart of it too, and pushes nothing.
   assert.equal(listenState(nap, { running: napRuns, wakes: {} }), 'starting');
@@ -761,7 +765,7 @@ test('a board whose stopped session the hub can wake is asleep, then waking once
   assert.equal(listenState(nap, { running: none, wakes: { nap: { ...resumed.nap, pushed_at: ago(0) } } }), 'deaf');
   assert.deepEqual((await checkListening({ manifest: manifest(), running: napRuns, wakes: { nap: { ...resumed.nap, restarted: true, pushed_at: ago(0) } } })).pushed, [],
     'an outage whose restart already pushed that it failed pushes nothing more');
-  const failed = { nap: { down_since: ago(1), resumed_at: ago(1), error: 'claude --resume failed' } };
+  const failed = { nap: { down_since: ago(1), started_at: ago(1), error: 'claude --resume failed' } };
   assert.equal(listenState(nap, { running: none, wakes: failed }), 'deaf');
   assert.equal(heard(failed), false);
   assert.deepEqual((await checkListening({ manifest: manifest(), running: none, wakes: failed })).pushed, ['nap']);
@@ -1056,9 +1060,11 @@ test('object property names work as page routes and as new boards through HTTP a
     const downSince = () => {
       try { const state = read(claude('kickflip', 'resume-state.json')); return routes.filter((route) => Object.hasOwn(state, route) && Number.isFinite(Date.parse(state[route].down_since))); } catch { return []; }
     };
-    // The hub's session check, as its tick runs it.
+    // The hub's session check, as its tick runs it, with a wait on each board and a start that can't run claude here.
     const { checkSessions } = await import('./sessions.mjs');
-    await checkSessions();
+    const result = await checkSessions({ waits: () => [{ kind: 'reply', owed: new Date().toISOString() }], start: async () => { throw new Error('no claude here'); }, push: () => {} });
+    assert.deepEqual(result.failed.filter((line) => routes.some((route) => line.startsWith(`${route}:`))),
+      routes.map((route) => `${route}: could not start its orchestrator (no claude here)`));
     assert.deepEqual(downSince(), routes);
     const rows = (await get('/_hub/api/hub')).groups.flatMap((g) => g.sites);
     for (const route of routes) assert.deepEqual(rows.find((s) => s.route === route).remembered, []);
@@ -1090,13 +1096,10 @@ test("a page's presence beat makes the owner present, which the sidebar and the 
   assert.equal((await getJSON('/_hub/sidebar.json')).away, false);
 });
 
-test("a board page's wake asks the hub for one session check now, from the app's own pages only, and answers with the board's listen state", async () => {
-  const wake = (body, headers = { 'content-type': 'application/json' }) => fetch(`${base}/_hub/wake`, { method: 'POST', headers, body: JSON.stringify(body) });
-  assert.equal((await wake({ route: 'shop' }, { 'content-type': 'application/json', origin: 'https://other.example' })).status, 403);
-  assert.equal((await wake({ route: 'nope' })).status, 404);
-  const r = await wake({ route: 'shop' });
-  assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { route: 'shop', listen: 'deaf' });
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test("a board page can't ask the hub to wake its orchestrator: only a wait starts one", async () => {
+  const r = await fetch(`${base}/_hub/wake`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: 'shop' }) });
+  assert.notEqual(r.status, 200);
 });
 
 // The hub runs this migration as it starts (hub.mjs startHub), on the file's one manifest, set aside meanwhile.

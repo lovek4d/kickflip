@@ -17,15 +17,14 @@ fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR);
 fs.writeFileSync(claudeConfig, '{}');
 const shownConfig = '~/claude-config/.claude.json';
 const config = () => JSON.parse(fs.readFileSync(claudeConfig, 'utf8'));
-const trusted = (dir) => config().projects?.[dir]?.hasTrustDialogAccepted === true;
 const { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } = await import('./new-board.mjs');
 const { repoService, repoPath, validateBranch, runRepo, githubGitArgv } = await import('./repos.mjs');
 const { boardRepo, changeBoardRepo, githubFromOrigin } = await import('./board-repo.mjs');
+const { reposDir } = await import('../shared/repos.mjs');
 const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
 // The hub's board-github migration through the runner, as a starting hub runs it. → the lines it logged
 const migrateBoardRepos = async ({ run }) => { const lines = []; await runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'board-github'), run, log: (l) => lines.push(l) }); return lines; };
-const { startingBoards, STARTING_WAIT, BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
-const { readAudit, boardAudit } = await import('../shared/audit.mjs');
+const { startingBoards, startOrchestrator, STARTING_WAIT, BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 const { routeFromName, ROUTE_RE } = await import('./routes.mjs');
 const { saveJSON, readManifest, listBoards, prsOf, linksOf, listenState, isBoardSite } = await import('./boards.mjs');
@@ -35,7 +34,7 @@ const { fakeLinear, linearWorld } = await import('../shared/test-helpers.mjs');
 const manifestFile = path.join(home, '.claude', 'kickflip', 'manifest.json');
 const sessionsDir = path.join(home, '.claude', 'sessions');
 fs.mkdirSync(sessionsDir, { recursive: true });
-const base = path.join(home, '.repos');
+const base = reposDir();
 const dir = path.join(home, 'hub-board');
 const board = { dir, port: 0, cmd: [process.execPath, fileURLToPath(new URL('../board/server.mjs', import.meta.url))] };
 const decoyDir = path.join(home, 'decoy-board');
@@ -75,11 +74,9 @@ const claude = (answer) => {
   return { calls, run };
 };
 
-test('new repo requests clone before starting a session and store the board branch independently of the clone', async () => {
+test('New board clones, then opens its board with no session, and the start flow starts its orchestrator in the clone, trusted, with the board branch independent of the clone', async () => {
   saveJSON(manifestFile, { sites });
-  const { calls, run: start } = claude();
-  const trustedAtStart = [];
-  const run = (argv, options) => { trustedAtStart.push(trusted(options.cwd)); return start(argv, options); };
+  const { calls, run } = claude();
   let release;
   const waiting = new Promise((resolve) => { release = resolve; });
   const service = repoService({ base, run: async (...args) => { await waiting; return repoRun(...args); } });
@@ -88,51 +85,53 @@ test('new repo requests clone before starting a session and store the board bran
   fs.writeFileSync(claudeConfig, JSON.stringify(others));
   fs.chmodSync(claudeConfig, 0o640);
   const opens = [];
-  const request = await requestBoard({ ...input("Bob's audit", 'owner/new-project', 'release/next'), purpose: 'Review $HOME changes' }, { run, live, repos: service, opened: () => opens.push([readManifest().sites['bob-s-audit']?.title, calls.length]) });
+  const request = await requestBoard({ ...input("Bob's audit", 'owner/new-project', 'release/next'), purpose: 'Review $HOME changes' }, { repos: service, opened: () => opens.push(readManifest().sites['bob-s-audit']?.title) });
   const pending = readManifest().starting['bob-s-audit'];
   assert.deepEqual(pending, { title: "Bob's audit", purpose: 'Review $HOME changes', repo, github: 'owner/new-project', branch: 'release/next', tickets: null, phase: 'cloning', asked_at: pending.asked_at });
   assert.equal(startingBoards(readManifest(), Date.parse(pending.asked_at))[0].step, 'cloning');
-  assert.equal(calls.length, 0);
   release();
-  const started = await request.started;
-  assert.deepEqual(opens, [["Bob's audit", 0]], 'the board opens once its clone is ready, before its orchestrator starts');
-  assert.deepEqual(trustedAtStart, [true]);
-  assert.deepEqual(config(), { numStartups: 7, projects: { '/elsewhere': { allowedTools: ['Bash'] }, [repo]: { allowedTools: ['Read'], hasTrustDialogAccepted: true } } });
-  assert.equal(fs.statSync(claudeConfig).mode & 0o777, 0o640);
-  assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR), ['.claude.json']);
-  assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
-    `/kickflip board 'Bob'\\''s audit'\n${STARTED_LINE}`] }], 'its description is on the board already');
+  assert.deepEqual(await request.started, {});
+  assert.deepEqual(opens, ["Bob's audit"], 'the board opens once its clone is ready');
+  assert.deepEqual(config(), others, 'New board starts nothing, so it trusts nothing yet');
   assert.equal(readManifest().starting, undefined, 'the board is the clone: its Starting row goes as it opens');
   assert.deepEqual(startingBoards(readManifest()), []);
   const site = readManifest().sites['bob-s-audit'];
   const siteDir = path.join(home, '.claude', 'kickflip', 'sites', 'bob-s-audit');
   assert.deepEqual(site, { dir: siteDir, port: site.port, cmd: site.cmd, watch: ['data/events.jsonl'], title: "Bob's audit",
     description: 'Review $HOME changes', description_source: 'new-board', description_at: site.created, github: 'owner/new-project', branch: 'release/next',
-    owner: { repo, session: started.session, label: "Bob's audit", since: site.owner.since }, created: site.created, updated: site.owner.since });
+    owner: { repo }, created: site.created, updated: site.created });
   assert.ok(isBoardSite(site) && site.cmd.at(-1) === siteDir);
-  assert.ok(site.owner.since >= site.created && site.created >= pending.asked_at);
-  assert.ok(fs.existsSync(path.join(sessionsDir, `${started.session}.json`)));
+  assert.ok(site.created >= pending.asked_at);
   assert.ok(fs.existsSync(path.join(repo, '.git')));
   const items = JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'), 'utf8')).items;
-  assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'grilling'), 'its onboarding tasks are filed in Todo');
+  assert.ok(items.length > 0 && items.every((it) => it.lane === 'todo' && it.phase === 'grilling'), 'its onboarding tasks are filed in Todo, grilling');
   assert.deepEqual(eventLog(siteDir), [], 'and wait on no triage');
+  assert.equal(listenState({ ...site, route: 'bob-s-audit' }, { running: new Map(), wakes: {} }), 'asleep', 'until the start flow starts its orchestrator');
+
+  const started = await startOrchestrator('bob-s-audit', { run, live });
+  assert.equal(started.fresh, true);
+  assert.deepEqual(config(), { numStartups: 7, projects: { '/elsewhere': { allowedTools: ['Bash'] }, [repo]: { allowedTools: ['Read'], hasTrustDialogAccepted: true } } });
+  assert.equal(fs.statSync(claudeConfig).mode & 0o777, 0o640);
+  assert.deepEqual(fs.readdirSync(process.env.CLAUDE_CONFIG_DIR), ['.claude.json']);
+  assert.deepEqual(calls, [{ cwd: repo, argv: ['--bg', ...mcpArgs('bob-s-audit', 'orchestrator'), '--name', "Bob's audit", '--permission-mode', 'auto', '--settings', BG_SETTINGS, '--model', 'opus',
+    `/kickflip board 'Bob'\\''s audit'\n${STARTED_LINE}`] }], 'its description is on the board already');
+  const owner = readManifest().sites['bob-s-audit'].owner;
+  assert.deepEqual(owner, { since: owner.since, label: "Bob's audit", repo, session: started.session });
+  assert.ok(fs.existsSync(path.join(sessionsDir, `${started.session}.json`)));
   noEvents();
   await assert.rejects(dismissBoard(request.route), { status: 400 });
 });
 
 test('concurrent boards share one clone without switching its branch and need no hub session', async () => {
   saveJSON(manifestFile, { sites: {} });
-  const { calls, run } = claude();
   const before = cloneCalls.length;
-  const requests = await Promise.all(['main', 'develop'].map((branch, i) => requestBoard(input(`Shared ${i}`, 'Owner/shared', branch), { run, live, repos })));
-  await Promise.all(requests.map((r) => r.started));
+  const requests = await Promise.all(['main', 'develop'].map((branch, i) => requestBoard(input(`Shared ${i}`, 'Owner/shared', branch), { repos })));
+  assert.deepEqual(await Promise.all(requests.map((r) => r.started)), [{}, {}]);
   assert.equal(cloneCalls.length - before, 1);
-  assert.deepEqual(calls.map((c) => c.cwd), [path.join(base, 'owner/shared'), path.join(base, 'owner/shared')]);
-  assert.equal(calls[0].argv.at(-1), `/kickflip board 'Shared 0'\n${STARTED_LINE}`);
-  assert.deepEqual(['shared-0', 'shared-1'].map((r) => readManifest().sites[r].branch), ['main', 'develop']);
+  assert.deepEqual(['shared-0', 'shared-1'].map((r) => [readManifest().sites[r].branch, readManifest().sites[r].owner.repo]), [['main', path.join(base, 'owner/shared')], ['develop', path.join(base, 'owner/shared')]]);
   assert.notEqual(readManifest().sites['shared-0'].port, readManifest().sites['shared-1'].port, 'each board takes its own port');
-  const another = await requestBoard(input('Shared again', 'owner/shared'), { run, live, repos });
-  assert.ok((await another.started).session);
+  const another = await requestBoard(input('Shared again', 'owner/shared'), { repos });
+  assert.deepEqual(await another.started, {});
   assert.equal(cloneCalls.length - before, 1);
 });
 
@@ -143,10 +142,9 @@ test("New board refuses a repo whose clone is a board's folder worked in place, 
     { sites: {}, closed: { 'kickflip-hub': { site: { ...board, local: true, owner: { repo: checkout } } } } },
   ]) {
     saveJSON(manifestFile, manifest);
-    const { calls, run } = claude();
     const before = cloneCalls.length;
-    await assert.rejects(requestBoard(input('Kickflip', 'Alice/kickflip'), { run, live, repos }), { status: 409, message: 'Already /kickflip-hub’s repo.' });
-    assert.deepEqual([cloneCalls.length - before, calls.length, readManifest().starting], [0, 0, undefined]);
+    await assert.rejects(requestBoard(input('Kickflip', 'Alice/kickflip'), { repos }), { status: 409, message: 'Already /kickflip-hub’s repo.' });
+    assert.deepEqual([cloneCalls.length - before, readManifest().starting], [0, undefined]);
   }
 });
 
@@ -155,27 +153,26 @@ test("New board asks no model: its orchestrator starts on Hub settings' Orchestr
   const { calls, run } = claude();
   await setOrchestratorModel('sonnet', home);
   try {
-    const board = await requestBoard(input('On hub default', 'owner/shared'), { run, live, repos });
+    const board = await requestBoard(input('On hub default', 'owner/shared'), { repos });
     await board.started;
+    await startOrchestrator('on-hub-default', { run, live });
     assert.equal(calls[0].argv[calls[0].argv.indexOf('--model') + 1], 'sonnet');
     assert.equal('model' in readManifest().sites['on-hub-default'].owner, false);
-    await assert.rejects(requestBoard({ ...input('Other model', 'owner/shared'), model: 'opus' }, { run, live, repos }), { status: 400, message: 'Send only name, github, remote or folder, branch, purpose and tickets.' });
+    await assert.rejects(requestBoard({ ...input('Other model', 'owner/shared'), model: 'opus' }, { repos }), { status: 400, message: 'Send only name, github, remote or folder, branch, purpose and tickets.' });
     assert.equal(readManifest().starting?.['other-model'], undefined);
   } finally { await setOrchestratorModel('opus', home); }
 });
 
-test('failed clones leave no clone or temporary directory and never start claude', async () => {
+test('failed clones leave no clone or temporary directory and open no board', async () => {
   saveJSON(manifestFile, { sites: {} });
-  const { calls, run } = claude();
   const service = repoService({ base, run: async (command, argv) => {
     const dest = argv.at(-1);
     fs.mkdirSync(dest, { recursive: true });
     fs.writeFileSync(path.join(dest, 'partial'), 'partial');
     return { status: 128, stdout: '', stderr: `Cloning into '${dest}'...\nremote: Repository not found.\nfatal: repository 'https://github.com/owner/failed.git/' not found\n\nPlease make sure you have the correct access rights\nand the repository exists.\n` };
   } });
-  const r = await requestBoard(input('Failed clone', 'owner/failed'), { run, live, repos: service });
+  const r = await requestBoard(input('Failed clone', 'owner/failed'), { repos: service });
   assert.deepEqual(await r.started, { error: "fatal: repository 'https://github.com/owner/failed.git/' not found" });
-  assert.deepEqual(calls, []);
   assert.equal(fs.existsSync(path.join(base, 'owner/failed')), false);
   assert.equal(fs.readdirSync(base).some((name) => name.startsWith('.clone-')), false);
   assert.deepEqual(startingBoards(readManifest()).map((s) => [s.step, s.failed, s.error]), [['cloning', true, "fatal: repository 'https://github.com/owner/failed.git/' not found"]], 'a failed clone keeps its row');
@@ -187,7 +184,6 @@ test('failed clones leave no clone or temporary directory and never start claude
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 test("a fresh clone's progress stays in hub memory as one percent, reaching the sidebar at most once a second, and its row goes as the board opens", async () => {
   saveJSON(manifestFile, { sites });
-  const { run } = claude();
   let release;
   const waiting = new Promise((resolve) => { release = resolve; });
   const lines = ['Cloning into \'x\'...\n', 'remote: Counting objects:  50% (1/2)\r', 'Receiving objects:  10% (1/10)\r', 'Receiving objects:  5', '0% (5/10), 1.00 MiB | 2 MiB/s\r'];
@@ -196,7 +192,7 @@ test("a fresh clone's progress stays in hub memory as one percent, reaching the 
     return repoRun(command, argv, options);
   } });
   const changes = [];
-  const request = await requestBoard(input('Progress board', 'owner/progress'), { run, live, repos: service, changed: () => changes.push(clonePercent('progress-board')) });
+  const request = await requestBoard(input('Progress board', 'owner/progress'), { repos: service, changed: () => changes.push(clonePercent('progress-board')) });
   for (let i = 0; i < 200 && clonePercent('progress-board') === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 5));
   const asked = readManifest().starting['progress-board'].asked_at;
   assert.equal(clonePercent('progress-board'), 45);
@@ -212,26 +208,25 @@ test("a fresh clone's progress stays in hub memory as one percent, reaching the 
   assert.equal(readManifest().sites['progress-board'].title, 'Progress board');
 });
 
-test("a claude that fails leaves its board open with no session, the first error line in the board's audit log, and reading not listening", async () => {
+test("a claude that fails to start a New board's orchestrator leaves its board open with no session, refusing with its first error line", async () => {
   const answers = [
     [{ status: 1, stdout: '', stderr: 'spawn claude ENOENT' }, /^claude --bg failed \(1\): spawn claude ENOENT$/],
-    [{ status: 1, stdout: '', stderr: `Not signed in · run claude /login${'!'.repeat(400)}\nsecond line` }, /^claude --bg failed \(1\): Not signed in · run claude \/login!+…$/],
+    [{ status: 1, stdout: '', stderr: `Not signed in · run claude /login${'!'.repeat(400)}\nsecond line` }, /^claude --bg failed \(1\): Not signed in · run claude \/login!+$/],
     [{ status: 0, stdout: 'nothing useful', stderr: '' }, /^claude --bg started a session but no session record names it yet/],
     [{ status: 1, stdout: '', stderr: '' }, /^claude exited 1 with no output; check `claude agents`$/],
   ];
   for (const [i, [answer, line]] of answers.entries()) {
     saveJSON(manifestFile, { sites });
     const { calls, run } = claude(answer);
-    const { route, started } = await requestBoard(input(`Broken ${i}`), { run, live, repos });
-    const { error } = await started;
+    const { route, started } = await requestBoard(input(`Broken ${i}`), { repos });
+    assert.deepEqual(await started, {});
+    let error;
+    await assert.rejects(startOrchestrator(route, { run, live }), (e) => { error = e.message; return true; });
     assert.equal(calls.length, 1);
     assert.match(error, line);
-    assert.ok(error.length <= 200, error);
     assert.deepEqual([readManifest().starting, startingBoards(readManifest())], [undefined, []]);
     const site = readManifest().sites[route];
     assert.deepEqual(site.owner, { repo: path.join(base, 'owner/project') });
-    assert.deepEqual(readAudit(boardAudit(site.dir)).map((e) => [e.call, e.result, e.reason]), [['session-start', 'failed', `New board opened the board but couldn't start its orchestrator: ${error}`]]);
-    assert.equal(listenState({ ...site, route }, { running: new Map(), wakes: {} }), 'deaf');
     noEvents();
     await assert.rejects(dismissBoard(route), { status: 400 });
   }
@@ -246,53 +241,47 @@ test('Retry clones a failed clone again from its record and opens the board, and
   const tickets = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' };
   const keyFile = path.join(home, '.claude', 'kickflip', 'secrets.json');
   fs.writeFileSync(keyFile, JSON.stringify({ linear: { key: 'lin_api_test_key' } }));
-  const working = claude();
-  const first = await requestBoard({ ...input('Retry me', 'owner/retried'), purpose: 'Try it again', tickets }, { run: working.run, live, repos: failingClones });
+  const first = await requestBoard({ ...input('Retry me', 'owner/retried'), purpose: 'Try it again', tickets }, { repos: failingClones });
   fs.rmSync(keyFile);
   assert.match((await first.started).error, /not found/);
   const failedAt = readManifest().starting['retry-me'].asked_at;
   const changes = [];
   const opens = [];
-  const again = await retryBoard('retry-me', { run: working.run, live, repos, changed: () => changes.push('retry-me'), opened: () => opens.push('retry-me') });
+  const again = await retryBoard('retry-me', { live, repos, changed: () => changes.push('retry-me'), opened: () => opens.push('retry-me') });
   assert.equal(again.route, 'retry-me');
   const reset = readManifest().starting['retry-me'];
   assert.deepEqual(reset, { title: 'Retry me', purpose: 'Try it again', repo, github: 'owner/retried', branch: 'main', tickets, phase: 'cloning', asked_at: reset.asked_at });
   assert.ok(reset.asked_at >= failedAt);
   assert.equal(startingBoards(readManifest())[0].failed, false);
-  await assert.rejects(retryBoard('retry-me', { run: working.run, live, repos }), { status: 400, message: 'Only a board that didn’t start can be retried.' });
-  const { session } = await again.started;
+  await assert.rejects(retryBoard('retry-me', { live, repos }), { status: 400, message: 'Only a board that didn’t start can be retried.' });
+  assert.deepEqual(await again.started, {});
   assert.deepEqual(opens, ['retry-me']);
   assert.equal(changes.at(-1), 'retry-me');
-  assert.deepEqual(working.calls.map((c) => [c.cwd, c.argv.at(-1)]), [[repo, `/kickflip board 'Retry me'\n${STARTED_LINE}`]]);
   const site = readManifest().sites['retry-me'];
-  assert.deepEqual([readManifest().starting, site.owner.session], [undefined, session]);
+  assert.deepEqual([readManifest().starting, site.owner], [undefined, { repo }]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(site.dir, 'board.json'), 'utf8')).tickets, tickets, 'the board has its tickets');
-  await assert.rejects(retryBoard('retry-me', { run: working.run, live, repos }), { status: 400 }, 'an open board is no start');
+  await assert.rejects(retryBoard('retry-me', { live, repos }), { status: 400 }, 'an open board is no start');
 
   saveJSON(manifestFile, { sites, starting: { reserved: { session: 's-reserved', label: 'Reserved', since: new Date(Date.now() - STARTING_WAIT).toISOString(), repo } } });
-  await assert.rejects(retryBoard('reserved', { run: working.run, live, repos }), { status: 400, message: /New board/ });
-  await assert.rejects(retryBoard('missing', { run: working.run, live, repos }), { status: 400 });
-  assert.equal(working.calls.length, 1);
+  await assert.rejects(retryBoard('reserved', { live, repos }), { status: 400, message: /New board/ });
+  await assert.rejects(retryBoard('missing', { live, repos }), { status: 400 });
   noEvents();
 });
 
-test('Retry clones into the current clone home and starts the session there, trusted, when the first attempt used another', async () => {
+test('Retry clones into the current clone home when the first attempt used another, and the board works there', async () => {
   saveJSON(manifestFile, { sites });
-  const first = await requestBoard(input('Moved home', 'owner/moved'), { run: claude().run, live, repos: failingClones });
+  const first = await requestBoard(input('Moved home', 'owner/moved'), { repos: failingClones });
   assert.match((await first.started).error, /not found/);
   assert.equal(readManifest().starting['moved-home'].repo, path.join(base, 'owner/moved'));
   const moved = repoService({ base: path.join(home, 'moved-home', 'repos'), run: repoRun });
   const repo = path.join(moved.base, 'owner/moved');
-  const working = claude();
-  const again = await retryBoard('moved-home', { run: working.run, live, repos: moved });
+  const again = await retryBoard('moved-home', { live, repos: moved });
   assert.equal(readManifest().starting['moved-home'].repo, repo);
-  assert.ok((await again.started).session);
-  assert.deepEqual(working.calls.map((call) => call.cwd), [repo]);
-  assert.ok(trusted(repo));
+  assert.deepEqual(await again.started, {});
   assert.equal(readManifest().sites['moved-home'].owner.repo, repo);
 });
 
-test("a clone Claude Code can't be told to trust starts no orchestrator, its board's audit log saying why, and its config is never made or replaced", async (t) => {
+test("a clone Claude Code can't be told to trust starts no orchestrator, refusing with why, and its config is never made or replaced", async (t) => {
   const repo = path.join(base, 'owner/project');
   const rename = fs.renameSync;
   let overwrites = 0;
@@ -315,12 +304,12 @@ test("a clone Claude Code can't be told to trust starts no orchestrator, its boa
     overwrites = c.overwrites || 0;
     renames.mock.resetCalls();
     const { calls, run } = claude();
-    const { route, started } = await requestBoard(input(`Untrusted ${i}`), { run, live, repos });
-    const outcome = await started;
+    const { route, started } = await requestBoard(input(`Untrusted ${i}`), { repos });
+    await started;
+    const outcome = await startOrchestrator(route, { run, live }).catch((e) => ({ error: e.message }));
     const configRenames = renames.mock.calls.filter((call) => call.arguments[1] === claudeConfig).length;
     if (c.error) {
       assert.deepEqual([outcome, calls.length], [{ error: c.error }, 0]);
-      assert.match(readAudit(boardAudit(readManifest().sites[route].dir)).at(-1).reason, new RegExp(`${c.error.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
       assert.equal(fs.existsSync(claudeConfig) ? fs.readFileSync(claudeConfig, 'utf8') : null, c.text);
       assert.equal(configRenames, c.overwrites || 0);
     } else {
@@ -344,8 +333,8 @@ test("a session that joins before the hub records it keeps its since and gains i
       fs.writeFileSync(path.join(sessionsDir, `${id}.json`), JSON.stringify({ pid: 1, sessionId: id, jobId: id.slice(0, 8) }));
       return { status: 0, stdout: `backgrounded · ${id.slice(0, 8)} · board\n`, stderr: '' };
     };
-    const { started } = await requestBoard(input(route), { run: joining, live, repos });
-    assert.equal((await started).session, id);
+    await (await requestBoard(input(route), { repos })).started;
+    assert.equal((await startOrchestrator(route, { run: joining, live })).session, id);
     const repo = path.join(base, 'owner/project');
     assert.deepEqual(readManifest().sites[route].owner, own ? { session: id, since: joinedAt, label: route, repo } : { session: 'someone-else', since: joinedAt, label: '', repo });
   }
@@ -354,7 +343,6 @@ test("a session that joins before the hub records it keeps its since and gains i
 test('invalid repo identities, branches, fields and reserved routes are refused before any command or write', async () => {
   const manifest = { sites: { 'hub-orchestrator': board, board }, starting: { pending: { since: new Date().toISOString() } } };
   saveJSON(manifestFile, manifest);
-  const { calls, run } = claude();
   const before = cloneCalls.length;
   for (const change of [{ extra: true }, { name: '' }, { name: 'n'.repeat(61) }, { name: '!!!' }, { name: 'Board' }, { name: 'Pending' },
     { github: '../escape' }, { github: 'o/../../escape' }, { github: '/tmp/escape' }, { github: 'owner/repo;ls' }, { github: '-owner/repo' },
@@ -362,10 +350,9 @@ test('invalid repo identities, branches, fields and reserved routes are refused 
     { branch: '-main' }, { branch: '../main' }, { branch: 'a.lock' }, { branch: 'a/.hidden' }, { branch: 'a@{b' }, { branch: 'a b' }, { branch: 'a\\b' }, { branch: null },
     { purpose: 'p'.repeat(241) }, { purpose: null }, { purpose: '' }, { purpose: '   ' }, { purpose: undefined }, { tickets: { source: 'internal', prefix: 'BAD1' } }, { tickets: { source: 'other' } }, { tickets: { source: 'linear', team: 'ENG' } },
     { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', new_project: ' ' } }, { tickets: { source: 'linear', workspace: 'acme', team: 'eng', new_project: 'Board' } }]) {
-    await assert.rejects(requestBoard({ ...input('New board'), ...change }, { run, live, repos }), { status: 400 });
+    await assert.rejects(requestBoard({ ...input('New board'), ...change }, { repos }), { status: 400 });
   }
   assert.deepEqual(readManifest(), manifest);
-  assert.deepEqual(calls, []);
   assert.equal(cloneCalls.length, before);
   noEvents();
   assert.equal(routeFromName('  Backend & Audit! '), 'backend-audit');
@@ -379,19 +366,18 @@ test('invalid repo identities, branches, fields and reserved routes are refused 
 
 test("a New board on Linear's New project… creates that project in its team on Start and keeps its id, unless the route is taken, and Linear is refused without Hub's key", async () => {
   saveJSON(manifestFile, { sites: { taken: board } });
-  const { run } = claude();
   const world = linearWorld();
   const linear = linearClient(world.key, { fetch: fakeLinear(world).fetch });
   const tickets = { source: 'linear', workspace: 'acme', team: 'OPS', new_project: ' Fresh board ' };
-  await assert.rejects(requestBoard({ ...input('Taken'), tickets }, { run, live, repos, linear }), { status: 400 });
+  await assert.rejects(requestBoard({ ...input('Taken'), tickets }, { repos, linear }), { status: 400 });
   assert.deepEqual(world.teams[1].projects, []);
-  const request = await requestBoard({ ...input('Fresh board'), tickets }, { run, live, repos, linear });
+  const request = await requestBoard({ ...input('Fresh board'), tickets }, { repos, linear });
   await request.started;
   assert.deepEqual(world.teams[1].projects, [{ id: 'proj-101', name: 'Fresh board' }]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(readManifest().sites['fresh-board'].dir, 'board.json'), 'utf8')).tickets,{ source: 'linear', workspace: 'acme', team: 'OPS', project: 'proj-101' });
   const before = readManifest();
   for (const asked of [tickets, { source: 'linear', workspace: 'acme', team: 'OPS', project: 'proj-101' }]) {
-    await assert.rejects(requestBoard({ ...input('No key'), tickets: asked }, { run, live, repos }), { status: 400, message: 'Linear needs Hub’s Linear key; add it in Hub › Integrations › Linear first, or pick GitHub issues or None.' });
+    await assert.rejects(requestBoard({ ...input('No key'), tickets: asked }, { repos }), { status: 400, message: 'Linear needs Hub’s Linear key; add it in Hub › Integrations › Linear first, or pick GitHub issues or None.' });
   }
   assert.deepEqual(readManifest(), before);
 });
@@ -533,12 +519,12 @@ test("a New board's orchestrator boots behind the open board, which reads starti
   saveJSON(manifestFile, { sites });
   const clone = path.join(base, 'owner/project');
   const working = claude();
-  const { started } = await requestBoard({ ...input('Opened', 'owner/project', 'develop'), tickets: { source: 'github' } }, { run: working.run, live, repos });
-  const { session } = await started;
+  await (await requestBoard({ ...input('Opened', 'owner/project', 'develop'), tickets: { source: 'github' } }, { repos })).started;
+  const { session } = await startOrchestrator('opened', { run: working.run, live });
   const opened = { ...readManifest().sites.opened, route: 'opened' };
   const states = (running) => listenState(opened, { running, wakes: {}, ps: () => '' });
   assert.equal(states(new Map([[session, {}]])), 'starting', 'its session runs and no watcher has run yet');
-  assert.equal(states(new Map()), 'asleep', 'a session that ended is woken as any board’s is');
+  assert.equal(states(new Map()), 'asleep', 'a session that ended is started again as any board’s is');
   const items = () => JSON.parse(fs.readFileSync(path.join(opened.dir, 'data', 'items.json'), 'utf8')).items.map((it) => [it.id, it.lane]);
   const filed = items();
 
@@ -567,13 +553,13 @@ test('a New board on another git host reserves remote and no github, refuses Git
   const ensured = [];
   const service = { base, path: (repo) => repoPath(repo, base), cloned: () => false, ensure: async (repo, branch) => { ensured.push([repo, branch]); fs.mkdirSync(path.join(clone, '.git'), { recursive: true }); return clone; } };
   const firmware = { name: 'Firmware', remote: link, branch: 'main', purpose: 'Firmware work' };
-  await assert.rejects(requestBoard({ ...firmware, tickets: { source: 'github' } }, { run: claude().run, live, repos: service }), { status: 400, message: /GitHub issues need a repo on GitHub/ });
-  await assert.rejects(requestBoard({ ...firmware, github: 'acme/firmware' }, { run: claude().run, live, repos: service }), { status: 400 });
-  await assert.rejects(requestBoard({ ...firmware, remote: '/srv/git/firmware.git' }, { run: claude().run, live, repos: service }), { status: 400 });
-  const request = await requestBoard(firmware, { run: claude().run, live, repos: service });
+  await assert.rejects(requestBoard({ ...firmware, tickets: { source: 'github' } }, { repos: service }), { status: 400, message: /GitHub issues need a repo on GitHub/ });
+  await assert.rejects(requestBoard({ ...firmware, github: 'acme/firmware' }, { repos: service }), { status: 400 });
+  await assert.rejects(requestBoard({ ...firmware, remote: '/srv/git/firmware.git' }, { repos: service }), { status: 400 });
+  const request = await requestBoard(firmware, { repos: service });
   const pending = readManifest().starting.firmware;
   assert.deepEqual([pending.remote, pending.github, pending.repo], [link, undefined, clone]);
-  assert.ok((await request.started).session);
+  assert.deepEqual(await request.started, {});
   assert.deepEqual(ensured, [[link, 'main']]);
   assert.deepEqual(boardRepo('firmware'),{ github: '', remote: link, branch: 'main', repo: clone });
   const firm = listBoards().find((b) => b.route === 'firmware');

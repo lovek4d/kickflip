@@ -310,20 +310,21 @@ export function isListening(board, { now = Date.now(), running = liveSessions(),
 
 // Whether the board hears its events now: 'listening' (isListening); 'starting', its session runs and no watcher has
 // ever run for the board (no data/watcher.json), a new board's orchestrator booting, even through the hub's restart of
-// it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); 'waking', the hub resumed its
-// session for this outage and is still waiting for it to listen (resume-state.json resumed_at, with no error or
-// pushed_at yet); 'asleep', its owner session isn't running and the hub can wake it on the next event or a tap on its
-// page (hub/sessions.mjs checkSessions): a session and folder are recorded and no wake of this outage has failed or gone
-// unanswered; else 'deaf', which nothing will wake, as a wake that failed or pushed reads. running is live.mjs
+// it (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); 'waking', the hub started its
+// orchestrator for this outage and is still waiting for it to listen (resume-state.json started_at, with no error or
+// pushed_at yet); 'asleep', its owner session isn't running and the hub starts one when a wait needs it
+// (hub/sessions.mjs checkSessions): a folder is recorded, with or without a session (a New board's before its first
+// start), and no start of this outage has failed or gone unanswered; else 'deaf', as a start that failed or pushed reads. running is live.mjs
 // liveSessions' Map and wakes resume-state.json, passed when checking several boards. A null running, ps giving no
 // answer, reads a board with no watcher as asleep, which pushes nothing. ps names the watcher's command (watcherRunning).
 export function listenState(board, { now = Date.now(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), ps: ask = ps, records = sessionRecords } = {}) {
   if (isListening(board, { now, running, ps: ask, records })) return 'listening';
   const session = board.owner?.session;
   const wake = routeRecord(wakes, board.route);
-  if (!session || !board.owner.repo || wake?.error || wake?.pushed_at) return 'deaf';
+  if (!board.owner?.repo || wake?.error || wake?.pushed_at) return 'deaf';
+  if (!session) return 'asleep';
   if (running?.has(session) && !fs.existsSync(path.join(board.dir, 'data', 'watcher.json'))) return 'starting';
-  if (wake?.resumed_at) return 'waking';
+  if (wake?.started_at) return 'waking';
   return running?.has(session) ? 'deaf' : 'asleep';
 }
 
@@ -406,7 +407,7 @@ export async function checkListening({ manifest, now = new Date(), running = liv
     const since = oldestUnheard(board);
     if (!since || now - Date.parse(since) < DEAF_AFTER) continue;
     const minutes = Math.round((now - Date.parse(since)) / 60_000);
-    const why = running.has(board.owner.session) ? "no watcher runs. Relaunch it in the board's session." : "its session isn't running, and the hub can't wake it.";
+    const why = running.has(board.owner.session) ? "no watcher runs. Relaunch it in the board's session." : "its session isn't running, and the hub can't start it.";
     try {
       await deliver({ title: `${board.title} isn't listening`, body: `An event has waited ${minutes} min and ${why}`, url: `/${board.route}/`, tag: `deaf-${board.route}` }, { kind: 'fault', immediate: true, at: now });
       state[board.route] = { at: now.toISOString(), since };
@@ -468,9 +469,9 @@ function repoFetchLink(fetch) {
 const EVENTS = {
   listening: { ok: true, detail: 'Its session and a watcher are running.' },
   starting: { ok: true, detail: 'Starting: its orchestrator is booting, and listens once it joins.' },
-  waking: { ok: true, detail: 'Waking:the hub resumed its session, which listens again once it rejoins.' },
-  asleep: { ok: true, detail: 'Asleep: its session idled out, and the hub wakes it on the next event or a tap on its page.' },
-  deaf: { ok: false, detail: "Not listening: its session or its watcher isn't running, and the hub can't wake it, so events wait." },
+  waking: { ok: true, detail: 'Waking: the hub started its orchestrator, which listens once it joins.' },
+  asleep: { ok: true, detail: 'Asleep: no orchestrator runs, and the hub starts one when something waits on it.' },
+  deaf: { ok: false, detail: "Not listening: its session or its watcher isn't running, and the hub can't start it, so events wait." },
 };
 const eventsLink = (listen) => ({ link: 'events', listen, ...EVENTS[listen] });
 

@@ -1349,7 +1349,7 @@ test('Hub Settings lists closed boards; a row opens its detail sheet, whose Reop
   assert.match(sheet, /Route[\s\S]*\/shop[\s\S]*Closed[\s\S]*Repo[\s\S]*\/Users\/me\/shop[\s\S]*data-closed-reopen="shop"[\s\S]*data-closed-delete="shop"/);
   s.tap('[data-closed-reopen="shop"]');
   await s.settle();
-  assert.match(s.confirms[0], /Reopen The <Shop>\?.*\/shop.*port.*session/s);
+  assert.match(s.confirms[0], /Reopen The <Shop>\?.*\/shop.*port.*the hub starts its orchestrator when something waits on it/s);
   assert.deepEqual(s.posts, [], 'a declined confirm posts nothing');
   agree = true;
   s.tap('[data-closed-reopen="shop"]');
@@ -1443,7 +1443,7 @@ test("Restart on a board's row of the Hub page confirms, waits disabled with its
   assert.equal(button().textContent, 'Restart');
   page.fire(root.querySelector('.hub-status'), 'click', { target: button() });
   await settle();
-  assert.deepEqual(confirms, [['This stops The <Shop>’s session mid-task, along with any implementer it started, then restarts its server and resumes the session. Its tasks and threads stay. For a stuck board. Restart The <Shop>?', undefined]]);
+  assert.deepEqual(confirms, [['This stops The <Shop>’s session mid-task, along with any implementer it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart The <Shop>?', undefined]]);
   assert.deepEqual(posts, [['/_hub/restart-board', { route: 'shop' }]]);
   assert.equal(row().querySelector('.sub').textContent, 'restarting · stopping its session, then starting it again');
   assert.deepEqual([button().textContent, button().disabled, button().getAttribute('aria-busy')], ['Restart', true, 'true'], 'Restart waits with its label kept behind the spinner');
@@ -3846,7 +3846,8 @@ test("a changed board comes as a patch from the version on screen, a reload's an
   b.view.unmount();
 });
 
-test('a tap anywhere on an asleep board, refresh included, asks the hub to wake its session once, and the header keeps reading the age of the data while its title says asleep, then waking… until it listens', async () => {
+// docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md
+test('a tap anywhere on an asleep board, refresh included, asks the hub for nothing, and the header keeps reading the age of the data while its title says asleep, then waking… until it listens', async () => {
   const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('asleep') }, threads: {} });
   await b.settle();
@@ -3858,16 +3859,16 @@ test('a tap anywhere on an asleep board, refresh included, asks the hub to wake 
   assert.equal(status(), 'now');
   assert.match(title(), /^Asleep/, 'the header says waking only when the server does');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('.lane') });
-  assert.deepEqual(b.posts.filter(([p]) => p === '/_hub/wake'), [['/_hub/wake', { route: 'board-a' }]]);
+  b.page.fire(b.root, 'submit', { target: b.root });
+  await b.settle();
+  assert.deepEqual(b.posts.filter(([p]) => p === '/_hub/wake'), []);
   await b.change({ board: { ...b.view.B.state.board, checks: checks('waking') } });
   assert.match(title(), /^Waking/);
-  b.page.fire(b.root, 'submit', { target: b.root });
-  assert.equal(b.posts.filter(([p]) => p === '/_hub/wake').length, 1);
   await b.change({ board: { ...b.view.B.state.board, checks: checks('running') } });
   assert.doesNotMatch(title(), /^Waking/);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#refresh') });
   await b.settle();
-  assert.equal(b.posts.filter(([p]) => p === '/_hub/wake').length, 1);
+  assert.equal(b.posts.filter(([p]) => p === '/_hub/wake').length, 0);
   await b.change({ board: { ...b.view.B.state.board, checks: checks('stopped') } });
   assert.equal(status(), 'now');
   assert.match(title(), /^Claude not listening/);
@@ -9191,7 +9192,7 @@ test('Board settings has no Sharing, and the board opens with no shared strip', 
 });
 
 // docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md
-test("the board's name opens the board menu, whose Join in terminal opens the sheet: the command with Copy, Wake while asleep with the spinner while waking, and the saved command with no Wake while the server is down", async () => {
+test("the board's name opens the board menu, whose Join in terminal opens the sheet: the command with Copy, greyed with no button while asleep, and the saved command while the server is down", async () => {
   const checks = (watcher) => ({ at: '2026-10-30T10:00:00.000Z', every: 30, late: false, watcher, claudeAt: null });
   const join = { command: 'claude attach 3f9a1c7e', tmux: false };
   const b = boardOnDom({ board: { ...boardOf([workCard('A1')]), checks: checks('running'), join }, threads: {} });
@@ -9208,16 +9209,12 @@ test("the board's name opens the board menu, whose Join in terminal opens the sh
   assert.ok($('#joinBody [data-join-copy]'));
   assert.match($('#joinBody').textContent, /Ctrl\+Z \(shell\) leaves it running/);
   await b.change({ board: { ...b.view.B.state.board, checks: checks('asleep') } });
-  assert.equal($('#joinBody [data-join-wake]').textContent, 'Wake');
+  assert.equal($('#joinBody button.join-wake'), null);
   assert.equal($('#joinBody [data-join-copy]'), null);
-  b.page.fire($('#joinSheet'), 'click', { target: $('#joinBody [data-join-wake]') });
-  assert.deepEqual([$('#joinBody [data-join-wake]').getAttribute('aria-busy'), $('#joinBody [data-join-wake]').textContent], ['true', '']);
-  await b.settle();
-  assert.deepEqual(b.posts.filter(([p]) => p === '/_hub/wake'), [['/_hub/wake', { route: 'board-a' }]]);
+  assert.match($('#joinBody').textContent, /Asleep: the hub starts it when something waits on it/);
   b.view.B.linkDown();
   assert.equal($('#joinBody code').textContent, 'claude attach 3f9a1c7e');
   assert.ok($('#joinBody [data-join-copy]'));
-  assert.equal($('#joinBody [data-join-wake]'), null);
   assert.match($('#joinBody').textContent, /Server not answering/);
   b.view.unmount();
 });

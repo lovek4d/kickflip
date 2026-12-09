@@ -108,7 +108,7 @@
 //               stops its session, closes builder records and removes the site; keeps its folder and open PRs.
 //               --name must match the board title exactly.
 //   kickflip reopen <route>
-//               restores the closed board's manifest entry and resumes its recorded session
+//               restores the closed board's manifest entry; the hub starts its orchestrator when a wait needs one
 //   kickflip rename <old> <new> [--title "<title>"]
 //               renames a board: its route, its folder, its worktrees and, with --title, its title; the same route twice
 //               changes the title alone. The hub does it (../hub/rename-board.mjs), so it must be running. Refused while
@@ -560,7 +560,7 @@ async function restartFolderBoard(route, site, branch) {
   const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route }), signal: AbortSignal.timeout(5 * 60_000) });
   const body = await r.json();
   if (!r.ok) fail(body.error);
-  out(`Restarted ${title}'s session.`);
+  out(site.hub === true ? `Restarted ${title}.` : `Restarted ${title}; the hub starts its orchestrator when something waits on it.`);
   if (site.hub === true) return openHub(site.owner.repo);
 }
 

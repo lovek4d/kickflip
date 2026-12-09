@@ -1,5 +1,5 @@
 ---
-status: superseded in part by 2026-10-31-1636-a-new-board-chooses-a-repo-and-branch, 2026-11-02-1207-a-clone-uses-ghs-token-over-https, 2026-11-02-2006-a-failed-start-retries-from-its-sheet and 2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board
+status: superseded in part by 2026-10-31-1636-a-new-board-chooses-a-repo-and-branch, 2026-11-02-1207-a-clone-uses-ghs-token-over-https, 2026-11-02-2006-a-failed-start-retries-from-its-sheet, 2026-11-03-0248-kickflip-join-adds-the-current-repository-as-a-board and 2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one
 ---
 
 # The hub starts a new board's session itself

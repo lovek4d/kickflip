@@ -1,12 +1,11 @@
 import os from 'node:os';
 import path from 'node:path';
 import { ticketSource } from '../tickets/tickets.mjs';
-import { audit, boardAudit } from '../shared/audit.mjs';
 import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
 import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
-import { startHealth, startSession, startSignals, withSessionLock } from './sessions.mjs';
+import { startHealth, startSignals } from './sessions.mjs';
 import { liveSessions } from './live.mjs';
 import { LINEAR_NEEDS_KEY, linearWorks, savedClient } from '../tickets/linear.mjs';
 import { boardOnFolder, folderInfo, makeRepo } from './folders.mjs';
@@ -97,25 +96,6 @@ async function openBoard(route) {
   });
 }
 
-// Starts the open board's orchestrator in its repo (sessions.mjs startSession, which trusts a clone the hub made, and a
-// folder the owner picked) and records it as the board's owner, as `kickflip join` in a folder does. When the session
-// joined first, its record keeps its since and gains the label; another session that joined keeps its own record.
-// → startSession's result
-function startOrchestrator(route, { repo, folder }, { run, live, repos }) {
-  return withSessionLock(route, async () => {
-    const r = await startSession(route, { repo, run, live, clones: repos.base, trust: Boolean(folder) });
-    await withManifestLock(async () => {
-      const m = readManifest();
-      const site = routeRecord(m.sites, route);
-      if (!site || (site.owner?.session && site.owner.session !== r.session)) return;
-      const since = new Date().toISOString();
-      Object.assign(site, { owner: { since, ...site.owner, session: r.session, label: r.name, repo: r.repo }, updated: since });
-      await writeManifest(m);
-    });
-    return r;
-  });
-}
-
 // The Starting row's record while its clone runs. A start on a folder marks its record `folder`, its repo that folder,
 // with github or remote only when its origin has one.
 const startingRecord = ({ title, purpose, repo, github, remote, folder, branch, tickets }) => ({
@@ -144,14 +124,13 @@ export async function cloneFor(route, repo, branch, { repos, changed }) {
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 // Prepares the clone, which a start on a folder has none of, and opens the board (openBoard), calling opened then, or
-// records the clone's error on its Starting row. Then starts its orchestrator behind the open board (startOrchestrator);
-// one that fails to start goes in the board's audit log, and the board reads not listening.
-// → a promise that settles once the start's outcome is recorded, as {session} or {error}, and never rejects.
-async function start(route, board, { run, live, repos, changed, opened }) {
-  let site;
+// records the clone's error on its Starting row. The board's onboarding tasks wait on its orchestrator, which the hub's
+// start flow starts for them (docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md).
+// → a promise that settles once the start's outcome is recorded, as {} or {error}, and never rejects.
+async function start(route, board, { repos, changed, opened }) {
   try {
     if (!board.folder) await cloneFor(route, board.github || board.remote, board.branch, { repos, changed });
-    site = await openBoard(route);
+    await openBoard(route);
   } catch (e) {
     const error = errorLine(e.message);
     try { await recordError(route, error); } catch (r) { return { error: errorLine(`could not record the start: ${r.message}`) }; }
@@ -159,11 +138,7 @@ async function start(route, board, { run, live, repos, changed, opened }) {
   }
   opened();
   changed();
-  try { return { session: (await startOrchestrator(route, board, { run, live, repos })).session }; } catch (e) {
-    const error = errorLine(e.message);
-    audit(boardAudit(site.dir), { call: 'session-start', result: 'failed', reason: `New board opened the board but couldn't start its orchestrator: ${error}`, inputs: { repo: board.repo } });
-    return { error };
-  }
+  return {};
 }
 
 // A New board's repo from its typed folder (folders.mjs folderInfo), worked in place: the folder, its branch, and its
@@ -180,13 +155,12 @@ async function onFolder({ route, folder, gitInit, branch, tickets }) {
   return { folder: true, repo: found.path, github: found.github, remote: found.remote, branch: chosen };
 }
 
-// Reserves the route on a Starting row while it clones, then opens the board and starts its session in the background
-// (start; docs/adr/2026-10-31-0137-the-hub-starts-a-new-boards-session.md). run and live go to sessions.mjs
-// startSession; changed is called as the clone moves and once the board opens, and opened once it is in the manifest,
-// for the hub to serve it at once. Tickets with new_project create that Linear project first, through linear
-// (tickets/linear.mjs savedClient by default). Linear tickets need Hub's working key, or the linear passed in.
-// → {route, started}: started settles once the start's outcome is recorded, as {session} or {error}, and never rejects.
-export async function requestBoard(input, { run, live, repos = repoService(), changed = () => {}, opened = () => {}, linear } = {}) {
+// Reserves the route on a Starting row while it clones, then opens the board (start); changed is called as the clone
+// moves and once the board opens, and opened once it is in the manifest, for the hub to serve it at once. Tickets with
+// new_project create that Linear project first, through linear (tickets/linear.mjs savedClient by default). Linear
+// tickets need Hub's working key, or the linear passed in.
+// → {route, started}: started settles once the start's outcome is recorded, as {} or {error}, and never rejects.
+export async function requestBoard(input, { repos = repoService(), changed = () => {}, opened = () => {}, linear } = {}) {
   const board = details(input);
   const { route, newProject } = board;
   let { tickets } = board;
@@ -207,7 +181,7 @@ export async function requestBoard(input, { run, live, repos = repoService(), ch
     manifest.starting = { ...manifest.starting, [route]: startingRecord({ ...board, repo, tickets }) };
     await writeManifest(manifest);
   });
-  return { route, started: start(route, { ...board, repo }, { run, live, repos, changed, opened }) };
+  return { route, started: start(route, { ...board, repo }, { repos, changed, opened }) };
 }
 
 // The route's Starting record when its start failed or stalled (sessions.mjs startHealth, a course's session read in
@@ -223,7 +197,7 @@ function failedStart(manifest, route, action, running) {
 // branch, tickets and purpose (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). The record loses its
 // error, takes a new asked_at, and its repo path again from the repo and the current clone home, so the clone goes to
 // that home; a start on a folder keeps its folder. → {route, started} as requestBoard's.
-export async function retryBoard(route, { run, live = liveSessions, repos = repoService(), changed = () => {}, opened = () => {} } = {}) {
+export async function retryBoard(route, { live = liveSessions, repos = repoService(), changed = () => {}, opened = () => {} } = {}) {
   const running = live();
   const before = failedStart(readManifest(), route, 'retried', running);
   if (!before.branch) refuse('Only a board asked for with New board can be retried; make it again with New board.');
@@ -234,7 +208,7 @@ export async function retryBoard(route, { run, live = liveSessions, repos = repo
     await writeManifest(manifest);
     return manifest.starting[route];
   });
-  return { route, started: start(route, board, { run, live, repos, changed, opened }) };
+  return { route, started: start(route, board, { repos, changed, opened }) };
 }
 
 // Removes a failed start's Starting record.
