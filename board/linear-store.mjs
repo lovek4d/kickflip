@@ -18,7 +18,7 @@ const read = (site) => readJSON(fileOf(site), {});
 export const linearHeard = async (site) => (await read(site)).heard ?? null;
 export const markLinearHeard = (site, at) => editJSON(fileOf(site), (all) => { all.heard = at; });
 
-// reply: writeReply's linear, {key, name, issue}.
+// reply: writeReply's queued for a Linear comment, {key, name, issue}.
 export const queueLinearReply = (site, { key, name, issue }) => editJSON(fileOf(site), (all) => { all.replies = { ...all.replies, [name]: { key, issue } }; });
 // The replies not yet posted, in the order written: [{name, key, issue, text}].
 export async function linearOutbox(site) {

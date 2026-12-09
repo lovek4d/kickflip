@@ -136,14 +136,20 @@ const artifactCheck = () => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undef
 // writes the message and the file's questions are added after it, so the thread reads message then questions. The
 // file is checked before the message posts.
 // A reply names its task, so its questions default to that task's topic and may sit on no other.
-// A reply to an event, queued to its Slack thread when the event came from Slack (docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md),
-// and to its Linear issue when it is a woken Linear comment (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md),
-// or to its GitHub issue for a woken issue comment (docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md).
+// [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
+// each outside source's queue of the replies the hub posts there, by source.
+const QUEUE_REPLY = {
+  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
+  slack: (site, { key, name, thread }) => slackStore.queueSlackReply(site, key, name, thread),
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
+  linear: queueLinearReply,
+  // docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md
+  github: queueGithubIssueReply,
+};
+// A reply to an event, queued to post where its message came from when it came from outside the board.
 async function replyToEvent(site, id, md, title, notes, allowRefs) {
-  const { slack, linear, github, ...written } = await store.writeReply(site, id, md, title, notes, allowRefs);
-  if (slack) await slackStore.queueSlackReply(site, slack.key, slack.name, slack.thread);
-  if (linear) await queueLinearReply(site, linear);
-  if (github) await queueGithubIssueReply(site, github);
+  const { queued, ...written } = await store.writeReply(site, id, md, title, notes, allowRefs);
+  if (queued) await QUEUE_REPLY[queued.source](site, queued);
   return written;
 }
 // input is the --questions file as read (questionsWithRefs), undefined with none.

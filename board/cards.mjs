@@ -10,7 +10,7 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, slackSourced, liveTags, nextLeft, PR_NOUNS } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft, PR_NOUNS } from './domain.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
@@ -2102,7 +2102,8 @@ export async function askWordsOf(site, eventId) {
 export async function originalAsk(site, eventId) {
   const e = (await readEvents(site)).find((x) => x.id === eventId && x.kind === 'ask');
   if (!e) return undefined;
-  const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slackSourced(e) ? `Asked on Slack${e.data.routed.by ? ` by ${e.data.routed.by}` : ''}` : 'Asked by the owner';
+  const slack = outsideOf(e);
+  const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slack ? `Asked on Slack${slack.by ? ` by ${slack.by}` : ''}` : 'Asked by the owner';
   return { asked: `${asker}, ${noteStamp(new Date(e.ts))}`, words: await askWordsOf(site, eventId) };
 }
 // The issue numbers of the board's repo that words name, as #N, GH-N or the issue's URL; quoted words name none. A PR

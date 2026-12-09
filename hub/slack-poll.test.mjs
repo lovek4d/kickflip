@@ -195,7 +195,7 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
     routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
   const written = await store.writeReply(site, 'ea', 'Looking: the export job times out at 30s.');
-  await queueSlackReply(site, written.slack.key, written.slack.name, written.slack.thread);
+  await queueSlackReply(site, written.queued.key, written.queued.name, written.queued.thread);
   await p.poll.run();
   await p.tick();
   const inThread = () => p.world.messages.filter((m) => m.thread_ts === asked).map((m) => m.text);
@@ -213,7 +213,7 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   assert.deepEqual(copied.map((e) => [e.data.key, e.data.text, e.data.slack.by]), [['items/T-1', 'Still 500s', 'Bob'], ['items/T-1', 'Same here', 'Cat'], ['items/T-1', 'Thanks both', 'Love'], ['items/T-1', 'kickflip, check the logs', undefined]]);
   // Words back go only to a message naming kickflip, each judged on its own: the ask, earlier in the thread, opens nothing.
   await assert.rejects(store.writeReply(site, copied[0].id, 'Fixed now.'), /reply posts words back to Slack only for a message that names kickflip; Bob's names none: act on it and mark it with reply [\w-]+ --no-reply instead/);
-  assert.ok((await store.writeReply(site, copied[3].id, 'The logs show a timeout.')).slack);
+  assert.ok((await store.writeReply(site, copied[3].id, 'The logs show a timeout.')).queued);
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });
 

@@ -669,7 +669,7 @@ function actionOf(it, questionById, autoMerge) {
 }
 
 // The card's oldest recommended reply as its action, linking the message it answers, with its id for the Dismiss.
-export const respondLabel = (r) => `Reply to ${{ slack: 'Slack', github: 'GitHub', linear: 'Linear' }[r.source]} message`;
+export const respondLabel = (r) => `Reply to ${OUTSIDE[r.source].name} message`;
 function respondOf(it) {
   const [r] = it.recommends;
   return r ? { kind: ACTION_KIND.respond, url: r.url, label: respondLabel(r), id: r.id } : null;
@@ -1403,16 +1403,12 @@ function askedLine(e, cards) {
 }
 // An ask the orchestrator filed names who asked.
 const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});
-// docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a reply the hub copied
-// from a task's Slack thread as a message (hub/slack-intake.mjs followSlackAsks), its slack {by?, link}: under its
-// sender's name (the owner's own without one), via Slack, linking to the reply.
-// The routed ask a Slack @kickflip filed reads the same: its routed.by and routed.link; and so, via Linear, does a
-// woken Linear comment (tickets/linear-comments.mjs), its linear {by?, link}
-// (docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
-const slackOf = (e) => (e.data?.slack ? { via: 'slack', link: e.data.slack.link, ...(e.data.slack.by ? { by: e.data.slack.by } : {}) }
-  : linearSourced(e) ? { via: 'linear', link: e.data.linear.link, ...(e.data.linear.by ? { by: e.data.linear.by } : {}) }
-  : githubIssueSourced(e) ? { via: 'github', link: e.data.github.link, ...(e.data.github.by ? { by: e.data.github.by } : {}) }
-  : slackSourced(e) ? { via: 'slack', link: e.data.routed.link, ...(e.data.routed.by ? { by: e.data.routed.by } : {}) } : {});
+// docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a message from outside the
+// board (outsideOf) reads under its sender's name (the owner's own without one), via its source, linking to it.
+const viaOf = (e) => {
+  const outside = outsideOf(e);
+  return outside ? { via: outside.source, link: outside.link, ...(outside.by ? { by: outside.by } : {}) } : {};
+};
 // docs/adr/2026-11-13-0230-a-card-reference-is-drawn-by-one-helper-with-its-lane-ring.md
 // A line that names a card carries its key (card) and the words before it (words); board/public/ui-links.js cardRef
 // draws the reference when the line shows, at the ref the card has then, linked, with its lane ring. Its text and ref
@@ -1580,7 +1576,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     ...inLogOrder(index, keys.map((k) => index.byKey.get(k)))
       // An event the orchestrator wrote (who: claude, as its visual requests before item brief did) is Claude's line; every other event is the owner's.
       .map((e) => ({ ts: e.ts, who: e.data.who === 'claude' ? 'claude' : 'love', via: 'site', kind: e.kind, text: actionText(e, asked), files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies,
-        ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...requestOf(e, asked), ...byOf(e), ...slackOf(e) })),
+        ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...requestOf(e, asked), ...byOf(e), ...viaOf(e) })),
     ...answers.map((e) => {
       const answer = [e.data.label || e.data.choice, e.data.note].filter(Boolean).join(' · ');
       return { ts: e.ts, who: 'love', via: 'questions', kind: e.kind, text: `${numbered(asked, asked.get(e.data.id))}\n→ ${answer}`, files: e.data.files || [], eventId: e.id, reply: e.reply, replies: e.replies, status: ANSWERS_SUBMITTED,
@@ -1589,7 +1585,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     }),
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
       // An ask the orchestrator filed (data.asked) is its message, under its From line; any other is the owner's.
-      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, who: e.data?.asked ? 'claude' : 'love', via: 'ask', kind: e.kind, ...(e.data?.asked ? { asked: true } : {}), text: e.data?.text || '', files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...byOf(e), ...slackOf(e),
+      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, who: e.data?.asked ? 'claude' : 'love', via: 'ask', kind: e.kind, ...(e.data?.asked ? { asked: true } : {}), text: e.data?.text || '', files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...byOf(e), ...viaOf(e),
         ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(BRIEF_KINDS.includes(e.data?.request) ? { status: COMMANDS[e.data.request] } : {}) },
         ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
   ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
@@ -3274,16 +3270,31 @@ export function idleSummary(items, since) {
   return `${landed.length} ${landed.length === 1 ? 'task' : 'tasks'} landed: ${refs}`;
 }
 
-// docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-// Whether event came from Slack: an ask routed from a Slack @kickflip, or a Slack reply followSlackAsks copied onto its
-// task as a message. The orchestrator's reply to it posts into the task's Slack thread.
-export const slackSourced = (event) => (event.kind === 'ask' && event.data?.routed?.via === 'slack' && Boolean(event.data.routed.slack))
-  || (event.kind === 'item-message' && Boolean(event.data?.slack));
-// docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-// Whether event is a Linear comment naming kickflip that the hub woke the orchestrator with (tickets/linear-comments.mjs).
-// The orchestrator's reply to it posts on its issue.
-export const linearSourced = (event) => event.kind === 'item-message' && Boolean(event.data?.linear);
-// [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
-// Whether event is a comment on a task's GitHub issue the hub woke the orchestrator with (tickets/github-comments.mjs).
-// The orchestrator's reply to one naming kickflip posts on its issue.
-export const githubIssueSourced = (event) => event.kind === 'item-message' && Boolean(event.data?.github);
+// [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
+// the sources a message reaches a board from outside it, each by the name the board's words give it and the place a
+// reply to one posts.
+export const OUTSIDE = {
+  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
+  slack: { name: 'Slack', place: 'Slack thread' },
+  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
+  linear: { name: 'Linear', place: 'Linear issue' },
+  // [GitHub issues join the ticket feed](../docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md)
+  github: { name: 'GitHub', place: 'GitHub issue' },
+};
+// The message event as one from outside the board, {source, link, by?, thread? | issue?}, else null: an ask a Slack
+// @kickflip filed (its routed {by, link, slack}), or a message the hub copied onto a task from outside: a later reply
+// in a task's Slack thread (hub/slack-intake.mjs followSlackAsks, its slack {by?, link, thread}), or a comment on a
+// task's Linear or GitHub issue the hub woke the orchestrator with (tickets/linear-comments.mjs,
+// tickets/github-comments.mjs, its linear or github {by?, link, issue}). by is the sender's name, none for the owner's
+// own; a Slack message's reply posts into its thread {channel, thread_ts}, another's on its issue.
+export function outsideOf(event) {
+  const data = event.data || {};
+  if (event.kind === 'ask') {
+    const { via, by, link, slack } = data.routed || {};
+    return via === 'slack' && slack ? { source: 'slack', link, ...(by ? { by } : {}), thread: { channel: slack.channel, thread_ts: slack.thread_ts } } : null;
+  }
+  const source = event.kind === 'item-message' ? Object.keys(OUTSIDE).find((s) => data[s]) : null;
+  if (!source) return null;
+  const { by, link, thread, issue } = data[source];
+  return { source, link, ...(by ? { by } : {}), ...(source === 'slack' ? { thread } : { issue }) };
+}

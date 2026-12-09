@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, githubIssueSourced, implementAsk, linearSourced, slackSourced, slashAsk } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, OUTSIDE, outsideOf, slashAsk } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -85,9 +85,9 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
     if (unanswered.length) fail(`every note in these answers needs its own --note "<question id>: <answer>"; unanswered: ${unanswered.map((e) => `${e.data.id} "${questions.get(e.data.id)?.question}" (note ${JSON.stringify(e.data.note)})`).join('; ')}`);
     md = [...(md || !quoted.length ? [text(md, 'the reply')] : []), ...quoted].join('\n\n');
   } else if (notes.length) fail(`--note answers a note in the owner's answers; "${eventId}" is not one`);
-  // A reply to a Slack message posts into Slack, and one to a woken Linear comment onto its issue, so it cites no task
-  // key (cards.mjs refuseCites).
-  const outside = slackSourced(event) ? 'Slack thread' : linearSourced(event) ? 'Linear issue' : githubIssueSourced(event) ? 'GitHub issue' : null;
+  // A reply to a message from outside the board posts there, into its Slack thread or onto its issue, so it cites no
+  // task key (cards.mjs refuseCites).
+  const outside = outsideOf(event);
   if (outside) await refuseCites(site, [md]);
   // docs/adr/2026-11-09-1900-every-ask-is-a-task-card-from-the-moment-it-arrives.md: a reply to an ask answers the card
   // it became, which alone takes --title.
@@ -104,13 +104,12 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
   // a reply that would post goes only to a message naming kickflip, judged on its own. With Mirror Linear issues on,
   // a Linear comment's reply is one more line the mirror copies, so it is exempt.
-  const linearMirrored = linearSourced(event) && await mirrorsLinear(site);
+  const linearMirrored = outside?.source === 'linear' && await mirrorsLinear(site);
   if (posts && !linearMirrored && !namesKickflip(event.data?.text)) {
-    const slack = slackSourced(event);
-    const who = (slack ? event.data.slack?.by || event.data.routed?.by : (event.data.linear || event.data.github).by) || 'the owner';
-    fail(`reply posts words back to ${slack ? 'Slack' : linearSourced(event) ? 'Linear' : 'GitHub'} only for a message that names kickflip; ${who === 'the owner' ? "the owner's message" : `${who}'s`} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
+    const slack = outside.source === 'slack';
+    fail(`reply posts words back to ${OUTSIDE[outside.source].name} only for a message that names kickflip; ${outside.by ? `${outside.by}'s` : "the owner's message"} names none: act on it and ${slack ? `mark it with reply ${eventId} --no-reply` : 'answer it with a thread line'} instead`);
   }
-  if (posts) await refuseOtherRefs(site, taskKey, md, allowRefs, outside);
+  if (posts) await refuseOtherRefs(site, taskKey, md, allowRefs, OUTSIDE[outside.source].place);
   else if (allowRefs.length) fail(`--allow-ref goes on a reply that posts to a Slack thread; the reply to "${eventId}" doesn't`);
   if (card && answerable(card.item)) {
     text(md, 'the reply');
@@ -120,20 +119,16 @@ export async function writeReply(site, eventId, md, title, notes = [], allowRefs
   const earlier = await replyFilesOf(dir, eventId);
   const file = path.join(dir, earlier.length ? `${eventId}~${earlier.at(-1).n + 1}.md` : `${eventId}.md`);
   await replace(file, text(md, 'the reply'));
-  // slack is the reply for the caller to queue to its Slack thread (slack-store.mjs queueSlackReply), linear the one to
-  // queue to its Linear issue (linear-store.mjs queueLinearReply), else null. With Mirror Linear issues on, the mirror
-  // posts the reply as it does every line, so none queues
+  // queued is the reply for the caller to queue to post where its message came from, {source, key, name, thread? |
+  // issue?} (commands.mjs replyToEvent), else null. With Mirror Linear issues on, the mirror posts a Linear comment's
+  // reply as it does every line, so none queues
   // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
-  const thread = event.kind === 'ask' ? event.data?.routed?.slack : event.data?.slack?.thread;
-  const name = path.basename(file, '.md');
-  const slack = posts && slackSourced(event) ? { key: taskKey, name, ...(thread ? { thread: { channel: thread.channel, thread_ts: thread.thread_ts } } : {}) } : null;
-  const linear = posts && linearSourced(event) && !(await mirrorsLinear(site)) ? { key: taskKey, name, issue: event.data.linear.issue } : null;
-  // github is the one to queue to its GitHub issue (github-issue-store.mjs queueGithubIssueReply).
-  const github = posts && githubIssueSourced(event) ? { key: taskKey, name, issue: event.data.github.issue } : null;
+  const { source, thread, issue } = outside || {};
+  const queued = posts && !linearMirrored ? { source, key: taskKey, name: path.basename(file, '.md'), ...(thread ? { thread } : {}), ...(issue ? { issue } : {}) } : null;
   const lines = taskKey ? await freshenPush(site, taskKey, md) : [];
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
   if (card) lines.push(...await resolveAnsweredOn(site, `item:${card.key}`, 'Acted on: replied'));
-  return { file, lines, slack, linear, github };
+  return { file, lines, queued };
 }
 
 // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md
@@ -145,7 +140,7 @@ export async function markNoReply(site, eventId) {
   domId(eventId, 'the event id');
   const event = (await readEvents(site)).find((e) => e.id === eventId);
   if (!event) fail(`no event "${eventId}" in this site's data/events.jsonl`);
-  if (!slackSourced(event)) fail(`reply --no-reply marks a Slack message that needs no words; "${eventId}" did not come from Slack: answer it with reply ${eventId} --text`);
+  if (outsideOf(event)?.source !== 'slack') fail(`reply --no-reply marks a Slack message that needs no words; "${eventId}" did not come from Slack: answer it with reply ${eventId} --text`);
   const key = event.kind === 'ask' ? (await askTaskOf(site, eventId))?.key : event.data.key;
   if (!key) fail(`the Slack ask "${eventId}" has no task yet; triage it first`);
   if ((await replyFilesOf(path.join(site, 'data', 'replies'), eventId)).length) fail(`"${eventId}" already has a reply, which answered it`);
@@ -439,12 +434,9 @@ async function unansweredOn(site, key, item) {
   const said = (await readThreadLog(threadFile(site, key))).filter((m) => m.who === 'claude' && !m.kind && !m.command).map((m) => String(m.ts)).sort().pop() || '';
   const open = [];
   for (const e of events) {
-    const slack = slackSourced(e);
-    if ((slack ? Object.hasOwn(item.no_reply || {}, e.id) : String(e.ts) < said) || (await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) continue;
-    const from = slack ? ['Slack', e.data.slack?.by || e.data.routed?.by].filter(Boolean).join(' · ')
-      : linearSourced(e) ? ['Linear', e.data.linear.by].filter(Boolean).join(' · ')
-        : githubIssueSourced(e) ? ['GitHub', e.data.github.by].filter(Boolean).join(' · ') : 'board';
-    open.push({ id: e.id, from });
+    const outside = outsideOf(e);
+    if ((outside?.source === 'slack' ? Object.hasOwn(item.no_reply || {}, e.id) : String(e.ts) < said) || (await replyFilesOf(path.join(site, 'data', 'replies'), e.id)).length) continue;
+    open.push({ id: e.id, from: outside ? [OUTSIDE[outside.source].name, outside.by].filter(Boolean).join(' · ') : 'board' });
   }
   return open;
 }

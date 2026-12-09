@@ -15,7 +15,7 @@ const read = (site) => readJSON(fileOf(site), {});
 export const githubIssuesHeard = async (site) => (await read(site)).heard ?? null;
 export const markGithubIssuesHeard = (site, at) => editJSON(fileOf(site), (all) => { all.heard = at; });
 
-// reply: writeReply's github, {key, name, issue}.
+// reply: writeReply's queued for a GitHub issue comment, {key, name, issue}.
 export const queueGithubIssueReply = (site, { key, name, issue }) => editJSON(fileOf(site), (all) => { all.replies = { ...all.replies, [name]: { key, issue } }; });
 // The replies not yet posted, in the order written: [{name, key, issue, text}].
 export async function githubIssueOutbox(site) {
