@@ -12,15 +12,36 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const CLI = fileURLToPath(new URL('./kickflip.mjs', import.meta.url));
 
 // Runs kickflip attach with a stand-in claude that logs each call and fails the ones fail names. → {status, stdout, stderr, calls}
-function attach(t, { fail = '' } = {}) {
-  const home = tempDir('kickflip-attach-');
+function attach(t, { fail = '', home = tempDir('kickflip-attach-') } = {}) {
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   const log = path.join(home, 'calls');
   const claude = path.join(home, 'claude');
   fs.writeFileSync(claude, `#!/bin/sh\necho "$*" >> "${log}"\ncase "$*" in *"${fail || 'never'}"*) echo "claude says no" >&2; exit 1;; esac\n`, { mode: 0o755 });
   const r = spawnSync(process.execPath, [CLI, 'attach'], { encoding: 'utf8', env: { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '4777', KICKFLIP_CLAUDE: claude } });
-  return { ...r, calls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
+  return { ...r, home, calls: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
 }
+
+// docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md
+test('attach links the kickflip-tickets skill through the kickflip skill, once, and never over something else', (t) => {
+  const first = attach(t);
+  assert.equal(first.status, 0, first.stderr);
+  const link = path.join(first.home, '.claude', 'skills', 'kickflip-tickets');
+  assert.equal(fs.readlinkSync(link), path.join(first.home, '.claude', 'skills', 'kickflip', 'tickets', 'kickflip-tickets'));
+  assert.match(first.stdout, /kickflip-tickets skill/);
+  const again = attach(t, { home: first.home });
+  assert.equal(again.status, 0, again.stderr);
+  const taken = tempDir('kickflip-attach-');
+  fs.mkdirSync(path.join(taken, '.claude', 'skills', 'kickflip-tickets'), { recursive: true });
+  const refused = attach(t, { home: taken });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /refusing to replace .*kickflip-tickets/);
+});
+
+test('the kickflip-tickets skill the link names is in the package', () => {
+  const skill = fs.readFileSync(fileURLToPath(new URL('../tickets/kickflip-tickets/SKILL.md', import.meta.url)), 'utf8');
+  assert.match(skill, /^---\nname: kickflip-tickets\n/);
+  assert.match(skill, /kickflip tickets wait/);
+});
 
 test('attach drops any earlier registration and adds the hub endpoint at user scope, under its own server name', (t) => {
   const r = attach(t, { fail: 'mcp remove' });

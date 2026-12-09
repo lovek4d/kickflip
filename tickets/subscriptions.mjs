@@ -1,0 +1,213 @@
+// [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
+// The hub's record of which Claude sessions follow which Linear projects and tickets, and each session's feed of what it
+// heard. A session subscribes through the hub's MCP endpoint (hub/mcp-hub.mjs), by its Claude session id, to a ticket
+// (TEAM-n) or to a project of a team. The hub's Linear comment poll (linear-comments.mjs) hears the comments on every
+// subscriber's tickets and projects in the one query it makes for the boards, and the new issues of every subscribed
+// project in one more, and appends each to the feed of each session it concerns. The session reads its feed with
+// `kickflip tickets read` or a background `kickflip tickets wait`, and the PostToolUse hook
+// (hooks-plugin/hooks/board-messages.mjs) signals what came in while it worked. Its one write to Linear is a comment
+// on a ticket it follows; answering a comment, that comment must name kickflip
+// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
+// Files, under ~/.claude/kickflip/tickets/: subscriptions.json {sessions: {<session>: {to: [{ticket} or {team,
+// project: its id, name}], heard: {comments, issues}: the newest createdAt heard of each, posted: [comment ids]}}},
+// written only by the hub; <session>.jsonl, the feed, one entry a line, appended only by the hub; <session>.read.json
+// {line}, how many of the feed's lines the session has read; <session>.shown.json {line}, how many the hook signalled.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readJSON, saveJSON } from '../hub/boards.mjs';
+import { withFileLock } from '../hub/locks.mjs';
+import { namesKickflip } from '../hub/codeword.mjs';
+import { githubSignOffLine } from '../hub/slack.mjs';
+import { liveSessions } from '../hub/live.mjs';
+
+const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
+const dir = () => path.join(os.homedir(), '.claude', 'kickflip', 'tickets');
+const recordFile = () => path.join(dir(), 'subscriptions.json');
+const SESSION = /^[\w-]{1,100}$/;
+const TICKET = /^[A-Z][A-Z0-9]*-[1-9]\d*$/;
+const sessionFile = (session, ext) => {
+  if (!SESSION.test(session || '')) refuse('session must be your Claude session id, $CLAUDE_CODE_SESSION_ID');
+  return path.join(dir(), `${session}${ext}`);
+};
+export const feedFile = (session) => sessionFile(session, '.jsonl');
+const readFile = (session) => sessionFile(session, '.read.json');
+const shownFile = (session) => sessionFile(session, '.shown.json');
+
+const readRecord = () => readJSON(recordFile(), { sessions: {} });
+// Runs change(record) under the record's lock and saves what it leaves. → change's result
+const changeRecord = (change) => withFileLock(recordFile(), async () => {
+  const record = readRecord();
+  const result = await change(record);
+  saveJSON(recordFile(), record);
+  return result;
+});
+
+// A subscription as it reads: TEAM-n, or the project as TEAM/<name>.
+export const subscriptionWords = (to) => (to.ticket ? to.ticket : `${to.team}/${to.name}`);
+const same = (a, b) => (a.ticket ? a.ticket === b.ticket : !b.ticket && a.team === b.team && a.project === b.project);
+
+// target: {ticket: TEAM-n} or {team: TEAM, project: its name or id}, checked with Linear. → the subscription as stored
+async function resolveTarget(target, linear) {
+  if (target.ticket !== undefined) {
+    const ticket = String(target.ticket).trim().toUpperCase();
+    if (!TICKET.test(ticket)) refuse('ticket must be a Linear ticket such as ENG-12');
+    if (!await linear.issue(ticket)) refuse(`Linear has no ticket ${ticket}`);
+    return { ticket };
+  }
+  const team = String(target.team ?? '').trim().toUpperCase();
+  const project = String(target.project ?? '').trim();
+  if (!team || !project) refuse('name a ticket, or a team and a project');
+  const found = (await linear.teams()).find((t) => t.key === team) || refuse(`Linear has no team ${team}`);
+  const p = found.projects.find((x) => x.id === project || x.name.toLowerCase() === project.toLowerCase())
+    || refuse(`Linear's ${team} team has no open project ${project}; its projects are ${found.projects.map((x) => x.name).join(', ') || 'none'}`);
+  return { team, project: p.id, name: p.name };
+}
+
+// → the session's subscriptions, as stored
+export function subscriptionsOf(session) {
+  sessionFile(session, '');
+  return readRecord().sessions[session]?.to || [];
+}
+
+// Adds target to session's subscriptions; a session's first starts its hearing from now. → its subscriptions
+export async function subscribe(session, target, { linear, now = new Date().toISOString() }) {
+  sessionFile(session, '');
+  const to = await resolveTarget(target, linear);
+  return changeRecord((record) => {
+    const s = (record.sessions[session] ||= { to: [], heard: { comments: now, issues: now }, posted: [] });
+    if (!s.to.some((x) => same(x, to))) s.to.push(to);
+    return s.to;
+  });
+}
+
+// Drops target from session's subscriptions; a session left with none is forgotten, its feed with it. → its subscriptions
+export async function unsubscribe(session, target) {
+  sessionFile(session, '');
+  const to = target.ticket !== undefined ? { ticket: String(target.ticket).trim().toUpperCase() } : { team: String(target.team ?? '').trim().toUpperCase(), project: String(target.project ?? '').trim() };
+  const left = await changeRecord((record) => {
+    const s = record.sessions[session] || refuse('you follow nothing');
+    const kept = s.to.filter((x) => !(same(x, to) || (!to.ticket && x.team === to.team && x.name?.toLowerCase() === to.project.toLowerCase())));
+    if (kept.length === s.to.length) refuse(`you don't follow ${to.ticket || `${to.team}/${to.project}`}`);
+    if (kept.length) s.to = kept;
+    else delete record.sessions[session];
+    return kept;
+  });
+  if (!left.length) dropFiles(session);
+  return left;
+}
+
+const dropFiles = (session) => { for (const file of [feedFile(session), readFile(session), shownFile(session)]) fs.rmSync(file, { force: true }); };
+
+// The comment poll's sweep: each subscribed session live (hub/live.mjs liveSessions) no longer lists is forgotten as
+// its last unsubscribe forgets it, record, feed and marks, so a session that died subscribed costs no Linear query and
+// grows no feed. A live that can't tell (null) forgets none. → the sessions forgotten
+export async function forgetGoneSessions({ live = liveSessions } = {}) {
+  if (!Object.keys(readRecord().sessions).length) return [];
+  const running = live();
+  if (!running) return [];
+  const gone = await changeRecord((record) => {
+    const dead = Object.keys(record.sessions).filter((session) => !running.has(session));
+    for (const session of dead) delete record.sessions[session];
+    return dead;
+  });
+  for (const session of gone) dropFiles(session);
+  return gone;
+}
+
+const append = (session, entry) => {
+  fs.mkdirSync(dir(), { recursive: true });
+  fs.appendFileSync(feedFile(session), JSON.stringify(entry) + '\n');
+};
+
+// The comment poll's listener for each subscribed session (linear-comments.mjs hearComments): {projects, tickets,
+// since, heard(comment), mark(at)}. A comment the session posted itself is passed over.
+export function subscriberHearings() {
+  return Object.entries(readRecord().sessions).map(([session, s]) => {
+    const projects = s.to.filter((x) => x.project).map((x) => x.project);
+    const tickets = s.to.filter((x) => x.ticket).map((x) => x.ticket);
+    return {
+      projects, tickets, since: s.heard.comments, failed: `session ${session}: could not write a Linear comment to its feed`,
+      // c: as linear.mjs issueComments gives it, which reads every listener's issues at once.
+      heard: (c) => {
+        if (s.posted.includes(c.id) || !(tickets.includes(c.issue) || projects.includes(c.project))) return;
+        append(session, { kind: 'comment', ticket: c.issue, id: c.id, by: c.author?.name || 'Linear', text: c.body, url: c.url, at: c.createdAt });
+      },
+      mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.comments = at; }),
+    };
+  });
+}
+
+// One beat's new tickets: the issues created in every subscribed project since the oldest session's mark, in one
+// query, each appended to the feed of every session following its project. failed takes a read that failed.
+export async function hearNewTickets(linear, failed) {
+  const following = Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.project));
+  if (!following.length) return;
+  let issues;
+  try { issues = await linear.newIssues([...new Set(following.flatMap(([, s]) => s.to.filter((x) => x.project).map((x) => x.project)))], { since: following.map(([, s]) => s.heard.issues).sort()[0] }); }
+  catch (e) { failed.push(`could not read the new tickets of the subscribed Linear projects (${e.message})`); return; }
+  for (const [session, s] of following) {
+    const mine = issues.filter((i) => i.createdAt > s.heard.issues && s.to.some((x) => x.project === i.project));
+    for (const i of mine) append(session, { kind: 'ticket', ticket: i.identifier, title: i.title, by: i.creator || 'Linear', url: i.url, at: i.createdAt });
+    const newest = issues.at(-1)?.createdAt;
+    if (newest && newest > s.heard.issues) await changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.issues = newest; });
+  }
+}
+
+const feedOf = (session) => { try { return fs.readFileSync(feedFile(session), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+
+// The session's one write to Linear: text as a comment on ticket, which it follows directly or through its project,
+// signed as the board's posts are. answers names the comment in its feed it replies to, which must name kickflip.
+// → the posted comment's id
+export async function commentAs(session, { ticket, text, answers }, { linear }) {
+  const to = subscriptionsOf(session);
+  if (!to.length) refuse('subscribe to the ticket or its project first: a session comments only on a ticket it follows');
+  const id = String(ticket ?? '').trim().toUpperCase();
+  const words = typeof text === 'string' ? text.trim() : '';
+  if (!words) refuse('comment needs the words, as text');
+  if (!to.some((x) => x.ticket === id)) {
+    const issue = TICKET.test(id) ? await linear.issue(id) : null;
+    if (!issue?.project || !to.some((x) => x.project === issue.project.id)) refuse(`you don't follow ${id || 'that ticket'} or its project`);
+  }
+  if (answers !== undefined) {
+    const asked = feedOf(session).find((e) => e.kind === 'comment' && e.id === answers && e.ticket === id) || refuse(`no comment ${answers} on ${id} in your feed`);
+    if (!namesKickflip(asked.text)) refuse(`${asked.by}'s comment names no kickflip, so it gets no words back: only a message naming kickflip is answered`);
+  }
+  const posted = await linear.commentIssue(id, `${words}\n${githubSignOffLine()}`);
+  await changeRecord((record) => { record.sessions[session]?.posted.push(posted); });
+  return posted;
+}
+
+// An entry as one line of text: what came in, on which ticket, by whom. With words, a comment's words follow.
+export function newsLine(e, { words = false } = {}) {
+  if (e.kind === 'ticket') return `new ticket ${e.ticket} by ${e.by}: ${e.title} ${e.url}`;
+  return `comment ${e.id} on ${e.ticket} by ${e.by}${words ? ` ${e.url}\n${e.text.replace(/^/gm, '  ')}` : ''}`;
+}
+
+const lineOf = (file) => readJSON(file, { line: 0 }).line;
+// The entries of session's feed it hasn't read, and marks them read. → [entry]
+export function readNews(session) {
+  const feed = feedOf(session);
+  const news = feed.slice(lineOf(readFile(session)));
+  if (news.length) saveJSON(readFile(session), { line: feed.length });
+  return news;
+}
+// `kickflip tickets wait`'s loop: reads session's news, and while there is none, and the session follows something
+// and isn't gone, waits out pause() and reads again. → the news, or [] when it follows nothing or is gone
+export async function waitNews(session, { pause, gone }) {
+  for (;;) {
+    if (!subscriptionsOf(session).length) return [];
+    const news = readNews(session);
+    if (news.length || gone()) return news;
+    await pause();
+  }
+}
+
+// The entries the hook hasn't signalled yet, unread, and marks them signalled. → [entry]
+export function signalNews(session) {
+  const feed = feedOf(session);
+  const from = Math.max(lineOf(readFile(session)), lineOf(shownFile(session)));
+  if (feed.length <= from) return [];
+  saveJSON(shownFile(session), { line: feed.length });
+  return feed.slice(from);
+}

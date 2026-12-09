@@ -50,13 +50,22 @@ async function newsOn(board, session) {
   return takeNews(board.dir, key);
 }
 
+// [Any session subscribes to a Linear project or ticket](../../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
+// A session following Linear tickets gets a line for each entry of its feed it hasn't read or been told of, never the
+// words, and kickflip tickets read prints them (tickets/subscriptions.mjs signalNews).
+async function ticketNews(session) {
+  const { newsLine, signalNews } = await import('../../tickets/subscriptions.mjs');
+  const news = signalNews(session);
+  return news.length ? ['Linear news came in while you worked. Read it with kickflip tickets read:', ...news.map((e) => newsLine(e))] : [];
+}
+
 try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   if (input.hook_event_name === 'PostToolUse' && !input.agent_id && typeof input.session_id === 'string' && input.session_id) {
     const { listBoards } = await import('../../hub/boards.mjs');
     const boards = listBoards();
     const owned = boards.filter((b) => b.owner?.session === input.session_id);
-    const lines = (await Promise.all([...owned.map((b) => shownOn(b, input.session_id).catch(() => [])), ...boards.map((b) => newsOn(b, input.session_id).catch(() => []))])).flat();
+    const lines = (await Promise.all([...owned.map((b) => shownOn(b, input.session_id).catch(() => [])), ...boards.map((b) => newsOn(b, input.session_id).catch(() => [])), ticketNews(input.session_id).catch(() => [])])).flat();
     if (lines.length) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n') } }));
   }
 } catch {}

@@ -32,7 +32,7 @@ test('the client reads the viewer and teams, creates projects and issues, and fi
   assert.equal(world.issues[byName.identifier].input.projectId, 'proj-audit');
   await assert.rejects(client.createIssue({ team: 'ENG', project: 'Nope', title: 'x' }), /no project Nope/);
   await assert.rejects(client.createIssue({ team: 'ZZZ', project: 'x', title: 'x' }), /no team ZZZ/);
-  assert.deepEqual(await client.issue('ENG-102'), { identifier: 'ENG-102', team: 'ENG', assignee: null, state: { id: 's-todo', name: 'Todo', type: 'unstarted' } });
+  assert.deepEqual(await client.issue('ENG-102'), { identifier: 'ENG-102', team: 'ENG', assignee: null, state: { id: 's-todo', name: 'Todo', type: 'unstarted' }, project: null });
   assert.equal(await client.issue('ENG-9999'), null);
   await assert.rejects(linearClient('wrong', { fetch: linear.fetch }).viewer(), { message: 'Linear refused the key.', status: 400 });
   await assert.rejects(linearClient(world.key, { fetch: async () => { throw new Error('offline'); } }).viewer(), /Could not reach Linear: offline/);
@@ -208,4 +208,28 @@ test('teams come A–Z by key and each team lists only its open projects A–Z b
   const teams = await linearClient(world.key, { fetch: fakeLinear(world).fetch }).teams();
   assert.deepEqual(teams.map((t) => t.key), ['ENG', 'OPS']);
   assert.deepEqual(teams[0].projects.map((p) => p.name), ['Alpha 2', 'Alpha 10', 'beta two', 'zeta']);
+});
+
+// [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
+test("one comments query covers projects and single tickets, and one issues query reads a project's new issues, each oldest first", async () => {
+  const world = linearWorld();
+  world.teams[0].projects.push({ id: 'proj-web', name: 'Web' });
+  const open = (id, project, createdAt) => { world.issues[id] = { team: 'ENG', project, state: 's-todo', createdAt, title: `${id} title` }; };
+  open('ENG-1', 'proj-audit', '2026-12-01T00:00:00Z');
+  open('ENG-2', 'proj-web', '2026-12-02T00:00:00Z');
+  open('ENG-3', 'proj-web', '2026-12-03T00:00:00Z');
+  open('ENG-4', 'proj-other', '2026-12-04T00:00:00Z');
+  const say = (issue, at) => (world.issueComments ||= []).push({ id: `c-${issue}-${at}`, issue, body: `on ${issue}`, createdAt: `2026-12-0${at}T00:00:00Z`, user: { id: 'u', name: 'Ann' } });
+  say('ENG-3', 6); say('ENG-1', 5); say('ENG-2', 7); say('ENG-4', 8); say('ENG-1', 1);
+  const linear = fakeLinear(world);
+  const client = linearClient(world.key, { fetch: linear.fetch });
+  const heard = await client.issueComments({ projects: ['backend audit'], tickets: ['ENG-2'] }, { since: '2026-12-02T00:00:00Z' });
+  assert.deepEqual(heard.map((c) => c.issue), ['ENG-1', 'ENG-2'], "the project's issues and the one ticket, after since, never another issue of its project");
+  assert.equal(linear.calls.filter((c) => c.query.includes('comments(first')).length, 1);
+  const fresh = await client.newIssues(['web', 'Backend Audit'], { since: '2026-12-01T12:00:00Z' });
+  assert.deepEqual(fresh, [
+    { identifier: 'ENG-2', title: 'ENG-2 title', url: 'https://linear.app/acme/issue/ENG-2', createdAt: '2026-12-02T00:00:00Z', project: 'proj-web', creator: 'Reporter' },
+    { identifier: 'ENG-3', title: 'ENG-3 title', url: 'https://linear.app/acme/issue/ENG-3', createdAt: '2026-12-03T00:00:00Z', project: 'proj-web', creator: 'Reporter' },
+  ]);
+  assert.deepEqual((await client.issue('ENG-2')).project, { id: 'proj-web', name: 'Web' });
 });

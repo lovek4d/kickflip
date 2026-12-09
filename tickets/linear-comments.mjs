@@ -11,6 +11,9 @@
 // lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted by the ids
 // it recorded. The owner's own comment on an issue clears each recommended reply waiting on a comment there
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
+// [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
+// the same query hears every subscribed session's tickets and projects, a board and a session each a listener with its
+// own writes, and the beat then reads the subscribed projects' new tickets (subscriptions.mjs).
 import { appendEvent } from '../hub/boards.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
@@ -19,6 +22,7 @@ import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
+import { hearNewTickets, subscriberHearings } from './subscriptions.mjs';
 
 // A post's words: its text, then the signature on a line of its own.
 const signed = (text) => `${text.trimEnd()}\n${githubSignOffLine()}`;
@@ -29,58 +33,72 @@ function linearTasks(board) {
   return project ? openIssueTasks(board, { source: 'linear', team: project.team }) : [];
 }
 
-// One beat of the hub's Linear comment poll over boards, while Hub's key works: hears each board's comments, then posts
-// its queued replies and, with Mirror Linear issues on, its tasks' new thread lines. failed takes what couldn't be read
-// or written.
+// One beat of the hub's Linear comment poll over boards and subscribed sessions, while Hub's key works: hears the
+// comments, then the subscribed projects' new tickets, then posts each board's queued replies and, with Mirror Linear
+// issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
 export async function pollLinearComments(boards, failed, now = new Date().toISOString()) {
   if (!linearWorks()) {
     for (const board of boards) await sendLinearReplies(board, failed);
     return;
   }
-  await hearIssueComments(boards, failed, now);
+  const linear = savedClient();
+  const boardHearings = [];
+  for (const board of boards) {
+    const hearing = await boardHearing(board, linear, now);
+    if (hearing) boardHearings.push(hearing);
+  }
+  await hearComments(linear, [...boardHearings, ...subscriberHearings()], failed);
+  await hearNewTickets(linear, failed);
   for (const board of boards) {
     await sendLinearReplies(board, failed);
     await mirrorThreads(board, failed, now);
   }
 }
 
-// The hearing, on every board with an open task on one of its Linear project's issues, in one read. A board's first
-// read hears nothing and starts from now. Each comment is marked heard once it is in, so a failure part way writes none
-// twice.
-async function hearIssueComments(boards, failed, now) {
-  const hearing = [];
-  for (const board of boards) {
-    const tasks = linearTasks(board);
-    if (!tasks.length) continue;
-    const since = await linearHeard(board.dir);
-    if (since) hearing.push({ board, tasks, since, project: linearProject(board).project });
-    else await markLinearHeard(board.dir, now);
-  }
-  if (!hearing.length) return;
-  const linear = savedClient();
+// The hearing, in one read for every listener: each {projects, tickets, since, heard(comment), mark(at), failed: what
+// a write that threw failed to do} gets each comment created after its since, heard and then marked, so a failure part
+// way writes none twice.
+async function hearComments(linear, hearings, failed) {
+  if (!hearings.length) return;
+  const all = (field) => [...new Set(hearings.flatMap((h) => h[field]))];
   let comments;
-  try { comments = await linear.issueComments([...new Set(hearing.map((h) => h.project))], { since: hearing.map((h) => h.since).sort()[0] }); }
-  catch (e) { failed.push(`could not read the comments on the boards' Linear issues (${e.message})`); return; }
-  const me = linear.saved.viewer?.id;
-  for (const { board, tasks, since } of hearing) {
-    const posted = await linearPosted(board.dir);
+  try { comments = await linear.issueComments({ projects: all('projects'), tickets: all('tickets') }, { since: hearings.map((h) => h.since).sort()[0] }); }
+  catch (e) { failed.push(`could not read the comments on the followed Linear issues (${e.message})`); return; }
+  for (const h of hearings) {
     try {
-      for (const c of comments.filter((c) => c.createdAt > since)) {
-        const task = tasks.find((t) => t.ticket === c.issue);
-        if (posted.has(c.id)) await markLinearReadBack(board.dir, c.id);
-        else if (task) {
-          // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
-          // their name, as anyone's do. An integration's (no author) is a line that wakes no one.
-          const mine = c.author?.id === me;
-          const theirs = mine && (board.linearMirror || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
-          if (board.linearMirror || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
-          else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', link: c.url });
-          if (mine) await clearRecommends(board.dir, task.key, { source: 'linear', at: c.createdAt, issue: c.issue });
-        }
-        await markLinearHeard(board.dir, c.createdAt);
+      for (const c of comments.filter((c) => c.createdAt > h.since)) {
+        await h.heard(c);
+        await h.mark(c.createdAt);
       }
-    } catch (e) { failed.push(`${board.route}: could not write a Linear comment onto its task (${e.message})`); }
+    } catch (e) { failed.push(`${h.failed} (${e.message})`); }
   }
+}
+
+// board's listener, while it has an open task on one of its Linear project's issues, else null. A board's first read
+// hears nothing and starts from now. A comment on a task's issue lands on the task; one the hub posted is read back.
+async function boardHearing(board, linear, now) {
+  const tasks = linearTasks(board);
+  if (!tasks.length) return null;
+  const since = await linearHeard(board.dir);
+  if (!since) { await markLinearHeard(board.dir, now); return null; }
+  const posted = await linearPosted(board.dir);
+  const me = linear.saved.viewer?.id;
+  return {
+    projects: [linearProject(board).project], tickets: [], since, failed: `${board.route}: could not write a Linear comment onto its task`,
+    mark: (at) => markLinearHeard(board.dir, at),
+    async heard(c) {
+      const task = tasks.find((t) => t.ticket === c.issue);
+      if (posted.has(c.id)) return markLinearReadBack(board.dir, c.id);
+      if (!task) return;
+      // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
+      // their name, as anyone's do. An integration's (no author) is a line that wakes no one.
+      const mine = c.author?.id === me;
+      const theirs = mine && (board.linearMirror || namesKickflip(c.body)) ? null : c.author?.name || 'Linear';
+      if (board.linearMirror || c.author) await appendEvent(board, 'item-message', { key: task.key, text: c.body, sendId: `linear:${c.id}`, linear: { ...(theirs ? { by: theirs } : {}), link: c.url, issue: c.issue } });
+      else await appendMessage(board.dir, task.key, { text: c.body, who: 'Linear', via: 'linear', link: c.url });
+      if (mine) await clearRecommends(board.dir, task.key, { source: 'linear', at: c.createdAt, issue: c.issue });
+    },
+  };
 }
 
 // board's posting: each reply the orchestrator wrote to a woken Linear comment, in the order written, as a comment on

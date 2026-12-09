@@ -277,6 +277,7 @@ import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { checkGitHub, sendWakes } from './github.mjs';
 import { pollLinearComments } from '../tickets/linear-comments.mjs';
+import { forgetGoneSessions } from '../tickets/subscriptions.mjs';
 import { migrateTriage, overnightJobs, setOvernight } from './overnight.mjs';
 import { runNightlySuite } from './nightly-suite.mjs';
 import { checkIncoming } from './incoming.mjs';
@@ -329,7 +330,7 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
-import { LinearError, linearStatus, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
+import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
 import { slackStatus, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
@@ -904,7 +905,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     commentTicks++;
     if (commenting || (!owner.state().present && commentTicks % 2)) return;
     const failed = [];
-    commenting = pollLinearComments(listBoards(loadManifest()), failed).then(() => {
+    // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
+    // a subscribed session that no longer runs is forgotten first, so the poll reads Linear for none.
+    commenting = forgetGoneSessions().then((gone) => {
+      for (const session of gone) log(`tickets: forgot session ${session}, which no longer runs, and its Linear subscriptions`);
+    }).then(() => pollLinearComments(listBoards(loadManifest()), failed)).then(() => {
       if (failed.length && clock() - commentErrorLoggedAt > ERROR_LOG_MS) { commentErrorLoggedAt = clock(); log(`linear comments: ${failed.length} step${failed.length === 1 ? '' : 's'} failed, first: ${failed[0]} (logged at most hourly)`); }
     }).catch((e) => log('linear comments failed:', e.message)).finally(() => { commenting = null; });
     return track(commenting);
@@ -1866,6 +1871,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const answered = await answerHubMcp(body, {
         boards: () => listBoards(loadManifest()),
         drain: () => track(drainRoutes().then((r) => { for (const e of r.routed) log(`router: external request → /${e.route}: ${e.reason}`); stream.refresh(); }, (e) => log('router:', e.message))),
+        linear: () => (linearWorks() ? savedClient() : null),
       });
       if (!answered) { res.writeHead(202, { 'cache-control': 'no-store' }).end(); return; }
       return sendJSON(200, answered);

@@ -12,6 +12,9 @@ export class LinearError extends Error {
 
 // A Linear id is a UUID; a board's stored project is one, or a name as settings set tickets stores it.
 const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A project by id or name, and a ticket TEAM-n by its team and number, as an issue filter takes them.
+const projectFilter = (p) => (PROJECT_ID.test(p) ? { id: { eq: p } } : { name: { eqIgnoreCase: p } });
+const ticketFilter = (id) => ({ team: { key: { eq: id.split('-')[0] } }, number: { eq: Number(id.split('-')[1]) } });
 const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.app/graphql';
 
 export function readLinearKey(home) {
@@ -102,11 +105,12 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       const d = await call(`query($team: String!, $project: ID!) { issues(first: 100, orderBy: createdAt, filter: { team: { key: { eq: $team } }, project: { id: { eq: $project } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { identifier title url createdAt state { name } assignee { id } creator { name } } pageInfo { hasNextPage } } }`, { team: teamKey, project: p.id });
       return { issues: d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, state: i.state?.name ?? null, assignee: i.assignee?.id ?? null, creator: i.creator?.name ?? null })), more: d.issues.pageInfo.hasNextPage };
     },
-    // → {identifier, team, assignee, state: {id, name, type}} or null when Linear has no such issue.
+    // → {identifier, team, assignee, state: {id, name, type}, project: {id, name} or null} or null when Linear has no
+    // such issue.
     async issue(identifier) {
       try {
-        const d = await call('query($id: String!) { issue(id: $id) { identifier team { key } assignee { id } state { id name type } } }', { id: identifier });
-        return d.issue ? { identifier: d.issue.identifier, team: d.issue.team.key, assignee: d.issue.assignee?.id ?? null, state: d.issue.state } : null;
+        const d = await call('query($id: String!) { issue(id: $id) { identifier team { key } assignee { id } state { id name type } project { id name } } }', { id: identifier });
+        return d.issue ? { identifier: d.issue.identifier, team: d.issue.team.key, assignee: d.issue.assignee?.id ?? null, state: d.issue.state, project: d.issue.project ?? null } : null;
       } catch (e) { if (e.notFound) return null; throw e; }
     },
     // What identifier's writer wrote, with its link. → {title, body, url}
@@ -127,12 +131,23 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
     // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
-    // The comments on the issues of projects (each an id, else a name) created after since, in one query whatever the
-    // count: up to 100, oldest first. → [{id, body, createdAt, url, issue: its identifier, author: the writer's {id, name}, or null}]
-    async issueComments(projects, { since }) {
-      const filter = { issue: { project: { or: projects.map((p) => (PROJECT_ID.test(p) ? { id: { eq: p } } : { name: { eqIgnoreCase: p } })) } }, createdAt: { gt: since } };
-      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier } } } }', { filter });
-      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
+    // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
+    // The comments created after since on the issues of projects (each an id, else a name) and on tickets (TEAM-n), in
+    // one query whatever the count: up to 100, oldest first.
+    // → [{id, body, createdAt, url, issue: its identifier, project: its issue's project's id or null, author: the
+    // writer's {id, name}, or null}]
+    async issueComments({ projects = [], tickets = [] }, { since }) {
+      const filter = { issue: { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)] }, createdAt: { gt: since } };
+      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier project { id } } } } }', { filter });
+      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    // The issues created after since in projects (each an id, else a name), in one query whatever the count: up to
+    // 100, oldest first. → [{identifier, title, url, createdAt, project: its id, creator: name or null}]
+    async newIssues(projects, { since }) {
+      const filter = { project: { or: projects.map(projectFilter) }, createdAt: { gt: since } };
+      const d = await call('query($filter: IssueFilter!) { issues(first: 100, filter: $filter) { nodes { identifier title url createdAt project { id } creator { name } } } }', { filter });
+      return d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, project: i.project?.id ?? null, creator: i.creator?.name ?? null }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     async assignIssue(identifier, assignee) {

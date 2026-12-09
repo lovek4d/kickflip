@@ -620,6 +620,10 @@ _Avoid_: send-in, spin out
 A Claude session on this host that no board launched, attached once with `kickflip attach`, which registers the hub's MCP endpoint (`kickflip-hub`) at user scope. It reads every board's tasks, threads, notes and waits, and files a new task only through the **Router**, which reads "Filed by an external session" on its thread; it works no board ([any session reads the boards and files through the hub's MCP endpoint](docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
 _Avoid_: guest, reader session
 
+**Ticket subscription**:
+A session's following of a Linear ticket or a team's project, which the hub keeps by the session's Claude id. The hub hears it in the Linear comment poll with the boards and appends what comes in (comments, a project's new tickets) to the session's **feed**, which `kickflip tickets wait` and `read` print. The session's only write is a comment on a ticket it follows ([any session subscribes to a Linear project or ticket](docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)).
+_Avoid_: watch, ticket follow
+
 **Live status**:
 The one current line in a card's header: the builder's newest progress as "Building · <detail>", or "starting", "thinking…", a land step's words, a refusal or a planner's running grill, replaced as it changes and never kept. Its history is the **status log**.
 _Avoid_: status line, progress line

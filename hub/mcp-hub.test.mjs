@@ -6,6 +6,9 @@ import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { answerHubMcp, HUB_MCP_NAME } from './mcp-hub.mjs';
 import { ROUTE_QUEUE } from './router.mjs';
+import { fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
+import { linearClient } from '../tickets/linear.mjs';
+import { githubSignOffLine } from './slack.mjs';
 
 // docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
 // The hub's MCP endpoint for a session the board never launched: it reads every board through that board's reader role,
@@ -44,14 +47,37 @@ test('initialize names the hub server, not the boards\' own kickflip, and offers
   assert.equal(result.protocolVersion, '2025-06-18');
 }));
 
-test('the tools are boards, file and each reader tool taking the board\'s route; only file writes', (t) => withHub(t, async ({ rpc }) => {
+test("the tools are boards, file, the ticket subscription tools and each reader tool taking the board's route; only file and the ticket tools write", (t) => withHub(t, async ({ rpc }) => {
   const { result } = await rpc('tools/list', {});
   const byName = Object.fromEntries(result.tools.map((tool) => [tool.name, tool]));
-  assert.deepEqual(Object.keys(byName).sort(), ['boards', 'file', 'item_thread', 'waits']);
+  assert.deepEqual(Object.keys(byName).sort(), ['boards', 'file', 'item_thread', 'ticket_comment', 'tickets_list', 'tickets_subscribe', 'tickets_unsubscribe', 'waits']);
   assert.deepEqual(byName.item_thread.inputSchema.required, ['route', 'key']);
   assert.deepEqual(Object.keys(byName.file.inputSchema.properties), ['text'], 'file names no board: the router picks it');
-  assert.deepEqual(result.tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['file']);
+  assert.deepEqual(byName.ticket_comment.inputSchema.required, ['session', 'ticket', 'text']);
+  assert.deepEqual(result.tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ['file', 'tickets_subscribe', 'tickets_unsubscribe', 'ticket_comment']);
 }));
+
+// docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md
+test('a session follows and drops a Linear ticket, lists it, and comments on it through the hub; with no Linear key each refuses', async () => {
+  const world = linearWorld();
+  const linear = fakeLinear(world);
+  world.issues['ENG-7'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null };
+  let client = linearClient(world.key, { fetch: linear.fetch });
+  let n = 0;
+  const call = async (name, args) => (await answerHubMcp({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } }, { boards: () => [], drain: () => {}, linear: () => client })).result;
+  const text = async (name, args) => { const r = await call(name, args); return `${r.isError ? 'error: ' : ''}${r.content[0].text}`; };
+  assert.equal(await text('tickets_list', { session: 's-mcp' }), 'you follow nothing');
+  assert.equal(await text('tickets_subscribe', { session: 's-mcp', ticket: 'ENG-7' }), 'you follow ENG-7');
+  assert.equal(await text('tickets_subscribe', { session: 's-mcp', ticket: 'ENG-404' }), 'error: Linear has no ticket ENG-404');
+  assert.equal(await text('tickets_subscribe', { session: 's-mcp', team: 'ENG', project: 'Backend Audit' }), 'you follow ENG-7, ENG/Backend Audit');
+  assert.equal(await text('tickets_subscribe', { ticket: 'ENG-7' }), 'error: tickets_subscribe needs session');
+  assert.match(await text('ticket_comment', { session: 's-mcp', ticket: 'ENG-7', text: 'On it.' }), /^posted on ENG-7: comment comment-\d+$/);
+  assert.deepEqual(world.issues['ENG-7'].comments, [`On it.\n${githubSignOffLine()}`]);
+  assert.equal(await text('tickets_unsubscribe', { session: 's-mcp', team: 'ENG', project: 'backend audit' }), 'you follow ENG-7');
+  assert.equal(await text('tickets_unsubscribe', { session: 's-mcp', ticket: 'ENG-7' }), 'you follow nothing');
+  client = null;
+  assert.match(await text('tickets_subscribe', { session: 's-mcp', ticket: 'ENG-7' }), /^error: the hub has no working Linear key/);
+});
 
 test("a read names its board's route and runs on that board as a reader", (t) => withHub(t, async ({ call }) => {
   assert.match((await call('boards', {})).content[0].text, /^shop: Shop\nlab: Lab$/);

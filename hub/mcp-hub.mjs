@@ -6,10 +6,15 @@
 //   resources, each passed to that board's server as its reader role, which acts as an external session.
 // - boards lists the routes; file hands words to the hub's router (router.mjs), which picks the board as for any
 //   request naming none, from {via: 'external', by: 'External session'}.
+// - tickets_subscribe, tickets_unsubscribe, tickets_list and ticket_comment: the session's Linear subscriptions and its
+//   one write to Linear (tickets/subscriptions.mjs).
 // Nothing here takes a wait, checks in, lands, answers or writes on a task.
 import { ROLES, TOOLS } from '../board/mcp-tools.mjs';
 import { VERSIONS } from '../board/mcp.mjs';
 import { queueRequest } from './router.mjs';
+import { commentAs, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } from '../tickets/subscriptions.mjs';
+
+const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 
 export const HUB_MCP_NAME = 'kickflip-hub';
 export const EXTERNAL_FROM = { via: 'external', by: 'External session' };
@@ -31,7 +36,42 @@ const OWN = {
     read: false,
   },
 };
-const HUB_TOOLS = { ...OWN, ...READS };
+// [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
+// The ticket subscription tools (tickets/subscriptions.mjs), each naming the calling session by its Claude session id,
+// since a call here carries none.
+const SESSION = { type: 'string', description: 'your Claude session id: $CLAUDE_CODE_SESSION_ID in your Bash' };
+const TARGET = {
+  ticket: { type: 'string', description: 'a Linear ticket, such as ENG-12' },
+  team: { type: 'string', description: "a Linear team's key, such as ENG, with project" },
+  project: { type: 'string', description: "a project of team, by its name: its new tickets and every comment on its tickets" },
+};
+const TICKET_TOOLS = {
+  tickets_subscribe: {
+    description: "Follows a Linear ticket, or a team's project, for this session: every new comment on it, and a project's new tickets, reach your feed, which `kickflip tickets read` prints and a background `kickflip tickets wait` waits on. Lists what you follow.",
+    inputSchema: closed({ session: SESSION, ...TARGET }, ['session']), read: false,
+    run: async ({ session, ...target }, linear) => followed(await subscribe(session, target, { linear: linear() })),
+  },
+  tickets_unsubscribe: {
+    description: 'Stops following a Linear ticket, or a team\'s project, named as subscribe named it. Lists what you still follow.',
+    inputSchema: closed({ session: SESSION, ...TARGET }, ['session']), read: false,
+    run: async ({ session, ...target }) => followed(await unsubscribe(session, target)),
+  },
+  tickets_list: {
+    description: 'Lists the Linear tickets and projects this session follows.',
+    inputSchema: closed({ session: SESSION }, ['session']), read: true,
+    run: async ({ session }) => followed(subscriptionsOf(session)),
+  },
+  ticket_comment: {
+    description: "Posts a comment on a Linear ticket you follow, directly or through its project: a subscribed session's only write. answers names the comment in your feed it replies to, which must name kickflip: a comment that doesn't gets no words back.",
+    inputSchema: closed({
+      session: SESSION, ticket: TARGET.ticket, text: { type: 'string', description: 'the comment, in markdown' },
+      answers: { type: 'string', description: 'the id of the comment it replies to, from your feed' },
+    }, ['session', 'ticket', 'text']), read: false,
+    run: async ({ session, ...comment }, linear) => `posted on ${comment.ticket.trim().toUpperCase()}: comment ${await commentAs(session, comment, { linear: linear() })}`,
+  },
+};
+const followed = (to) => (to.length ? `you follow ${to.map(subscriptionWords).join(', ')}` : 'you follow nothing');
+const HUB_TOOLS = { ...OWN, ...TICKET_TOOLS, ...READS };
 
 class RpcError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -60,13 +100,19 @@ async function onBoard(board, method, params) {
   return answer.result;
 }
 
-async function callTool({ boards, drain }, name, input) {
+async function callTool({ boards, drain, linear }, name, input) {
   const tool = Object.hasOwn(HUB_TOOLS, name) ? HUB_TOOLS[name] : null;
   if (!tool) throw new RpcError(-32602, `no tool ${name}: an attached session has ${Object.keys(HUB_TOOLS).join(', ')}`);
   const extra = Object.keys(input).filter((k) => !Object.hasOwn(tool.inputSchema.properties, k));
   if (extra.length) return said(`${name} takes no ${extra.join(', ')}`, true);
   const missing = tool.inputSchema.required.filter((k) => input[k] === undefined);
   if (missing.length) return said(`${name} needs ${missing.join(', ')}`, true);
+  if (tool.run) {
+    try { return said(await tool.run(input, () => linear() || refuse("the hub has no working Linear key: add it in Hub › Integrations › Linear"))); } catch (e) {
+      if (e.status) return said(e.message, true);
+      throw e;
+    }
+  }
   if (name === 'boards') return said(boards().map((b) => `${b.route}: ${b.title}`).join('\n') || 'no boards');
   if (name === 'file') {
     const text = typeof input.text === 'string' ? input.text.trim() : '';
@@ -89,7 +135,7 @@ const METHODS = {
     protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0],
     capabilities: { tools: {}, resources: {} },
     serverInfo: { name: HUB_MCP_NAME, version: '1' },
-    instructions: "This host's kickflip boards, read-only: boards lists them, and each read takes the board's route. A task is the resource kickflip://<route>/<file>/<id>, its thread and notes at /thread and /notes; a board's orchestrator's waits are kickflip://<route>/waits. file files a new task through the hub's router, which picks its board. Nothing here works a board.",
+    instructions: "This host's kickflip boards, read-only: boards lists them, and each read takes the board's route. A task is the resource kickflip://<route>/<file>/<id>, its thread and notes at /thread and /notes; a board's orchestrator's waits are kickflip://<route>/waits. file files a new task through the hub's router, which picks its board. Nothing here works a board. tickets_subscribe follows a Linear ticket or project for your session (the kickflip-tickets skill says how to hear it: a background `kickflip tickets wait`), and ticket_comment is your one write to Linear.",
   }),
   ping: () => ({}),
   'tools/list': () => ({ tools: Object.entries(HUB_TOOLS).map(([name, { description, inputSchema, read }]) => ({ name, description, inputSchema, annotations: { readOnlyHint: read } })) }),
@@ -121,7 +167,8 @@ async function answerOne(hub, message) {
 }
 
 // body: the parsed request, one message or a batch. hub: {boards: () => the boards (boards.mjs listBoards), drain: runs
-// the router now}. → the answer to send, or null when it was only notifications.
+// the router now, linear: () => a Linear client over Hub's key (tickets/linear.mjs savedClient), or null while it
+// doesn't work}. → the answer to send, or null when it was only notifications.
 export async function answerHubMcp(body, hub) {
   if (!Array.isArray(body)) return answerOne(hub, body);
   const answers = (await Promise.all(body.map((m) => answerOne(hub, m)))).filter(Boolean);

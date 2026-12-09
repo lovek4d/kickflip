@@ -90,6 +90,9 @@ export function fakeLinear(world) {
   let next = 100;
   const teamOf = (match) => world.teams.find(match);
   const stateOf = (team, id) => team.states.find((s) => s.id === id);
+  const projectNamed = (id) => world.teams.flatMap((t) => t.projects).find((p) => p.id === id) || null;
+  // Whether a project filter ({id: {eq}} or {name: {eqIgnoreCase}}) names the project of that id.
+  const named = (project, id) => (project.id ? id === project.id.eq : projectNamed(id)?.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase());
   function answer({ query, variables = {} }, auth) {
     calls.push({ query, variables });
     if (auth !== world.key) return [401, { errors: [{ message: 'Authentication required', extensions: { type: 'authentication error' } }] }];
@@ -120,13 +123,12 @@ export function fakeLinear(world) {
       return ok({ commentCreate: { success: true, comment: { id } } });
     }
     if (query.includes('comments(first') && variables.filter.issue) {
-      const { issue: { project: { or: projects } }, createdAt } = variables.filter;
-      const named = (project, id) => (project.id ? id === project.id.eq
-        : world.teams.some((t) => t.projects.some((p) => p.id === id && p.name.toLowerCase() === project.name.eqIgnoreCase.toLowerCase())));
-      const inProject = (c) => projects.some((project) => named(project, world.issues[c.issue]?.project));
-      const nodes = (world.issueComments || []).filter((c) => inProject(c) && c.createdAt > createdAt.gt)
+      const { issue: { or: matches }, createdAt } = variables.filter;
+      const matching = (identifier) => matches.some((m) => (m.project ? named(m.project, world.issues[identifier]?.project)
+        : identifier === `${m.team.key.eq}-${m.number.eq}`));
+      const nodes = (world.issueComments || []).filter((c) => matching(c.issue) && c.createdAt > createdAt.gt)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue } }));
+        .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue, project: world.issues[c.issue]?.project ? { id: world.issues[c.issue].project } : null } }));
       return ok({ comments: { nodes: nodes.slice(0, 100) } });
     }
     if (query.includes('comments(first')) {
@@ -149,7 +151,15 @@ export function fakeLinear(world) {
       if (!issue) return [200, { errors: [{ message: 'Entity not found: Issue', extensions: { type: 'not found' } }] }];
       const team = teamOf((t) => t.key === issue.team);
       const { id, name, type } = stateOf(team, issue.state);
-      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee } : null, state: { id, name, type } } });
+      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
+    }
+    if (query.includes('issues(first') && variables.filter) {
+      const { project: { or: projects }, createdAt } = variables.filter;
+      const nodes = Object.entries(world.issues)
+        .filter(([, i]) => projects.some((p) => named(p, i.project)) && (i.createdAt || '') > createdAt.gt)
+        .sort(([, a], [, b]) => b.createdAt.localeCompare(a.createdAt))
+        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt, project: { id: i.project }, creator: { name: i.creator || 'Reporter' } }));
+      return ok({ issues: { nodes: nodes.slice(0, 100) } });
     }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);

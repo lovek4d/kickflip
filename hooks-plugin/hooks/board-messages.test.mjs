@@ -110,6 +110,24 @@ test("the hook shows a board-launched builder the news its card holds for it, on
   assert.equal(run(), null);
 });
 
+// docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md
+test('the hook tells any session following Linear tickets what came in while it worked, once, never the words', () => {
+  const home = tempDir('board-messages-');
+  write(path.join(home, '.claude', 'kickflip', 'manifest.json'), { sites: {} });
+  const feed = path.join(home, '.claude', 'kickflip', 'tickets', 's-sub.jsonl');
+  const entry = (e) => JSON.stringify(e) + '\n';
+  write(feed, entry({ kind: 'comment', ticket: 'ENG-2', id: 'c1', by: 'Ann', text: 'secret words', url: 'u1', at: 'x' })
+    + entry({ kind: 'ticket', ticket: 'ENG-9', title: 'A new issue', by: 'Bo', url: 'https://linear.app/acme/issue/ENG-9', at: 'y' }));
+  const run = (session) => {
+    const r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', session_id: session }), env: { ...process.env, HOME: home }, encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr], [0, '']);
+    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : null;
+  };
+  assert.equal(run('s-sub'), 'Linear news came in while you worked. Read it with kickflip tickets read:\ncomment c1 on ENG-2 by Ann\nnew ticket ENG-9 by Bo: A new issue https://linear.app/acme/issue/ENG-9');
+  assert.equal(run('s-sub'), null, 'once');
+  assert.equal(run('s-other'), null, 'a session following nothing hears nothing');
+});
+
 test('the plugin runs the hook after every tool call, through the skills link', () => {
   const plugin = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./hooks.json', import.meta.url)), 'utf8'));
   assert.deepEqual(plugin.hooks.PostToolUse, [{ hooks: [{ type: 'command', command: 'node "$HOME/.claude/skills/kickflip/hooks-plugin/hooks/board-messages.mjs"' }] }]);
