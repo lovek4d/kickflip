@@ -15,7 +15,8 @@ const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: tr
 // A watcher in this process on a clock the test turns: each step ends one of its sleeps and returns once it reaches the
 // next, or exits. It reads the home from HOME, so the test points that at its own for its length, and its session
 // never dies unless the test says so.
-function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [] } = {}) {
+/** @param {import('node:test').TestContext} t @param {string} home @param {{ pid?: number, session?: string, gone?: () => boolean, links?: () => any[], entry?: string }} [options] */
+function inProcess(t, home, { pid, session = 's1', gone = () => false, links = () => [], entry } = {}) {
   const savedHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = savedHome; });
@@ -24,7 +25,7 @@ function inProcess(t, home, { pid, session = 's1', gone = () => false, links = (
   let reached = null;
   let finished = false;
   const sleep = () => new Promise((resolve) => { release = resolve; reached?.(); });
-  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
+  const done = watchInProcess({ route: 'shop', session, sleep, sessionGone: () => gone(), ...(entry && { entry }), log: (line) => lines.push(line), pid, links }).then((code) => { finished = true; reached?.(); return code; });
   const arrival = () => (release || finished ? Promise.resolve() : new Promise((resolve) => { reached = resolve; }));
   const step = async () => {
     await arrival();
@@ -203,6 +204,34 @@ test("a watcher whose session dies exits without taking the next event, so the r
   assert.equal(await resumed.run(), 0);
   assert.match(resumed.out(), /^event data\/events.jsonl .*"kind":"ask"/);
   assert.ok(watcherRecord().woke_at <= watcherRecord().exited_at, 'a wake on an event records woke_at before its exit');
+});
+
+// docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md
+test("a watcher exits by itself when its code or a module it imports changes, and leaves other files and its events alone", async (t) => {
+  const { home, dir, add, watcherRecord } = shop(t);
+  const code = tempDir('watcher-code-');
+  write(path.join(code, 'watcher.mjs'), "import { a } from './lib/a.mjs';\nexport { b } from './b.mjs';\n");
+  write(path.join(code, 'lib', 'a.mjs'), "import './deep.mjs';\nexport const a = 1;\n");
+  write(path.join(code, 'lib', 'deep.mjs'), 'export const deep = 1;\n');
+  write(path.join(code, 'b.mjs'), 'export const b = 1;\n');
+  write(path.join(code, 'unrelated.mjs'), 'export const unrelated = 1;\n');
+  const entry = path.join(code, 'watcher.mjs');
+  const w = inProcess(t, home, { pid: 900010, entry });
+  await w.pass(2);
+  write(path.join(code, 'unrelated.mjs'), 'export const unrelated = 2;\n');
+  write(path.join(code, 'lib', 'deep.mjs'), 'export const deep = 1;\n');
+  await w.pass(2);
+  assert.equal(w.finished(), false, 'a file the watcher does not import, or one rewritten the same, leaves it running');
+  add('ask');
+  write(path.join(code, 'lib', 'deep.mjs'), 'export const deep = 2;\n');
+  assert.equal(await w.run(), 0);
+  assert.equal(w.out(), "watcher-updated: kickflip's code changed; relaunch the watcher\n");
+  assert.ok(watcherRecord().exited_at, 'the board reads the watcher as exited');
+  assert.equal(watcherRecord().woke_at, undefined);
+  const next = inProcess(t, home, { pid: 900011, entry });
+  write(path.join(code, 'watcher.mjs'), "export { b } from './b.mjs';\n// edited\n");
+  assert.equal(await next.run(), 0);
+  assert.match(next.out(), /^watcher-updated/, 'the entry file itself counts');
 });
 
 // docs/adr/2026-12-09-0350-the-hub-joins-a-board-for-the-orchestrator-it-starts.md

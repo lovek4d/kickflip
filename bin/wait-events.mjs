@@ -47,6 +47,8 @@
 //   site-removed: …           the route left the manifest: stop, don't relaunch
 // On start it writes <site dir>/data/watcher.json {pid, since}, and adds woke_at when it wakes on events, before it stamps them delivered, and exited_at when it exits; a board reads it
 // to say whether a watcher runs (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md).
+// It exits printing `watcher-updated: …` when wait-events.mjs or a module it imports changed since it started
+// (../shared/code-stamp.mjs), its events left for the next watcher: the session relaunches it, as for any exit.
 // It first stops the watcher that file records for the same route and session (../hub/boards.mjs stopPreviousWatcher),
 // and exits printing nothing, its events left for the next watcher, once the session that launched it has died
 // (../hub/live.mjs sessionGone), checked on each wake and again before it prints
@@ -54,7 +56,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { routeRecord } from '../hub/routes.mjs';
 import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
@@ -63,6 +65,7 @@ import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, sett
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
+import { codeStamp } from '../shared/code-stamp.mjs';
 import { ownerWords, plainLine, recordOnly, signalLine, waitLine, waitsOf, wasRead } from './event-lines.mjs';
 
 function siteOf(route) {
@@ -80,6 +83,7 @@ function matching(s, base = {}) {
 // Each log's cursor past every line it holds now.
 const cursorsAt = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, cursorAt(parts)]));
 
+const UPDATED = "watcher-updated: kickflip's code changed; relaunch the watcher";
 const REMOVED = "site-removed: the route left the hub, so stop and don't relaunch the watcher";
 // What the session does about a pause or a busy host, and about a hub link that doesn't reach the board.
 const HELD = 'held: the board starts the work a pause or a busy host holds once it lifts, so start no build, lander or helper by hand';
@@ -157,7 +161,7 @@ export function confirmed(check) {
 // sleep(ms) paces the 2 s polls and the 2 s batching window, sessionGone() says whether the session that launched
 // the watcher has died, and pid is the watcher's own pid in watcher.json; links(dir) gives the link lines. A test
 // drives each of them.
-export async function watch({ route, session, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
+export async function watch({ route, session, entry = fileURLToPath(import.meta.url), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), sessionGone, log = console.log, pid = process.pid, links = linkLines }) {
   const s0 = siteOf(route);
   if (!s0) { log(REMOVED); return 0; }
   // The cursor carries the counts across relaunches, so a line written while no watcher
@@ -165,6 +169,7 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
   const cursorFile = path.resolve(s0.dir, 'data', `.watch-cursor-${session}.json`);
   const watcherFile = path.resolve(s0.dir, 'data', 'watcher.json');
   stopPreviousWatcher(s0.dir, route, session);
+  const code = codeStamp(entry);
   // A newer watcher may already own the file, so only this watcher's record gets its exit time.
   let goneBy;
   const markExited = () => {
@@ -212,6 +217,10 @@ export async function watch({ route, session, sleep = (ms) => new Promise((r) =>
       if (s === null) { log(REMOVED); return 0; }
       if (s.owner?.session && s.owner.session !== session) { log(`handed-over ${JSON.stringify(s.owner)}: another session owns the route now, so stop and don't relaunch the watcher`); return 0; }
       if ((goneBy = sessionGone())) return 0;
+      // The code this watcher runs changed on disk (a land, an update): exit by itself, its events left for the next
+      // watcher, so the session relaunches it on the new code
+      // (docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md).
+      if (code.changed()) { log(UPDATED); return 0; }
       // The board's start, splitting an event log of one file by day, moves this watcher's cursor onto the day files
       // (board/migrations.mjs splitEventDays), so each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}

@@ -422,7 +422,7 @@ import { runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, remove, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, linksOf, deafPushed, stopPreviousWatcher } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -2119,7 +2119,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   const archived = archiveReader(here);
   // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
   await runMigrations('board', { site: here, archived });
-  if (!(await copy())) { stopPreviousWatcher(here, route); await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true }); }
+  if (!(await copy())) await runs.revive(here, async () => (await sharedBoard()).items, runIo, { boot: true });
   await fileNewAsks({ starting: true });
   await settleLanes();
   await checkArchive();
