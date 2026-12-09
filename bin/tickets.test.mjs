@@ -47,6 +47,8 @@ test("subscribe, unsubscribe, list and comment go to the hub's tools as the call
   await run(home, ['subscribe', 'acme/web'], port);
   await run(home, ['subscribe', 'acme/web#3'], port);
   await run(home, ['comment', 'acme/web#3', '--text', 'Seen.'], port);
+  await run(home, ['show', 'ENG-12'], port);
+  await run(home, ['show', 'acme/web#3'], port);
   assert.deepEqual(h.calls, [
     ['/_hub/mcp', 'tickets_subscribe', { session: 's-cli', ticket: 'ENG-12' }],
     ['/_hub/mcp', 'tickets_subscribe', { session: 's-cli', team: 'ENG', project: 'Backend Audit' }],
@@ -56,6 +58,8 @@ test("subscribe, unsubscribe, list and comment go to the hub's tools as the call
     ['/_hub/mcp', 'tickets_subscribe', { session: 's-cli', repo: 'acme/web' }],
     ['/_hub/mcp', 'tickets_subscribe', { session: 's-cli', ticket: 'acme/web#3' }],
     ['/_hub/mcp', 'ticket_comment', { session: 's-cli', ticket: 'acme/web#3', text: 'Seen.' }],
+    ['/_hub/mcp', 'tickets_show', { session: 's-cli', ticket: 'ENG-12' }],
+    ['/_hub/mcp', 'tickets_show', { session: 's-cli', ticket: 'acme/web#3' }],
   ]);
   const refused = await run(home, ['subscribe', 'ENG-404'], port);
   assert.deepEqual([refused.code, refused.stderr], [1, 'kickflip: Linear has no ticket ENG-404\n']);

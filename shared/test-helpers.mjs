@@ -80,10 +80,14 @@ export async function until(predicate, message, budget = 30000) {
 }
 
 // A stand-in for Linear's GraphQL API over world {key, viewer, org, teams: [{id, key, name, states, projects}], issues:
-// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?, comments?: the bodies posted on it}},
+// {<identifier>: {team, assignee, state, project?, title?, createdAt?, creator?, comments?: the bodies posted on it,
+// history?: [{createdAt, actor: {name} or null, fromState?, toState?, fromAssignee?, toAssignee?: {name}, fromTitle?,
+// toTitle?}], its changes as Linear's issue history records them}},
 // comments?: [{id, project, body, createdAt, user}], issueComments?: [{id, issue, body, createdAt, user: {id, name} or
-// null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets}, answering by the
-// operation each query names. fetch replaces the global
+// null}], every comment on an issue, the posted ones included, now?: the createdAt a new comment gets, historyOrder?:
+// 'oldest' to list each issue's history oldest first, else newest first, failLaterPages?: fail every page of updated
+// issues or of history after the first}, answering by the operation each query names.
+// A page of issues or of history goes by its first, from the cursor after names (the index it starts at). fetch replaces the global
 // one; serve() puts the same API on a loopback port for a hub's KICKFLIP_LINEAR_URL.
 export function fakeLinear(world) {
   const calls = [];
@@ -146,20 +150,35 @@ export function fakeLinear(world) {
       if (variables.assigneeId) issue.assignee = variables.assigneeId;
       return ok({ issueUpdate: { success: true } });
     }
+    // An issue's history, in world.historyOrder, as a page of first from the index after names.
+    const historyPage = (i, first, after) => {
+      const all = [...(i.history || [])].sort((a, b) => (world.historyOrder === 'oldest' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt)));
+      const from = after ? Number(after) : 0;
+      return { nodes: all.slice(from, from + first), pageInfo: { hasNextPage: from + first < all.length, endCursor: String(from + first) } };
+    };
+    if (world.failLaterPages && query.includes('history(first') && (variables.after || /after: "/.test(query))) return [200, { errors: [{ message: 'Linear could not answer the page' }] }];
+    const reads = [...query.matchAll(/(h\d+): issue\(id: "([^"]+)"\) \{ history\(first: (\d+), after: "(\d+)"\)/g)];
+    if (reads.length) return ok(Object.fromEntries(reads.map(([, alias, id, first, after]) => [alias, { history: historyPage(world.issues[id], Number(first), after) }])));
     if (query.includes('issue(id')) {
       const issue = world.issues[variables.id];
       if (!issue) return [200, { errors: [{ message: 'Entity not found: Issue', extensions: { type: 'not found' } }] }];
       const team = teamOf((t) => t.key === issue.team);
       const { id, name, type } = stateOf(team, issue.state);
-      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
+      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee, name: issue.assigneeName || issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
     }
-    if (query.includes('issues(first') && variables.filter) {
-      const { project: { or: projects }, createdAt } = variables.filter;
+    if (query.includes('history(first')) {
+      // An issue's updatedAt: its newest creation, change or comment.
+      const updated = (identifier, i) => [i.createdAt || '', ...(i.history || []).map((h) => h.createdAt), ...(world.issueComments || []).filter((c) => c.issue === identifier).map((c) => c.createdAt)].sort().at(-1);
+      const { or: matches, updatedAt } = variables.filter;
+      const matching = (identifier, i) => matches.some((m) => (m.project ? named(m.project, i.project) : identifier === `${m.team.key.eq}-${m.number.eq}`));
       const nodes = Object.entries(world.issues)
-        .filter(([, i]) => projects.some((p) => named(p, i.project)) && (i.createdAt || '') > createdAt.gt)
-        .sort(([, a], [, b]) => b.createdAt.localeCompare(a.createdAt))
-        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt, project: { id: i.project }, creator: { name: i.creator || 'Reporter' } }));
-      return ok({ issues: { nodes: nodes.slice(0, 100) } });
+        .filter(([identifier, i]) => matching(identifier, i) && updated(identifier, i) > updatedAt.gt)
+        .sort(([ia, a], [ib, b]) => updated(ib, b).localeCompare(updated(ia, a)))
+        .map(([identifier, i]) => ({ identifier, title: i.title || identifier, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, createdAt: i.createdAt, project: i.project ? { id: i.project } : null, creator: { name: i.creator || 'Reporter' },
+          history: historyPage(i, Number(/history\(first: (\d+)/.exec(query)[1])) }));
+      const first = Number(/issues\(first: (\d+)/.exec(query)[1]);
+      const from = variables.after ? Number(variables.after) : 0;
+      return ok({ issues: { nodes: nodes.slice(from, from + first), pageInfo: { hasNextPage: from + first < nodes.length, endCursor: String(from + first) } } });
     }
     if (query.includes('issues(first')) {
       const open = (i) => !['completed', 'canceled'].includes(stateOf(teamOf((t) => t.key === i.team), i.state).type);

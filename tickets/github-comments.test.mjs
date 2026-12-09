@@ -15,7 +15,7 @@ writeUser(home, { login: 'owner' });
 after(() => { process.env.PATH = priorPath; });
 const { checkGitHub } = await import('../hub/github.mjs');
 const { signed } = await import('../hub/pr-report.mjs');
-const { commentAs, newsLine, readNews, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } = await import('./subscriptions.mjs');
+const { commentAs, newsLine, NOT_THE_OWNER, readNews, showTicket, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } = await import('./subscriptions.mjs');
 const { recommendReply } = await import('../board/recommend.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
@@ -25,7 +25,7 @@ const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').tri
 const posts = [];
 const github = {
   repo: async (repo) => ['o/r', 'o/web'].includes(repo),
-  issue: async (repo, n) => ({ 'o/r': { 3: {}, 4: {}, 5: { pull: true } }, 'o/web': { 7: {} } })[repo]?.[n] ?? null,
+  issue: async (repo, n) => ({ 'o/r': { 3: {}, 4: {}, 5: { pull: true } }, 'o/web': { 7: { pull: false, title: 'Dark mode', state: 'open', assignees: ['bo', 'cy'], url: 'https://github.com/o/web/issues/7' } } })[repo]?.[n] ?? null,
   comment: async (repo, n, body) => { posts.push({ repo, n, body }); return String(9900 + posts.length); },
 };
 
@@ -54,6 +54,9 @@ function world() {
       return id;
     },
     open: (repo, n, title) => { issueOf(repo, n, { title, createdAt: later(), author: { login: 'bo' } }); save(); },
+    // A title, assignee or state event on issue n of repo, as GraphQL's timelineItems gives it, by login (null: none).
+    // → its createdAt
+    event: (repo, n, e, login = 'ann', at = later()) => { (issueOf(repo, n).timeline ||= []).push({ createdAt: at, actor: login ? { login } : null, ...e }); save(); return at; },
     poll: async () => { save(); return (await checkGitHub({ every: 15, manifest })).failed; },
     woken: () => eventLog(dir).filter((e) => e.kind === 'item-message'),
     thread: () => lines(path.join(dir, 'data/threads', `${slug}__T-1.jsonl`)),
@@ -198,4 +201,43 @@ test('an issue with more than a page of new comments in one check has its earlie
   assert.equal(calls(home).slice(from).filter((a) => a[1] === 'graphql' && /older\d+: /.test(a[3])).length, 2, 'two more pages of earlier comments, one query each');
   assert.deepEqual(readNews('s-busy').map((e) => e.text), Array.from({ length: 120 }, (_, k) => `Comment ${k}`), 'every new comment, in order, none from before the mark');
   await unsubscribe('s-busy', { ticket: 'o/web#7' });
+});
+
+test("the GitHub check's one query hears a followed issue's title, assignee and state changes, each by who made it; a board hears none", async () => {
+  const b = world();
+  await subscribe('s-gmoves', { repo: 'o/web' }, { github });
+  await subscribe('s-gissue', { ticket: 'o/r#4' }, { github });
+  await b.poll();
+  b.event('o/web', 7, { __typename: 'RenamedTitleEvent', previousTitle: 'Dark', currentTitle: 'Dark mode' });
+  b.event('o/web', 7, { __typename: 'AssignedEvent', assignee: { login: 'bo' } });
+  const closed = b.event('o/r', 4, { __typename: 'ClosedEvent', stateReason: 'NOT_PLANNED' });
+  b.event('o/r', 4, { __typename: 'ReopenedEvent' }, null);
+  b.event('o/r', 4, { __typename: 'UnassignedEvent', assignee: { login: 'ann' } });
+  b.event('o/r', 4, { __typename: 'ClosedEvent', stateReason: 'COMPLETED' });
+  b.event('o/r', 3, { __typename: 'ClosedEvent', stateReason: 'COMPLETED' });
+  const from = calls(home).length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(calls(home).slice(from).filter((a) => a[1] === 'graphql').length, 1, 'one GitHub query');
+  assert.deepEqual(readNews('s-gmoves').map((e) => newsLine(e)), ['title of o/web#7 by ann: Dark → Dark mode', 'assignee of o/web#7 by ann: none → bo']);
+  const issue = readNews('s-gissue');
+  assert.deepEqual(issue.map((e) => newsLine(e)), [
+    'state of o/r#4 by ann: open → closed as not planned',
+    'state of o/r#4: closed → open',
+    'assignee of o/r#4 by ann: ann → none',
+    'state of o/r#4 by ann: open → closed',
+  ]);
+  assert.deepEqual(issue[0], { kind: 'change', ticket: 'o/r#4', field: 'state', from: 'open', to: 'closed as not planned', by: 'ann', at: closed, url: 'https://github.com/o/r/issues/4' });
+  assert.deepEqual(b.woken(), [], "a board's task issue changing wakes no one");
+  await b.poll();
+  assert.deepEqual([readNews('s-gmoves'), readNews('s-gissue')], [[], []], 'heard once');
+  assert.equal(await showTicket('s-gmoves', 'O/web#7', { github }), [
+    'o/web#7: Dark mode',
+    'open · assigned to bo, cy · https://github.com/o/web/issues/7',
+    NOT_THE_OWNER,
+    'title of o/web#7 by ann: Dark → Dark mode https://github.com/o/web/issues/7',
+    'assignee of o/web#7 by ann: none → bo https://github.com/o/web/issues/7',
+  ].join('\n'));
+  await assert.rejects(showTicket('s-gmoves', 'o/r#5', { github }), /o\/r#5 is a pull request/);
+  await unsubscribe('s-gmoves', { repo: 'o/web' });
+  await unsubscribe('s-gissue', { ticket: 'o/r#4' });
 });

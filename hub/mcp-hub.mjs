@@ -6,13 +6,13 @@
 //   resources, each passed to that board's server as its reader role, which acts as an external session.
 // - boards lists the routes; file hands words to the hub's router (router.mjs), which picks the board as for any
 //   request naming none, from {via: 'external', by: 'External session'}.
-// - tickets_subscribe, tickets_unsubscribe, tickets_list and ticket_comment: the session's Linear and GitHub issue
-//   subscriptions and its one write, a comment (tickets/subscriptions.mjs).
+// - tickets_subscribe, tickets_unsubscribe, tickets_list, tickets_show and ticket_comment: the session's Linear and
+//   GitHub issue subscriptions, a ticket's history in its feed, and its one write, a comment (tickets/subscriptions.mjs).
 // Nothing here takes a wait, checks in, lands, answers or writes on a task.
 import { ROLES, TOOLS } from '../board/mcp-tools.mjs';
 import { VERSIONS } from '../board/mcp.mjs';
 import { queueRequest } from './router.mjs';
-import { commentAs, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } from '../tickets/subscriptions.mjs';
+import { commentAs, showTicket, subscribe, subscriptionsOf, subscriptionWords, unsubscribe } from '../tickets/subscriptions.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 
@@ -64,6 +64,12 @@ const TICKET_TOOLS = {
     description: 'Lists the Linear tickets and projects and the GitHub repos and issues this session follows.',
     inputSchema: closed({ session: SESSION }, ['session']), read: true,
     run: async ({ session }) => followed(subscriptionsOf(session)),
+  },
+  // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md)
+  tickets_show: {
+    description: "Shows a Linear ticket or GitHub issue as it is now, its title, state and assignee, then its history in your feed, oldest first: each comment, new ticket and change of state, assignee or title you heard on it. Marks nothing read.",
+    inputSchema: closed({ session: SESSION, ticket: TARGET.ticket }, ['session', 'ticket']), read: true,
+    run: async ({ session, ticket }, linear, github) => showTicket(session, ticket, { linear: linearFor({ ticket }, linear), github }),
   },
   ticket_comment: {
     description: "Posts a comment on a Linear ticket or GitHub issue you follow, directly or through its project or repo: a subscribed session's only write. answers names the comment in your feed it replies to, which must name kickflip: a comment that doesn't gets no words back.",

@@ -211,7 +211,7 @@ test('teams come A–Z by key and each team lists only its open projects A–Z b
 });
 
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
-test("one comments query covers projects and single tickets, and one issues query reads a project's new issues, each oldest first", async () => {
+test("one comments query covers projects and single tickets, and one issues query reads their new issues and changes, each oldest first", async () => {
   const world = linearWorld();
   world.teams[0].projects.push({ id: 'proj-web', name: 'Web' });
   const open = (id, project, createdAt) => { world.issues[id] = { team: 'ENG', project, state: 's-todo', createdAt, title: `${id} title` }; };
@@ -226,10 +226,22 @@ test("one comments query covers projects and single tickets, and one issues quer
   const heard = await client.issueComments({ projects: ['backend audit'], tickets: ['ENG-2'] }, { since: '2026-12-02T00:00:00Z' });
   assert.deepEqual(heard.map((c) => c.issue), ['ENG-1', 'ENG-2'], "the project's issues and the one ticket, after since, never another issue of its project");
   assert.equal(linear.calls.filter((c) => c.query.includes('comments(first')).length, 1);
-  const fresh = await client.newIssues(['web', 'Backend Audit'], { since: '2026-12-01T12:00:00Z' });
-  assert.deepEqual(fresh, [
-    { identifier: 'ENG-2', title: 'ENG-2 title', url: 'https://linear.app/acme/issue/ENG-2', createdAt: '2026-12-02T00:00:00Z', project: 'proj-web', creator: 'Reporter' },
-    { identifier: 'ENG-3', title: 'ENG-3 title', url: 'https://linear.app/acme/issue/ENG-3', createdAt: '2026-12-03T00:00:00Z', project: 'proj-web', creator: 'Reporter' },
-  ]);
+  world.issues['ENG-1'].history = [
+    { createdAt: '2026-12-05T00:00:00Z', actor: { name: 'Ann' }, fromState: { name: 'Todo' }, toState: { name: 'Done' }, fromAssignee: { name: 'Bo' }, toAssignee: null },
+    { createdAt: '2026-12-01T06:00:00Z', actor: { name: 'Ann' }, fromTitle: 'old', toTitle: 'ENG-1 title' },
+  ];
+  world.issues['ENG-4'].history = [{ createdAt: '2026-12-06T00:00:00Z', actor: null, fromTitle: 'a', toTitle: 'b' }];
+  const news = await client.ticketNews({ projects: ['web'], tickets: ['ENG-1'] }, { since: '2026-12-01T12:00:00Z' });
+  assert.deepEqual(news, [
+    { identifier: 'ENG-1', title: 'ENG-1 title', url: 'https://linear.app/acme/issue/ENG-1', createdAt: '2026-12-01T00:00:00Z', project: 'proj-audit', creator: 'Reporter', changes: [
+      { field: 'state', from: 'Todo', to: 'Done', by: 'Ann', at: '2026-12-05T00:00:00Z' },
+      { field: 'assignee', from: 'Bo', to: null, by: 'Ann', at: '2026-12-05T00:00:00Z' },
+    ] },
+    { identifier: 'ENG-2', title: 'ENG-2 title', url: 'https://linear.app/acme/issue/ENG-2', createdAt: '2026-12-02T00:00:00Z', project: 'proj-web', creator: 'Reporter', changes: [] },
+    { identifier: 'ENG-3', title: 'ENG-3 title', url: 'https://linear.app/acme/issue/ENG-3', createdAt: '2026-12-03T00:00:00Z', project: 'proj-web', creator: 'Reporter', changes: [] },
+  ], "the issues updated since in the projects and among the tickets, oldest created first, each with its changes since, oldest first; never another project's");
+  assert.equal(linear.calls.filter((c) => c.query.includes('history(first')).length, 1);
+  assert.deepEqual(await client.ticketView('ENG-2'), { ticket: 'ENG-2', title: 'ENG-2 title', state: 'Todo', assignee: null, url: 'https://linear.app/acme/issue/ENG-2' });
+  assert.equal(await client.ticketView('ENG-404'), null);
   assert.deepEqual((await client.issue('ENG-2')).project, { id: 'proj-web', name: 'Web' });
 });

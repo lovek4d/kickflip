@@ -29,8 +29,10 @@ export const writeOpen = (dir, repo, value) => write(dir, 'open', repo, value);
 // [{number, title, url, createdAt, author: {login}, assignees: {nodes: [{login}]}}]: the open issues the GraphQL query lists
 // for repo (owner/name), newest first.
 export const writeIssues = (dir, repo, value) => write(dir, 'issues', repo, value);
-// [{number, title, url, createdAt, author: {login}, comments: [{id, user: {login}, created_at, body, html_url}]}]: the
-// issues of repo (owner/name) the GraphQL query's feed lists as updated since its mark, each with its comments; none
+// [{number, title, url, createdAt, author: {login}, comments: [{id, user: {login}, created_at, body, html_url}], timeline?}]: the
+// issues of repo (owner/name) the GraphQL query's feed lists as updated since its mark, each with its comments and
+// timeline?: [{__typename, createdAt, actor: {login}, ...}], its title, assignee and state events as GraphQL's
+// timelineItems gives them, the last 20 answered; none
 // without a fixture, and {fail: true} answers that GitHub can't resolve the repo; {nodes, failAfter: true} answers the
 // first page and fails every later one. The query pages them by its first and after.
 export const writeIssueFeed = (dir, repo, value) => write(dir, 'issue-feed', repo, value);
@@ -184,7 +186,7 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
     const nodes = Array.isArray(fixture) ? fixture : fixture.nodes;
     const from = after ? Number(after[1]) : 0;
     const to = from + Number(/first: (\\d+)/.exec(given)[1]);
-    data[alias] = { issues: { pageInfo: { hasNextPage: to < nodes.length, endCursor: String(to) }, nodes: nodes.slice(from, to).map(({ comments = [], ...i }) => ({ ...i, comments: commentPage(comments, comments.length) })) } };
+    data[alias] = { issues: { pageInfo: { hasNextPage: to < nodes.length, endCursor: String(to) }, nodes: nodes.slice(from, to).map(({ comments = [], timeline = [], ...i }) => ({ ...i, comments: commentPage(comments, comments.length), timelineItems: { nodes: timeline.slice(-20) } })) } };
   }
   for (const [, alias, owner, name, n] of args[3].matchAll(/(\\w+): repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ pullRequest\\(number: (\\d+)\\)/g)) {
     const repo = owner + '/' + name;

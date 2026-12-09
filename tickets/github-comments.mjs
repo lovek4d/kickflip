@@ -71,7 +71,8 @@ export function issueFeeds(hearings) {
 
 // The hearing: each listener gets what came in after its since in its repos, oldest first, heard and then marked, so a
 // failure part way writes none twice: each comment {kind: comment, ref, repo, number, id, login, body, url, at}, and
-// each issue created then {kind: ticket, ref, number, title, login, url, at}. A listener one of whose repos the query
+// each issue created then {kind: ticket, ref, number, title, login, url, at}, and each change made to one then {kind:
+// change, ref, repo, number, field, from, to, login, url, at}. A listener one of whose repos the query
 // didn't answer hears nothing this check. feeds: fetchPRs's feeds, by repo as issueFeeds named it; login: its viewer.
 export async function hearIssueFeeds(hearings, { feeds, login }, failed) {
   for (const h of hearings) {
@@ -83,6 +84,7 @@ export async function hearIssueFeeds(hearings, { feeds, login }, failed) {
       return [
         ...(i.createdAt > h.since ? [{ ...base, kind: 'ticket', title: i.title, login: i.author, url: i.url, at: i.createdAt }] : []),
         ...i.comments.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'comment', id: String(c.id), login: c.login, body: c.body, url: c.url, at: c.at })),
+        ...i.changes.filter((c) => c.at > h.since).map((c) => ({ ...base, kind: 'change', ...c, url: i.url })),
       ];
     })).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
     try {

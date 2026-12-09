@@ -16,6 +16,12 @@ const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const projectFilter = (p) => (PROJECT_ID.test(p) ? { id: { eq: p } } : { name: { eqIgnoreCase: p } });
 const ticketFilter = (id) => ({ team: { key: { eq: id.split('-')[0] } }, number: { eq: Number(id.split('-')[1]) } });
 const endpoint = () => process.env.KICKFLIP_LINEAR_URL || 'https://api.linear.app/graphql';
+// ticketNews's page sizes: issues a page, history entries a page, and issues whose further history one query reads.
+// About 7 points an entry, so an issues page is under 4,000 of Linear's 10,000 and a history round under 1,500.
+export const NEWS_ISSUES = 50;
+export const NEWS_HISTORY = 10;
+export const NEWS_HISTORY_READS = 20;
+const HISTORY_FIELDS = 'nodes { createdAt actor { name } fromState { name } toState { name } fromAssignee { name } toAssignee { name } fromTitle toTitle } pageInfo { hasNextPage endCursor }';
 
 export function readLinearKey(home) {
   const saved = readSecret('linear', home);
@@ -142,13 +148,54 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
-    // The issues created after since in projects (each an id, else a name), in one query whatever the count: up to
-    // 100, oldest first. → [{identifier, title, url, createdAt, project: its id, creator: name or null}]
-    async newIssues(projects, { since }) {
-      const filter = { project: { or: projects.map(projectFilter) }, createdAt: { gt: since } };
-      const d = await call('query($filter: IssueFilter!) { issues(first: 100, filter: $filter) { nodes { identifier title url createdAt project { id } creator { name } } } }', { filter });
-      return d.issues.nodes.map((i) => ({ identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, project: i.project?.id ?? null, creator: i.creator?.name ?? null }))
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md)
+    // The issues updated after since in projects (each an id, else a name) or among tickets (TEAM-n), every one, read
+    // NEWS_ISSUES a page by the page's cursor, each with the changes of state, assignee and title in every history entry
+    // made after since. An issue's first NEWS_HISTORY entries come with it; while it has more, they are read on by
+    // cursor, NEWS_HISTORY_READS issues to a query, until none is left or, should the pages run newest first, one
+    // reaches since: nothing here leans on the order Linear lists history in. Linear multiplies nested page sizes into a
+    // query's complexity, and each query's pages stay well under its limit. A state set as the issue was made, from
+    // none, is no change. Throws when any page fails, so a reader's mark stays put until every page has read.
+    // → [{identifier, title, url, createdAt, project: its id or null, creator: name or null, changes: [{field: state |
+    // assignee | title, from, to: a name or title, or null, by: the actor's name, or null for an integration's, at}],
+    // oldest first}], oldest created first
+    async ticketNews({ projects = [], tickets = [] }, { since }) {
+      const filter = { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)], updatedAt: { gt: since } };
+      const issues = [];
+      for (let after = null; ;) {
+        const { issues: page } = await call(`query($filter: IssueFilter!, $after: String) { issues(first: ${NEWS_ISSUES}, after: $after, orderBy: updatedAt, filter: $filter) { nodes { identifier title url createdAt project { id } creator { name } history(first: ${NEWS_HISTORY}) { ${HISTORY_FIELDS} } } pageInfo { hasNextPage endCursor } } }`, { filter, after });
+        issues.push(...page.nodes.map((i) => ({ ...i, entries: [...i.history.nodes], more: i.history.pageInfo })));
+        if (!page.pageInfo.hasNextPage) break;
+        after = page.pageInfo.endCursor;
+      }
+      // An issue's history still to read: a next page, unless its pages run newest first and already reach since.
+      const shortOf = (i) => {
+        const ats = i.entries.map((h) => h.createdAt);
+        const newestFirst = ats.length > 1 && ats[0] > ats.at(-1);
+        return i.more.hasNextPage && !(newestFirst && ats.at(-1) <= since);
+      };
+      for (let short = issues.filter(shortOf); short.length; short = short.filter(shortOf)) {
+        for (let k = 0; k < short.length; k += NEWS_HISTORY_READS) {
+          const round = short.slice(k, k + NEWS_HISTORY_READS);
+          const d = await call(`query { ${round.map((i, n) => `h${n}: issue(id: ${JSON.stringify(i.identifier)}) { history(first: ${NEWS_HISTORY}, after: ${JSON.stringify(i.more.endCursor)}) { ${HISTORY_FIELDS} } }`).join(' ')} }`);
+          round.forEach((i, n) => { i.entries.push(...d[`h${n}`].history.nodes); i.more = d[`h${n}`].history.pageInfo; });
+        }
+      }
+      const changesOf = (h) => [['state', h.fromState?.name, h.toState?.name], ['assignee', h.fromAssignee?.name, h.toAssignee?.name], ['title', h.fromTitle, h.toTitle]]
+        .filter(([field, from, to]) => (from ?? null) !== (to ?? null) && !(field === 'state' && !from))
+        .map(([field, from, to]) => ({ field, from: from ?? null, to: to ?? null, by: h.actor?.name ?? null, at: h.createdAt }));
+      return issues.map((i) => ({
+        identifier: i.identifier, title: i.title, url: i.url, createdAt: i.createdAt, project: i.project?.id ?? null, creator: i.creator?.name ?? null,
+        changes: i.entries.filter((h) => h.createdAt > since).flatMap(changesOf).sort((a, b) => a.at.localeCompare(b.at)),
+      })).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    },
+    // identifier as `kickflip tickets show` heads it. → {ticket, title, state: its name, assignee: a name or null, url},
+    // or null when Linear has no such issue
+    async ticketView(identifier) {
+      try {
+        const { issue: i } = await call('query($id: String!) { issue(id: $id) { identifier title url state { name } assignee { name } } }', { id: identifier });
+        return i ? { ticket: i.identifier, title: i.title, state: i.state?.name ?? null, assignee: i.assignee?.name ?? null, url: i.url } : null;
+      } catch (e) { if (e.notFound) return null; throw e; }
     },
     async assignIssue(identifier, assignee) {
       const d = await call('mutation($id: String!, $assigneeId: String!) { issueUpdate(id: $id, input: { assigneeId: $assigneeId }) { success } }', { id: identifier, assigneeId: assignee });

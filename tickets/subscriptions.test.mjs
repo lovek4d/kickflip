@@ -8,9 +8,9 @@ import { eventLog, fakeLinear, linearWorld } from '../shared/test-helpers.mjs';
 
 const home = tempDir('subscriptions-');
 process.env.HOME = home;
-const { commentAs, feedFile, forgetGoneSessions, newsLine, readNews, signalNews, subscribe, subscriptionsOf, unsubscribe, waitNews } = await import('./subscriptions.mjs');
+const { commentAs, feedFile, forgetGoneSessions, newsLine, NOT_THE_OWNER, readNews, showTicket, signalNews, subscribe, subscriptionsOf, unsubscribe, waitNews } = await import('./subscriptions.mjs');
 const { pollLinearComments } = await import('./linear-comments.mjs');
-const { savedClient } = await import('./linear.mjs');
+const { NEWS_HISTORY, NEWS_ISSUES, savedClient } = await import('./linear.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
 const { githubSignOffLine } = await import('../hub/slack.mjs');
 
@@ -44,6 +44,12 @@ async function world(t) {
       return id;
     },
     file: (id, project, title) => open(id, project, { title, createdAt: later(), creator: 'Bo' }),
+    // A change to issue id as Linear's history records it, made by actor (null: an integration's). → its createdAt
+    change: (id, entry, actor = { name: 'Ann' }) => {
+      const at = later();
+      (w.issues[id].history ||= []).push({ createdAt: at, actor, ...entry });
+      return at;
+    },
     poll: async () => { const failed = []; await pollLinearComments(listBoards(manifest), failed); return failed; },
     woken: () => eventLog(dir).filter((e) => e.kind === 'item-message').map((e) => e.data.text),
   };
@@ -78,7 +84,7 @@ test("one comments query hears the board and each session; a session's feed gets
   const before = b.linear.calls.length;
   assert.deepEqual(await b.poll(), []);
   assert.equal(b.linear.calls.slice(before).filter((c) => c.query.includes('comments(first')).length, 1, 'one comments query for the board and both sessions');
-  assert.equal(b.linear.calls.slice(before).filter((c) => c.variables.filter?.project).length, 1, 'one new-issues query');
+  assert.equal(b.linear.calls.slice(before).filter((c) => c.query.includes('history(first')).length, 1, 'one query for new tickets and changes');
   assert.deepEqual(b.woken(), ['On the board task.'], 'the board hears its task as before');
 
   assert.deepEqual(readNews('s-ticket').map((e) => newsLine(e)), [`comment ${onTwo} on ENG-2 by Ann`]);
@@ -170,4 +176,105 @@ test("a session comments only on what it follows, answers only a comment naming 
   assert.deepEqual(readNews('s-c'), [], 'its own comments are passed over');
   await unsubscribe('s-c', { team: 'ENG', project: 'web' });
   assert.equal(fs.existsSync(feedFile('s-c')), false, 'the feed goes with the last subscription');
+});
+
+test("one query hears each session's tickets' and projects' state, assignee and title changes beside its new tickets, each by who made it", async (t) => {
+  const b = await world(t);
+  await b.poll();
+  await subscribe('s-moves', { ticket: 'ENG-2' }, { linear: b.client });
+  await subscribe('s-audit', { team: 'ENG', project: 'Backend Audit' }, { linear: b.client });
+  b.change('ENG-2', { fromState: { name: 'Todo' }, toState: { name: 'In Progress' }, fromAssignee: null, toAssignee: { name: 'Ann' } });
+  const renamed = b.change('ENG-2', { fromTitle: 'Slow poll', toTitle: 'The poll reads twice' }, null);
+  b.change('ENG-3', { fromState: { name: 'Todo' }, toState: { name: 'Done' } });
+  b.change('ENG-4', { fromAssignee: { name: 'Ann' }, toAssignee: null }, { name: 'Bo' });
+  const onOne = b.say('ENG-1', 'A comment changes nothing.');
+  b.file('ENG-5', AUDIT, 'A new audit issue');
+  b.change('ENG-5', { fromState: null, toState: { name: 'Todo' } });
+  const before = b.linear.calls.length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(b.linear.calls.slice(before).filter((c) => c.query.includes('history(first')).length, 1, 'one query for new tickets and changes');
+  const moves = readNews('s-moves');
+  assert.deepEqual(moves.map((e) => newsLine(e)), [
+    'state of ENG-2 by Ann: Todo → In Progress',
+    'assignee of ENG-2 by Ann: none → Ann',
+    'title of ENG-2: Slow poll → The poll reads twice',
+  ]);
+  assert.deepEqual(moves[2], { kind: 'change', ticket: 'ENG-2', field: 'title', from: 'Slow poll', to: 'The poll reads twice', at: renamed, url: 'https://linear.app/acme/issue/ENG-2' }, "an integration's change has no by");
+  assert.deepEqual(readNews('s-audit').map((e) => newsLine(e)), [
+    `comment ${onOne} on ENG-1 by Ann`,
+    'assignee of ENG-4 by Bo: Ann → none',
+    'new ticket ENG-5 by Bo: A new audit issue https://linear.app/acme/issue/ENG-5',
+  ], "a project's changes, never a new ticket's first state");
+  await b.poll();
+  assert.deepEqual([readNews('s-moves'), readNews('s-audit')], [[], []], 'heard once');
+});
+
+test("tickets show prints a ticket as Linear has it now and the session's feed on it, oldest first, reading nothing", async (t) => {
+  const b = await world(t);
+  await b.poll();
+  await subscribe('s-show', { ticket: 'ENG-2' }, { linear: b.client });
+  Object.assign(b.w.issues['ENG-2'], { title: 'The poll reads twice', state: 's-prog', assignee: 'user-ann', assigneeName: 'Ann' });
+  b.change('ENG-2', { fromState: { name: 'Todo' }, toState: { name: 'In Progress' } });
+  const asked = b.say('ENG-2', 'kickflip, on it?');
+  b.say('ENG-3', 'Not on two.');
+  await b.poll();
+  assert.equal(await showTicket('s-show', 'eng-2', { linear: b.client }), [
+    'ENG-2: The poll reads twice',
+    'In Progress · assigned to Ann · https://linear.app/acme/issue/ENG-2',
+    NOT_THE_OWNER,
+    'state of ENG-2 by Ann: Todo → In Progress https://linear.app/acme/issue/ENG-2',
+    `comment ${asked} on ENG-2 by Ann https://linear.app/acme/issue/ENG-2#comment-${asked}\n  kickflip, on it?`,
+  ].join('\n'), 'the change came before the comment, though the poll appended the comment first');
+  assert.equal(readNews('s-show').length, 2, 'show marks nothing read');
+  assert.equal(await showTicket('s-show', 'ENG-3', { linear: b.client }), 'ENG-3: ENG-3\nTodo · unassigned · https://linear.app/acme/issue/ENG-3\nnothing in your feed on it');
+  await assert.rejects(showTicket('s-show', 'ENG-404', { linear: b.client }), /Linear has no ticket ENG-404/);
+  await assert.rejects(showTicket('s-show', 'nope', { linear: b.client }), /a Linear ticket such as ENG-12, or a GitHub issue such as owner\/repo#12/);
+});
+
+test('more updated Linear issues than a page are read page by page, and a later page Linear fails holds the mark until every page reads', async (t) => {
+  const b = await world(t);
+  await b.poll();
+  await subscribe('s-many', { team: 'ENG', project: 'Web' }, { linear: b.client });
+  const ids = Array.from({ length: NEWS_ISSUES + 10 }, (_, k) => `ENG-${100 + k}`);
+  for (const id of ids) {
+    b.w.issues[id] = { team: 'ENG', project: WEB, state: 's-todo', assignee: null, createdAt: '2026-11-01T00:00:00Z' };
+    b.change(id, { fromState: { name: 'Todo' }, toState: { name: 'In Progress' } });
+  }
+  b.w.failLaterPages = true;
+  assert.match((await b.poll()).join('\n'), /could not read the new tickets and changes of the subscribed Linear tickets and projects \(Linear: Linear could not answer the page\)/);
+  assert.deepEqual(readNews('s-many'), [], 'nothing heard while a page is unread');
+  b.w.failLaterPages = false;
+  const before = b.linear.calls.length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(b.linear.calls.slice(before).filter((c) => c.query.includes('issues(first') && c.query.includes('history(first')).length, 2, 'a page of updated issues and the one after it');
+  const heard = readNews('s-many');
+  assert.deepEqual([heard.length, new Set(heard.map((e) => e.ticket)).size, heard.every((e) => e.kind === 'change')], [ids.length, ids.length, true], 'every issue on every page, once, from the held mark');
+  await b.poll();
+  assert.deepEqual(readNews('s-many'), [], 'heard once');
+});
+
+test("an issue's history past a page is read on until every change since the mark is in, whichever way Linear lists it", async (t) => {
+  const b = await world(t);
+  b.w.historyOrder = 'oldest';
+  await b.poll();
+  await subscribe('s-long', { ticket: 'ENG-2' }, { linear: b.client });
+  b.w.issues['ENG-2'].history = Array.from({ length: NEWS_HISTORY * 2 + 5 }, (_, k) => ({ createdAt: `2026-11-${String(k + 1).padStart(2, '0')}T00:00:00Z`, actor: { name: 'Old' }, fromTitle: `t${k}`, toTitle: `t${k + 1}` }));
+  b.change('ENG-2', { fromState: { name: 'Todo' }, toState: { name: 'In Progress' } });
+  b.change('ENG-2', { fromTitle: 't25', toTitle: 'The poll reads twice' });
+  b.change('ENG-2', { fromAssignee: null, toAssignee: { name: 'Ann' } }, { name: 'Bo' });
+  const historyReads = (from) => b.linear.calls.slice(from).filter((c) => /h\d+: issue\(id: /.test(c.query)).length;
+  let before = b.linear.calls.length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(historyReads(before), 2, 'oldest first: the pages after the first, to the end');
+  assert.deepEqual(readNews('s-long').map((e) => newsLine(e)), [
+    'state of ENG-2 by Ann: Todo → In Progress',
+    'title of ENG-2 by Ann: t25 → The poll reads twice',
+    'assignee of ENG-2 by Bo: none → Ann',
+  ], 'only the changes since the mark, oldest first');
+  b.w.historyOrder = 'newest';
+  b.change('ENG-2', { fromState: { name: 'In Progress' }, toState: { name: 'In Review' } });
+  before = b.linear.calls.length;
+  assert.deepEqual(await b.poll(), []);
+  assert.equal(historyReads(before), 0, 'newest first: the first page already reaches the mark');
+  assert.deepEqual(readNews('s-long').map((e) => newsLine(e)), ['state of ENG-2 by Ann: In Progress → In Review']);
 });

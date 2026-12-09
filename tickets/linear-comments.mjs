@@ -13,7 +13,8 @@
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
 // the same query hears every subscribed session's tickets and projects, a board and a session each a listener with its
-// own writes, and the beat then reads the subscribed projects' new tickets (subscriptions.mjs).
+// own writes, and the beat then reads the subscribed projects' new tickets and the subscribed tickets' and projects'
+// changes (subscriptions.mjs hearTicketNews).
 import { appendEvent } from '../hub/boards.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
@@ -22,7 +23,7 @@ import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
-import { hearNewTickets, subscriberHearings } from './subscriptions.mjs';
+import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
 
 // A post's words: its text, then the signature on a line of its own.
 const signed = (text) => `${text.trimEnd()}\n${githubSignOffLine()}`;
@@ -34,7 +35,7 @@ function linearTasks(board) {
 }
 
 // One beat of the hub's Linear comment poll over boards and subscribed sessions, while Hub's key works: hears the
-// comments, then the subscribed projects' new tickets, then posts each board's queued replies and, with Mirror Linear
+// comments, then the subscribed projects' new tickets and the subscribed tickets' and projects' changes, then posts each board's queued replies and, with Mirror Linear
 // issues on, its tasks' new thread lines. failed takes what couldn't be read or written.
 export async function pollLinearComments(boards, failed, now = new Date().toISOString()) {
   if (!linearWorks()) {
@@ -48,7 +49,7 @@ export async function pollLinearComments(boards, failed, now = new Date().toISOS
     if (hearing) boardHearings.push(hearing);
   }
   await hearComments(linear, [...boardHearings, ...subscriberHearings()], failed);
-  await hearNewTickets(linear, failed);
+  await hearTicketNews(linear, failed);
   for (const board of boards) {
     await sendLinearReplies(board, failed);
     await mirrorThreads(board, failed, now);

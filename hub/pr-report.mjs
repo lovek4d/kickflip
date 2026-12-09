@@ -239,10 +239,31 @@ const ISSUE_QUERY_FIELDS = `issues(states: OPEN, first: ${ISSUES_LISTED}, orderB
 // dropped: a page of FEED_ISSUES with more after it is read on by its cursor, and an issue whose comments go on before
 // the oldest it brought, that oldest still after the mark, has its earlier comments read, one more query a round for
 // every repo and issue still short.
+// [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md):
+// each issue brings its last FEED_EVENTS title, assignee and state events too, read on no further.
 export const FEED_ISSUES = 50;
 export const FEED_COMMENTS = 50;
+export const FEED_EVENTS = 20;
 const COMMENT_FIELDS = `pageInfo { hasPreviousPage startCursor } nodes { databaseId ${AUTHOR} createdAt body url }`;
-const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } } }`;
+const ASSIGNEE = 'assignee { ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Organization { login } }';
+const EVENT_FIELDS = `timelineItems(last: ${FEED_EVENTS}, itemTypes: [RENAMED_TITLE_EVENT, ASSIGNED_EVENT, UNASSIGNED_EVENT, CLOSED_EVENT, REOPENED_EVENT]) { nodes { __typename`
+  + ' ... on RenamedTitleEvent { createdAt actor { login } previousTitle currentTitle }'
+  + ` ... on AssignedEvent { createdAt actor { login } ${ASSIGNEE} } ... on UnassignedEvent { createdAt actor { login } ${ASSIGNEE} }`
+  + ' ... on ClosedEvent { createdAt actor { login } stateReason } ... on ReopenedEvent { createdAt actor { login } } } }';
+const feedFields = (since, after) => `issues(first: ${FEED_ISSUES}, orderBy: {field: UPDATED_AT, direction: DESC}, filterBy: {since: ${JSON.stringify(since)}}${after ? `, after: ${JSON.stringify(after)}` : ''}) { pageInfo { hasNextPage endCursor } nodes { number title url createdAt author { login } comments(last: ${FEED_COMMENTS}) { ${COMMENT_FIELDS} } ${EVENT_FIELDS} } }`;
+// A timeline event as the feed's change: {field: title | assignee | state, from, to, login: its actor's or null, at},
+// a state open, closed, or closed as the reason GitHub gives when it isn't completed (closed as not planned).
+const changeOf = (e) => {
+  const closed = e.stateReason && e.stateReason !== 'COMPLETED' ? `closed as ${e.stateReason.toLowerCase().replace(/_/g, ' ')}` : 'closed';
+  const [field, from, to] = {
+    RenamedTitleEvent: ['title', e.previousTitle, e.currentTitle],
+    AssignedEvent: ['assignee', null, e.assignee?.login],
+    UnassignedEvent: ['assignee', e.assignee?.login, null],
+    ClosedEvent: ['state', 'open', closed],
+    ReopenedEvent: ['state', 'closed', 'open'],
+  }[e.__typename];
+  return { field, from: from ?? null, to: to ?? null, login: e.actor?.login ?? null, at: e.createdAt };
+};
 const repoAlias = (alias, repo, fields) => {
   const [owner, name] = repo.split('/');
   return `${alias}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${fields} }`;
@@ -256,7 +277,8 @@ const olderAlias = ({ repo, number, before }, i) => repoAlias(`older${i}`, repo,
 // issueComments, reviewComments, reviews}, or {error} for a PR GitHub didn't answer; open maps each repo GitHub answered
 // to its open PRs [{number, headRefName, isCrossRepository}]; issues maps each issue repo GitHub answered to {total,
 // nodes: [{number, title, url, createdAt, author, assignees}]}, newest first; feeds maps each feed repo GitHub answered
-// to its issues [{number, title, url, createdAt, author: login, comments: [{id, login, at, body, url}]}], every page of
+// to its issues [{number, title, url, createdAt, author: login, comments: [{id, login, at, body, url}], changes: [{field,
+// from, to, login, at}] (changeOf)}], every page of
 // them: a repo whose later page GitHub didn't answer is left out, as unread.
 // Throws when the query fails as a whole.
 export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
@@ -294,7 +316,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
   const takePage = (feed, answer, i) => {
     const page = answer[`feed${i}`]?.issues;
     if (!page) { delete fed[feed.repo]; return []; }
-    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, comments: commentsOf(n.comments) }));
+    const got = page.nodes.map((n) => ({ number: n.number, title: n.title, url: n.url, createdAt: n.createdAt, author: n.author?.login ?? null, comments: commentsOf(n.comments), changes: (n.timelineItems?.nodes ?? []).map(changeOf) }));
     page.nodes.forEach((n, k) => short.push(...shortOf(feed, got[k], n.comments)));
     fed[feed.repo] = [...(fed[feed.repo] || []), ...got];
     return page.pageInfo?.hasNextPage ? [{ ...feed, after: page.pageInfo.endCursor }] : [];
@@ -373,11 +395,15 @@ export async function prFiles(repo, pr) {
 }
 
 // The GitHub reads and the one write a session following issues makes (tickets/subscriptions.mjs), through gh's active
-// account: whether repo exists, whether its issue n does (null for none, {pull: true} for a PR's number), and a comment
-// on issue n of repo. → for comment, the comment's id
+// account: whether repo exists, its issue n as it is now ({pull: whether it is a PR's number, title, state: open or
+// closed, assignees: [login], url}, or null for none), and a comment on issue n of repo. → for comment, the comment's id
 export const githubIssues = {
   repo: async (repo) => { try { await gh(['api', `repos/${repo}`]); return true; } catch { return false; } },
-  issue: async (repo, n) => { try { return { pull: Boolean((await gh(['api', `repos/${repo}/issues/${n}`])).pull_request) }; } catch { return null; } },
+  issue: async (repo, n) => {
+    let i;
+    try { i = await gh(['api', `repos/${repo}/issues/${n}`]); } catch { return null; }
+    return { pull: Boolean(i.pull_request), title: i.title, state: i.state, assignees: (i.assignees || []).map((a) => a.login), url: i.html_url };
+  },
   comment: async (repo, n, body) => {
     try { return String((await gh(['api', `repos/${repo}/issues/${n}/comments`, '-f', `body=${body}`])).id); }
     catch (e) { throw new Error(`${repo}#${n}: ${e.message}`); }
