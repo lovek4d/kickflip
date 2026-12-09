@@ -1198,6 +1198,8 @@ async function keepPastRun(file, before) {
   if (!before?.started || !before.done || !file.endsWith('.json') || path.basename(file).includes('@')) return;
   const { label, kind, model, started, done, session, summary, notes } = before;
   const past = path.join(path.dirname(file), `${path.basename(file, '.json')}@past-${Date.parse(started)}.json`);
+  // recordSession archived this run before the next launch stamped its session on the record.
+  if (existsSync(past)) return;
   await writeJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
 }
 
@@ -1606,6 +1608,8 @@ export async function abandonPlanner(site, key, [kind, inputs], agent = 'main') 
 export async function recordSession(site, key, id, pid, agent = 'main', log = null) {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readJSON(file, null);
+  // A launch over a finished run's record archives that run first, while the record still holds its own log.
+  if (!launchedSession(record)) await keepPastRun(file, record);
   await writeJSON(file, { ...record, session: { id, pid, log, at: new Date().toISOString() } });
 }
 

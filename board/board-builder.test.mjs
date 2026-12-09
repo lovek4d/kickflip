@@ -1083,6 +1083,29 @@ test("a builder start over a finished record keeps that run as a past record wit
   assert.equal(pasts().length, 1);
 });
 
+// docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
+test("a run launched over a finished record leaves that run's own log in its past record, not the next run's", async (t) => {
+  onHome(t);
+  const orch = (...args) => board('--site', 'orch', ...args);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
+  const main = at('waves', 'w', 'agents', 'A1.json');
+  launched('orch', 'w/A1');
+  assert.equal((await orch('builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'opus')).code, 0);
+  await store.recordSession(site('orch'), 'w/A1', 's1', 1, 'main', 'first.log');
+  assert.equal((await orch('builder', 'call', 'w/A1', 'A call')).code, 0);
+  const finished = await orch('builder', 'done', 'w/A1', '--summary', 'Built it.');
+  assert.equal(finished.code, 0, finished.err);
+  const first = read(main);
+  await store.recordSession(site('orch'), 'w/A1', null, 2, 'main', 'second.log');
+  await store.recordSession(site('orch'), 'w/A1', 's2', 2, 'main', 'second.log');
+  assert.equal((await orch('builder', 'start', 'w/A1', '--label', 'Lander', '--kind', 'claude', '--model', 'opus')).code, 0);
+  const [past, ...more] = fs.readdirSync(at('waves', 'w', 'agents')).filter((n) => n.startsWith('A1@past-'));
+  assert.deepEqual(more, []);
+  assert.equal(read(at('waves', 'w', 'agents', past)).session.log, 'first.log');
+  assert.equal(read(at('waves', 'w', 'agents', past)).started, first.started);
+  assert.equal(read(main).session.log, 'second.log');
+});
+
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("a lander's start over a verified record keeps the verification it lands; another start over it doesn't", async () => {
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
