@@ -468,17 +468,20 @@ export async function startSession(route, { manifest = readManifest(), repo, pro
 }
 
 // Hub settings' Orchestrators: saves the hub's choice, which every board's session takes at its next start. The hub
-// board's session, idle in its tmux pane, takes it at once: it gets `/model <model>` typed into it, as the hub types
-// /compact (compactFullContexts). → {model, applies: 'now', 'next start' while that session is busy or not running, or
-// null with no hub board}
-export async function changeOrchestratorModel(value, { manifest = readManifest(), live = liveSessions, tmux = runTmux } = {}) {
+// board's session, idle, takes it at once: it is stopped and resumed on the new model (startOrchestrator with deaf), and
+// nothing is typed into its pane. → {model, applies: 'now', 'next start' while that session is busy or not running, or
+// a restart failed, or null with no hub board}
+export async function changeOrchestratorModel(value, { manifest = readManifest(), live = liveSessions, restart = (route, options) => startOrchestrator(route, options) } = {}) {
   const model = await setOrchestratorModel(value);
   const board = hubBoard(manifest);
   if (!board) return { model, applies: null };
   if (live()?.get(board.owner?.session)?.status !== 'idle') return { model, applies: 'next start' };
-  const target = `=${tmuxName(board.route)}:`;
-  const typed = tmux(['send-keys', '-t', target, '-l', `/model ${model}`]);
-  return { model, applies: typed.status === 0 && tmux(['send-keys', '-t', target, 'Enter']).status === 0 ? 'now' : 'next start' };
+  try {
+    await restart(board.route, { deaf: true });
+  } catch {
+    return { model, applies: 'next start' };
+  }
+  return { model, applies: 'now' };
 }
 
 // docs/adr/2026-11-17-2330-an-idle-orchestrator-restarts-fresh-once-its-prompt-cache-lapses.md

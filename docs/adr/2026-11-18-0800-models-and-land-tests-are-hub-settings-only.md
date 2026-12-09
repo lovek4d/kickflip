@@ -17,7 +17,7 @@ The owner asked to "drop duplicate settings from board level that exist on hub, 
   refusal of a `--model` it rules out, and a helper's model read only it (`usage-gate.mjs` builderPick,
   `runs.mjs` refuseUnforced). A pick says "Claude model is …"; "This board's Claude model" is gone.
 - Orchestrators, `orchestratorModel`, is the `--model` every board's session starts and resumes on
-  (`sessions.mjs` common). A change reaches the hub board's idle tmux session at once by a typed `/model`, else
+  (`sessions.mjs` common). A change reaches the hub board's idle session at once by a stop and resume on the new model (nothing is typed into its pane), else
   any session at its next start (`sessions.mjs` changeOrchestratorModel). `/_hub/board-model/<route>`,
   `hub/board-model.mjs` and Board Settings' Restart the session now are gone, and so is `--model` on
   `kickflip join` and `kickflip start`.

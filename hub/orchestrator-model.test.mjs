@@ -9,7 +9,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const home = fs.realpathSync(tempDir('orchestrator-model-'));
 process.env.HOME = home;
 const { readOrchestratorModel, setOrchestratorModel } = await import('../shared/hub-settings.mjs');
-const { startArgv, resumeArgv, hubArgv, changeOrchestratorModel, tmuxName } = await import('./sessions.mjs');
+const { startArgv, resumeArgv, hubArgv, changeOrchestratorModel } = await import('./sessions.mjs');
 const { saveJSON } = await import('./boards.mjs');
 const web = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const repo = path.join(home, 'repo');
@@ -43,22 +43,20 @@ test("every start, resume and hub board session runs on Hub settings' Orchestrat
   assert.equal(flag(startArgv({ route: 'shop', name: 'Shop' })), 'opus');
 });
 
-test("a change of Hub settings' Orchestrators is saved, and reaches the hub board's idle session at once, an old owner model or not; busy, at its next start", async () => {
+test("a change of Hub settings' Orchestrators is saved, and soft-restarts the hub board's idle session, an old owner model or not; busy, it waits for its next start", async () => {
   fixture({ hub: true, model: 'sonnet' });
-  const idle = tmuxCalls();
-  assert.deepEqual(await changeOrchestratorModel('opus', { tmux: idle.tmux, live: running('idle') }), { model: 'opus', applies: 'now' });
-  const target = `=${tmuxName('shop')}:`;
-  assert.deepEqual(idle.calls, [['send-keys', '-t', target, '-l', '/model opus'], ['send-keys', '-t', target, 'Enter']]);
+  const restarts = [];
+  const restart = async (route, options) => { restarts.push([route, options]); };
+  assert.deepEqual(await changeOrchestratorModel('opus', { restart, live: running('idle') }), { model: 'opus', applies: 'now' });
+  assert.deepEqual(restarts, [['shop', { deaf: true }]]);
   assert.equal(readOrchestratorModel(home), 'opus');
-  const busy = tmuxCalls();
-  assert.deepEqual(await changeOrchestratorModel('sonnet', { tmux: busy.tmux, live: running('busy') }), { model: 'sonnet', applies: 'next start' });
-  assert.deepEqual(busy.calls, []);
-  const refused = { tmux: () => ({ status: 1, stdout: '', stderr: 'no pane' }) };
-  assert.equal((await changeOrchestratorModel('opus', { ...refused, live: running('idle') })).applies, 'next start');
+  assert.deepEqual(await changeOrchestratorModel('sonnet', { restart, live: running('busy') }), { model: 'sonnet', applies: 'next start' });
+  assert.equal(restarts.length, 1);
+  const refused = async () => { throw new Error('tmux refused'); };
+  assert.equal((await changeOrchestratorModel('opus', { restart: refused, live: running('idle') })).applies, 'next start');
   fixture();
-  const none = tmuxCalls();
-  assert.deepEqual(await changeOrchestratorModel('sonnet', { tmux: none.tmux, live: running('idle') }), { model: 'sonnet', applies: null });
-  assert.deepEqual(none.calls, []);
-  await assert.rejects(() => changeOrchestratorModel('auto', { tmux: none.tmux, live: running('idle') }), { status: 400, message: 'orchestrator-model takes opus or sonnet' });
+  assert.deepEqual(await changeOrchestratorModel('sonnet', { restart, live: running('idle') }), { model: 'sonnet', applies: null });
+  assert.equal(restarts.length, 1);
+  await assert.rejects(() => changeOrchestratorModel('auto', { restart, live: running('idle') }), { status: 400, message: 'orchestrator-model takes opus or sonnet' });
   assert.equal(readOrchestratorModel(home), 'sonnet');
 });
