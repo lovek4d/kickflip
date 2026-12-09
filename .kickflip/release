@@ -2,10 +2,13 @@
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
 // Kickflip's release, run by land (board/release.mjs) from a checkout of this repo:
 // - `check <version> <commit>` refuses unless package.json at commit reads version and tag v<version> is on neither
-//   this checkout nor origin, and refuses on a fork's checkout (../bin/fork.mjs releaseRefusal);
+//   this checkout nor origin, refuses on a fork's checkout (../bin/fork.mjs releaseRefusal), and refuses unless the
+//   upgrade test (../bin/upgrade.test.mjs: the last npm release's board reads the same under this checkout) passes;
+//   KICKFLIP_SKIP_UPGRADE_TEST=1 leaves that test out, for this script's own test;
 // - `ship <version> <commit>` tags commit v<version> and pushes the tag to origin, whose v* tag publishes kickflip to
 //   npm (.github/workflows/release.yml). A tag a failed push left on commit is reused.
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { releaseRefusal } from '../bin/fork.mjs';
 
 const [verb, version, commit] = process.argv.slice(2);
@@ -32,6 +35,12 @@ if (verb === 'check') {
   const remote = git('ls-remote', '--tags', 'origin', `refs/tags/${tag}`);
   if (!remote.ok) refuse(`could not read origin's tags: ${remote.err}`);
   if (remote.out) refuse(`tag ${tag} already exists on origin; release another version`);
+  if (!process.env.KICKFLIP_SKIP_UPGRADE_TEST) {
+    const upgrade = fileURLToPath(new URL('../bin/upgrade.test.mjs', import.meta.url));
+    const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+    const ran = spawnSync(process.execPath, ['--test', upgrade], { encoding: 'utf8', env: { ...env, KICKFLIP_UPGRADE_TEST: '1', KICKFLIP_UPGRADE_REQUIRED: '1' } });
+    if (ran.status !== 0) refuse(`the upgrade test failed:\n${`${ran.stdout}\n${ran.stderr}`.trim().split('\n').slice(-30).join('\n')}`);
+  }
 } else {
   const on = git('rev-parse', '--verify', '--quiet', `refs/tags/${tag}^{commit}`).out;
   if (on !== git('rev-parse', commit).out) {

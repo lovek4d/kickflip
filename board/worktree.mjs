@@ -374,7 +374,7 @@ export const testArgs = (testLimit, files, concurrency = testConcurrency()) => [
 // Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
 // left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
 // and the temp folder its TMPDIR names is removed.
-export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, concurrency } = {}) {
+export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, concurrency, env: added } = {}) {
   sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
   const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
   if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
@@ -388,14 +388,13 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
   }, every);
   const { NODE_TEST_CONTEXT: _, ...rest } = process.env;
-  // A run started from inside a run's test has an import already, maybe another checkout's copy, which would read this
-  // run's settings by its own rules, so this run's copy replaces it.
+  // A run started from inside a run's test has an import already, maybe another checkout's copy: this run's replaces it.
   const exitWithRun = `--import=${JSON.stringify(EXIT_WITH_RUN)}`;
   const options = [rest.NODE_OPTIONS?.replace(/\s*--import="[^"]*\/exit-with-run\.mjs"/g, '').trim(), exitWithRun].filter(Boolean).join(' ');
   // The run's own temp folder, its TMPDIR, removed as it ends: a test file killed outright leaves its temp dirs there.
   // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
-  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options };
+  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options, ...added };
   const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
   return run.closed.then(async ({ status, signal }) => {
     await sweepOrphanChromes().catch(() => {});

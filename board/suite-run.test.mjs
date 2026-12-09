@@ -564,3 +564,18 @@ test('killed', () => {
   assert.equal(fs.realpathSync(path.dirname(run)), fs.realpathSync(os.tmpdir()), "the run's folder is in the system temp dir");
   assert.equal(fs.existsSync(run), false, "the run's folder went with the run");
 });
+
+// docs/adr/2026-12-09-1430-an-upgrade-test-installs-the-last-npm-release-and-reads-its-board.md
+test("a run's env option reaches its test files, and the process's own env is left as it was", async (t) => {
+  const dir = home(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree, { recursive: true });
+  fs.writeFileSync(path.join(tree, 'seen.test.mjs'), `import test from 'node:test';
+import assert from 'node:assert/strict';
+test('sees it', () => assert.equal(process.env.KICKFLIP_UPGRADE_TEST, '1'));
+`);
+  assert.equal(process.env.KICKFLIP_UPGRADE_TEST, undefined);
+  const result = await nodeTests(tree, { env: { KICKFLIP_UPGRADE_TEST: '1' } });
+  assert.equal(result.ok, true, JSON.stringify(result.failures));
+  assert.equal(process.env.KICKFLIP_UPGRADE_TEST, undefined);
+});

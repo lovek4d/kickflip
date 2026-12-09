@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const script = fileURLToPath(new URL('./release', import.meta.url));
+// The upgrade test needs the network and has its own file (bin/upgrade.test.mjs).
+const noUpgrade = { ...process.env, KICKFLIP_SKIP_UPGRADE_TEST: '1' };
 
 // docs/adr/2026-11-16-0200-a-repos-kickflip-release-replaces-lands-tag-release.md
 test("kickflip's .kickflip/release checks package.json's version and that v<version> is new here and on origin, and ship tags the commit and pushes the tag", () => {
@@ -17,7 +19,7 @@ test("kickflip's .kickflip/release checks package.json's version and that v<vers
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim();
   };
-  const run = (...args) => spawnSync(script, args, { cwd: repo, encoding: 'utf8' });
+  const run = (...args) => spawnSync(script, args, { cwd: repo, encoding: 'utf8', env: noUpgrade });
   const release = (version) => {
     fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'x', version }) + '\n');
     git(repo, 'add', '-A');
@@ -70,7 +72,7 @@ test("kickflip's .kickflip/release check refuses on a fork's checkout, so the fo
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'x', version: '0.1.0' }) + '\n');
   git('add', '-A');
   git('-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'chore(release): 0.1.0');
-  const r = spawnSync(script, ['check', '0.1.0', git('rev-parse', 'HEAD')], { cwd: repo, encoding: 'utf8' });
+  const r = spawnSync(script, ['check', '0.1.0', git('rev-parse', 'HEAD')], { cwd: repo, encoding: 'utf8', env: noUpgrade });
   assert.equal(r.status, 1);
   assert.equal(r.stderr, "this checkout's origin is someone/kickflip, a fork: only lovek4d/kickflip releases kickflip\n");
 });
