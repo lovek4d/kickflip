@@ -45,8 +45,8 @@ test('a reminder is stored on disk, so a restarted hub still sends it', async ()
   assert.equal(device.received.length, 1);
 });
 
-test('a reminder rings through quiet hours and a snooze, but not while notifications are off', async () => {
-  settings({ quiet: { start: '22:00', end: '08:00', hold: true }, notifications: { on: true, weekends_off: false, snoozed_until: at(600).toISOString() } });
+test('a reminder rings at night and through a snooze, but not while notifications are off', async () => {
+  settings({ notifications: { on: true, weekends_off: false, snoozed_until: at(600).toISOString() } });
   const night = new Date(2026, 10, 26, 23);
   await addReminder({ at: new Date(2026, 10, 26, 23, 5).toISOString(), text: 'lock up' }, { now: night, home });
   await run(new Date(2026, 10, 26, 23, 5));

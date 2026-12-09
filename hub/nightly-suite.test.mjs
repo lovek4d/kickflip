@@ -40,13 +40,13 @@ const failing = { ok: false, pass: 10, fail: 2, failures: ['a > breaks\n  board/
 const passing = { ok: true, pass: 12, fail: 0 };
 const eases = async () => {};
 
-test('the nightly suite is due once a night, from the middle of quiet hours to their end', () => {
-  assert.equal(suiteDue(t(2, 59), DEFAULTS), null);
-  assert.equal(suiteDue(t(3), DEFAULTS), '2026-10-14');
+test("the nightly suite is due once a night, in the night from the nightly time", () => {
+  assert.equal(suiteDue(t(1, 59), DEFAULTS), null);
+  assert.equal(suiteDue(t(2), DEFAULTS), '2026-10-14');
   assert.equal(suiteDue(t(7, 59), DEFAULTS, { night: '2026-10-14' }), null);
   assert.equal(suiteDue(t(8), DEFAULTS), null);
-  assert.equal(suiteDue(t(3, 0, 15), DEFAULTS, { night: '2026-10-14' }), '2026-10-15');
-  assert.equal(suiteDue(t(3), { ...DEFAULTS, quiet: { ...DEFAULTS.quiet, start: '01:00', end: '05:00' } }), '2026-10-14');
+  assert.equal(suiteDue(t(2, 0, 15), DEFAULTS, { night: '2026-10-14' }), '2026-10-15');
+  assert.equal(suiteDue(t(1), { ...DEFAULTS, nightly: '23:00' }), '2026-10-13');
 });
 
 test("every board's main runs one at a time, on a clean checkout of main; a failure files a task on that board, and its row links it", async () => {

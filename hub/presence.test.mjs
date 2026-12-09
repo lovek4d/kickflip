@@ -61,3 +61,21 @@ test('awaySince is when the owner went away: the tracker\'s start until they are
   await owner.check();
   assert.equal(owner.state().awaySince, now);
 });
+
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
+test('the owner sees a board while a beat from its page is within the idle limit, and no other board', async () => {
+  let now = 1_000_000;
+  const owner = ownerTracker({ read: async () => ({ atMac: true, locked: false, idleMs: 0 }), clock: () => now });
+  await owner.check();
+  assert.equal(owner.sees('shop'), false, 'at the Mac, with no board page beating');
+  owner.beat('shop');
+  assert.equal(owner.sees('shop'), true);
+  assert.equal(owner.sees('learn'), false);
+  owner.beat();
+  now += IDLE_LIMIT_MS - 1;
+  assert.equal(owner.sees('shop'), true);
+  now += 1;
+  assert.equal(owner.sees('shop'), false);
+  owner.beat('learn');
+  assert.deepEqual([owner.sees('shop'), owner.sees('learn')], [false, true]);
+});

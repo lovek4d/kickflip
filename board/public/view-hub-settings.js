@@ -4,8 +4,8 @@
 // says how Claude's Slack connector answers the hub, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
 // Idle notification's, which posts to /_hub/settings/idle-notification, and Push after N minutes' stepper, which posts
 // to /_hub/settings/push-minutes. The Reminders row
-// opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Quiet
-// hours' times and hold to /_hub/settings/quiet, its Overnight work toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
+// opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
+// nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
 // and marks [data-dirty] while an edit is unsaved, so the shell asks before leaving then. The data refreshes every 30 seconds while nothing is being edited.
 // A Closed boards row opens that board's detail sheet, stacked on the modal. Its Reopen confirms; its Delete opens a
@@ -56,26 +56,18 @@
     return `<p class="note">${esc(r.note)}</p>${r.groups.map((g) => `<h2 class="label">${esc(g.title)}</h2><div class="group">${g.rows.map(row).join('')}</div>`).join('')}`;
   }
 
-  // Quiet hours (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md): start and
-  // end, each saved once its picker closes, the overnight hold, the muted cadence hint and what the snoozes and wake read.
-  function quietRows(q) {
-    const { row, tile } = HubUI;
-    const time = (name, title, value) => `<form class="row field" method="post" action="/_hub/settings/quiet"><label class="body"><span class="text title">${title}</span><input type="time" name="${name}" value="${esc(value)}" required data-autosave></label></form>`;
-    const holdRow = `<form class="row field" method="post" action="/_hub/settings/quiet"><input type="hidden" name="set" value="hold">${tile('moon', 'var(--accent)')}<label class="body"><span class="text"><span class="title">Hold pushes</span><span class="sub wrap">${esc(q.hold.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${q.hold.on ? ' checked' : ''}></label></form>`;
-    const reads = q.reads.map((r) => row({ title: esc(r.title), sub: `<span class="sub wrap">${esc(r.sub)}</span>` })).join('');
-    return `<div class="group">${time('start', 'Starts', q.start)}${time('end', 'Ends', q.end)}${holdRow}</div><p class="quiet-hint">${esc(q.hint)}</p>`
-      + `<h2 class="label">Overnight work</h2><div class="group">${overnightRows(q.overnight)}</div>`
-      + `<h2 class="label">Snoozes and weekends read</h2><div class="group">${reads}</div>`;
-  }
-
-  // Overnight work (docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): when it
-  // starts, then a row per job with its last run and a toggle posting to /_hub/settings/overnight. An off row greys.
+  // Overnight work ([One nightly time replaces quiet hours, and pushes go only unseen](../../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md),
+  // docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): the nightly time and the
+  // review digest time, each saved once its picker closes, the muted cadence hint, then a row per job with its last
+  // run and a toggle posting to /_hub/settings/overnight. An off row greys.
   const RUN_COLOURS = { ok: 'var(--color-success)', failed: 'var(--color-danger)', never: 'var(--color-quiet)', off: 'var(--color-quiet)' };
-  function overnightRows(o) {
+  function nightlyRows(n) {
     const { tile } = HubUI;
+    const timeRow = (t, action, icon) => `<form class="row field" method="post" action="${action}">${tile(icon, 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(t.title)}</span><span class="sub wrap">${esc(t.sub)}</span></span><input type="time" name="at" value="${esc(t.at)}" required data-autosave></label></form>`;
+    const time = timeRow(n, '/_hub/settings/nightly', 'moon') + timeRow(n.digest, '/_hub/settings/digest', 'slack');
     const run = (last) => `<span class="sub wrap run ${last.tone}">${last.href ? `<a href="${esc(last.href)}">${esc(last.text)}</a>` : esc(last.text)}</span>`;
     const job = (j) => `<form class="row field${j.on ? '' : ' off'}" method="post" action="/_hub/settings/overnight"><input type="hidden" name="job" value="${esc(j.id)}">${tile(j.icon, RUN_COLOURS[j.last.tone])}<label class="body"><span class="text"><span class="title">${esc(j.title)}</span><span class="sub wrap">${esc(j.sub)}</span>${run(j.last)}</span><input type="checkbox" name="value" value="on" class="toggle" aria-label="${esc(j.title)}" data-submit${j.on ? ' checked' : ''}></label></form>`;
-    return `<div class="row"><span class="body"><span class="text"><span class="sub wrap">${esc(o.starts)}</span></span></span></div>${o.jobs.map(job).join('')}`;
+    return `<div class="group">${time}</div><p class="quiet-hint">${esc(n.hint)}</p><h2 class="label">Jobs</h2><div class="group">${n.jobs.map(job).join('')}</div>`;
   }
 
   // A closed board's row: a button opening its detail sheet, reading reopening… or deleting… while that runs, and under it
@@ -122,11 +114,11 @@
       + '<h2 class="label">Sign in a device</h2><div class="group pin-row"><div class="row"><span class="body"><span class="text"><span class="title">Sign in a device</span><span class="sub">Show a PIN to type on the new device</span></span></span><button type="button" class="btn" data-pin-open aria-haspopup="dialog">Show PIN</button></div></div>';
   }
 
-  const sections = [['pause', 'Pause hub'], ['devices', 'Devices'], ['notifications', 'Notifications'], ['quiet', 'Quiet hours'], ['rules', 'Rules for every board'], ['closed', 'Closed boards']];
+  const sections = [['pause', 'Pause hub'], ['devices', 'Devices'], ['notifications', 'Notifications'], ['nightly', 'Overnight work'], ['rules', 'Rules for every board'], ['closed', 'Closed boards']];
   // Linear and Slack open from their Integrations rows, so they have modals and no summary rows.
   const keys = [['linear', 'Linear'], ['slack', 'Slack']];
   const sectionOf = (hash) => {
-    const id = { push: 'notifications', 'closed-boards': 'closed', polling: 'quiet' }[hash?.slice(1)] || hash?.slice(1);
+    const id = { push: 'notifications', 'closed-boards': 'closed', polling: 'nightly', quiet: 'nightly' }[hash?.slice(1)] || hash?.slice(1);
     return [...sections, ...keys].some(([section]) => section === id) ? id : null;
   };
   // Polls opens the hub's Polls page, /_hub/polls (hub/polls-page.mjs), a page of its own rather than a modal.
@@ -183,8 +175,8 @@
           content.innerHTML = `<div class="group">${pauseRow(last.pause)}</div><p class="note">Running steps finish. No new builders, planners or pulls start on any board until then, as when usage reaches the pause line.</p>`;
         } else if (active === 'notifications') {
           content.innerHTML = `<div class="group">${deviceRow(device.state(last.device), { compact: true })}${notificationRows(last)}</div>`;
-        } else if (active === 'quiet') {
-          content.innerHTML = quietRows(last.quiet);
+        } else if (active === 'nightly') {
+          content.innerHTML = nightlyRows(last.nightly);
         } else if (active === 'linear') {
           if (tokenSlot) tokenSlot.set(last.linear);
           else {
@@ -220,7 +212,7 @@
           pause: last.pause.summary,
           devices: devices ? `${devices.devices.length} signed in${devices.blocked.length ? ` · ${devices.blocked.length} blocked` : ''}` : devicesOffline ? 'Offline' : 'Loading…',
           notifications: [last.on.on ? 'Pushes on' : 'Pushes off', last.snoozed?.summary, last.weekends.on ? 'Off on weekends' : '', deviceSummary()].filter(Boolean).join(' · '),
-          quiet: last.quiet.summary,
+          nightly: last.nightly.summary,
           rules: last.rules.length ? `${last.rules.length} rule${last.rules.length === 1 ? '' : 's'}` : 'None yet',
           closed: last.closed?.length ? `${last.closed.length} closed` : 'No closed boards',
         };

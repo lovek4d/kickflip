@@ -512,7 +512,7 @@ const eventsLink = (listen) => ({ link: 'events', listen, ...EVENTS[listen] });
 function wakesLink(board, settings, wakeState, wakeOn) {
   if (!wakeOn) return { link: 'wakes', ok: true, detail: 'Off: Daily wake is off in Overnight work.' };
   if ((wakeState?.last?.failed || []).includes(board.route)) return { link: 'wakes', ok: false, detail: `The last wake (${wakeState.last.due.join(', ')}) couldn't reach this board.` };
-  return { link: 'wakes', ok: true, detail: `Daily at ${settings.quiet.end}, when quiet hours end.` };
+  return { link: 'wakes', ok: true, detail: `Daily at ${settings.nightly}, the nightly time.` };
 }
 
 function slackLink(board, state, topics) {
@@ -610,9 +610,9 @@ function settle(route, links, { now, faults }) {
 //               another git remote has none
 //   repo-fetch  the hub's last git fetch of the board's repo worked; only a board the hub fetches has it
 //   events      the board is listening, starting or asleep (listenState, as the link's listen), so its events reach the session
-//   wakes       the last daily wake, at the end of quiet hours, reached the board; off when Daily wake is off
+//   wakes       the last daily wake, at the nightly time, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's and its item file's reviewers
-// ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (quiet hours),
+// ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (push.mjs readSettings, for the nightly time),
 // wakes (wake-state.json), wakeOn (Daily wake in Overnight work), listen (listenState), topics (slack-bridge topic items),
 // faults (as settle takes them; given, nothing is written) and now (ms).
 export function linksOf(board, ctx = {}) {

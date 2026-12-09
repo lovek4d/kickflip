@@ -2737,12 +2737,12 @@ export function ownerActions(built) {
 // The owner's bell as a task's reminder (remind_when, cards.mjs bellItem).
 export const EVERY_STAGE = 'every-stage';
 // [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
-// The belled tasks' pushes at a push check, for the built board's items, its actions (ownerActions) and seen, each
-// one's stage at the last check ({<key>: {lane, action, questions}}). A newly belled task is recorded, unpushed. At
-// most one push a task a check, for the change asking most of the owner: Done ("landed" with a commit, else "is done",
-// marked last; none, its key in quiet, when the owner's own Done closed it); a newly open question; a new action or
-// one of another kind ("needs you"); a lane move. A done task leaves seen. → {pushes: [{key, title, body, url,
-// last?}], quiet: [key], seen}
+// The belled tasks' pushes at a check, for the board's items, actions (ownerActions) and seen, each one's stage at
+// the last check ({<key>: {lane, action, questions}}). A new bell is recorded. At most one push a task a
+// check, the one asking most of the owner: Done ("landed" with a commit, else "is done", last; none, its key in
+// quiet, when the owner's own Done closed it); a new question; a new or changed action ("needs you"); a lane move.
+// Done and a move are unseen. A done task leaves seen.
+// → {pushes: [{key, title, body, url, last?, unseen?}], quiet: [key], seen}
 export function bellStep(items, actions, seen) {
   const pushes = [];
   const quiet = [];
@@ -2751,7 +2751,7 @@ export function bellStep(items, actions, seen) {
     const card = `#selectedCard=${encodeURIComponent(it.key)}`;
     if (it.lane === 'done') {
       if (it.ownerClosed) quiet.push(it.key);
-      else pushes.push({ key: it.key, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: it.title, url: card, last: true });
+      else pushes.push({ key: it.key, title: `${it.ref} ${it.commit ? 'landed' : 'is done'}`, body: it.title, url: card, last: true, unseen: true });
       continue;
     }
     const action = actions.find((a) => a.tag === pushTag(it.key));
@@ -2762,7 +2762,7 @@ export function bellStep(items, actions, seen) {
     const asked = (action?.questions || []).filter((q) => !was.questions.includes(q.id)).at(-1);
     const push = asked ? { title: `${it.ref} asked a question`, body: asked.question, url: action.url }
       : action && action.kind !== was.action ? { title: `${it.ref} needs you`, body: `${action.title.slice(`${it.ref}: `.length)} · ${it.title}`, url: action.url }
-        : it.lane !== was.lane ? { title: `${it.ref} moved to ${LANES[it.lane]}`, body: it.title, url: card } : null;
+        : it.lane !== was.lane ? { title: `${it.ref} moved to ${LANES[it.lane]}`, body: it.title, url: card, unseen: true } : null;
     if (push) pushes.push({ key: it.key, ...push });
   }
   return { pushes, quiet, seen: next };

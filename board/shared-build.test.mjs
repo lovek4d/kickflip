@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { tempDir } from '../shared/temp-dir.mjs';
 import { createSharedBuild, watcherStamp } from './shared-build.mjs';
 
 const gated = () => {
@@ -13,7 +13,7 @@ const gated = () => {
 const tick = () => new Promise((r) => setImmediate(r));
 
 test('a stamp moves with the turn marks and not with the heartbeat', async () => {
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-')), 'watcher.json');
+  const file = path.join(tempDir('stamp-'), 'watcher.json');
   fs.writeFileSync(file, JSON.stringify({ pid: 1, since: 'a', checks: 1 }));
   const first = await watcherStamp(file);
   fs.writeFileSync(file, JSON.stringify({ pid: 1, since: 'a', checks: 2 }));

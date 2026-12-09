@@ -11,17 +11,17 @@ const LIMIT = 48 * 1024;
 
 // Each oversized file's size in bytes, a ceiling. Lower it when the file shrinks; delete the line once the file is under LIMIT.
 const CEILINGS = {
-  'board/domain.mjs': 285798,
-  'board/cards.mjs': 202558,
+  'board/domain.mjs': 285796,
+  'board/cards.mjs': 202539,
   'board/runs.mjs': 176251,
-  'board/server.mjs': 170113,
-  'hub/hub.mjs': 152328,
+  'board/server.mjs': 170104,
+  'hub/hub.mjs': 152076,
   'board/public/style.css': 127426,
-  'bin/kickflip.mjs': 84951,
+  'bin/kickflip.mjs': 84785,
   'board/questions.mjs': 82402,
   'board/public/ui-cards.js': 81890,
   'board/worktree.mjs': 79095,
-  'board/bin/board.mjs': 77985,
+  'board/bin/board.mjs': 77963,
   'hub/try.mjs': 72750,
   'board/asks.mjs': 69229,
   'board/public/view-settings.js': 68350,

@@ -6,8 +6,9 @@
 // State lives in <home>/.claude/kickflip/push, home being os.homedir() unless a call names one: vapid.json (the signing key),
 // subs.json (one entry per phone or browser that enabled notifications, with
 // the hub origin it subscribed from and its user agent), queue.json (pushes waiting to go) and log.jsonl (the push log,
-// pushLog). Quiet hours are
-// `quiet` in ~/.claude/kickflip/settings.json, with `notifications` beside it.
+// pushLog). `notifications` and the nightly time are in ~/.claude/kickflip/settings.json (schedule.mjs). A push marked
+// unseen goes only while the owner isn't looking at its board (seenOnHub)
+// ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
 // A subscription the push service reports gone (404 or 410) is dropped. deliver and flushQueue reach the push service
 // and the hub through the fetch they are given, global fetch unless given.
 // Payload encryption is RFC 8291 (aes128gcm); the Authorization header is RFC 8292 (VAPID).
@@ -15,8 +16,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { validate, quietOf, flushAt, hold, notifications, snoozeEnd } from './schedule.mjs';
-import { storedEnd } from './duration.mjs';
+import { validate, settingsOf, flushAt, hold, notifications } from './schedule.mjs';
+import { durationEnd, storedEnd } from './duration.mjs';
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 
 const pushFile = (home, name) => path.join(home, '.claude', 'kickflip', 'push', name);
@@ -119,12 +120,24 @@ function authorization(sub, home) {
 
 // What waits on the owner, fresh from the hub's /_hub/needs.json: {total}, the Home Screen badge count, or {} when the
 // hub doesn't answer.
+const hubUrl = (p) => `http://127.0.0.1:${Number(process.env.KICKFLIP_HUB_PORT || 4500)}${p}`;
 async function hubNeeds(fetch) {
   try {
-    const r = await fetch(`http://127.0.0.1:${Number(process.env.KICKFLIP_HUB_PORT || 4500)}/_hub/needs.json?fresh=1`, { signal: AbortSignal.timeout(4000) });
+    const r = await fetch(hubUrl('/_hub/needs.json?fresh=1'), { signal: AbortSignal.timeout(4000) });
     const { total } = await r.json();
     return { total: Number.isInteger(total) ? total : undefined };
   } catch { return {}; }
+}
+
+// Whether the owner is looking at the board a push's url opens, from the hub's /_hub/seen.json (presence.mjs
+// ownerTracker sees): false when the url names no board or the hub doesn't answer, so the push goes.
+async function seenOnHub(url, fetch) {
+  const route = /^\/([^/?#_][^/?#]*)\//.exec(url || '')?.[1];
+  if (!route) return false;
+  try {
+    const r = await fetch(hubUrl(`/_hub/seen.json?route=${encodeURIComponent(route)}`), { signal: AbortSignal.timeout(4000) });
+    return (await r.json()).seen === true;
+  } catch { return false; }
 }
 
 // message: {title, body, url, tag}. url is a path on the hub, such as
@@ -229,34 +242,36 @@ export function pushLogLines(log) {
 const delivered = (results) => results.some((r) => r.status >= 200 && r.status < 300);
 
 // ---------- settings ----------
-// The saved quiet hours and notifications: old `polling` windows are migrated, and a missing or invalid file gives the defaults.
+// The saved nightly time and notifications (schedule.mjs settingsOf): a missing or invalid file gives the defaults.
 export function readSettings(home) {
-  return quietOf(readSettingsFile(home));
+  return settingsOf(readSettingsFile(home));
 }
 
-// Rewrites old `polling` windows, and the `push` block before them, as `quiet`, and drops the old `autoRestart` and
-// `alerts` keys. Returns the quiet hours, or null when there was nothing to migrate.
+// Drops the settings that no longer exist: quiet hours, the `polling` windows and `push` block before them, and
+// `autoRestart` and `alerts`. The nightly time stays unset, so a hub that had quiet hours reads the 02:00 default
+// ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
+// Returns whether it dropped any.
 export async function migrateSettings(home) {
-  let migrated = null;
+  let migrated = false;
   await updateSettings((file) => {
-    if (!file.polling && !file.push && !('autoRestart' in file) && !('alerts' in file)) return file;
-    const { push, polling, autoRestart, alerts, ...rest } = file;
-    migrated = quietOf(file).quiet;
-    return { ...rest, quiet: migrated };
+    if (!file.quiet && !file.polling && !file.push && !('autoRestart' in file) && !('alerts' in file)) return file;
+    const { quiet, push, polling, autoRestart, alerts, ...rest } = file;
+    migrated = true;
+    return rest;
   }, home);
   return migrated;
 }
 
-// Throws {status: 400} with the validation message; returns the saved settings. An input without notifications
-// keeps the saved ones.
+// Throws {status: 400} with the validation message; returns the saved settings. A setting the input leaves out keeps
+// its saved value.
 export async function saveSettings(input, home = os.homedir()) {
-  const { settings, error } = validate({ notifications: readSettings(home).notifications, ...input });
+  const { settings, error } = validate({ ...readSettings(home), ...input });
   if (error) throw Object.assign(new Error(error), { status: 400 });
-  await updateSettings(({ push, polling, ...rest }) => ({ ...rest, quiet: settings.quiet, notifications: settings.notifications }), home);
+  await updateSettings(({ quiet, push, polling, ...rest }) => ({ ...rest, ...settings }), home);
   return settings;
 }
 
-// change: {on}, {weekends_off} or {snooze}, where snooze is a schedule.mjs snoozeEnd choice or 'off' to end one.
+// change: {on}, {weekends_off} or {snooze}, where snooze is a duration.mjs durationEnd choice or 'off' to end one.
 // Turning notifications off drops the queue. Throws {status: 400} on a bad change; returns {notifications, dropped}.
 export async function setNotifications(change, now = new Date(), home = os.homedir()) {
   const s = readSettings(home);
@@ -264,8 +279,8 @@ export async function setNotifications(change, now = new Date(), home = os.homed
   if ('on' in change) next.on = change.on;
   if ('weekends_off' in change) next.weekends_off = change.weekends_off;
   if ('snooze' in change) {
-    const end = change.snooze === 'off' ? null : snoozeEnd(now, change.snooze, s);
-    if (end === null && change.snooze !== 'off') throw Object.assign(new Error('A snooze must end after now and within 30 days: <n>m, <n>h, <n>d, <n>w, tonight, morning, monday or a date and time; or forever or off.'), { status: 400 });
+    const end = change.snooze === 'off' ? null : durationEnd(now, change.snooze);
+    if (end === null && change.snooze !== 'off') throw Object.assign(new Error('A snooze must end after now and within 30 days: <n>m, <n>h, <n>d, <n>w or a date and time; or forever or off.'), { status: 400 });
     next.snoozed_until = end && storedEnd(end);
   }
   const { notifications: saved } = await saveSettings({ ...s, notifications: next }, home);
@@ -319,18 +334,21 @@ export const pushKindError = (kind) => (PUSH_KINDS.includes(kind) ? null
   : `a push needs --kind ${PUSH_KINDS.join('|')}${kind === undefined || kind === true ? '' : `, not "${kind}"`}; news goes on the board, not in a push`);
 
 // message: as for sendAll. kind: one of PUSH_KINDS, else it throws a PushKindError and nothing is sent or queued.
+// unseen: news of a board, such as a task done or the board idle, which goes only while the owner isn't looking at it.
 // Returns {noDevice: true} with nothing sent or queued when no device has subscribed;
 // {dropped: true}, with nothing sent or queued, for any push while notifications are off;
+// {seen: true}, with nothing sent or queued, for an unseen push while the owner looks at its board (seenOnHub);
 // {sent: results} for an urgent push, or for an immediate one that reached a device while pushes aren't held
 // (schedule.mjs heldUntil); else {queued: {count, replaced, nextFlushAt, held, hold, sendFailed}}. A push queued or
 // sent replaces a queued one with the same tag. A push sent now, or flushed later, reaches every subscription at that moment.
-export async function deliver(message, { kind, urgent = false, immediate = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
+export async function deliver(message, { kind, urgent = false, immediate = false, unseen = false, at = new Date(), home = os.homedir(), fetch = globalThis.fetch } = {}) {
   const refused = pushKindError(kind);
   if (refused) throw new PushKindError(refused);
   if (!readSubs(home).length) return { noDevice: true };
   const msg = { title: message.title, body: message.body || '', url: message.url || '/', tag: message.tag || undefined };
   const h = hold(at, readSettings(home));
   if (h?.why === 'off') return { dropped: true };
+  if (unseen && await seenOnHub(msg.url, fetch)) return { seen: true };
   const held = h !== null;
   let sendFailed = false;
   if (urgent || (immediate && !held)) {
@@ -375,7 +393,7 @@ export async function reviseQueued(tag, revise, url) {
 // Withdraws the pushes with these tags on route's board, which no longer wait on the owner: a queued one is dropped
 // (question ids are unique only within a site, so the shared queue matches the route too), and for a tag with none
 // queued, one already went out, so {close: tag} goes to every subscription now and the service worker closes that
-// tag's notification. Quiet hours, a snooze and the weekend don't hold a close, which alerts nothing; while
+// tag's notification. A snooze and the weekend don't hold a close, which alerts nothing; while
 // notifications are off nothing is sent. → {dropped, closed}, the tags of each
 export async function withdraw(tags, route, { home = os.homedir(), fetch = globalThis.fetch, at = new Date() } = {}) {
   const wanted = new Set(tags);

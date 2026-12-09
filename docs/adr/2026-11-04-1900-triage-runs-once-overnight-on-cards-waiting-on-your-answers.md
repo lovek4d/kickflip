@@ -16,3 +16,5 @@ Considered:
 - triaging only when every available card waits on questions: a busy board almost never meets it;
 - the hub waking the board at the midpoint: the board server already has a minute check, and the condition is the board's to judge;
 - keeping the event name `todo-triage`: it now triages questions first, and the old name would mislead the session.
+
+Superseded in part by [one nightly time replaces quiet hours, and pushes go only unseen](2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md): the triage goes out once a night from the nightly time, until 6 hours after it.

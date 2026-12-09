@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { miniDom } from '../board/mini-dom.mjs';
-import { DEFAULTS, hold, flushAt, snoozeEnd } from './schedule.mjs';
+import { DEFAULTS, hold, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
 import { hubView, settingsView, siteHealth, flushView, prEmojiView } from './views.mjs';
 import { codexStatus } from '../shared/codex.mjs';
@@ -41,22 +41,6 @@ test("Pause hub offers the snooze picker's chips, Forever included, then says un
   assert.deepEqual(plain(settingsView({ now, st: status(now, DEFAULTS), pausedUntil: 'forever' }).pause), { on: { title: 'Paused until you resume' }, summary: 'Paused · forever', choices: null });
 });
 
-test('Quiet hours shows its start and end, the hold, the cadence hint and what each snooze, the weekend and the wake read', () => {
-  const now = t(19);
-  const v = settingsView({ now, st: status(now, DEFAULTS) }).quiet;
-  assert.deepEqual([v.start, v.end, v.summary, v.hint], ['22:00', '08:00', '10:00pm – 8:00am · pushes held', "checks every minute while you're here, every 5 when away"]);
-  assert.deepEqual(plain(v.hold), { on: true, sub: 'Pushes queued after 10:00pm wait until 8:00am. Urgent ones still go.' });
-  assert.deepEqual(plain(v.reads), [
-    { title: 'Snooze tonight', sub: 'Until 10:00pm, then quiet hours hold pushes until 8:00am tomorrow.' },
-    { title: 'Snooze morning', sub: 'Until 8:00am tomorrow.' },
-    { title: 'Snooze monday', sub: 'Until 8:00am Mon Oct 19.' },
-    { title: 'Off on weekends', sub: 'Off.' },
-  ]);
-  const open = settingsView({ now, st: status(now, notify({ ...DEFAULTS, quiet: { start: '23:00', end: '07:30', hold: false } }, { weekends_off: true })) }).quiet;
-  assert.deepEqual([open.summary, open.hold.sub, open.reads[0].sub, open.reads[3].sub],
-    ['11:00pm – 7:30am', 'Off. Pushes go out all night.', 'Until 11:00pm.', 'Pushes wait from Friday 11:00pm until Monday 7:30am.']);
-});
-
 // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md
 test('Hub Settings words the Reminders sheet: a group per board, the timed ones as Hub, each with what Cancel posts, and a count for the row', () => {
   const now = t(10);
@@ -80,8 +64,9 @@ test('Hub Settings says whether pushes go, when a snooze ends and what each snoo
   assert.equal(v.snoozed, null);
   assert.deepEqual(plain(v.on), { on: true, sub: 'On. Turn off to drop every push, urgent ones too.',
     confirm: 'Turn off notifications? Every push is dropped until you turn them back on, urgent ones too. Needs you and the badge still update.' });
-  assert.deepEqual(plain(v.weekends), { on: false, sub: 'Pushes wait from Friday 10:00pm until Monday 8:00am. Urgent ones still go.' });
-  assert.equal(v.quiet.summary, '10:00pm – 8:00am · pushes held');
+  assert.deepEqual(plain(v.weekends), { on: false, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' });
+  assert.equal(v.nightly.summary, '2:00am');
+  assert.deepEqual(plain(v.nightly.digest), { at: '09:00', title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." });
   assert.equal(v.device, 'pushes go out after each check');
   assert.deepEqual(v.snooze.choices.map((c) => [c.value, c.label, c.until]), [['1h', '1h', 'until 11:00am'], ['3h', '3h', 'until 1:00pm'], ['6h', '6h', 'until 4:00pm'],
     ['1d', '1d', 'until 10:00am tomorrow'], ['forever', 'Forever', 'until you end it']]);
@@ -153,7 +138,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
   let idleNotification = true;
   let pushMinutes = 15;
-  const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.end}, when quiet hours end.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
+  const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
   const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, reminders, idleNotification, pushMinutes });
   let confirmed = false;
   let live;
@@ -192,7 +177,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard' }) };
       if (url === '/_hub/settings/notifications') {
         const choice = opts.body.get('snooze');
-        const end = choice === 'off' ? null : snoozeEnd(now, choice, DEFAULTS);
+        const end = choice === 'off' ? null : durationEnd(now, choice);
         return { ok: true, json: async () => data({ ...ON, snoozed_until: end === 'forever' ? end : end?.toISOString() || null }) };
       }
       if (url === '/_hub/settings/reminders') {
@@ -238,7 +223,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(await B.openSettings({ hash: '#notifications' }), false);
   rulesBox.removeAttribute('data-dirty');
   await B.openSettings({ hash: '#notifications' });
-  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Quiet hours', 'Rules for every board', 'Closed boards', 'Polls']);
+  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Overnight work', 'Rules for every board', 'Closed boards', 'Polls']);
   assert.deepEqual(root.querySelectorAll('form input[name="set"]').map((input) => input.value), ['on', 'weekends']);
   assert.deepEqual(root.querySelectorAll('.dur-choices button').map((b) => b.textContent), ['1h', '3h', '6h', '1d', 'Forever']);
   assert.equal(root.querySelector('.dur-custom .btn').textContent, 'Custom');
@@ -364,18 +349,20 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(posts.length, beforeChip + 1);
   assert.equal(posts.at(-1).opts.body.toString(), 'snooze=3h');
   await endSnooze();
-  assert.equal(root.querySelector('[data-summary="quiet"]').textContent, '10:00pm – 8:00am · pushes held');
+  assert.equal(root.querySelector('[data-summary="nightly"]').textContent, '2:00am');
+  // [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
   await B.openSettings({ hash: '#quiet' });
-  assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Quiet hours');
+  assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Overnight work', 'an old #quiet link opens Overnight work');
   assert.deepEqual(root.querySelectorAll('input[type="time"]').map((el) => [el.getAttribute('name'), el.value, el.hasAttribute('data-autosave'), el.closest('form').getAttribute('action')]),
-    [['start', '22:00', true, '/_hub/settings/quiet'], ['end', '08:00', true, '/_hub/settings/quiet']]);
-  assert.equal(root.querySelector('input[name="set"][value="hold"]').closest('form').querySelector('input.toggle').hasAttribute('checked'), true);
+    [['at', '02:00', true, '/_hub/settings/nightly'], ['at', '09:00', true, '/_hub/settings/digest']]);
+  assert.match(root.querySelector('form[action="/_hub/settings/digest"]').textContent, /Review digest time.*Reviewers' weekday digest DMs go out from here\./);
+  assert.equal(root.querySelector('input[name="set"][value="hold"]'), null);
   assert.equal(root.querySelector('.quiet-hint').textContent, "checks every minute while you're here, every 5 when away");
-  assert.deepEqual(root.querySelectorAll('.setting-content .label').map((h) => h.textContent), ['Overnight work', 'Snoozes and weekends read']);
-  assert.match(root.querySelector('.setting-content').textContent, /Starts at 3:00am, the middle of quiet hours\./);
+  assert.deepEqual(root.querySelectorAll('.setting-content .label').map((h) => h.textContent), ['Jobs']);
+  assert.match(root.querySelector('.setting-content').textContent, /Nightly time.*Overnight work and the daily wake start here\./);
   const wakeForm = root.querySelector('input[name="job"][value="wake"]').closest('form');
   assert.equal(wakeForm.getAttribute('action'), '/_hub/settings/overnight');
-  assert.match(wakeForm.textContent, /Daily wake.*Wakes every board once at 8:00am, when quiet hours end\..*Last run 8:00am · failed on alpha/);
+  assert.match(wakeForm.textContent, /Daily wake.*Wakes every board once at 2:00am\..*Last run 8:00am · failed on alpha/);
   assert.equal(wakeForm.querySelector('.run.failed a').getAttribute('href'), '/alpha/');
   assert.equal(wakeForm.querySelector('input.toggle').hasAttribute('checked'), true);
   assert.equal(wakeForm.querySelector('input.toggle').hasAttribute('data-submit'), true);
@@ -508,8 +495,8 @@ test("the hub page lists Boards and Pages apart with each site's health and link
   assert.deepEqual(held(t(10), notify(DEFAULTS, { snoozed_until: 'forever' })), { text: 'Notifications snoozed until you end it', end: true });
   assert.deepEqual(plain(v.awake), { on: false, unsupported: null });
   assert.deepEqual(plain(hubView({ now, st: status(now, DEFAULTS), sidebar, rows, awake: { on: true, unsupported: null } }).awake), { on: true, unsupported: null });
-  assert.deepEqual(held(t(12, 0, 17), notify(DEFAULTS, { weekends_off: true })), { text: 'Notifications held for the weekend until 8:00am Mon Oct 19', end: false });
-  assert.deepEqual(held(t(23), DEFAULTS), { text: 'Notifications held overnight until 8:00am tomorrow', end: false });
+  assert.deepEqual(held(t(12, 0, 17), notify(DEFAULTS, { weekends_off: true })), { text: 'Notifications held for the weekend until 12:00am Mon Oct 19', end: false });
+  assert.equal(held(t(23), DEFAULTS), null, 'no hold by the time of day');
   assert.equal(held(t(10), notify(DEFAULTS, { on: false, snoozed_until: t(15).toISOString() })), null);
   assert.deepEqual([v.rules, v.host, v.total, v.empty], ['2 rules','mac.ts.net', 3, false]);
   const none = hubView({ now, st: status(now, DEFAULTS), sidebar: { ...sidebar, sites: [] }, rows: [] });
@@ -1024,7 +1011,7 @@ test("the hub page leads with a banner while pushes are held or snoozed, and its
 
   const weekend = plain(hubView({ now: t(12, 0, 17), st: status(t(12, 0, 17), notify(DEFAULTS, { weekends_off: true })), rows: [], sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0 } }));
   live.paint(weekend);
-  assert.equal(banner().textContent, 'Notifications held for the weekend until 8:00am Mon Oct 19');
+  assert.equal(banner().textContent, 'Notifications held for the weekend until 12:00am Mon Oct 19');
   assert.equal(banner().querySelectorAll('button, form').length, 0);
   assert.equal(root.querySelector('.hub-status').firstChild, banner());
 

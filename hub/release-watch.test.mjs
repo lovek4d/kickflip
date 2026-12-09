@@ -42,7 +42,7 @@ function releaseBoard(route, items) {
 const LOG = [
   'publish\tUNKNOWN STEP\t2026-11-17T19:27:35.7046Z # Subtest: a task already Done posts no end line',
   'publish\tUNKNOWN STEP\t2026-11-17T19:27:35.7047Z ok 2297 - a task already Done posts no end line',
-  "publish\tUNKNOWN STEP\t2026-11-17T19:27:35.9296Z not ok 2298 - the digest's day opens at quiet hours' end",
+  "publish\tUNKNOWN STEP\t2026-11-17T19:27:35.9296Z not ok 2298 - the digest's day opens at the nightly time",
   'publish\tUNKNOWN STEP\t2026-11-17T19:27:35.9358Z   ---',
   'publish\tUNKNOWN STEP\t2026-11-17T19:27:35.9359Z   duration_ms: 15.321305',
   "publish\tUNKNOWN STEP\t2026-11-17T19:27:35.9360Z   location: '/home/runner/work/kickflip/kickflip/hub/slack.test.mjs:9:1'",
@@ -52,7 +52,7 @@ const LOG = [
 
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md
 test("a failed run's first failing test is its first not ok line, with the file and line the test starts at", () => {
-  assert.equal(firstFailingTest(LOG), "the digest's day opens at quiet hours' end (hub/slack.test.mjs:9)");
+  assert.equal(firstFailingTest(LOG), "the digest's day opens at the nightly time (hub/slack.test.mjs:9)");
   assert.equal(firstFailingTest('publish\tSmoke install\t2026-11-17T19:27:35Z npm error 404'), null);
 });
 
@@ -87,7 +87,7 @@ test("a failed tag run marks the card red with the run's link and its first fail
   board.world.runs['v0.19.0'] = [{ databaseId: 44, workflowName: 'release', status: 'completed', conclusion: 'failure', url, createdAt: '2026-11-17T19:23:06Z' }];
   board.world.logs['44'] = LOG;
   assert.deepEqual(await board.watch(), []);
-  const failure = "the digest's day opens at quiet hours' end (hub/slack.test.mjs:9)";
+  const failure = "the digest's day opens at the nightly time (hub/slack.test.mjs:9)";
   assert.deepEqual(board.item('F1').release, { ...release, state: 'failed', url, failure });
   assert.deepEqual(board.thread('r/F1').map((l) => [l.line, l.text, l.link]), [['release-failed', `Release 0.19.0 failed: ${failure}`, url]]);
   assert.deepEqual(board.events().map((e) => [e.kind, e.data]), [['release-failed', { key: 'r/F1', version: '0.19.0', url, failure }]]);

@@ -34,3 +34,5 @@ Supersedes [an integration missing a permission reads degraded](2026-11-15-0730-
 Amended by [Slack emoji are typed into plain text fields](2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md): Hub › Slack has no picker; any emoji name is typed.
 
 Amended by [Slack's row names why the connector fails in fixed words](2026-12-04-1330-slacks-row-names-why-the-connector-fails-in-fixed-words.md).
+
+Superseded in part by [one nightly time replaces quiet hours, and pushes go only unseen](2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md): the call goes every minute at all hours, and the review digest's day opens at the nightly time.

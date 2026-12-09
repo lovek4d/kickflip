@@ -64,8 +64,8 @@ test('a cadence reads as words, with a clock job’s ticks when it waits more th
   assert.equal(of('nightly-suite'), 'every 15 min (60 × 15 s)');
   assert.equal(of('leftovers-sweep'), 'every 1 day (5760 × 15 s)');
   assert.equal(of('down-check'), 'every 15 s');
-  assert.equal(of('review-digest'), 'quiet hours’ end');
-  assert.equal(of('slack-poll'), '1 min · 5 min in quiet hours');
+  assert.equal(of('review-digest'), 'the nightly time');
+  assert.equal(of('slack-poll'), '1 min');
 });
 
 test('the watcher and the CLI wait loops are in the registry, and a tick’s gates read as checked each tick', () => {
@@ -76,5 +76,5 @@ test('the watcher and the CLI wait loops are in the registry, and a tick’s gat
   for (const id of ['board-asks-wait', 'helper-wait', 'builder-asks-wait']) assert.equal(by(id).group, 'backoff', id);
   const steps = Object.fromEntries(by('tick').steps.map((s) => [s.name, s.cadence]));
   assert.equal(steps['npm update check'], 'checked every 15 s, due every 15 min');
-  assert.equal(steps['Morning wake'], 'checked every 15 s, due once a day, at quiet hours’ end');
+  assert.equal(steps['Daily wake'], 'checked every 15 s, due once a day, at the nightly time');
 });

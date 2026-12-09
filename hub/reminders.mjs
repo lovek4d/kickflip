@@ -1,7 +1,7 @@
 // "Remind me to": one-shot timed pushes the owner asks the orchestrator for, stored in the hub, not on a board
 // (docs/adr/2026-11-26-2200-remind-me-to-is-a-hub-stored-one-shot-timed-push.md). They live in <home>/.claude/kickflip/reminders.json
 // as [{id, at: ISO, text}], so a hub restart loses none. The hub's 15 s clock (shared/polls.mjs reminders) runs sendDue:
-// each reminder at or past its time goes once, as a `reminder` push carrying only its text, urgent so quiet hours and a
+// each reminder at or past its time goes once, as a `reminder` push carrying only its text, urgent so the weekend and a
 // snooze don't hold it (notifications off still drops it), and is then removed. One no device took stays for the next run.
 import fs from 'node:fs';
 import os from 'node:os';

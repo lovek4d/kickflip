@@ -11,3 +11,5 @@ Considered:
 - A card or a table per job (prototype takes B and C). The owner picked the plain list; the table was cramped at phone width.
 - Storing every job's on or off. Storing only the offs keeps a new job on without a migration, as `autoUpdate` does.
 - Daily wake read-only, as the prototype drew it. The owner asked for every job to toggle.
+
+Superseded in part by [one nightly time replaces quiet hours, and pushes go only unseen](2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md): the work starts at the nightly time, 2:00am by default. The modal is Overnight work, with a Nightly time row above the jobs, and the Snoozes and weekends read group is gone.

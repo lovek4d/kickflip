@@ -613,7 +613,7 @@ test("the app's router reads every hub URL as a view and writes each view back a
     ['/_hub/', { kind: 'hub' }],
     ['/_hub/settings', { kind: 'hub', hash: '#notifications' }],
     ['/_hub/settings#rules', { kind: 'hub', hash: '#rules' }],
-    ['/_hub/#quiet', { kind: 'hub', hash: '#quiet' }],
+    ['/_hub/#nightly', { kind: 'hub', hash: '#nightly' }],
     ['/orch/prototype-sidebar.html?q=q1&from=push', { kind: 'frame', route: 'orch', url: '/orch/prototype-sidebar.html?q=q1&from=push' }],
     ['/orch/shots-gallery.html', { kind: 'frame', route: 'orch', url: '/orch/shots-gallery.html' }],
     ['/learn/', { kind: 'frame', route: 'learn', url: '/learn/' }],
@@ -623,8 +623,8 @@ test("the app's router reads every hub URL as a view and writes each view back a
     assert.deepEqual(read(url), view, url);
     assert.equal(urlOf(view), url === '/_hub/settings' ? '/_hub/#notifications' : url.replace('/_hub/settings#', '/_hub/#'), url);
   }
-  // The old Polling page, which pushes and bookmarks may still link, opens Quiet hours.
-  assert.deepEqual(read('/_hub/settings/polling?w=09%3A00'), { kind: 'hub', hash: '#quiet' });
+  // The old Polling page, which pushes and bookmarks may still link, opens Overnight work.
+  assert.deepEqual(read('/_hub/settings/polling?w=09%3A00'), { kind: 'hub', hash: '#nightly' });
   assert.deepEqual(read('/orch/plan.html?item=w%2FA1'), { kind: 'notes', route: 'orch', item: 'w/A1' });
   assert.deepEqual(read('/orch/questions.html?from=push#q-1'), { kind: 'questions', route: 'orch', id: 'q-1' });
   assert.deepEqual(read('/orch/notes.html?item=w%2FA1&from=push'), { kind: 'notes', route: 'orch', item: 'w/A1' });
@@ -635,7 +635,7 @@ test("the app's router reads every hub URL as a view and writes each view back a
   for (const url of ['/orch/uploads/1-shot.png', '/orch/api/board', '/learn', '/_hub/kickflip.png', '/sw.js']) assert.equal(read(url), null, url);
   assert.deepEqual(table.filter(([, view]) => mounted(view)).map(([url]) => url),
     ['/orch/', '/orch/#selectedCard=w%2FA1&reply', '/orch/settings.html', '/orch/questions.html#q-1', '/orch/notes.html?item=w%2FA1',
-      '/_hub/', '/_hub/settings', '/_hub/settings#rules', '/_hub/#quiet',
+      '/_hub/', '/_hub/settings', '/_hub/settings#rules', '/_hub/#nightly',
       '/orch/prototype-sidebar.html?q=q1&from=push', '/orch/shots-gallery.html', '/learn/', '/learn/lessons/lesson-2.html#top']);
 });
 

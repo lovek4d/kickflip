@@ -24,3 +24,5 @@ Considered:
 - off queuing pushes until notifications come back on;
 - urgent pushes going through off;
 - a weekend from Saturday 00:00 to Monday's first wake time. Those edges match neither the overnight hold nor the polling windows.
+
+Superseded in part by [one nightly time replaces quiet hours, and pushes go only unseen](2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md): there is no overnight hold. Off on weekends runs from Saturday 00:00 until Monday 00:00, and the snooze has no tonight, morning or monday.

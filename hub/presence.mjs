@@ -27,12 +27,16 @@ export async function readPresence(run = ioreg) {
 
 // The owner's presence for the hub's checks (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md):
 // present while at the Mac (read, a readPresence) or within IDLE_LIMIT_MS of a beat, a tap, key or scroll on a board or Hub
-// page on any device. It starts away until a check or beat says otherwise. check() reads the Mac and beat() records a
-// beat; each → {present, changed, back}, back when the owner just came back from away. state() → {present, backAt},
+// page on any device. It starts away until a check or beat says otherwise. check() reads the Mac and beat(route?) records a
+// beat, from the board `route` names when the page is one; each → {present, changed, back}, back when the owner just
+// came back from away. sees(route) → whether a beat from that board's page came within IDLE_LIMIT_MS, so a push of its
+// news can wait unsent ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
+// state() → {present, backAt},
 // backAt being when the owner last came back and awaySince when they went away (the tracker's start, until a reading
 // says present), null while present (docs/adr/2026-11-12-0300-an-npm-hub-pulls-only-once-the-owner-has-been-away-15-minutes.md).
 export function ownerTracker({ read = readPresence, clock = Date.now } = {}) {
   let beatAt = -Infinity;
+  const boardBeats = new Map();
   let present = false;
   let backAt = null;
   let awaySince = clock();
@@ -48,7 +52,12 @@ export function ownerTracker({ read = readPresence, clock = Date.now } = {}) {
   };
   return {
     async check() { return update((await read()).atMac); },
-    beat() { beatAt = clock(); return update(true); },
+    beat(route) {
+      beatAt = clock();
+      if (route) boardBeats.set(route, beatAt);
+      return update(true);
+    },
+    sees: (route) => clock() - (boardBeats.get(route) ?? -Infinity) < IDLE_LIMIT_MS,
     state: () => ({ present, backAt, awaySince }),
   };
 }

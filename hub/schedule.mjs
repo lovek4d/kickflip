@@ -1,26 +1,32 @@
-// When the hub checks git and GitHub, and when pushes wait
-// (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). The check's cadence
-// is fixed in code and follows the owner's presence (presence.mjs): checkEvery and nextCheckAt. Quiet hours, `quiet`
-// in settings.json, run from `start` to `end`, wrapping past midnight: with `hold` on, non-urgent pushes queued in
-// them wait for their end, the snoozes tonight, morning and monday end at their edges, and their end is the daily wake,
-// when the hub wakes each board's session once, whether GitHub changed or not. heldUntil is the gate every push passes.
-// notifications is stored beside `quiet` in settings.json, not inside it, and gates pushes only
-// (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md).
-import { FOREVER, durationEnd, inRange } from './duration.mjs';
+// When the hub checks git and GitHub, when overnight work runs, and when pushes wait
+// (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md,
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
+// The check's cadence is fixed in code and follows the owner's presence (presence.mjs): checkEvery and nextCheckAt.
+// `nightly` in settings.json is the hub's time for its own work: the night runs from it for NIGHT_HOURS, overnight
+// work (a board's overnight triage, the nightly suite) starts in it, and the daily wake, when the hub wakes each
+// board's session once whether GitHub changed or not, goes at it. `digest` beside it is when reviewers' weekday
+// digest DMs go out. No time of day holds a push. `notifications`, beside
+// it in settings.json, gates pushes only: off, a snooze or the weekend
+// (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md). heldUntil is the gate every push passes.
+import { FOREVER } from './duration.mjs';
 
+/** @type {Readonly<{nightly: string, digest: string, notifications: Readonly<{on: boolean, weekends_off: boolean, snoozed_until: string | null}>}>} */
 export const DEFAULTS = Object.freeze({
-  quiet: Object.freeze({ start: '22:00', end: '08:00', hold: true }),
+  nightly: '02:00',
+  // The review digest's own time of day: reviewers' weekday digest DMs go out from it (slack.mjs slackDay).
+  digest: '09:00',
   notifications: Object.freeze({ on: true, weekends_off: false, snoozed_until: null }),
 });
+
+// How long a night lasts from the nightly time: overnight work that hasn't started by its end waits for the next night.
+export const NIGHT_HOURS = 6;
 
 // What heldUntil returns while notifications are off: no time comes when held pushes go, so they are dropped.
 export const NEVER = 'never';
 
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-// Seconds between Slack calls (hub/slack-poll.mjs): the same here or away, whatever GitHub's points, and slower in
-// quiet hours, the first job to slow there.
-const SLACK_SECONDS = Object.freeze({ normal: 60, quiet: 300 });
-export const slackEvery = (t, s) => (quietAt(t, s) ? SLACK_SECONDS.quiet : SLACK_SECONDS.normal) * 1000;
+// The time between Slack calls (hub/slack-poll.mjs): the same here or away, at any time of day, whatever GitHub's points.
+export const SLACK_EVERY = 60_000;
 
 // Minutes between checks: while the owner is present, while away, and both while GitHub's points left read below LOW_POINTS.
 const CHECK_MINUTES = Object.freeze({ present: 1, away: 5, lowPresent: 5, lowAway: 15 });
@@ -29,14 +35,9 @@ export const LOW_POINTS = 1000;
 export const SLOWEST_CHECK_MINUTES = CHECK_MINUTES.lowAway;
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
-// A push queued this soon after quiet hours start still goes, so pushes queued before them go out at the next check.
-const HOLD_GRACE_MS = CHECK_MINUTES.away * 60_000;
-
-const minutes = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 const atOn = (d, hhmm, dayOffset = 0) => { const [h, m] = hhmm.split(':').map(Number); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + dayOffset, h, m); };
-const nextAt = (t, hhmm) => { const d = atOn(t, hhmm); return d > t ? d : atOn(t, hhmm, 1); };
 const lastAt = (t, hhmm) => { const d = atOn(t, hhmm); return d <= t ? d : atOn(t, hhmm, -1); };
-const copy = (s) => ({ quiet: { ...s.quiet }, notifications: { ...s.notifications } });
+const copy = (s) => ({ nightly: s.nightly, digest: s.digest, notifications: { ...s.notifications } });
 
 // The minutes between checks: `remaining` is GitHub's points left at the last check, null when it made no query.
 export function checkEvery({ present, remaining = null }) {
@@ -62,93 +63,51 @@ function validateNotifications(input) {
   return { notifications: { on, weekends_off: weekends, snoozed_until: until === null || until === FOREVER ? until : new Date(until).toISOString() } };
 }
 
-// Returns { settings: {quiet, notifications} } or { error }. A missing hold or notifications gets the default.
+const isTime = (v) => typeof v === 'string' && TIME_RE.test(v);
+
+// Returns { settings: {nightly, digest, notifications} } or { error }. A missing time or notifications gets the default.
 export function validate(input) {
-  const { start, end, hold = DEFAULTS.quiet.hold } = input?.quiet || {};
+  const nightly = input?.nightly ?? DEFAULTS.nightly;
+  const digest = input?.digest ?? DEFAULTS.digest;
   const { notifications, error } = validateNotifications(input?.notifications);
   if (error) return { error };
-  if (typeof start !== 'string' || !TIME_RE.test(start)) return { error: 'Quiet hours\' start must be HH:MM (24-hour).' };
-  if (typeof end !== 'string' || !TIME_RE.test(end)) return { error: 'Quiet hours\' end must be HH:MM (24-hour).' };
-  if (start === end) return { error: 'Quiet hours must start and end at different times.' };
-  if (typeof hold !== 'boolean') return { error: 'Hold pushes must be on or off.' };
-  return { settings: { quiet: { start, end, hold }, notifications } };
+  if (!isTime(nightly)) return { error: 'Nightly time must be HH:MM (24-hour).' };
+  if (!isTime(digest)) return { error: 'Review digest time must be HH:MM (24-hour).' };
+  return { settings: { nightly, digest, notifications } };
 }
 
-// The quiet hours that best match the old `polling` windows {windows: [{from}], hold_overnight}: from the last window's
-// start to the first's, keeping the hold. null with fewer than two windows, which had no overnight.
-export function fromPolling(polling) {
-  const froms = (Array.isArray(polling?.windows) ? polling.windows : []).map((w) => w?.from).filter((f) => typeof f === 'string' && TIME_RE.test(f))
-    .sort((a, b) => minutes(a) - minutes(b));
-  if (froms.length < 2) return null;
-  return { start: froms.at(-1), end: froms[0], hold: polling.hold_overnight !== false };
-}
-
-// The quiet hours settings in a parsed settings.json: its `quiet`, else its old `polling` migrated, else DEFAULTS,
-// with its `notifications`, or the default ones when those are missing or invalid.
-export function quietOf(file) {
+// The push and time settings in a parsed settings.json: its `nightly` and `digest`, each else its default, with its
+// `notifications`, or the default ones when those are missing or invalid.
+export function settingsOf(file) {
   const notifications = validateNotifications(file?.notifications).notifications || copy(DEFAULTS).notifications;
-  return validate({ quiet: file?.quiet, notifications }).settings
-    || validate({ quiet: fromPolling(file?.polling), notifications }).settings
-    || { ...copy(DEFAULTS), notifications };
+  const timeOf = (key) => (isTime(file?.[key]) ? file[key] : DEFAULTS[key]);
+  return { nightly: timeOf('nightly'), digest: timeOf('digest'), notifications };
 }
 
-// One change from the Quiet hours modal to settings `s`: {start} or {end} as HH:MM, or {hold: 'on' | anything else}.
-// → the input for validate.
-export function editQuiet(s, change) {
-  const q = { ...s.quiet };
-  if ('start' in change) q.start = change.start;
-  if ('end' in change) q.end = change.end;
-  if ('hold' in change) q.hold = change.hold === 'on';
-  return { quiet: q, notifications: s.notifications };
+// The start of the night `t` falls in, from the nightly time for NIGHT_HOURS, else null: when a board's overnight
+// triage and the nightly suite are due (docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md).
+export function nightAt(t, s) {
+  const start = lastAt(t, s.nightly);
+  return t - start < NIGHT_HOURS * 3_600_000 ? start : null;
 }
 
-// Whether `t` falls in quiet hours, from their start up to their end.
-export function quietAt(t, s) {
-  const p = t.getHours() * 60 + t.getMinutes();
-  const [a, b] = [minutes(s.quiet.start), minutes(s.quiet.end)];
-  return a < b ? p >= a && p < b : p >= a || p < b;
-}
+// Whether `t` falls in a night (nightAt).
+export const inNight = (t, s) => nightAt(t, s) !== null;
 
-// The middle of the quiet hours `t` falls in, from that middle up to their end, else null: when a board's overnight
-// triage goes out (docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md).
-export function quietMiddleOf(t, s) {
-  if (!quietAt(t, s)) return null;
-  const start = lastAt(t, s.quiet.start);
-  const length = (minutes(s.quiet.end) - minutes(s.quiet.start) + 1440) % 1440;
-  const middle = new Date(start.getFullYear(), start.getMonth(), start.getDate(), start.getHours(), start.getMinutes() + length / 2);
-  return middle <= t ? middle : null;
-}
-
-// The middle of quiet hours as HH:MM, when overnight work starts (overnight.mjs).
-export function quietMiddle(s) {
-  const start = minutes(s.quiet.start);
-  const middle = (start + Math.floor(((minutes(s.quiet.end) - start + 1440) % 1440) / 2)) % 1440;
-  return `${String(Math.floor(middle / 60)).padStart(2, '0')}:${String(middle % 60).padStart(2, '0')}`;
-}
-
-// Whether a check at `t` holds the queue: the hold is on and `t` falls in quiet hours, past their start's grace.
-export function holdsPushes(t, s) {
-  return s.quiet.hold && quietAt(t, s) && t - lastAt(t, s.quiet.start) > HOLD_GRACE_MS;
-}
-
-// The weekend with notifications.weekends_off: from Friday at quiet hours' start until Monday at their end, with the
-// same grace as the overnight hold. Its end, or null.
+// The weekend with notifications.weekends_off: Saturday and Sunday, to Monday's start. Its end, or null.
 function weekendEnd(t, s) {
-  if (!s.notifications?.weekends_off) return null;
-  let start = atOn(t, s.quiet.start, -((t.getDay() - 5 + 7) % 7));
-  if (start > t) start = atOn(start, s.quiet.start, -7);
-  const end = atOn(start, s.quiet.end, 3);
-  return t - start > HOLD_GRACE_MS && t < end ? end : null;
+  if (!s.notifications?.weekends_off || ![0, 6].includes(t.getDay())) return null;
+  return atOn(t, '00:00', t.getDay() === 6 ? 2 : 1);
 }
 
-// Why pushes are held at `t` and until when: { until: Date, why: 'snoozed' | 'weekend' | 'overnight' }, { until: FOREVER,
+// Why pushes are held at `t` and until when: { until: Date, why: 'snoozed' | 'weekend' }, { until: FOREVER,
 // why: 'snoozed' } until the snooze is ended, or { until: NEVER, why: 'off' }, or null when a push may go. One hold
 // ending inside another runs on to the later end.
 export function hold(t, s) {
   if (s.notifications?.on === false) return { until: NEVER, why: 'off' };
   if (s.notifications?.snoozed_until === FOREVER) return { until: FOREVER, why: 'snoozed' };
   const snooze = s.notifications?.snoozed_until ? new Date(s.notifications.snoozed_until) : null;
-  const at = (u) => (snooze > u ? ['snoozed', snooze] : null) || (weekendEnd(u, s) && ['weekend', weekendEnd(u, s)]) || (holdsPushes(u, s) && ['overnight', nextAt(u, s.quiet.end)]);
+  const at = (u) => (snooze > u ? ['snoozed', snooze] : null) || (weekendEnd(u, s) && ['weekend', weekendEnd(u, s)]);
   const firstHold = at(t);
   if (!firstHold) return null;
   let until = firstHold[1];
@@ -168,24 +127,12 @@ export function flushAt(t, s) {
   return heldUntil(t, s) ?? new Date(t.getTime() + CHECK_MINUTES.away * 60_000);
 }
 
-// When a snooze chosen at `now` ends: a duration.mjs durationEnd choice; `tonight`, the next start of quiet hours;
-// `morning`, their next end; or `monday`, the next Monday at their end. null for any other choice.
-export function snoozeEnd(now, choice, s) {
-  const c = String(choice);
-  let end;
-  if (c === 'morning') end = nextAt(now, s.quiet.end);
-  else if (c === 'tonight') end = nextAt(now, s.quiet.start);
-  else if (c === 'monday') { end = atOn(now, s.quiet.end, (8 - now.getDay()) % 7); if (end <= now) end = atOn(end, s.quiet.end, 7); }
-  else return durationEnd(now, c);
-  return inRange(now, end) ? end : null;
-}
-
 // A hold (see hold) as words: "snoozed until 3:00pm", "held for the weekend until 8:00am Mon Oct 19".
 export function holdLine(h, now = new Date()) {
   if (h.why === 'off') return 'notifications are off';
   if (h.until === FOREVER) return 'snoozed until you end it';
   const until = clock(h.until, now);
-  return h.why === 'snoozed' ? `snoozed until ${until}` : h.why === 'weekend' ? `held for the weekend until ${until}` : `held overnight until ${until}`;
+  return h.why === 'snoozed' ? `snoozed until ${until}` : `held for the weekend until ${until}`;
 }
 
 // The host's calendar day of `d`, "2026-10-23".
@@ -193,11 +140,11 @@ export function localDay(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// The daily wake, quiet hours' end, when it is at or before `now` today and its last send, sent[hhmm] as a localDay,
-// isn't today. A wake missed on an earlier day is never due again. The review digest opens then too (slack.mjs slackDay).
+// The daily wake, at the nightly time, when it is at or before `now` today and its last send, sent[hhmm] as a localDay,
+// isn't today. A wake missed on an earlier day is never due again.
 // poll: morning-wake
 export function wakesDue(now, s, sent = {}) {
-  const w = s.quiet.end;
+  const w = s.nightly;
   return atOn(now, w) <= now && sent?.[w] !== localDay(now) ? [w] : [];
 }
 

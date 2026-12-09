@@ -68,23 +68,25 @@ test('bellStep records a newly belled task without a push, and pushes nothing wh
   assert.deepEqual(bellStep([belled({ remindWhen: 'done' }), belled({ key: 'w/A2', remindWhen: null })], [], {}), { pushes: [], quiet: [], seen: {} }, 'only a bell is diffed');
 });
 
-test('bellStep pushes once at each stage change: a lane move, needs you, a question asked, landed', () => {
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md):
+// a lane move and landed are news, unseen; needs you and a question always push.
+test('bellStep pushes once at each stage change: a lane move, needs you, a question asked, landed, the news ones unseen', () => {
   let seen = bellStep([belled({ lane: 'todo' })], [], {}).seen;
   const step = (it, actions = []) => {
     const r = bellStep([it], actions, seen);
     seen = r.seen;
-    return r.pushes.map(({ title, body, url, last }) => [title, body, url, Boolean(last)]);
+    return r.pushes.map(({ title, body, url, last, unseen }) => [title, body, url, Boolean(last), Boolean(unseen)]);
   };
-  assert.deepEqual(step(belled()), [['#7 moved to In Progress', 'Ship the bell', '#selectedCard=w%2FA1', false]]);
+  assert.deepEqual(step(belled()), [['#7 moved to In Progress', 'Ship the bell', '#selectedCard=w%2FA1', false, true]]);
   assert.deepEqual(step(belled()), [], 'unchanged');
-  assert.deepEqual(step(belled(), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false]]);
+  assert.deepEqual(step(belled(), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]]);
   assert.deepEqual(step(belled(), [implement]), [], 'the same wait');
-  assert.deepEqual(step(belled(), [asking('q1')]), [['#7 asked a question', 'Question q1?', '#questions=w%2FA1', false]]);
-  assert.deepEqual(step(belled(), [asking('q1', 'q2')]), [['#7 asked a question', 'Question q2?', '#questions=w%2FA1', false]], 'each new question');
+  assert.deepEqual(step(belled(), [asking('q1')]), [['#7 asked a question', 'Question q1?', '#questions=w%2FA1', false, false]]);
+  assert.deepEqual(step(belled(), [asking('q1', 'q2')]), [['#7 asked a question', 'Question q2?', '#questions=w%2FA1', false, false]], 'each new question');
   assert.deepEqual(step(belled(), [asking('q2')]), [], 'an answer is no stage');
   assert.deepEqual(step(belled(), []), [], 'a wait ending is no stage');
-  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false]], 'several changes at once push the one that asks most of the owner');
-  assert.deepEqual(step(belled({ lane: 'done', commit: { sha: 'abc1234' } })), [['#7 landed', 'Ship the bell', '#selectedCard=w%2FA1', true]]);
+  assert.deepEqual(step(belled({ lane: 'review' }), [implement]), [['#7 needs you', 'Implement · Ship the bell', '#selectedCard=w%2FA1', false, false]], 'several changes at once push the one that asks most of the owner');
+  assert.deepEqual(step(belled({ lane: 'done', commit: { sha: 'abc1234' } })), [['#7 landed', 'Ship the bell', '#selectedCard=w%2FA1', true, true]]);
   assert.deepEqual(seen, {}, "a done task's bell is gone");
 });
 

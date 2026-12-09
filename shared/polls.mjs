@@ -34,7 +34,7 @@ export const GROUPS = Object.freeze([
 ]);
 
 const PRESENCE = '1 min present · 5 min away · slower when GitHub points are low';
-const QUIET_END = 'quiet hours’ end';
+const NIGHTLY = 'the nightly time';
 
 export const POLLS = Object.freeze([
   // GitHub and PRs
@@ -44,11 +44,11 @@ export const POLLS = Object.freeze([
   { id: 'linear-comments', group: 'github', name: 'Linear comments', what: 'Reads the new comments on every Linear board’s open tasks’ issues in one query, whatever the board count, onto their tasks; then posts the orchestrator’s replies to Linear comments, and each mirrored task’s new thread lines as one comment on its issue.',
     ...on('quarter', 1), cadence: '15 s present · 30 s away', runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'review-digest', group: 'github', name: 'Review digest', what: 'Posts each reviewer’s day digest of PRs waiting on them, weekdays only.',
-    every: DAY, cadence: QUIET_END, runs: 'Hub', where: 'hub/slack.mjs' },
+    every: DAY, cadence: NIGHTLY, runs: 'Hub', where: 'hub/slack.mjs' },
 
   // Slack
   { id: 'slack-poll', group: 'slack', name: 'Slack poll', what: 'One headless Haiku call through Claude’s Slack connector, every minute and at once when something new waits to post: posts every reply, link, digest and reaction owed, as written, and reads new @kickflip asks in your DMs and the replies in Slack-filed tasks’ threads and the day threads; here or away, whatever GitHub’s points. Each 15 s tick checks for something new to post.',
-    ...on('quarter', 1), cadence: '1 min · 5 min in quiet hours', runs: 'Hub', where: 'hub/hub.mjs' },
+    ...on('quarter', 1), cadence: '1 min', runs: 'Hub', where: 'hub/hub.mjs' },
 
   // Sessions and prompts
   { id: 'reconcile', group: 'sessions', name: 'Reconcile', what: 'The hub’s process supervisor: starts, stops and restarts board servers (crashed, removed or changed), ends a shared page whose share was taken away, and reconnects the hub to a board’s change stream that dropped and watches each board’s watcher file, while a page is open.',
@@ -57,8 +57,8 @@ export const POLLS = Object.freeze([
     ...on('quarter', 1), runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'session-prompts', group: 'sessions', name: 'Session prompts', what: 'Permission prompts and questions from hub sessions. 25 s is how long one wait is held open; your answer arrives at once. Not a timer.',
     every: 25 * SECOND, cadence: '25 s hold', runs: 'Hook', where: 'hub/prompts.mjs' },
-  { id: 'morning-wake', group: 'sessions', name: 'Morning wake', what: 'Wakes each board’s session once, whether GitHub changed or not.',
-    every: DAY, cadence: QUIET_END, runs: 'Hub', where: 'hub/schedule.mjs' },
+  { id: 'morning-wake', group: 'sessions', name: 'Daily wake', what: 'Wakes each board’s session once, whether GitHub changed or not.',
+    every: DAY, cadence: NIGHTLY, runs: 'Hub', where: 'hub/schedule.mjs' },
 
   { id: 'watcher-pass', group: 'sessions', name: 'Orchestrator watcher', what: 'Looks at the board’s event files for something to wake the orchestrator for, and exits when its session dies; a second 2 s pause batches events that arrive together.',
     every: 2 * SECOND, runs: 'Each board', where: 'bin/wait-events.mjs' },
@@ -89,17 +89,17 @@ export const POLLS = Object.freeze([
       { name: 'Mac load sample' },
       { name: 'Owner presence', what: 'and starts the GitHub and Linear poll when due', cadence: PRESENCE },
       { name: 'Settle Starting boards' },
-      { name: 'Morning wake', cadence: `checked every 15 s, due once a day, at ${QUIET_END}` },
+      { name: 'Daily wake', cadence: `checked every 15 s, due once a day, at ${NIGHTLY}` },
       { name: 'Keep awake' },
       { name: 'npm update check', cadence: 'checked every 15 s, due every 15 min' },
       { name: 'Prune dead prompts' },
       { name: 'Session check', what: 'resumes or restarts sessions, logged-out push' },
     ] },
-  { id: 'reminders', group: 'hub', name: 'Reminders', what: 'Sends each “remind me to” push whose time has come, once, through quiet hours and snooze.',
+  { id: 'reminders', group: 'hub', name: 'Reminders', what: 'Sends each “remind me to” push whose time has come, once, through a snooze and the weekend.',
     ...on('quarter', 1), runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'self-restart', group: 'hub', name: 'New hub code', what: 'Restarts the hub once its new code is whole on disk and no land is landing.',
     ...on('quarter', 1), runs: 'Hub', where: 'hub/hub.mjs' },
-  { id: 'nightly-suite', group: 'hub', name: 'Nightly suite check', what: 'Whether tonight’s full test run is due, between the middle and end of quiet hours; on the npm check’s 15 minutes.',
+  { id: 'nightly-suite', group: 'hub', name: 'Nightly suite check', what: 'Whether tonight’s full test run is due, in the night from the nightly time; on the npm check’s 15 minutes.',
     ...on('quarter', 60), runs: 'Hub', where: 'hub/hub.mjs' },
   { id: 'leftovers-sweep', group: 'hub', name: 'Leftovers sweep', what: 'Removes the worktrees closed tasks left, 14 days after the close when they hold work that never landed, folders git no longer lists, and agent and failed-land logs older than 14 days; also as the hub starts.',
     ...on('quarter', DAY / CLOCKS.quarter), runs: 'Hub', where: 'hub/hub.mjs' },

@@ -2,7 +2,7 @@
 // /_hub/api/settings answer, with every word the hub page and its settings modals show. hub.mjs reads the state
 // these take; integration readiness rows and their words come from readiness.mjs; board/public/view-hub.js and view-hub-settings.js only lay the words out.
 // st is a push.mjs queueStatus(now) result throughout.
-import { clock, holdLine, quietMiddle, snoozeEnd } from './schedule.mjs';
+import { clock, holdLine } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
 import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
@@ -17,9 +17,8 @@ const timeOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const 
 
 // When pushes go now, for the device row.
 const deviceLine = (st, now) => (st.hold ? holdLine(st.hold, now) : 'pushes go out after each check');
-const quietSummary = (s) => `${timeOfDay(s.quiet.start)} – ${timeOfDay(s.quiet.end)}${s.quiet.hold ? ' · pushes held' : ''}`;
-// The muted hint under Quiet hours, in the owner's words.
-const QUIET_HINT = "checks every minute while you're here, every 5 when away";
+// The muted hint under Overnight work's time, in the owner's words.
+const CHECK_HINT = "checks every minute while you're here, every 5 when away";
 
 // One site's row on the hub page: a word for the site, then each of its board links that isn't passing. links is the
 // board's boards.mjs linksOf, or undefined for a site that isn't a board. A broken link reads amber degraded, since the
@@ -122,10 +121,10 @@ const durationChoices = (now, forever) => DURATIONS.map(([value, label]) => ({ v
 const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 
 // The hub page's hub settings: the on/off, snooze and weekend controls (docs/adr/2026-10-29-1639-notifications-can-be-off-snoozed-or-off-on-weekends.md),
-// quiet hours, hub rules and the Linear key, of which only whether it is set, whether Linear refused it and
+// the nightly time with Overnight work, hub rules and the Linear key, of which only whether it is set, whether Linear refused it and
 // its workspace are shown (tickets/linear.mjs linearStatus; docs/adr/2026-11-01-1436-kickflip-reaches-linear-with-a-key-on-the-mac.md),
 // Snooze's choices are null while notifications are off. Keep awake's toggle (docs/adr/2026-11-09-1200-keep-awake-is-a-toggle-that-holds-the-mac-awake-only-on-ac-power.md) is hubView's awake.
-// overnight is overnight.mjs overnightJobs, the Quiet hours modal's Overnight work rows.
+// overnight is overnight.mjs overnightJobs, the Overnight work modal's job rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
 export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] }, idleNotification = true, pushMinutes = PUSH_MINUTES }) {
@@ -145,12 +144,12 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
       confirm: `Turn off notifications? Every push is dropped until you turn them back on, urgent ones too.${queued} Needs you and the badge still update.`,
     },
     snooze: n.on && !until ? { choices: durationChoices(now, SNOOZE_FOREVER) } : null,
-    weekends: { on: n.weekends_off, sub: `Pushes wait from Friday ${timeOfDay(s.quiet.start)} until Monday ${timeOfDay(s.quiet.end)}. Urgent ones still go.` },
+    weekends: { on: n.weekends_off, sub: 'Pushes wait over Saturday and Sunday until Monday. Urgent ones still go.' },
     // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
     idle: { on: idleNotification, sub: idleNotification ? `Pushes once when a board has been idle for ${pushMinutes} minutes, with what closed since the last one.` : 'No push when a board goes idle.' },
     // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
     pushAfter: { minutes: pushMinutes, sub: 'How long a board stays idle, or a task waits on its orchestrator, before it pushes.' },
-    quiet: quietView(s, now, overnight),
+    nightly: nightlyView(s, now, overnight),
     reminders: remindersView(reminders, now),
     rules,
     linear: linearWords(linear),
@@ -220,30 +219,11 @@ function linearWords(linear) {
   return { set: true, title: workspace, sub: 'Key ••••••••', summary: `Key set · ${workspace}` };
 }
 
-// The Quiet hours modal (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md):
-// its start and end, the overnight hold, the cadence hint, the Overnight work group and what the snoozes and the weekend
-// read with them.
-function quietView(s, now, overnight) {
-  const q = s.quiet;
-  const [start, end] = [timeOfDay(q.start), timeOfDay(q.end)];
-  const tonight = snoozeEnd(now, 'tonight', s);
-  const reads = [
-    ['Snooze tonight', `Until ${clock(tonight, now)}${q.hold ? `, then quiet hours hold pushes until ${clock(snoozeEnd(tonight, 'morning', s), now)}` : ''}.`],
-    ['Snooze morning', `Until ${clock(snoozeEnd(now, 'morning', s), now)}.`],
-    ['Snooze monday', `Until ${clock(snoozeEnd(now, 'monday', s), now)}.`],
-    ['Off on weekends', s.notifications.weekends_off ? `Pushes wait from Friday ${start} until Monday ${end}.` : 'Off.'],
-  ];
-  return {
-    start: q.start, end: q.end, summary: quietSummary(s), hint: QUIET_HINT,
-    hold: { on: q.hold, sub: q.hold ? `Pushes queued after ${start} wait until ${end}. Urgent ones still go.` : 'Off. Pushes go out all night.' },
-    reads: reads.map(([title, sub]) => ({ title, sub })),
-    overnight: overnightView(overnight, { middle: timeOfDay(quietMiddle(s)), end }, now),
-  };
-}
-
-// The Overnight work group (docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): when
-// it starts, then each job's line and its last run, whose tone is never and off grey, ok green and failed red.
-function overnightView(jobs, window, now) {
+// The Overnight work modal ([One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md),
+// docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): the nightly time's row and the
+// review digest time's, the check cadence's hint, then each job's line and its last run, whose tone is never and off grey, ok green and failed red.
+function nightlyView(s, now, jobs) {
+  const at = timeOfDay(s.nightly);
   const lastRun = (job) => {
     if (!job.on) return { tone: 'off', text: 'Off' };
     if (!job.last) return { tone: 'never', text: 'Never run' };
@@ -252,8 +232,9 @@ function overnightView(jobs, window, now) {
     return { tone: 'failed', text: `${at} · ${job.last.failed}`, ...(job.last.href ? { href: job.last.href } : {}) };
   };
   return {
-    starts: `Starts at ${window.middle}, the middle of quiet hours.`,
-    jobs: jobs.map((job) => ({ id: job.id, title: job.title, icon: job.icon, sub: job.does(window), on: job.on, last: lastRun(job) })),
+    at: s.nightly, summary: at, title: 'Nightly time', sub: 'Overnight work and the daily wake start here.', hint: CHECK_HINT,
+    digest: { at: s.digest, title: 'Review digest time', sub: "Reviewers' weekday digest DMs go out from here." },
+    jobs: jobs.map((job) => ({ id: job.id, title: job.title, icon: job.icon, sub: job.does({ at }), on: job.on, last: lastRun(job) })),
   };
 }
 

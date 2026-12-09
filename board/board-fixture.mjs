@@ -85,7 +85,7 @@ export function runAsync(script, args, env = {}) {
 export async function withDevice(fn) {
   const device = await startFakeDevice();
   write(at('kickflip', 'push', 'subs.json'), [device.subscription]);
-  write(at('kickflip', 'settings.json'), { quiet: { start: '23:59', end: '00:00', hold: false } });
+  write(at('kickflip', 'settings.json'), { nightly: '02:00' });
   const b = (...args) => runAsync('board.mjs', args, { KICKFLIP_HUB_PORT: String(device.port) });
   try { await fn(b, device.received); } finally { await device.close(); }
 }
@@ -289,7 +289,7 @@ export function reviewState() {
     const prs = { 'o/r#7': { state: 'OPEN', isDraft: false } };
     const card = buildBoard({ ...await readSnapshot(site, await outsideData(site)), prs }).items.find((i) => i.key === 'w/A1');
     const board = { dir: site, reviewers: ['Ann', 'Bob'], files: [{slug: 'w', itemFile}], prs: [{file: 'w', id: 'A1', pr: 7, repo: 'o/r'}] };
-    console.log(JSON.stringify({ card, slack: linksOf(board, { github: {prs}, listen: 'listening', settings: { quiet: { start: '22:00', end: '08:00', hold: true } }, wakes: {}, faults: {} }).find((l) => l.link === 'slack') }));
+    console.log(JSON.stringify({ card, slack: linksOf(board, { github: {prs}, listen: 'listening', settings: { nightly: '02:00' }, wakes: {}, faults: {} }).find((l) => l.link === 'slack') }));
   `);
 }
 

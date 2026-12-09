@@ -138,7 +138,7 @@ test('a gate asked alone, answered no, returns the card to discussing owing the 
 test('a Send that leaves an unstarted grilling card with nothing open sends it to discussing, a note-only answer included, as a prototyping card does a prototyping card to discussing; no take picked, a running planner or a started card leaves it', async () => {
   const noted = world();
   await addQuestions(noted.site, other);
-  await settleAnswers(noted.site, [noted.answer('q-other', null, 'Neither, follow quiet hours')]);
+  await settleAnswers(noted.site, [noted.answer('q-other', null, 'Neither, follow the nightly time')]);
   assert.equal(noted.card(), 'discussing', 'a note-only answer leaves the card discussing, never staged');
   assert.equal(noted.read().waits_on_owner, undefined);
 

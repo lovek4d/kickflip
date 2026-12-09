@@ -167,7 +167,7 @@ test("an event for a board that is down is appended directly, and one a board to
 test('linksOf names each hub link that reaches a board and each that does not', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
   const github = { lastCheck: { at: 'T', boards: ['orch'] }, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: false } } };
-  const ok = { github, settings: { quiet: { start: '22:00', end: '08:00', hold: true } }, wakes: {}, listen: 'listening', topics: { 'w1/A1': { review_link_ts: { Ann: '1.1', Bea: '1.2' } } }, faults: {} };
+  const ok = { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', topics: { 'w1/A1': { review_link_ts: { Ann: '1.1', Bea: '1.2' } } }, faults: {} };
   const state = (ctx) => Object.fromEntries(linksOf(orch, ctx).map((l) => [l.link, l.ok]));
   assert.deepEqual(linksOf(orch, ok).map((l) => l.link), ['github', 'events', 'wakes', 'slack']);
   assert.deepEqual(state(ok), { github: true, events: true, wakes: true, slack: true });
@@ -179,7 +179,7 @@ test('linksOf names each hub link that reaches a board and each that does not', 
   assert.deepEqual(broken({ listen: 'asleep' }), []);
   assert.deepEqual(broken({ wakes: { last: { due: ['08:00'], failed: ['orch'] } } }), ['wakes']);
   const wakesDetail = (ctx) => linksOf(orch, { ...ok, ...ctx }).find((l) => l.link === 'wakes').detail;
-  assert.equal(wakesDetail({}), 'Daily at 08:00, when quiet hours end.');
+  assert.equal(wakesDetail({}), 'Daily at 02:00, the nightly time.');
   assert.equal(wakesDetail({ wakeOn: false }), 'Off: Daily wake is off in Overnight work.');
   assert.deepEqual(broken({ wakeOn: false, wakes: { last: { due: ['08:00'], failed: ['orch'] } } }), []);
   assert.deepEqual(linksOf(orch, { ...ok, fetches: { orch: { at: 'T', ok: true } } }).map((l) => l.link), ['github', 'repo-fetch', 'events', 'wakes', 'slack']);
@@ -194,7 +194,7 @@ test('linksOf names each hub link that reaches a board and each that does not', 
 
 test('a broken link reads settling until it has stayed broken past its grace period, then broken', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
-  const settings = { quiet: { start: '22:00', end: '08:00', hold: true } };
+  const settings = { nightly: '02:00' };
   const now = new Date(2026, 9, 29, 12, 0).getTime();
   const ago = (min) => new Date(now - min * 60_000).toISOString();
   const fetches = { orch: { at: ago(1), ok: false, error: 'remote: Repository not found.', hint: 'run gh auth setup-git' } };
@@ -269,7 +269,7 @@ before(async () => {
   writeUser(home, { login: 'owner' });
   device = await startFakeDevice();
   write(claude('kickflip', 'push', 'subs.json'), [device.subscription]);
-  write(claude('kickflip', 'settings.json'), { quiet: { start: '23:59', end: '00:00', hold: false }, notifications: { on: true, weekends_off: false } });
+  write(claude('kickflip', 'settings.json'), { nightly: '00:00', notifications: { on: true, weekends_off: false } });
   writePR(home, 11, prView());
   writePR(home, 722, prView());
   write(path.join(home, 'bin', 'git'), `#!/bin/sh
@@ -1073,20 +1073,23 @@ test('object property names work as page routes and as new boards through HTTP a
 
 const getJSON = async (url) => (await fetch(base + url)).json();
 
-test('a no-JS Quiet hours edit saves and redirects to Hub with Quiet hours open; a bad time is refused', async () => {
+test('a no-JS nightly time edit saves and redirects to Hub with Overnight work open; a bad time is refused', async () => {
   const file = claude('kickflip', 'settings.json');
   const original = fs.readFileSync(file);
-  const post = (body) => fetch(`${base}/_hub/settings/quiet`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'manual' });
+  const post = (body) => fetch(`${base}/_hub/settings/nightly`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body, redirect: 'manual' });
   try {
-    const r = await post('start=23%3A30');
+    const r = await post('at=23%3A30');
     assert.equal(r.status, 303);
-    assert.equal(r.headers.get('location'), '/_hub/#quiet');
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).quiet, { start: '23:30', end: '00:00', hold: false });
-    const quiet = (await getJSON('/_hub/api/settings')).quiet;
-    assert.equal(quiet.hint, "checks every minute while you're here, every 5 when away");
-    assert.equal((await post('end=25%3A00')).status, 400);
-    assert.equal((await post('set=hold&value=on')).status, 303);
-    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).quiet.hold, true);
+    assert.equal(r.headers.get('location'), '/_hub/#nightly');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).nightly, '23:30');
+    const nightly = (await getJSON('/_hub/api/settings')).nightly;
+    assert.deepEqual([nightly.at, nightly.hint], ['23:30', "checks every minute while you're here, every 5 when away"]);
+    assert.equal((await post('at=25%3A00')).status, 400);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).nightly, '23:30');
+    // The review digest time saves on its own route, beside the nightly time.
+    const digest = await fetch(`${base}/_hub/settings/digest`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'at=10%3A15', redirect: 'manual' });
+    assert.equal(digest.headers.get('location'), '/_hub/#nightly');
+    assert.deepEqual([JSON.parse(fs.readFileSync(file, 'utf8')).digest, (await getJSON('/_hub/api/settings')).nightly.digest.at], ['10:15', '10:15']);
   } finally { fs.writeFileSync(file, original); }
 });
 
@@ -1094,6 +1097,14 @@ test("a page's presence beat makes the owner present, which the sidebar and the 
   const r = await fetch(`${base}/_hub/presence`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(r.status, 204);
   assert.equal((await getJSON('/_hub/sidebar.json')).away, false);
+});
+
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
+test("a board page's beat names its board, which the hub then reads as seen, and no other", async () => {
+  const r = await fetch(`${base}/_hub/presence`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: 'shop' }) });
+  assert.equal(r.status, 204);
+  assert.deepEqual(await getJSON('/_hub/seen.json?route=shop'), { seen: true });
+  assert.deepEqual(await getJSON('/_hub/seen.json?route=learn'), { seen: false });
 });
 
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md

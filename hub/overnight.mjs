@@ -1,7 +1,8 @@
-// Overnight work (docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md): the jobs the
-// hub runs at night, each a row in the Quiet hours modal's Overnight work group with its time, its last run and a toggle.
-// Every job is on unless settings.json's `overnight` stores {<id>: false}. Overnight work starts together at the middle of
-// quiet hours (schedule.mjs quietMiddle); the daily wake keeps their end. A job's code reads overnightOn before it runs; a board
+// Overnight work (docs/adr/2026-11-15-0700-quiet-hours-list-the-overnight-work-each-job-on-by-default.md,
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)):
+// the jobs the hub runs at night, each a row in the Overnight work modal with its time, its last run and a toggle.
+// Every job is on unless settings.json's `overnight` stores {<id>: false}. Overnight work and the daily wake start
+// together at the nightly time (schedule.mjs nightAt, wakesDue). A job's code reads overnightOn before it runs; a board
 // server's overnight triage reads the `triage` job.
 import { read as readSettingsFile, update as updateSettings } from '../shared/hub-settings.mjs';
 import fs from 'node:fs';
@@ -9,13 +10,12 @@ import path from 'node:path';
 import { listBoards, readJSON, suiteStateFile, wakeStateFile } from './boards.mjs';
 import { logParts } from '../shared/retention.mjs';
 
-// Each job: id; title; icon, a ui-hub.js tile; does({middle, end}), its line, given the start and end of the window as
-// words; and last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
+// Each job: id; title; icon, a ui-hub.js tile; does({at}), its line, given the nightly time as words; and last(boards), its last run, {at: ISO time, failed: what failed or '', href?: the card or log a failure
 // links}, or null when it never ran.
 const JOBS = [
   {
     id: 'triage', title: 'Triage overnight', icon: 'moon',
-    does: (w) => `Once a night from ${w.middle}, when two or more tasks wait on your answers, Claude merges their overlapping questions and duplicate tasks, and tidies Todo.`,
+    does: (w) => `Once a night from ${w.at}, when two or more tasks wait on your answers, Claude merges their overlapping questions and duplicate tasks, and tidies Todo.`,
     last: (boards) => {
       const at = boards.map(lastTriage).filter(Boolean).sort().at(-1);
       return at ? { at, failed: '' } : null;
@@ -23,7 +23,7 @@ const JOBS = [
   },
   {
     id: 'wake', title: 'Daily wake', icon: 'calendar',
-    does: (w) => `Wakes every board once at ${w.end}, when quiet hours end.`,
+    does: (w) => `Wakes every board once at ${w.at}.`,
     last() {
       const last = readJSON(wakeStateFile(), {}).last;
       return last ? { at: last.at, failed: last.failed?.length ? `failed on ${last.failed.join(', ')}` : '' } : null;
@@ -32,7 +32,7 @@ const JOBS = [
   {
     // nightly-suite.mjs runNightlySuite; a failure links the first task it filed.
     id: 'suite', title: 'Nightly full suite', icon: 'tests',
-    does: (w) => `Runs every board's tests on its main at ${w.middle}, one board at a time, and files a task on a board whose main fails.`,
+    does: (w) => `Runs every board's tests on its main at ${w.at}, one board at a time, and files a task on a board whose main fails.`,
     last() {
       const last = readJSON(suiteStateFile(), {}).last;
       if (!last) return null;

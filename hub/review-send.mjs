@@ -5,7 +5,7 @@
 // docs/adr/2026-11-11-1600-review-posts-go-into-one-day-thread-per-board.md,
 // docs/adr/2026-11-12-0044-a-day-thread-carries-only-each-prs-link.md,
 // docs/adr/2026-11-14-0449-one-digest-opens-each-day-thread.md). Each reviewer gets one thread per board for each
-// Slack day, in the owner's DM with them, and the day's digest opens it: from quiet hours' end on a weekday, or as the
+// Slack day, in the owner's DM with them, and the day's digest opens it: from the review digest time on a weekday, or as the
 // day's first link to that reviewer goes. Each PR's link goes in as a reply, and nothing else about the PR does: the
 // digest's reply for a PR is its link to a reviewer it hasn't gone to. Each posted link and reply is reacted to with its
 // PR's state once; the connector can't remove a reaction or edit a message, so neither is ever sent. A failed send stays

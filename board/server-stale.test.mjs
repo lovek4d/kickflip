@@ -305,7 +305,7 @@ test('a starting server turns a waiting Implement ask into staging, starts nothi
 });
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
-test('with auto-triage on, a board sends overnight-triage once a night from the middle of quiet hours, when two cards wait on your answers and nothing builds', async (t) => {
+test('with auto-triage on, a board sends overnight-triage once a night from the nightly time, when two cards wait on your answers and nothing builds', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'auto-triage', Date.parse('2026-11-02T16:00:00Z'), { TZ: 'UTC' });
   const waveFile = path.join(dataDir, 'items.json');
   const eventsFile = path.join(dataDir, 'events.jsonl');
@@ -367,9 +367,9 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   wave.items[1].held = true;
   writeWave();
   await board.changed(agentFile, waveFile);
-  clock.set(Date.parse('2026-11-03T02:59:00Z'));
+  clock.set(Date.parse('2026-11-03T01:59:00Z'));
   await board.minute();
-  assert.deepEqual(triages(), [], 'never before the middle of quiet hours');
+  assert.deepEqual(triages(), [], 'never before the nightly time');
   clock.set(Date.parse('2026-11-03T03:00:00Z'));
   await board.minute();
   assert.deepEqual(triages(), [], 'a running builder holds it');
@@ -403,7 +403,7 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   await board.minute();
   clock.set(Date.parse('2026-11-04T08:00:00Z'));
   await board.minute();
-  assert.equal(triages().length, 1, 'never once quiet hours end');
+  assert.equal(triages().length, 1, 'never once the night ends');
   clock.set(Date.parse('2026-11-05T03:00:00Z'));
   await board.minute();
   assert.equal(triages().length, 2, 'the minute check sends a changed board\'s triage the next night');

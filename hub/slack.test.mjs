@@ -6,18 +6,25 @@ import path from 'node:path';
 import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall } from './slack.mjs';
 import { readinessRows } from './readiness.mjs';
 
-test("the digest's day opens at quiet hours' end, the Mac's time read in the Slack timezone, on weekdays only", () => {
-  write(kf('settings.json'), { quiet: { start: '22:00', end: '07:30', hold: true } });
+test("the digest's day opens at the review digest time, the Mac's time read in the Slack timezone, on weekdays only", () => {
+  write(kf('settings.json'), { nightly: '02:00', digest: '07:30' });
   // The Slack timezone is the Mac's own here, so the Mac's 07:30 is the Slack day's 07:30.
   write(kf('slack.json'), { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const end = new Date(2026, 10, 18, 7, 30);
   assert.equal(slackDay(new Date(end.getTime() - 60_000)).open, false);
   assert.equal(slackDay(end).open, true);
   assert.equal(slackDay(new Date(end.getTime() + 10 * 3600_000)).open, true);
-  // Quiet hours' end can be given.
+  // The opening time can be given.
   assert.equal(slackDay(end, '08:00').open, false);
   // A Sunday's noon: no digest.
   assert.equal(slackDay(new Date(2026, 10, 22, 12, 0)).open, false);
+  // A changed digest time moves the send; the nightly time doesn't open it.
+  write(kf('settings.json'), { nightly: '02:00', digest: '10:00' });
+  assert.equal(slackDay(new Date(2026, 10, 18, 9, 59)).open, false);
+  assert.equal(slackDay(new Date(2026, 10, 18, 10, 0)).open, true);
+  write(kf('settings.json'), { nightly: '02:00' });
+  assert.equal(slackDay(new Date(2026, 10, 18, 8, 59)).open, false, 'unset, it opens at 09:00, not at the nightly time');
+  assert.equal(slackDay(new Date(2026, 10, 18, 9, 0)).open, true);
 });
 
 const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);

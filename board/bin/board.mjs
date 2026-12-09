@@ -455,7 +455,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       the session's review of an incoming PR that was not posted through review post, in data/reviews.json: posted for
       a PR it chose to say nothing on, needs while it waits on the owner, which puts it in Needs you and pushes. Same
       PRs as review post
-  review digest   pending reviews as JSON, one item per PR; a reviewer is owed the day's digest from quiet hours' end
+  review digest   pending reviews as JSON, one item per PR; a reviewer is owed the day's digest from the digest time
       on a weekday in the Slack identity timezone, or any day a link to them is owed with no thread open, until
       data/review-digests.json has it all
   rules list   the hub rules, then with --site the board's, one "<hub|board> <id> <owner|claude> <text>" line each
@@ -728,9 +728,9 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       task as done
   remind <file>/<id> --when done|needs-you   a one-shot reminder the owner asked for in words ("let me know when it
       lands", "tell me when it needs me"): stored on the task as remind_when, with a Reminder line in its thread,
-      replacing one it has; refused on a task already done. The board server pushes it once, as kind reminder through
-      quiet hours and a snooze, when the task reaches Done (done) or gains Action needed or a question (needs-you),
-      then clears it with a Reminder sent line; a needs-you one on a task that closes ends with no push
+      replacing one it has; refused on a task already done. The board server pushes it once, through a snooze and
+      the weekend, when the task reaches Done (done, unless the owner sees the board) or gains Action needed or a
+      question (needs-you), then clears it; a needs-you one on a task that closes ends with no push
   remind <file>/<id> --cancel   takes the task's reminder off, with a line in its thread
   push --kind fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>] [--now | --urgent]
       runs kickflip push with these flags, adding "· and N replies" to the body for the replies written since the
@@ -738,8 +738,8 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       owner can fix, or a reminder the owner asked for in words ("push me when it's all done"): the board server
       pushes each task's Action needed and the hub a session's prompt, so any other --kind is refused. It records the
       push in data/push-state.json only when kickflip push succeeds, and exits with kickflip push's code. Without
-      --now it queues until the hub's next check; --now sends at once unless pushes are held (overnight, snoozed or
-      the weekend). --urgent: a production fault only; it beats those holds. While notifications are off every push is
+      --now it queues until the hub's next check; --now sends at once unless pushes are held (snoozed or the
+      weekend). --urgent: a production fault only; it beats those holds. While notifications are off every push is
       dropped, urgent too
     KICKFLIP_PUSH_CMD='["<cmd>","<arg>"]' replaces \`node ../../bin/kickflip.mjs push\`; the flags follow it`;
 

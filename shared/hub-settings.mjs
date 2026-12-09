@@ -1,6 +1,6 @@
 // The hub's settings file, ~/.claude/kickflip/settings.json, and its per-key accessors. Every writer goes through
 // update(), which holds hub/locks.mjs withFileLock across the read and the write, so two processes changing different keys
-// at once, such as a board's pause and a hub rules edit, both survive. Hub Web Push settings (quiet hours, notifications)
+// at once, such as a board's pause and a hub rules edit, both survive. Hub Web Push settings (notifications, the nightly time)
 // are in hub/push.mjs and write through update() too.
 import fs from 'node:fs';
 import os from 'node:os';

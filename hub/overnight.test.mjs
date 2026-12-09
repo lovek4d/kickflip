@@ -9,14 +9,14 @@ process.env.HOME = home;
 const { overnightOn, setOvernight, overnightJobs, migrateTriage } = await import('./overnight.mjs');
 const { sendWakes } = await import('./github.mjs');
 const { read: readSettingsFile, update } = await import('../shared/hub-settings.mjs');
-const { DEFAULTS, quietMiddle } = await import('./schedule.mjs');
+const { DEFAULTS } = await import('./schedule.mjs');
 const { settingsView } = await import('./views.mjs');
 
 const web = path.join(home, '.claude', 'kickflip');
 const wakeState = (value) => { fs.mkdirSync(web, { recursive: true }); fs.writeFileSync(path.join(web, 'wake-state.json'), JSON.stringify(value)); };
 const t = (h, m = 0, day = 14) => new Date(2026, 9, day, h, m);
 const st = (s = DEFAULTS) => ({ settings: s, hold: null, count: 0 });
-const quiet = (overnight, s = DEFAULTS, now = t(19)) => JSON.parse(JSON.stringify(settingsView({ now, st: st(s), overnight }).quiet.overnight));
+const nightly = (overnight, s = DEFAULTS, now = t(19)) => JSON.parse(JSON.stringify(settingsView({ now, st: st(s), overnight }).nightly));
 
 test('every overnight job is on by default, and a toggle off persists beside the other settings', async () => {
   await update(() => ({ rules: [{ id: 'r1', text: 'keep' }] }));
@@ -31,22 +31,27 @@ test('every overnight job is on by default, and a toggle off persists beside the
   await assert.rejects(() => setOvernight('nope', false), (e) => e.status === 400);
 });
 
-test('overnight work starts at the middle of quiet hours, following their start and end', () => {
-  assert.equal(quietMiddle(DEFAULTS), '03:00');
-  assert.equal(quietMiddle({ quiet: { start: '23:00', end: '07:30' } }), '03:15');
-  assert.equal(quietMiddle({ quiet: { start: '01:00', end: '05:00' } }), '03:00');
-  assert.equal(quiet([]).starts, 'Starts at 3:00am, the middle of quiet hours.');
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
+test('overnight work starts at the one nightly time, which the Overnight work modal shows and edits', () => {
+  const view = nightly([]);
+  assert.deepEqual([view.at, view.summary, view.title, view.sub], ['02:00', '2:00am', 'Nightly time', 'Overnight work and the daily wake start here.']);
+  assert.equal(view.hint, "checks every minute while you're here, every 5 when away");
+  assert.equal(nightly([], { ...DEFAULTS, nightly: '23:30' }).summary, '11:30pm');
+  const words = Object.fromEntries(overnightJobs([]).map((j) => [j.id, j.does({ at: '2:00am' })]));
+  assert.equal(words.wake, 'Wakes every board once at 2:00am.');
+  assert.match(words.triage, /^Once a night from 2:00am, /);
+  assert.match(words.suite, /at 2:00am, one board at a time/);
 });
 
 test("each row reads its job's last run: never grey, ok green, failed red with its link, and off grey", () => {
-  const wake = (over) => ({ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.end}, when quiet hours end.`, on: true, last: null, ...over });
-  const [never] = quiet([wake()]).jobs;
-  assert.deepEqual(never, { id: 'wake', title: 'Daily wake', icon: 'calendar', sub: 'Wakes every board once at 8:00am, when quiet hours end.', on: true, last: { tone: 'never', text: 'Never run' } });
-  const [ok] = quiet([wake({ last: { at: t(8).toISOString(), failed: '' } })]).jobs;
+  const wake = (over) => ({ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: null, ...over });
+  const [never] = nightly([wake()]).jobs;
+  assert.deepEqual(never, { id: 'wake', title: 'Daily wake', icon: 'calendar', sub: 'Wakes every board once at 2:00am.', on: true, last: { tone: 'never', text: 'Never run' } });
+  const [ok] = nightly([wake({ last: { at: t(8).toISOString(), failed: '' } })]).jobs;
   assert.deepEqual(ok.last, { tone: 'ok', text: 'Last run 8:00am · ok' });
-  const [failed] = quiet([wake({ last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } })]).jobs;
+  const [failed] = nightly([wake({ last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } })]).jobs;
   assert.deepEqual(failed.last, { tone: 'failed', text: 'Last run 8:00am · failed on alpha', href: '/alpha/' });
-  const [off] = quiet([wake({ on: false, last: { at: t(8).toISOString(), failed: '' } })]).jobs;
+  const [off] = nightly([wake({ on: false, last: { at: t(8).toISOString(), failed: '' } })]).jobs;
   assert.deepEqual([off.on, off.last], [false, { tone: 'off', text: 'Off' }]);
 });
 
@@ -97,7 +102,7 @@ test("migrating the boards' auto_triage: on at the hub if any board had it on, e
   await setOvernight('triage', true);
 });
 
-test('with Daily wake off, the end of quiet hours wakes no board', async () => {
+test('with Daily wake off, the nightly time wakes no board', async () => {
   const dir = path.join(home, 'alpha');
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'board.json'), JSON.stringify({ items: 'data/items.json' }));
@@ -105,8 +110,8 @@ test('with Daily wake off, the end of quiet hours wakes no board', async () => {
   const manifest = { sites: { alpha: { dir, port: 1, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };
   wakeState({ sent: {} });
   await setOvernight('wake', false);
-  assert.deepEqual(await sendWakes({ now: t(8, 1), settings: DEFAULTS, manifest }), { due: [], events: [], failed: [] });
+  assert.deepEqual(await sendWakes({ now: t(2, 1), settings: DEFAULTS, manifest }), { due: [], events: [], failed: [] });
   await setOvernight('wake', true);
-  const woke = await sendWakes({ now: t(8, 1), settings: DEFAULTS, manifest });
-  assert.deepEqual([woke.due, woke.events.map((e) => e.route)], [['08:00'], ['alpha']]);
+  const woke = await sendWakes({ now: t(2, 1), settings: DEFAULTS, manifest });
+  assert.deepEqual([woke.due, woke.events.map((e) => e.route)], [['02:00'], ['alpha']]);
 });

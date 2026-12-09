@@ -15,7 +15,7 @@ export async function watcherStamp(file) {
 // after it, which starts when it ends and reads the files then, so every change made meanwhile is in it. A failed build
 // is forgotten, so the next call builds again.
 // build(parts) starts a build; started(before, parts, built) sees each one begin.
-export function createSharedBuild({ build, started = () => {} }) {
+export function createSharedBuild({ build, started = (_before, _parts, _built) => {} }) {
   let current = null;
   let queued = null;
   const start = (key, parts) => {

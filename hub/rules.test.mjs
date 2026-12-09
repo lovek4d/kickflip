@@ -164,7 +164,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
   const signal = await serverSignals(t);
   write(path.join(siteDir, 'board.json'), { title: 'Orch', items: 'waves' });
   fs.mkdirSync(path.join(siteDir, 'data'), { recursive: true });
-  write(path.join(web, 'settings.json'), { quiet: { start: '23:59', end: '00:00', hold: false }, notifications: { on: true, weekends_off: false, snoozed_until: null }, other_key: 'kept' });
+  write(path.join(web, 'settings.json'), { nightly: '23:59', notifications: { on: true, weekends_off: false, snoozed_until: null }, other_key: 'kept' });
   write(path.join(web, 'manifest.json'), { version: 1, sites: {
     orch: { dir: siteDir, port: sitePort, cmd: [process.execPath, ...signal.args, path.join(HUB_DIR, '..', 'board', 'server.mjs'), siteDir] },
   } });
@@ -187,7 +187,7 @@ test("hub Settings edits the hub rules, and a save that changes them sends every
     assert.deepEqual([out.changed, out.events.map((e) => e.route), out.failed], [true, ['orch'], []]);
     const settings = JSON.parse(fs.readFileSync(path.join(web, 'settings.json'), 'utf8'));
     assert.equal(settings.other_key, 'kept');
-    assert.deepEqual(settings.quiet, { start: '23:59', end: '00:00', hold: false });
+    assert.equal(settings.nightly, '23:59');
     assert.deepEqual(settings.rules.map((x) => [x.text, x.by]), [['Screenshots </script> in every PR', 'owner']]);
     const events = eventLog(siteDir).filter((e) => e.kind === 'rules');
     assert.deepEqual(events.map((e) => e.data), [{ scope: 'hub', added: ['Screenshots </script> in every PR'], edited: [], removed: [] }]);

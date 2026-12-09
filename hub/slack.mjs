@@ -69,13 +69,13 @@ export async function setSignOff(name) {
   });
 }
 
-// now's day in the Slack timezone: its date, and open on a weekday from quiet hours' end to the day's end, when the
-// digest is due. quietEnd is the Mac's HH:MM, settings.json's quiet end by default, taken on the Slack day's date
-// and compared with now as instants, so the digest goes with the morning wake (schedule.mjs wakesDue).
+// now's day in the Slack timezone: its date, and open on a weekday from the review digest time to the day's end, when
+// the digest is due. opensAt is the Mac's HH:MM, settings.json's `digest` (Hub settings' Review digest time) by
+// default, taken on the Slack day's date and compared with now as instants.
 // poll: review-digest
-export function slackDay(now = new Date(), quietEnd = readSettings().quiet.end) {
+export function slackDay(now = new Date(), opensAt = readSettings().digest) {
   const parts = slackParts(now);
-  const [h, m] = quietEnd.split(':').map(Number);
+  const [h, m] = opensAt.split(':').map(Number);
   return { date: `${parts.year}-${parts.month}-${parts.day}`, open: !['Sat', 'Sun'].includes(parts.weekday) && now >= new Date(+parts.year, +parts.month - 1, +parts.day, h, m) };
 }
 function slackParts(now) {

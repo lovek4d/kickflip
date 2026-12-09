@@ -34,7 +34,7 @@ beforeEach(() => {
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [ann] });
   write(kf('slack.json'), { timezone: 'America/Los_Angeles', owner_slack_user: 'U0', slack_domain: 'acme' });
-  write(kf('settings.json'), { quiet: { start: '23:59', end: '00:00', hold: true } });
+  write(kf('settings.json'), { nightly: '00:00' });
 });
 
 // A poll over a fake connector. → {poll, world, connector, at, lines, pushes, routes, tick()}: tick(s) moves the clock

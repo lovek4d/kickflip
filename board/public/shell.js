@@ -131,16 +131,22 @@ window.AppShell = (function () {
       });
     }
 
-    // A tap, key or scroll on any page tells the hub the owner is here (hub/presence.mjs ownerTracker), at most once a
-    // minute while present. While away the first one goes at once and the moon goes from this page at the same moment
-    // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md).
+    // A tap, key or scroll on any page tells the hub the owner is here and which board they see (hub/presence.mjs
+    // ownerTracker), at most once a minute while present and on the same board. While away the first one goes at once
+    // and the moon goes from this page at the same moment
+    // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md); a push of a
+    // board's news waits unsent while its page beats
+    // ([One nightly time replaces quiet hours, and pushes go only unseen](../../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)).
     let beatAt = 0;
+    let beatRoute;
     const beat = () => {
       const away = Boolean(data?.away);
-      if (!away && Date.now() - beatAt < 60_000) return;
+      const route = current?.route;
+      if (!away && route === beatRoute && Date.now() - beatAt < 60_000) return;
       beatAt = Date.now();
+      beatRoute = route;
       if (away) { data = { ...data, away: false }; current?.v?.B?.renderStatus?.(); }
-      fetch('/_hub/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => { beatAt = 0; });
+      fetch('/_hub/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(route ? { route } : {}) }).catch(() => { beatAt = 0; });
     };
     for (const type of ['pointerdown', 'keydown', 'scroll']) addEventListener(type, beat, { capture: true, passive: true });
 

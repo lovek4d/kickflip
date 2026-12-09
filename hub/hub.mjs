@@ -9,7 +9,7 @@
 //   /_hub/stream      the shell's one event stream: `change {route}` for each board's change signal and `sidebar` with
 //                     /_hub/sidebar.json's data when it changes (stream.mjs)
 //   /_hub/, /_hub/settings, /_hub/settings/polling
-//                     the hub page (each path; the last, the old Polling page, opens Quiet hours), a view of the shell;
+//                     the hub page (each path; the last, the old Polling page, opens Overnight work), a view of the shell;
 //                     any GET of them gets the shell
 //   /_hub/api/hub, /_hub/api/settings
 //                     those views' data and words (views.mjs), including integration readiness rows on /_hub/api/hub
@@ -73,6 +73,7 @@
 //                     ends a process that still looks orphaned and its children → {stopped}, 409 {error} for any other,
 //                     503 {error} when ps gave no answer (stopOrphan)
 //   /_hub/status.json the manifest's sites and their process state, as JSON
+//   /_hub/seen.json   ?route=<route> → {seen}: the owner sees that board (presence.mjs ownerTracker), for push.mjs
 //   /_hub/needs.json  {total, sites: {<route>: {count, working, summary, lanes, building} | null}}: total is the
 //                     Home Screen badge; ?fresh=1 skips the cache
 //   /<route>/...      forwarded to that site's port with the /<route> prefix
@@ -92,7 +93,7 @@
 //   otherwise:
 //   /_hub/settings/notifications POST set=on|weekends with value=on (absent for off), or snooze=<push.mjs
 //                     setNotifications choice | off> → /_hub/api/settings's JSON, or 400 {error} when refused
-//                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; snoozeEnd refuses an end not
+//                     (303 to ?refused=snooze). Custom posts a UTC ISO date-time; durationEnd refuses an end not
 //                     after now or more than 30 days on.
 //   /_hub/settings/reminders POST id=<timed reminder> or route=<board>&key=<card> takes one off Notifications › Reminders (its Cancel)
 //   /_hub/settings/idle-notification POST value=on (absent for off), Notifications › Idle notification
@@ -137,12 +138,12 @@
 //                     prEmojiView)
 //   /_hub/settings/slack-emoji POST state=approved|merged|closed|signature, emoji=<name>, empty for the default
 //                     (slack.mjs setPREmoji, setSignOff) → /_hub/api/slack-emoji's JSON, or 400 {error}
-//   /_hub/settings/quiet POST start=HH:MM, end=HH:MM, or set=hold with value=on (absent for off), one schedule.mjs editQuiet change → /_hub/api/settings's
-//                     JSON, or 400 {error}
+//   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
+//                     → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
 //                     setOvernight) → /_hub/api/settings's JSON, or 400 {error}
-//   /_hub/presence    POST {} from a shell page's tap, key or scroll, at most once a minute: the owner is present
-//                     (presence.mjs ownerTracker); coming back from away runs a check at once → 204
+//   /_hub/presence    POST {route?} from a shell page's tap, key or scroll, at most once a minute: the owner is present,
+//                     seeing route (presence.mjs ownerTracker); coming back from away runs a check at once → 204
 //   /_hub/push/flush  POST sends the queued pushes now → {sent, count, ok, message}
 //   /_hub/settings/rules POST {rules: [{id?, text}], base: [id]} saves the hub rules in settings.json (rules.mjs
 //                     applyRules) and, when anything changed, sends every board a `rules {scope: "hub", added, edited,
@@ -216,11 +217,10 @@
 // while away (schedule.mjs nextCheckAt, presence.mjs ownerTracker), and once a minute after it starts, it checks
 // GitHub (github.mjs), fetches and pulls each board's repo, checks each auto-review board's incoming PRs (incoming.mjs), pushes once for each board that is deaf (boards.mjs
 // checkListening, listenState), then sends the queued pushes unless schedule.mjs heldUntil holds them;
-// one poll never overlaps another, and coming back from away runs one at once. At the end of quiet hours it wakes each
-// board's session once a day (github.mjs sendWakes) unless Daily wake is off in Overnight work (overnight.mjs)
-// (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). From their middle it
-// runs every board's tests on its main once a night, unless Nightly full suite is off (nightly-suite.mjs). Every feature that serves
-// boards takes them from boards.mjs listBoards, the one board registry
+// one poll never overlaps another, and coming back from away runs one at once
+// (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). At the nightly
+// time it wakes each board (github.mjs sendWakes) and runs its tests on main (nightly-suite.mjs), each job unless off
+// in Overnight work (overnight.mjs). Every feature that serves boards takes them from boards.mjs listBoards, the one board registry
 // (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). The host's service manager keeps the
 // hub itself running (../shared/service.mjs, `kickflip init`).
 // After each poll it records when each board's hub links first failed (boards.mjs recordLinkFaults). As it starts it
@@ -268,7 +268,7 @@ import { publicKey, reportPush, addSubscription, removeSubscription, removeSubsc
 import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrchestratorModel, readLandTests, setLandTests, readTestMinutes, setTestMinutes, readBuildersNormalPriority, setBuildersNormalPriority, readTestsNormalPriority, setTestsNormalPriority, readTasksInProgress, setTasksInProgress, readServes, setServes, readAutoUpdate, setAutoUpdate, BOARD_DEFAULT_KEYS, readBoardDefaults, readIdleNotification, setIdleNotification, readPushMinutes, setPushMinutes } from '../shared/hub-settings.mjs';
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
-import { hold, heldUntil, holdLine, editQuiet, checkEvery, nextCheckAt } from './schedule.mjs';
+import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
 import { capital, hubView, settingsView, flushView, prEmojiView, SNOOZE_REFUSED } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
@@ -1511,8 +1511,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       } catch (e) { return sendJSON(e.status || 400, { error: e.message }); }
     }
     if (p === '/_hub/presence' && req.method === 'POST') {
-      await readJSONBody(req);
-      presenceChanged(owner.beat());
+      const { route } = await readJSONBody(req);
+      presenceChanged(owner.beat(typeof route === 'string' ? route : undefined));
       res.writeHead(204, { 'cache-control': 'no-store' });
       return res.end();
     }
@@ -1779,26 +1779,16 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       try { return sendJSON(200, await linear.createProject(input.team, name)); }
       catch (e) { if (!(e instanceof LinearError)) throw e; return sendJSON(e.status, { error: e.message }); }
     }
-    // One schedule.mjs editQuiet change: start, end or hold.
-    if (p === '/_hub/settings/quiet' && req.method === 'POST') {
+    // Overnight work's posts: a time, or a job's toggle.
+    const night = /^\/_hub\/settings\/(nightly|digest|overnight)$/.exec(p)?.[1];
+    if (night && req.method === 'POST') {
       const f = new URLSearchParams(await readBody(req));
-      const change = Object.fromEntries(['start', 'end'].filter((k) => f.has(k)).map((k) => [k, f.get(k).trim()]));
-      if (f.get('set') === 'hold') change.hold = f.get('value') || 'off';
-      try { await saveSettings(editQuiet(readSettings(), change)); } catch (e) {
+      try { await (night === 'overnight' ? setOvernight(f.get('job'), f.get('value') === 'on') : saveSettings({ [night]: (f.get('at') || '').trim() })); } catch (e) {
         if (e.status !== 400) throw e;
         return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
       }
       stream.refresh();
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#quiet');
-    }
-    if (p === '/_hub/settings/overnight' && req.method === 'POST') {
-      const f = new URLSearchParams(await readBody(req));
-      try { await setOvernight(f.get('job'), f.get('value') === 'on'); } catch (e) {
-        if (e.status !== 400) throw e;
-        return json ? sendJSON(400, { error: e.message }) : send(400, 'text/plain; charset=utf-8', e.message);
-      }
-      stream.refresh();
-      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#quiet');
+      return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#nightly');
     }
     if (p === '/_hub/settings/rules' && req.method === 'POST') {
       let body, saved;
@@ -2101,6 +2091,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     }
     if (url.pathname === '/_hub') { res.writeHead(302, { location: '/_hub/' + url.search }).end(); return; }
     if (url.pathname === '/_hub/status.json') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ hub: { port: PORT, pid: process.pid }, sites: status() }, null, 2)); return; }
+    if (url.pathname === '/_hub/seen.json') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ seen: owner.sees(url.searchParams.get('route')) })); return; }
     if (url.pathname === '/_hub/needs.json') {
       const rows = status();
       waitingCounts(rows, { fresh: url.searchParams.get('fresh') === '1' }).then((waiting) => {

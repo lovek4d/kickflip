@@ -268,13 +268,13 @@
 //                                tracked in data/pulled.json, its record dispatched: 'hub'. The helpers board.mjs agent
 //                                launch asked for (runs.mjs tick), the landers and the rebase runs take no slot.
 //                                Neither appends an event.
-//                                With the hub's Triage overnight on, once a night from the middle of the hub's quiet hours to their
-//                                end, an idle board with two or more cards waiting on open questions (domain.mjs
+//                                With the hub's Triage overnight on, once a night (../hub/schedule.mjs nightAt),
+//                                an idle board with two or more cards waiting on open questions (domain.mjs
 //                                triageOf) gets overnight-triage {date, topic, cards} first, unless nothing changed
 //                                since the last triage, tracked in data/triaged.json. A board due a description check
 //                                (settings.mjs descriptionDue) gets it too, with description: true, and cards [] when
 //                                no two cards wait. Until Claude
-//                                replies to it the pull leaves the cards it names, to the end of quiet hours, and it is an
+//                                replies to it the pull leaves the cards it names, to the end of the night, and it is an
 //                                orchestrator wait of kind triage
 //                                With auto_review on, an idle board with nothing pulled sends pr-review {pr, head, repo,
 //                                title, author, url, touches, asked} for the next incoming PR the hub's poll listed in
@@ -405,7 +405,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, DONE_KEPT, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, owedSince, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
-import { localDay, quietAt, quietMiddleOf, quietOf } from '../hub/schedule.mjs';
+import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
@@ -780,7 +780,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // The Block sheet's chips by length, so the board's version doesn't change with the clock; the page words when each ends
   // (ui-cards.js holdPicker).
-  const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : durationEnd(new Date(0), value) - new Date(0) }));
+  const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : Number(durationEnd(new Date(0), value)) }));
 
   // Board settings' Reviewers lists: the board repo's GitHub collaborators (reviewer-people.mjs).
   function boardReviewerPeople() {
@@ -1613,7 +1613,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // holding their slot, triage, then the pull, then a review. The pull fills the free implementer
   // slots with Todo's top ready cards, bumped first (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).  // The pull fills every free implementer slot whatever else runs; triage and the review wait for an idle
-  // board. An unanswered triage holds only the cards it names, until quiet hours end, and a card pulled and not yet started holds the
+  // board. An unanswered triage holds only the cards it names, until the night ends, and a card pulled and not yet started holds the
   // review. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
   // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
@@ -1674,7 +1674,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     }
     await checkTriage(log, items, ready);
     const held = pullable.filter((k) => hold.includes(k));
-    if (held.length) logCall({ call: 'pull', result: 'held', reason: 'An overnight triage waits for the session\'s reply and names these tasks, so the pull leaves them until it is answered or quiet hours end.', inputs: { cards: held } });
+    if (held.length) logCall({ call: 'pull', result: 'held', reason: 'An overnight triage waits for the session\'s reply and names these tasks, so the pull leaves them until it is answered or the night ends.', inputs: { cards: held } });
     const startPull = async (key) => {
       const pass = await runs.start(here, key, 'build', { ...runIo, pull: true });
       heldIf(pass);
@@ -1769,11 +1769,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
-  // The night an overnight triage would go out now: the host day of the middle of the hub's quiet hours, from that
-  // middle until they end, else null. settings.json is read each time, since the owner edits quiet hours.
+  // The night an overnight triage would go out now: the host day the night began (../hub/schedule.mjs nightAt), else
+  // null. settings.json is read each time, as the owner edits it.
+  const hubSchedule = async () => scheduleOf(await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {}));
   async function triageNight() {
-    const middle = quietMiddleOf(now(), quietOf(await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {})));
-    return middle && localDay(middle);
+    const night = nightAt(now(), await hubSchedule());
+    return night && localDay(night);
   }
 
   // data/triaged.json {seen}: what the last triage saw (domain.mjs triageOf), kept current until that triage's reply so
@@ -1810,11 +1811,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return last && !(await withReply(last)).reply ? last : null;
   }
 
-  // The cards an unanswered overnight triage holds back from the pull: the ones it names, until quiet hours end.
+  // The cards an unanswered overnight triage holds back from the pull: the ones it names, until the night ends.
   async function triageHold(log) {
     const last = await unansweredTriage(log);
-    const quiet = quietOf(await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {}));
-    return last && quietAt(now(), quiet) ? last.data.cards || [] : [];
+    return last && inNight(now(), await hubSchedule()) ? last.data.cards || [] : [];
   }
 
   // The hub's Triage overnight switch (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md),
@@ -1886,8 +1886,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-26-2200-a-let-me-know-when-reminder-pushes-once.md
   // Each one-event reminder (cards.mjs remindItem) whose event holds at this check, for the built board's items and
   // actions (domain.mjs ownerActions): done in Done, needs-you when an action is its own. Each is cleared first
-  // (cards.mjs endReminder), so it fires once, then pushed urgent under reminder-<key>, needs-you as its action reads.
-  // A needs-you reminder on a task that closed ends with no push.
+  // (cards.mjs endReminder), so it fires once, then pushed urgent under reminder-<key>, needs-you as its action reads,
+  // done unseen. A needs-you reminder on a task that closed ends with no push.
   async function pushReminders(items, actions) {
     await pushBells(items, actions);
     for (const it of items.filter((i) => i.remindWhen && i.remindWhen !== EVERY_STAGE)) {
@@ -1898,15 +1898,15 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       await endReminder(here, it.key, sent ? 'sent' : 'dropped');
       if (!sent) { logCall({ call: 'push', key: it.key, reason: 'Its needs-you reminder ended: the task closed without needing the owner.', inputs: { when: it.remindWhen }, result: 'dropped' }); continue; }
       const push = it.remindWhen === 'done' ? { title: `${it.ref} is done`, body: it.title, url: `#selectedCard=${encodeURIComponent(it.key)}` } : action;
-      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${it.key}`, urgent: true },
+      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${it.key}`, urgent: true, unseen: it.remindWhen === 'done' },
         { key: it.key, reason: it.remindWhen === 'done' ? 'The owner asked to know when it is done, and it is.' : 'The owner asked to know when it needs them, and it does.', inputs: { when: it.remindWhen } });
     }
   }
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
   // The belled tasks' pushes (domain.mjs bellStep), diffed against data/bell-stages.json, each pushed urgent under
-  // reminder-<key>, so a newer stage replaces an older one on the phone. Done ends the bell (cards.mjs endReminder)
-  // before its last push, or with none when the owner's own Done closed the task, its earlier push withdrawn
-  // (hub/push.mjs withdraw).
+  // reminder-<key>, so a newer stage replaces an older one on the phone, unseen as bellStep marks. Done ends the bell
+  // (cards.mjs endReminder) before its last push, or with none when the owner's own Done closed the task, its earlier
+  // push withdrawn (hub/push.mjs withdraw).
   async function pushBells(items, actions) {
     const file = path.join(data, 'bell-stages.json');
     const seen = await readJSON(file, {});
@@ -1915,7 +1915,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (step.quiet.length) await withdraw(step.quiet.map((key) => `reminder-${key}`), route);
     for (const push of step.pushes) {
       if (push.last) await endReminder(here, push.key, 'sent');
-      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${push.key}`, urgent: true },
+      await sendOwnPush({ kind: 'reminder', title: push.title, body: push.body, url: `/${route}/${push.url}`, tag: `reminder-${push.key}`, urgent: true, unseen: push.unseen },
         { key: push.key, reason: "The owner's bell is on this task, and its stage changed.", inputs: { when: EVERY_STAGE, was: seen[push.key] ?? null } });
     }
     if (JSON.stringify(step.seen) !== JSON.stringify(seen)) await writeJSON(file, step.seen, { told: false });
@@ -2001,7 +2001,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
   // data/stalled-pushes.json {<key>: owed}: the cards stalled on the orchestrator at the last check (domain.mjs
   // stalledStep). A card turning stalled pushes "<ref> stalled for N minutes", N Hub settings' Push after N minutes, with
-  // its title, opening the card, tagged stalled-<key>, held in quiet hours (--now), and not while the hub's not-listening push covers the board (hub/boards.mjs
+  // its title, opening the card, tagged stalled-<key>, --now, and not while the hub's not-listening push covers the board (hub/boards.mjs
   // deafPushed); a card no longer stalled drops its queued push, or closes the one sent (hub/push.mjs withdraw).
   async function pushStalled(waits) {
     const file = path.join(data, 'stalled-pushes.json');
@@ -2019,7 +2019,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
   // With Hub settings' Idle notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
   // idle, and once a stretch reaches Hub settings' Push after N minutes it pushes "<board> idle for N minutes", tagged idle-<route>, with what closed since the last idle
-  // push (idleSummary). A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
+  // push (idleSummary), unseen. A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
   // Off, the file goes, so turning it on starts a fresh stretch. A check asked for while one runs runs again after it.
   let checkingIdle = null;
   let idleAgain = false;
@@ -2043,7 +2043,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const minutes = readPushMinutes(home);
     const { state, push } = idleStep(previous, { idle, now: now(), minutes });
     if (push) {
-      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for ${minutes} minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true },
+      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for ${minutes} minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true, unseen: true },
         { reason: 'The board has been strictly idle long enough, with idle notifications on.', inputs: { previous, minutes } });
     }
     if (JSON.stringify(state) !== JSON.stringify(previous)) await writeJSON(file, state, { told: false });

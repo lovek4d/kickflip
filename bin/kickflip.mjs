@@ -205,34 +205,28 @@
 //               --no-restart leaves the hub running on its old code (the hub pulls this way, then restarts itself).
 //               A clone refuses (exit 2); update it with git pull
 //   kickflip push --kind action|prompt|fault|reminder --title <t> [--body <b>] [--url </route/path>] [--tag <tag>]
-//               [--now | --urgent]
+//               [--now | --urgent] [--unseen]
 //               notify every device that turned on notifications on the Hub page; a tap opens --url.
 //               --kind says what waits on the owner (../hub/push.mjs PUSH_KINDS): action, a card's Action needed
 //               appearing or changing; prompt, a background session's prompt; fault, something only the owner
 //               can fix; reminder, a push the owner asked for in words. A push without one is refused (exit 2):
 //               news stays on the board.
-//               The push queues, replacing a queued one with the same
-//               --tag, and goes out after the hub's next GitHub check, every minute while the owner is here
-//               and every 5 while away. --now sends at once unless pushes are held
-//               (quiet hours, snoozed or the weekend), and queues if no device takes it; it is for questions,
-//               steps only the owner can run and prototypes. --urgent sends at once through
-//               those holds, for a production fault. While notifications are off every push is dropped,
-//               urgent ones too.
-//               Prints "sent", "queued" with the next send time, or "dropped". Exit 3 when no device has turned them on.
+//               The push queues, replacing a queued one with the same --tag, and goes out after the hub's next
+//               check. --now sends at once unless snoozed or the weekend; --urgent sends through those, for a
+//               production fault. --unseen drops it while the owner sees the board --url opens. Off drops every
+//               push. Prints "sent", "queued" with the next send time, "seen" or "dropped". Exit 3: no device.
 //   kickflip remind --at <time> --text "<what>"
 //               stores a one-shot reminder in the hub (../hub/reminders.mjs); at its time the hub's 15 s clock sends one `reminder`
-//               push carrying only the text, through quiet hours and a snooze (not while notifications are off), then drops it.
+//               push carrying only the text, through a snooze and the weekend (not while notifications are off), then drops it.
 //               --at is <n>m, <n>h, <n>d, <n>w or an ISO date and time, at most 30 days on. Prints the id and the time
 //   kickflip push log [--json]
 //               prints the push log (../hub/push.mjs pushLog), oldest first: each push sent to each device, with the
 //               report its service worker posted back on the same line. --json prints the entries as they are stored
-//   kickflip quiet
-//               prints {quiet, held, held_until, held_why, notifications}: quiet hours {start, end, hold}, whether
-//               pushes are held now, until when ("never" while off, "forever" while snoozed until ended) and why
-//               (off, snoozed, weekend or overnight), and the notifications settings
+//   kickflip nightly [HH:MM]
+//               sets the nightly time when given; prints {nightly, digest, held, held_until, held_why, notifications}
 //   kickflip notifications [on | off | snooze <length> | unsnooze | weekends on|off]
 //               sets the Hub page's Notifications controls and prints them; off drops the queued pushes.
-//               A snooze length is a hub/schedule.mjs snoozeEnd choice. Without a change it only prints them
+//               A snooze length is a hub/duration.mjs durationEnd choice. Without a change it only prints them
 //   kickflip codex-share [auto|always|off]
 //               prints the Codex setting in effect for every board; with a value, saves it and prints it.
 //               auto (also when unset): Codex builds and reviews; while Codex is past the pause line or out of usage, Opus
@@ -299,7 +293,7 @@ for (let i = 0; i < rest.length; i++) {
   const a = rest[i];
   if (a.startsWith('--')) {
     const k = a.slice(2);
-    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
+    if (k === 'fix' || k === 'force' || k === 'json' || k === 'urgent' || k === 'now' || k === 'unseen' || k === 'keep-queue' || k === 'hub' || k === 'no-hub' || k === 'dry-run' || k === 'no-restart' || k === 'print' || k === 'fork' || k === 'base' || k === 'lean') args[k] = true;
     else if (k === 'watch' && (i + 1 >= rest.length || rest[i + 1].startsWith('--'))) args[k] = true;
     else args[k] = rest[++i];
   } else args._.push(a);
@@ -1159,9 +1153,10 @@ const commands = {
     if (args.url && !args.url.startsWith('/')) fail('--url is a path on the hub, such as /<route>/page.html', 2);
     const { sendWords, holdLine } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
     if (args.now && args.urgent) fail('pass one of --now or --urgent', 2);
-    const r = await deliver({ title: args.title, body: args.body || '', url: args.url || '/', tag: args.tag }, { kind: args.kind, urgent: !!args.urgent, immediate: !!args.now });
+    const r = await deliver({ title: args.title, body: args.body || '', url: args.url || '/', tag: args.tag }, { kind: args.kind, urgent: !!args.urgent, immediate: !!args.now, unseen: !!args.unseen });
     if (r.noDevice) fail('no device has turned on notifications; open Hub → Notifications (/_hub/#notifications) in the Home Screen app and tap Turn on', 3);
     if (r.dropped) return out('dropped (notifications are off on the Hub page)');
+    if (r.seen) return out('seen (the owner is looking at its board)');
     if (r.queued) {
       const { count, replaced, nextFlushAt, hold, sendFailed } = r.queued;
       const why = !args.now ? '' : hold ? `${holdLine(hold)}; ` : sendFailed ? 'no device took it now; ' : '';
@@ -1182,12 +1177,15 @@ const commands = {
     if (!(await hubStatus())) out('warning: the hub is not running, so it goes out only once the hub runs');
   },
 
-  async quiet() {
-    const { readSettings } = await import(path.join(SKILL, 'hub', 'push.mjs'));
+  async nightly() {
+    const { readSettings, saveSettings } = await import(path.join(SKILL, 'hub', 'push.mjs'));
     const { hold } = await import(path.join(SKILL, 'hub', 'schedule.mjs'));
+    if (args._[0] !== undefined) {
+      try { await saveSettings({ nightly: args._[0] }); } catch (e) { if (e.status === 400) fail(e.message, 2); throw e; }
+    }
     const s = readSettings();
     const h = hold(new Date(), s);
-    out({ quiet: s.quiet, held: h !== null, held_until: h ? (h.until instanceof Date ? h.until.toISOString() : h.until) : null, held_why: h?.why ?? null, notifications: s.notifications });
+    out({ nightly: s.nightly, digest: s.digest, held: h !== null, held_until: h ? (h.until instanceof Date ? h.until.toISOString() : h.until) : null, held_why: h?.why ?? null, notifications: s.notifications });
   },
 
   async notifications() {
@@ -1197,7 +1195,7 @@ const commands = {
     const change = what === undefined ? null
       : what === 'on' || what === 'off' ? { on: what === 'on' }
       : what === 'weekends' ? { weekends_off: onOff(value, 'weekends') }
-      : what === 'snooze' ? { snooze: value || fail('snooze takes a length: <n>m, <n>h, <n>d, <n>w, tonight, morning, monday, forever or a date and time', 2) }
+      : what === 'snooze' ? { snooze: value || fail('snooze takes a length: <n>m, <n>h, <n>d, <n>w, forever or a date and time', 2) }
       : what === 'unsnooze' ? { snooze: 'off' }
       : fail('notifications takes on, off, snooze <length>, unsnooze, or weekends on|off', 2);
     if (!change) return out(readSettings().notifications);

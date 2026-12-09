@@ -1,21 +1,21 @@
 // docs/adr/2026-11-15-2300-the-nightly-full-suite-runs-every-boards-main-and-files-a-task-on-failure.md
-// The nightly full suite, an Overnight work job (overnight.mjs): once a night, from the middle of quiet hours to their
-// end, the hub runs every board's tests in full on its main (board-repo.mjs mainRefOf), one board at a time, each once
+// The nightly full suite, an Overnight work job (overnight.mjs): once a night, in the night from the nightly time
+// (schedule.mjs nightAt), the hub runs every board's tests in full on its main (board-repo.mjs mainRefOf), one board at a time, each once
 // the host eases. A main that fails is filed on its board as an ask, a New task its orchestrator triages. Boards on one
 // repo and ref run it once, filing on the first. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
 // are kept in ~/.claude/kickflip/suite-state.json, the night written as the run starts, so a restart never runs it twice.
 import { appendEvent, listBoards, readJSON, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
-import { localDay, quietMiddleOf } from './schedule.mjs';
+import { localDay, nightAt } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { git, landTurn, onCheckout, repoRun, untilHostEases } from '../board/worktree.mjs';
 
-// The night (the localDay of its quiet hours' middle) whose suite is due at `now`, else null: due from the middle of
-// quiet hours until they end, unless state.night already names it. s: push.mjs readSettings.
+// The night (the localDay it began) whose suite is due at `now`, else null: due in the night from the nightly time,
+// unless state.night already names it. s: push.mjs readSettings.
 export function suiteDue(now, s, state = {}) {
-  const middle = quietMiddleOf(now, s);
-  if (!middle) return null;
-  const night = localDay(middle);
+  const start = nightAt(now, s);
+  if (!start) return null;
+  const night = localDay(start);
   return state.night === night ? null : night;
 }
 

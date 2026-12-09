@@ -12,3 +12,5 @@ The owner, on #385 (11/06): "Why did this not immediately go to in progress upon
 - A new triage still doesn't go out while the last is unanswered.
 
 The wider audit of waking and waits is #425.
+
+Superseded in part by [one nightly time replaces quiet hours, and pushes go only unseen](2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md): the hold ends with the night, 6 hours after the nightly time (`inNight`).

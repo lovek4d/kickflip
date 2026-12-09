@@ -3,14 +3,14 @@
 // Each run gathers what is owed (slack-out.mjs slackOwed) and what to read (intake's mark, the Slack-filed tasks'
 // threads, the reviewers' day threads), runs the call, records each send it posted, and then files the asks it found,
 // routing them at once, copies the replies onto their tasks and hears the day threads. The hub runs it on its 15 s
-// clock (shared/polls.mjs slack-poll): a run goes once slackEvery has passed since the last began, give or take a tick,
-// so every minute, and every 5 minutes in quiet hours; and at once, on any tick, when something new waits to post. One
+// clock (shared/polls.mjs slack-poll): a run goes once SLACK_EVERY has passed since the last began, give or take a tick,
+// so every minute at any time of day; and at once, on any tick, when something new waits to post. One
 // run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
 // which Hub › Integrations › Slack shows, and a connector that has failed every call for DOWN_PUSH_AFTER_MS since a working
 // one is pushed, once per outage (its start and push live in the stored call status, so a restart doesn't repeat it): the claude.ai Slack server answers not-found while it is still connecting, so one
 // failed call between good ones is no fault.
-import { readSettings, deliver } from './push.mjs';
-import { slackEvery } from './schedule.mjs';
+import { deliver } from './push.mjs';
+import { SLACK_EVERY } from './schedule.mjs';
 import { recordSlackCall, recordSlackPush, slackStatus } from './slack.mjs';
 import { slackConnector, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { slackOwed, sendShape } from './slack-out.mjs';
@@ -47,7 +47,7 @@ const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 // boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer. Each part's failures log at most
 // hourly. → {run}: run() starts a run when one is due and returns it, the running one while one runs, else null; a run
 // resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
-export function slackPoll({ boards, log, clock = Date.now, settings = readSettings, call = slackConnector, push = deliver, route = drainRoutes, listening }) {
+export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
   // The ids of the sends the last run was handed: only a send not among them starts a run early, so one that keeps
@@ -113,7 +113,7 @@ export function slackPoll({ boards, log, clock = Date.now, settings = readSettin
       if (running) return running;
       const now = new Date(clock());
       const fresh = async () => (await slackOwed({ boards: boards(), now, listening })).sends.some((s) => !handed.has(s.id));
-      if (startedAt && now - startedAt < slackEvery(now, settings()) - CLOCKS.quarter && !(await fresh().catch(() => false))) return null;
+      if (startedAt && now - startedAt < SLACK_EVERY - CLOCKS.quarter && !(await fresh().catch(() => false))) return null;
       if (running) return running;
       startedAt = now.getTime();
       running = runLogged(now).finally(() => { running = null; });

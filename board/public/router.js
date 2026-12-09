@@ -10,7 +10,7 @@
 //   notes {route, item}         /<route>/notes.html?item=<key>, and plan.html, which the board redirects there
 //   hub {hash}                  /_hub/ with a settings modal named by hash; legacy /_hub/settings opens the same modals
 //                               ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)),
-//                               and the old Polling page, /_hub/settings/polling, opens Quiet hours
+//                               and the old Polling page, /_hub/settings/polling, opens Overnight work
 //   frame {route, url}          any other page under a route, a folder or an .html file: other sites and every other
 //                               board page, shown in a frame, but a board's card page (isCardPage) opens in its sheet
 // Any other URL, such as an image or another origin, is no view (null) and loads as itself.
@@ -30,7 +30,7 @@ globalThis.AppRouter = (function () {
     const p = u.pathname;
     if (p === '/') return { kind: 'start' };
     if (['/_hub/', '/_hub/settings', '/_hub/settings/polling'].includes(p)) {
-      const hash = p === '/_hub/settings/polling' ? '#quiet' : u.hash || (p === '/_hub/settings' ? '#notifications' : '');
+      const hash = p === '/_hub/settings/polling' ? '#nightly' : u.hash || (p === '/_hub/settings' ? '#notifications' : '');
       return { kind: 'hub', ...(hash ? { hash } : {}) };
     }
     const m = /^\/([^/]+)\/(.*)$/.exec(p);

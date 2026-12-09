@@ -7,7 +7,7 @@ import * as push from './push.mjs';
 import { fakeDevice } from './fake-device.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
-let home, device, devices;
+let home, device, devices, looking;
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 const CHROME_MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36';
 const pushFile = (name) => path.join(home, '.claude', 'kickflip', 'push', name);
@@ -20,9 +20,12 @@ const NIGHT = new Date(2026, 9, 14, 23);
 const SATURDAY = new Date(2026, 9, 17, 12);
 const settingsFile = () => path.join(home, '.claude', 'kickflip', 'settings.json');
 
-// The network push.mjs sees: the hub's needs.json is device's, each endpoint is the device it names, and any other
-// address refuses as a closed port does.
+// The network push.mjs sees: the hub's needs.json is device's, its seen.json answers whether the owner looks at the
+// route in `looking` (null: the hub doesn't answer), each endpoint is the device it names, and any other address
+// refuses as a closed port does.
 const fetch = (url, init) => {
+  const u = new URL(url);
+  if (u.pathname === '/_hub/seen.json') return looking === null ? Promise.reject(new TypeError('fetch failed')) : Promise.resolve(new Response(JSON.stringify({ seen: u.searchParams.get('route') === looking })));
   const to = new URL(url).pathname === '/_hub/needs.json' ? device : devices.find((d) => d.subscription.endpoint === String(url));
   return to ? to.fetch(url, init) : Promise.reject(new TypeError('fetch failed'));
 };
@@ -37,6 +40,7 @@ const flushQueue = () => push.flushQueue({ home, fetch });
 beforeEach(() => {
   home = tempDir('push-');
   devices = [];
+  looking = undefined;
   device = addDevice('phone');
   write(pushFile('subs.json'), [device.subscription]);
 });
@@ -53,7 +57,7 @@ test('deliver refuses a push with no kind or an info kind, sending and queueing 
   assert.equal(fs.existsSync(pushFile('queue.json')), false);
 });
 
-test('an immediate push goes at once in the day, replacing a queued one with its tag, and queues while pushes are held', async () => {
+test('an immediate push goes at once, at night too, replacing a queued one with its tag, and queues while pushes are held', async () => {
   await deliver({ title: 'A1 asks: Which layout?', body: 'Queued', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' }, { kind: 'action', at: NOON });
   await deliver({ title: 'A2 waits on Ready', url: '/orch/' }, { kind: 'action', at: NOON });
   assert.equal(read(pushFile('queue.json')).items.length, 2);
@@ -63,10 +67,32 @@ test('an immediate push goes at once in the day, replacing a queued one with its
   assert.deepEqual(seen(), [{ title: 'A1 asks: Which colour?', body: 'Blue · Red', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' }]);
   assert.deepEqual(read(pushFile('queue.json')).items.map((i) => i.title), ['A2 waits on Ready']);
 
+  const night = await deliver({ title: 'A1 asks: Which size?', url: '/orch/', tag: 'item-w/A1' }, { kind: 'action', immediate: true, at: NIGHT });
+  assert.ok(night.sent);
+  await push.setNotifications({ snooze: '3h' }, NIGHT, home);
   const held = await deliver({ title: 'One needs you', url: '/orch/', tag: 'item-w/A1' }, { kind: 'action', immediate: true, at: NIGHT });
   assert.ok(held.queued);
-  assert.equal(device.received.length, 1);
+  assert.equal(device.received.length, 2);
   assert.deepEqual(read(pushFile('queue.json')).items.map((i) => i.tag), [undefined, 'item-w/A1']);
+});
+
+// [One nightly time replaces quiet hours, and pushes go only unseen](../docs/adr/2026-12-09-0514-one-nightly-time-replaces-quiet-hours-and-pushes-go-only-unseen.md)
+test('an unseen push is dropped while the owner looks at its board, and goes when they look elsewhere or the hub does not answer', async () => {
+  looking = 'orch';
+  const seenNow = await deliver({ title: 'A1 is done', url: '/orch/#selectedCard=w%2FA1', tag: 'reminder-w/A1' }, { kind: 'reminder', urgent: true, unseen: true, at: NOON });
+  assert.deepEqual(seenNow, { seen: true });
+  const queuedSeen = await deliver({ title: 'Orch idle for 15 minutes', url: '/orch/', tag: 'idle-orch' }, { kind: 'reminder', unseen: true, at: NOON });
+  assert.deepEqual(queuedSeen, { seen: true });
+  assert.deepEqual(device.received, []);
+  assert.equal(fs.existsSync(pushFile('queue.json')), false);
+
+  const fault = await deliver({ title: 'Orch is down', url: '/orch/' }, { kind: 'fault', immediate: true, at: NOON });
+  assert.ok(fault.sent, 'a push not marked unseen goes while the owner looks');
+  looking = 'learn';
+  assert.ok((await deliver({ title: 'A2 is done', url: '/orch/', tag: 'reminder-w/A2' }, { kind: 'reminder', urgent: true, unseen: true, at: NOON })).sent);
+  looking = null;
+  assert.ok((await deliver({ title: 'A3 is done', url: '/orch/', tag: 'reminder-w/A3' }, { kind: 'reminder', urgent: true, unseen: true, at: NOON })).sent);
+  assert.deepEqual(device.received.map((m) => m.title), ['Orch is down', 'A2 is done', 'A3 is done']);
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
@@ -143,7 +169,7 @@ test('a snooze or the weekend queues pushes until it ends, an urgent push still 
   await push.setNotifications({ weekends_off: true }, new Date(), home);
   const weekend = await deliver({ title: 'B5 needs you', url: '/orch/', tag: 'item-w/B5' }, { kind: 'action', immediate: true, at: SATURDAY });
   assert.equal(weekend.queued.held, true);
-  assert.equal(weekend.queued.nextFlushAt.toISOString(), new Date(2026, 9, 19, 8).toISOString());
+  assert.equal(weekend.queued.nextFlushAt.toISOString(), new Date(2026, 9, 19, 0).toISOString());
   assert.deepEqual(read(pushFile('queue.json')).items.map((i) => i.tag), ['item-w/B5']);
   assert.equal(device.received.length, 2);
 });
@@ -184,34 +210,48 @@ test('subscriptions name each device by kind and browser with an id that is not 
 
 test('a stored autoRestart, a setting that no longer exists, is dropped by the migration', async () => {
   write(settingsFile(), { autoRestart: false, codexShare: 'auto' });
-  assert.notEqual(await push.migrateSettings(home), null);
-  assert.deepEqual(read(settingsFile()), { codexShare: 'auto', quiet: read(settingsFile()).quiet });
-  assert.equal('autoRestart' in read(settingsFile()), false);
-  assert.equal(await push.migrateSettings(home), null);
+  assert.equal(await push.migrateSettings(home), true);
+  assert.deepEqual(read(settingsFile()), { codexShare: 'auto' });
+  assert.equal(await push.migrateSettings(home), false);
 });
 
 // docs/adr/2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md
 test('stored alert switches, a setting that no longer exists, are dropped by the migration', async () => {
   write(settingsFile(), { alerts: { implement: true, merge: false }, codexShare: 'auto' });
-  assert.notEqual(await push.migrateSettings(home), null);
-  assert.deepEqual(read(settingsFile()), { codexShare: 'auto', quiet: read(settingsFile()).quiet });
-  assert.equal(await push.migrateSettings(home), null);
+  assert.equal(await push.migrateSettings(home), true);
+  assert.deepEqual(read(settingsFile()), { codexShare: 'auto' });
+  assert.equal(await push.migrateSettings(home), false);
 });
 
-test('old polling windows migrate to quiet hours once, keeping the other settings, and a save writes quiet alone', async () => {
+test('old polling windows are dropped once, keeping the other settings and leaving the nightly time unset, and a save writes the nightly time alone', async () => {
   write(settingsFile(), { polling: { windows: [{ from: '07:00', every_minutes: 15 }, { from: '23:00', every_minutes: 60 }], hold_overnight: false, wakes: ['07:00'] }, notifications: { on: true, weekends_off: true }, codexShare: 'auto' });
-  assert.deepEqual(await push.migrateSettings(home), { start: '23:00', end: '07:00', hold: false });
-  assert.deepEqual(read(settingsFile()), { notifications: { on: true, weekends_off: true }, codexShare: 'auto', quiet: { start: '23:00', end: '07:00', hold: false } });
-  assert.equal(await push.migrateSettings(home), null);
-  const saved = await push.saveSettings({ quiet: { start: '22:30', end: '07:00', hold: true } }, home);
-  assert.deepEqual(saved.quiet, { start: '22:30', end: '07:00', hold: true });
-  assert.deepEqual(read(settingsFile()).quiet, saved.quiet);
+  assert.equal(await push.migrateSettings(home), true);
+  assert.deepEqual(read(settingsFile()), { notifications: { on: true, weekends_off: true }, codexShare: 'auto' });
+  assert.equal(push.readSettings(home).nightly, '02:00');
+  assert.equal(await push.migrateSettings(home), false);
+  const saved = await push.saveSettings({ nightly: '01:30' }, home);
+  assert.equal(saved.nightly, '01:30');
+  assert.equal(read(settingsFile()).nightly, '01:30');
   assert.equal(read(settingsFile()).codexShare, 'auto');
-  await assert.rejects(() => push.saveSettings({ quiet: { start: '22:30', end: '22:30' } }, home), /different times/);
+  await assert.rejects(() => push.saveSettings({ nightly: '25:00' }, home), /HH:MM/);
+  // The review digest time saves alone and keeps the nightly time; a nightly save keeps it.
+  assert.equal((await push.saveSettings({ digest: '10:30' }, home)).nightly, '01:30');
+  assert.equal(read(settingsFile()).digest, '10:30');
+  await push.saveSettings({ nightly: '03:00' }, home);
+  assert.deepEqual([read(settingsFile()).nightly, read(settingsFile()).digest], ['03:00', '10:30']);
+  await assert.rejects(() => push.saveSettings({ digest: '9am' }, home), /Review digest time/);
+});
+
+test('quiet hours are dropped once, leaving the nightly time unset, so the hub reads the 02:00 default', async () => {
+  write(settingsFile(), { quiet: { start: '22:30', end: '07:00', hold: true }, notifications: { on: true, weekends_off: false, snoozed_until: null } });
+  assert.equal(await push.migrateSettings(home), true);
+  assert.deepEqual(read(settingsFile()), { notifications: { on: true, weekends_off: false, snoozed_until: null } });
+  assert.equal(push.readSettings(home).nightly, '02:00');
+  assert.equal(await push.migrateSettings(home), false);
 });
 
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
-test("withdrawing a gone push drops its queued copy on that board, and closes one already sent on every device, through quiet hours, never while notifications are off", async () => {
+test("withdrawing a gone push drops its queued copy on that board, and closes one already sent on every device, at night too, never while notifications are off", async () => {
   const mac = addDevice('mac');
   write(pushFile('subs.json'), [device.subscription, mac.subscription]);
   await deliver({ title: 'A1: Tap Implement', url: '/orch/#selectedCard=w%2FA1', tag: 'item-w/A1' }, { kind: 'action', at: NOON });

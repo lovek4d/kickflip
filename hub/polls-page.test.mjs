@@ -25,7 +25,7 @@ test('the Polls page lists every poll under its group, fastest first, with its c
   assert.match(plain, /Reconcile [^.]+\. Hub hub\/hub\.mjs:7 every 15 s/);
   assert.match(plain, /Nightly suite check .* every 15 min \(60 × 15 s\)/);
   assert.match(plain, /Down-check, stream down [^.]+\. Each open page board\/public\/app\.js:7 every 15 s/);
-  assert.match(plain, /Review digest .* quiet hours’ end/);
+  assert.match(plain, /Review digest .* the nightly time/);
   // Tick and Board minute open into their steps; back-offs are greyed.
   assert.match(html, /<details class="poll-steps"><summary>[\s\S]*?Tick[\s\S]*?11 steps/);
   assert.match(html, /<details class="poll-steps"><summary>[\s\S]*?Board minute[\s\S]*?12 steps/);

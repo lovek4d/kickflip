@@ -12,7 +12,7 @@
 // step's code check, closing when it passes (owner-checks.mjs), and a landed release card's tag run and npm are read
 // until it publishes (release-watch.mjs). Each board gets data/checked.json after a
 // check that reached GitHub for every PR it shows, in the idle form when it shows none. sendWakes sends the daily wake,
-// at the end of quiet hours, to every board, changed or not. The same query lists each board repo's open PRs, and one
+// at the nightly time, to every board, changed or not. The same query lists each board repo's open PRs, and one
 // opened by hand on a card's branch is linked to the card (linkHandPRs,
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md). A board that pulls in issues also lists its
 // repo's open issues there, and each that no task names is filed on it (tickets/issue-pull.mjs,

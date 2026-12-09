@@ -17,8 +17,9 @@ const SKILL = cloneRoot();
 const HOME = path.join(os.homedir(), '.claude', 'kickflip');
 // A manifest entry's fields that hold on another host; the rest name this host's paths, port, session or restarts.
 const EXPORT_KEYS = ['title', 'description', 'description_source', 'description_at', 'icon', 'color', 'created', 'watch', 'filter', 'hub', 'github', 'remote', 'branch', 'local'];
-// The hub settings the owner chose to carry (Notifications, Quiet hours, Codex share); never a key or an integration.
-const EXPORT_SETTINGS = ['notifications', 'quiet', 'codexShare'];
+// The hub settings the owner chose to carry (Notifications, the nightly and review digest times, Codex share); never a
+// key or an integration.
+const EXPORT_SETTINGS = ['notifications', 'nightly', 'digest', 'codexShare'];
 // The settings that describe this host's Tailscale, which a hub import leaves as the new host has them.
 const HOST_SETTINGS = ['tailnet', 'tailscale'];
 const BUNDLE = 'kickflip-board';
@@ -42,7 +43,7 @@ function tar(argv, io) {
 
 function boardReadme(b, file) {
   const title = b.entry.title || b.route;
-  const settings = Object.keys(b.settings).map((k) => ({ notifications: 'Notifications', quiet: 'Quiet hours', codexShare: 'Codex share' })[k]);
+  const settings = Object.keys(b.settings).map((k) => ({ notifications: 'Notifications', nightly: 'Nightly time', digest: 'Review digest time', codexShare: 'Codex share' })[k]);
   return `# Moving ${title} (/${b.route}) to another machine
 
 Exported from ${b.from} at ${b.exported_at}. This bundle holds the board's folder and manifest entry${settings.length ? `, and the hub's ${settings.length > 1 ? `${settings.slice(0, -1).join(', ')} and ${settings.at(-1)}` : settings[0]} settings, which import writes over the new machine's` : ''}.
