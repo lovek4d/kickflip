@@ -11,3 +11,5 @@ Lanes side by side on a desktop don't shift each other vertically, so this matte
 Amended by [the topmost card on screen stays put through any reorder or resize](2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md).
 
 Update (#1195): an open card whose thread's reply box has focus does not close when it changes lane. It stays open, and the page follows the box, the field being typed in being the anchor.
+
+Update (#1568): a card the owner just acted on is followed when it moves, unless they scroll first or it goes to Done; a focused text box keeps its card open into Done; a card filling the screen outranks the topmost card that kept its lane ([the page follows a card the owner just acted on](2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md)).

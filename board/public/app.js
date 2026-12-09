@@ -226,10 +226,10 @@ window.BoardView = (function () {
       if (d.title && document.title !== d.title) document.title = d.title;
       // An open card that changed lane since the last paint closes in its new lane, and the board forgets it as open,
       // before steady picks its anchor, so the page keeps on a card still where it was.
-      // A card whose thread's box has focus stays open, and the page follows the box (steady anchors the field typed in);
-      // Done, tapped from that box, closes it.
+      // A card whose thread's box has focus stays open, Done included, and the page follows the box (steady anchors the
+      // field typed in; docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md).
       const typing = document.activeElement?.closest?.('form[data-reply]')?.dataset.reply;
-      const moved = new Set(items.filter((i) => (i.key !== typing || i.lane === 'done') && state.openItems.has(i.key) && state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane).map((i) => i.key));
+      const moved = new Set(items.filter((i) => i.key !== typing && state.openItems.has(i.key) && state.laneOf.get(i.key) !== undefined && state.laneOf.get(i.key) !== i.lane).map((i) => i.key));
       for (const key of moved) state.openItems.delete(key);
       for (const key of moved) store.setOpen(key, false);
       state.laneOf = new Map(items.map((i) => [i.key, i.lane]));

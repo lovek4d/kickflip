@@ -35,11 +35,12 @@ BoardView.part((B) => {
 
   // Runs paint through keepFocus and keeps the anchor where it was on screen, scrolling the page by however far it
   // moved, in the same task so nothing visibly jumps (docs/adr/2026-10-30-1637-an-open-card-moves-at-once-and-the-page-follows-it.md).
-  // The anchor is the field being typed in, else the topmost card on screen that is still in its lane after the paint,
-  // since a card that changed lane is the one leaving
-  // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md), else, when no card
-  // on screen kept its lane, the card that fills the whole screen, which the page follows so the screen looks the
-  // same (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md); with none of
+  // The anchor is the field being typed in, Done included, else the pinned field or card, such as the one the owner just
+  // acted on ([the page follows a card the owner just acted on](docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md)),
+  // else the card that fills the whole screen, which the page follows so the screen looks the same
+  // (docs/adr/2026-11-16-0916-the-topmost-card-on-screen-stays-put-through-any-reorder-or-resize.md), else the topmost
+  // card on screen that is still in its lane after the paint, since a card that changed lane is the one leaving
+  // (docs/adr/2026-11-15-1030-a-card-moving-off-screen-leaves-the-visible-cards-where-they-were.md); with none of
   // those the page stays where it was. A field that left the page gives way to the same cards. A field in a
   // dialog doesn't move with the page, so the cards anchor then.
   // The board's scroll: from 900px the column beside the pane scrolls itself (style.css .split > main), so its bar sits on
@@ -71,12 +72,12 @@ BoardView.part((B) => {
     const field = fieldAnchor() || pinned;
     const cards = [...B.$$('details.item')].filter(onScreen);
     return [...(field ? [field] : []),
-      ...cards.map((d) => ({ find: findCard(d.dataset.key, laneOf(d)), top: topOf(d) })),
-      ...cards.filter(fillsScreen).map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) }))];
+      ...cards.filter(fillsScreen).map((d) => ({ find: findCard(d.dataset.key), top: topOf(d) })),
+      ...cards.map((d) => ({ find: findCard(d.dataset.key, laneOf(d)), top: topOf(d) }))];
   }
   // The field a repaint blurred, which stays the anchor, drawn anew or not yet, until the owner scrolls or presses
   // something: a phone doesn't raise its keyboard for the refocus, and the keyboard closing resizes and scrolls the page
-  // without the owner doing either. A card a link landed on (land) is pinned the same way.
+  // without the owner doing either. A card a link landed on (land) or the owner just acted on (pinCard) is pinned the same way.
   let pinned = null;
   // The anchor between repaints: the field being typed in, else the pinned one, else the topmost card on screen, wherever it goes. Taken
   // again after each steady and holdBelow, and on each scroll, so the owner's own scrolling moves it.
@@ -202,6 +203,19 @@ BoardView.part((B) => {
     take(pinned);
   }
 
+  // docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
+  // Pins card key, on screen, as the owner taps one of its actions (app-threads.js enqueue): the repaint that moves it
+  // holds it where it was, so the page follows it to its new place, until the owner scrolls or presses. A card moving
+  // into Done gives the pin up; one tapped in Done, as Reopen is, is followed out of it.
+  function pinCard(key) {
+    const card = findCard(key)();
+    if (!card || !onScreen(card)) return;
+    const from = laneOf(card);
+    const find = () => { const el = findCard(key)(); return el && (from === 'done' || laneOf(el) !== 'done') ? el : null; };
+    pinned = { find, top: topOf(card) };
+    take(pinned);
+  }
+
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   // Read marks live on the board, one set for every device: each card's readAt, the newest message the owner has seen
@@ -242,5 +256,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, pinCard, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

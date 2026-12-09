@@ -478,6 +478,7 @@ BoardView.part((B) => {
     }
     setOutbox([...outbox(), m]);
     ownerTapped.add(m.sendId);
+    if (key && kind !== 'card-done') B.pinCard(key);
     repaint(key);
     flush(key);
   }

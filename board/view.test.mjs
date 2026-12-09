@@ -6450,7 +6450,8 @@ test("Done closes the card as the board moves it to Done and holds the cards sti
   assert.deepEqual(tinting(), ['w/b1', 'w/C1', 'w/C2', 'w/n2'], 'an ingested task joining Todo takes the tint');
 });
 
-test("Done tapped with the card's thread field focused moves the card to Done closed and forgotten, where the page follows it", async () => {
+// docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
+test("Done tapped with the card's thread field focused moves the card to Done still open, where the page follows its field", async () => {
   const board = boardOf([{ ...askCard('a1', 'review'), finishable: true }, workCard('C1')]);
   const b = boardOnDom({ open: ['w/a1'], board, threads: {}, confirm: true });
   await b.settle();
@@ -6462,7 +6463,7 @@ test("Done tapped with the card's thread field focused moves the card to Done cl
   b.page.fire(b.root, 'submit', { target: card().querySelector('form[data-reply="w/a1"]'), submitter: card().querySelector('form[data-reply="w/a1"] [data-confirm="finish"]') });
   await b.settle();
   await b.change({ board });
-  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, b.page.win.localStorage.getItem('site:board-a:openItems')], ['done', false, '[]']);
+  assert.deepEqual([card().closest('details.lane').dataset.lane, card().open, b.page.win.localStorage.getItem('site:board-a:openItems')], ['done', true, '["w/a1"]']);
 });
 
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md

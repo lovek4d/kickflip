@@ -141,23 +141,6 @@ function scenario() {
     open.open = false;
     await settle();
 
-    // A card with its reply box focused moves to Done: the box keeps focus, opening Done, and the card below it, still
-    // in its lane, holds its place.
-    const gone = el('t5');
-    gone.open = true;
-    await drawn(() => gone.querySelector('form[data-reply] textarea'));
-    await scrollTo('t5');
-    const goneBox = gone.querySelector('form[data-reply] textarea');
-    goneBox.focus({ preventScroll: true });
-    if (!document.hasFocus()) goneBox.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    await settle();
-    const below = [...root.querySelectorAll('details.item')].filter((d) => d.dataset.key !== 'w/t5').find((d) => d.getBoundingClientRect().top > screen().top && laneOf(d.dataset.key.slice(2)) === 'todo');
-    const belowTop = below.getBoundingClientRect().top;
-    lanes.t5 = 'done';
-    signal();
-    await drawn(() => laneOf('t5') === 'done');
-    out.boxLeft = { id: below.dataset.key.slice(2), before: belowTop, after: top(below.dataset.key.slice(2)) };
-
     // A card that is not the whole screen is the only one on screen and moves to In Review: the page stays where it is.
     document.head.append(Object.assign(document.createElement('style'), { textContent: 'details.item { margin-bottom: 1200px; }' }));
     await settle();
@@ -225,7 +208,6 @@ for (const width of [390, 1280]) {
     held('collapse', 't25');
     assert.equal(got.lane.lane, 'review', 'the card below moved to In Review');
     held('lane', 't30');
-    assert.ok(Math.abs(got.boxLeft.after - got.boxLeft.before) <= 1, `the card below moved from ${got.boxLeft.before} to ${got.boxLeft.after} as the focused box left`);
     assert.equal(got.small.now, got.small.was, 'a card short of the screen leaves the page where it was');
     assert.deepEqual([got.follow.fills, got.follow.lane], [true, 'review'], `a card filling the screen ${got.follow.r0}, moved to In Review`);
     held('follow', 't35');
@@ -378,6 +360,172 @@ for (const width of [390, 1280]) {
         const none = await ev('T.archive()');
         assert.match(none.dialog || '', /T-nope|w\/nope/, 'a notice names the missing task');
         assert.equal(none.hash, '', 'the address drops it');
+      } finally { await tab.close(); }
+    });
+  });
+}
+
+// docs/adr/2026-12-09-1340-the-page-follows-a-card-the-owner-just-acted-on.md
+// A card the owner taps an action on is followed when it moves lane, unless they scrolled since or it went to Done;
+// a focused reply box follows its card into Done; and the acted-on card outranks a card filling the screen. Runs in the
+// page: mounts board-a over a stub server and leaves T, the steps the test drives with real clicks, wheels and typing.
+function followScenario() {
+  const card = (id, lane) => ({ key: `w/${id}`, id, kind: 'work', lane, title: `Task ${id}`, ref: `T-${id}`, fromAsk: id, deps: [], manualSteps: [], othersAt: [], bumpable: true, holdable: true, finishable: true });
+  const ids = Array.from({ length: 40 }, (_, i) => `t${i}`);
+  const lanes = Object.fromEntries([['r0', 'review'], ['p0', 'progress'], ...ids.map((id) => [id, 'todo'])]);
+  const board = () => ({ title: 'A', generatedAt: '2026-10-30T10:00:00.000Z', items: Object.entries(lanes).map(([id, lane]) => card(id, lane)),
+    files: [], needs: [], answers: [], owner: [], ownerTopics: [], doneArchived: 0 });
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  window.fetch = async (url) => {
+    const p = new URL(String(url), location.href).pathname;
+    if (p.endsWith('/api/board')) return json(board());
+    if (p.endsWith('/api/thread')) return json([]);
+    if (p.endsWith('/api/notes')) return json({ notes: {} });
+    return json({});
+  };
+  Object.assign(window, {
+    ClaudeSite: { site: (root) => ({ root, url: (p) => new URL(`${root}/${p}`, location.origin).href, send: async () => ({}), events: async () => [], syncBadge() {}, watch: () => ({ stop() {} }) }) },
+    BoardAttach: { files: () => [], busy: () => false, settled: async () => true, restore() {}, clear() {}, paint() {}, paintAll() {}, list: () => [], move() {}, saved: () => [], retryFailed() {}, onChange: () => () => {} },
+  });
+  const BoardView = window['BoardView'];
+  document.body.style.paddingBottom = '3000px';
+  const root = document.body.appendChild(document.createElement('div'));
+  root.className = 'view-board';
+  root.innerHTML = BoardView.markup({ title: 'A' });
+  const main = () => /** @type {HTMLElement} */ (root.querySelector('.split > main'));
+  main().style.paddingBottom = '3000px';
+  let signal = null;
+  BoardView.create(root, '/board-a', { signal: (fn) => { signal = fn; return () => {}; } }).mount();
+
+  const desk = () => innerWidth >= 900;
+  const scroller = () => (desk() ? main() : window);
+  const scrollNow = () => (desk() ? main().scrollTop : scrollY);
+  const screen = () => ({ top: desk() ? main().getBoundingClientRect().top : 0, bottom: innerHeight });
+  const el = (id) => /** @type {HTMLDetailsElement} */ (root.querySelector(`details.item[data-key="w/${id}"]`));
+  const top = (id) => el(id).getBoundingClientRect().top;
+  const laneOf = (id) => el(id)?.closest('details.lane')?.getAttribute('data-lane');
+  /** @type {() => Promise<void>} */
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const settle = async (n = 6) => { for (let i = 0; i < n; i++) await frame(); };
+  const drawn = async (ok) => { for (let i = 0; i < 600 && !ok(); i++) await frame(); if (!ok()) throw new Error('never drawn'); await settle(); };
+  const centre = (node) => { const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+  // The topmost card on screen but `not`, as the board picks it.
+  const topmost = (not) => [...root.querySelectorAll('details.item')].map((d) => /** @type {HTMLElement} */ (d)).find((d) => { const r = d.getBoundingClientRect(); return d.dataset.key !== `w/${not}` && r.bottom > Math.max(r.top, screen().top) && r.top < screen().bottom; }).dataset.key.slice(2);
+  window['T'] = {
+    ready: () => drawn(() => el('t39')),
+    // Scrolls card id to y px below the screen's top, as a script does, with no press or wheel.
+    async place(id, y) { scroller().scrollBy(0, top(id) - screen().top - y); await settle(); },
+    // → the centre of card id's "…", of the open menu's Bump, of its title row, of its Done, of the confirm's OK, of its reply box.
+    more: (id) => centre(el(id).querySelector('button[data-card-menu]')),
+    bump: () => centre(root.querySelector('#cardMenu button[data-card-bump]')),
+    title: (id) => centre(el(id).querySelector('summary')),
+    async done(id) { await drawn(() => el(id).querySelector('button[data-confirm="finish"]')); return centre(el(id).querySelector('button[data-confirm="finish"]')); },
+    async yes() { await drawn(() => document.querySelector('dialog[open] [data-confirm-yes]')); return centre(document.querySelector('dialog[open] [data-confirm-yes]')); },
+    async box(id) { await drawn(() => el(id).querySelector('form[data-reply] textarea')); return centre(el(id).querySelector('form[data-reply] textarea')); },
+    settle,
+    scrollNow,
+    // Card id's top and the topmost other card on screen, with its top.
+    where(id) { const other = topmost(id); return { top: top(id), other, otherTop: top(other) }; },
+    top,
+    // Moves each [id, lane] at once as the board's next load. → each card's lane then.
+    async move(pairs) {
+      for (const [id, lane] of pairs) lanes[id] = lane;
+      signal();
+      await drawn(() => pairs.every(([id, lane]) => laneOf(id) === lane));
+      return pairs.map(([id]) => laneOf(id));
+    },
+    // The focused field: whether it is card id's reply box, its text, its selection and its top.
+    focus(id) {
+      const a = /** @type {HTMLTextAreaElement} */ (document.activeElement);
+      return { box: a === el(id)?.querySelector('form[data-reply] textarea'), value: a?.value, sel: [a?.selectionStart, a?.selectionEnd], top: a?.getBoundingClientRect().top };
+    },
+    // Card id fills the screen from now on: taller than it, its top `over` px above the screen's top.
+    async fill(id, over) {
+      document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[data-key="w/${id}"] { min-height: 150vh; }` }));
+      await settle();
+      scroller().scrollBy(0, top(id) - screen().top + over);
+      await settle();
+      const r = el(id).getBoundingClientRect();
+      return r.top <= screen().top && r.bottom >= screen().bottom;
+    },
+  };
+}
+
+for (const width of [390, 1280]) {
+  test(`at ${width}px the page follows a card the owner just tapped Bump on as it moves, unless they scrolled first or it went to Done, and a focused reply box follows its card into Done`, { skip: !chromeInstalled }, async () => {
+    await serve(followScenario, async (url) => {
+      const tab = await openTab(chrome.port);
+      try {
+        const ev = async (expr) => {
+          const r = await tab.cdp('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true });
+          if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+          return r.result.value;
+        };
+        await tab.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+        await tab.cdp('Page.enable');
+        const loaded = new Promise((ok) => { const off = tab.on((m) => { if (m.method === 'Page.loadEventFired') { off(); ok(undefined); } }); });
+        await tab.cdp('Page.navigate', { url });
+        await loaded;
+        await ev('T.ready()');
+        const click = async (expr) => {
+          const { x, y } = await ev(expr);
+          for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+          await ev('T.settle()');
+        };
+        const bump = async (id) => { await click(`T.more('${id}')`); await click('T.bump()'); };
+        const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, `${what}: ${a} → ${b}`);
+
+        // Bump, no scroll, the card moves up to In Progress: the page follows it.
+        await ev(`T.place('t10', 100)`);
+        await bump('t10');
+        let was = await ev(`T.where('t10')`);
+        assert.deepEqual(await ev(`T.move([['t10', 'progress']])`), ['progress']);
+        near(was.top, (await ev(`T.where('t10')`)).top, 'the bumped card followed into In Progress');
+
+        // Bump, then a wheel scroll, then the move: the page keeps the topmost card on screen, not the bumped one.
+        await ev(`T.place('t20', 300)`);
+        await bump('t20');
+        const scrolled = await ev('T.scrollNow()');
+        await tab.cdp('Input.dispatchMouseEvent', { type: 'mouseWheel', x: width / 2, y: 450, deltaX: 0, deltaY: 60 });
+        for (let i = 0; i < 50 && (await ev('T.scrollNow()')) === scrolled; i++) await ev('T.settle(1)');
+        await ev('T.settle()');
+        was = await ev(`T.where('t20')`);
+        await ev(`T.move([['t20', 'progress']])`);
+        let now = await ev(`T.where('t20')`);
+        near(was.otherTop, await ev(`T.top('${was.other}')`), `after the wheel the topmost card ${was.other} held`);
+        assert.ok(Math.abs(now.top - was.top) > 1, `after the wheel the bumped card isn't followed: ${was.top} → ${now.top}`);
+
+        // Done tapped and confirmed, the card goes to Done: the page keeps the topmost card on screen.
+        await ev(`T.place('t30', 300)`);
+        await click(`T.title('t30')`);
+        await click(`T.done('t30')`);
+        await click('T.yes()');
+        was = await ev(`T.where('t30')`);
+        await ev(`T.move([['t30', 'done']])`);
+        near(was.otherTop, await ev(`T.top('${was.other}')`), `after Done the topmost card ${was.other} held`);
+
+        // A reply box typed in, its card moved to Done: the box keeps focus, its text, its cursor and its place.
+        await ev(`T.place('t5', 100)`);
+        await click(`T.title('t5')`);
+        await click(`T.box('t5')`);
+        await tab.cdp('Input.insertText', { text: 'a draft' });
+        await ev('T.settle()');
+        const typed = await ev(`T.focus('t5')`);
+        assert.deepEqual([typed.box, typed.value, typed.sel], [true, 'a draft', [7, 7]], 'the box took the typing');
+        assert.deepEqual(await ev(`T.move([['t5', 'done']])`), ['done']);
+        const kept = await ev(`T.focus('t5')`);
+        assert.deepEqual([kept.box, kept.value, kept.sel], [true, 'a draft', [7, 7]], 'the box in Done keeps focus, text and cursor');
+        near(typed.top, kept.top, 'the box followed its card into Done');
+        await ev('document.activeElement.blur()');
+
+        // Bump on one card, then a script scroll leaves a different card filling the screen; both move: the bumped one is followed.
+        await ev(`T.place('t35', 100)`);
+        await bump('t35');
+        assert.equal(await ev(`T.fill('t36', 10)`), true, 't36 fills the screen');
+        was = { pinned: await ev(`T.top('t35')`), fills: await ev(`T.top('t36')`) };
+        await ev(`T.move([['t35', 'review'], ['t36', 'progress']])`);
+        near(was.pinned, await ev(`T.top('t35')`), 'the bumped card outranks the card filling the screen');
+        assert.ok(Math.abs((await ev(`T.top('t36')`)) - was.fills) > 1, 'the card filling the screen was not the anchor');
       } finally { await tab.close(); }
     });
   });
