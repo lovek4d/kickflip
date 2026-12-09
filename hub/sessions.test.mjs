@@ -650,8 +650,8 @@ test("a hub board's deaf session start waits for its old tmux session to close b
   assert.equal(stuck.steps.filter((s) => s === 'has-session').length >= 10, true);
 });
 
-test("while ps can't answer whether a session runs, the deaf push and the compact check wait for the next check, and start, resume, stop and hub refuse", async () => {
-  const { stopSession, hubSession, compactFullContexts } = await import('./sessions.mjs');
+test("while ps can't answer whether a session runs, the deaf push waits for the next check, and start, resume, stop and hub refuse", async () => {
+  const { stopSession, hubSession } = await import('./sessions.mjs');
   const { checkListening, listenState } = await import('./boards.mjs');
   const dir = path.join(home, 'unknown-board');
   write(path.join(dir, 'board.json'), { title: 'Unknown' });
@@ -661,7 +661,6 @@ test("while ps can't answer whether a session runs, the deaf push and the compac
   write(web('deaf-state.json'), {});
   assert.deepEqual(await checkListening({ manifest: m, running: null }), { pushed: [], failed: [] });
   assert.deepEqual(read(web('deaf-state.json')), {});
-  assert.deepEqual(await compactFullContexts({ manifest: m, running: null, tmux: () => assert.fail('ran tmux') }), { compacted: [], failed: [] });
   assert.equal(listenState(board, { running: null, wakes: {} }), 'asleep', 'with no watcher, an unknown session reads asleep, which pushes nothing');
   // This process stands for the watcher: its pid runs, and ps names it wait-events.mjs, or gives no answer, which
   // leaves it counted as the watcher.

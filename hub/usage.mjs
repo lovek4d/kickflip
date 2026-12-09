@@ -210,7 +210,7 @@ export function usageReader({ home = os.homedir(), now = Date.now, cacheMs = 60_
 }
 
 // A board session at or over this context percent that isn't listening has filled its context: its turns fail until it
-// compacts (docs/adr/2026-11-03-1823-a-board-session-compacts-before-its-context-fills.md). listen is boards.mjs listenState, reading
+// compacts; Claude's own auto compact normally prevents it (docs/adr/2026-12-09-1300-claudes-auto-compact-replaces-the-hubs-typed-compact.md), so this reads red for a stuck one. listen is boards.mjs listenState, reading
 // contextReading's.
 const CONTEXT_FULL = 95;
 export const contextFull = (listen, reading) => listen === 'deaf' && reading?.percent >= CONTEXT_FULL;

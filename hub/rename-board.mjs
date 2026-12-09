@@ -20,7 +20,7 @@ const names = (dir) => { try { return fs.readdirSync(dir); } catch { return []; 
 
 // Hub state files keyed by route, and those that name routes in their fields. Prompts are neither: writeManifest drops a
 // session's as its route changes hands.
-const KEYED = ['deaf-state.json', 'resume-state.json', 'fresh-state.json', 'compact-state.json', 'logged-out-state.json', 'link-faults.json', 'repo-fetch.json'];
+const KEYED = ['deaf-state.json', 'resume-state.json', 'fresh-state.json', 'logged-out-state.json', 'link-faults.json', 'repo-fetch.json'];
 const NAMING = ['wake-state.json', 'suite-state.json', 'github-state.json', 'incoming-files.json', 'routed.json', path.join('push', 'queue.json'), path.join('builds', 'turn.json'), 'land.turn', 'landtest.turn'];
 const ROUTE_FIELDS = new Set(['route', 'routes', 'board', 'boards', 'failed']);
 

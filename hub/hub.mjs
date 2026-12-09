@@ -286,7 +286,7 @@ import { liveSessions } from './live.mjs';
 import { RuleError, applyRules, changed, readHubRules, writeHubRules } from './rules.mjs';
 import { siteIcon } from './icons.mjs';
 import { readNeeds, sidebarSites, startRoute, hubHealth, holdNeeds, heldSite, sidebarPause } from './home.mjs';
-import { changeOrchestratorModel, checkSessions, compactFullContexts, logStartPrompt, sessionOf, startSignals, startingBoards } from './sessions.mjs';
+import { changeOrchestratorModel, checkSessions, logStartPrompt, sessionOf, startSignals, startingBoards } from './sessions.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartLines } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutRoutes } from './logged-out.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
@@ -943,10 +943,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const named = (list) => list.join(', ') || 'none';
       if (r.started.length || r.restarted.length || r.stopped.length || r.pushed.length || r.failed.length) log(`sessions: started ${named(r.started)}; restarted ${named(r.restarted)}; stopped idle ${named(r.stopped)}; pushed ${named(r.pushed)}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
     }).catch((e) => log('session check failed:', e.message))
-      // docs/adr/2026-11-03-1823-a-board-session-compacts-before-its-context-fills.md
-      .then(() => compactFullContexts({ manifest: loadManifest() })).then((r) => {
-        if (r.compacted.length || r.failed.length) log(`context full: sent /compact to ${r.compacted.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);
-      }).catch((e) => log('context full check failed:', e.message))
       // docs/adr/2026-11-14-1500-a-logged-out-claude-shows-red-and-pushes-once.md
       .then(() => checkLoggedOut({ manifest: loadManifest() })).then((r) => {
         if (r.pushed.length || r.failed.length) log(`logged out: pushed ${r.pushed.join(', ') || 'none'}${r.failed.length ? `; ${r.failed.join('; ')}` : ''}`);

@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { joinName, routeRecord, validRoute } from './routes.mjs';
 import { withFileLock } from './locks.mjs';
 import { cursorPast, unseen } from '../shared/retention.mjs';
-import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, listenState, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
+import { resumeStateFile, carryCursor, claimStart, markStart, hubBoard, isListening, listBoards, readManifest, readJSON, saveJSON, watchedCursors, watchedParts, watcherCursor, withManifestLock, writeManifest } from './boards.mjs';
 import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { deliver } from './push.mjs';
@@ -44,7 +44,6 @@ import { reposDir } from '../shared/repos.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
 import { trustFolder } from './trust.mjs';
-import { contextFull, contextReading } from './usage.mjs';
 import { audit, boardAudit, hubAudit } from '../shared/audit.mjs';
 import { logRestart, restartHeld } from './auto-restarts.mjs';
 
@@ -56,7 +55,6 @@ const NOT_LISTENING = 'not listening';
 export const STARTING_WAIT = 15 * 60_000;
 // A course (new-course.mjs) runs /teach's research before lesson 1 and its join, so it waits longer.
 export const COURSE_WAIT = 45 * 60_000;
-const compactStateFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'compact-state.json');
 
 // Whether a Starting record didn't start: its start recorded an error, or it hasn't joined STARTING_WAIT (a course
 // COURSE_WAIT) after it was asked.
@@ -209,41 +207,6 @@ export async function closeTmux(route, { manifest = readManifest(), tmux = runTm
     }
     await sleep(500);
   }
-}
-
-// The hub board's session, when its context is full (usage.mjs contextFull) and it runs in its tmux session, gets /compact
-// typed into its pane, once per fill: compact-state.json {<route>: {session, percent, at, error?}} records the attempt
-// and is cleared once the board's context is no longer full, so a session that fills again is compacted again. A
-// background session has no pane to type into; the sidebar reads context full for it
-// (docs/adr/2026-11-03-1823-a-board-session-compacts-before-its-context-fills.md). The hub runs it after each session check.
-// → {compacted: [route], failed: [message]}
-export async function compactFullContexts({ manifest = readManifest(), now = new Date(), running = liveSessions(), wakes = readJSON(resumeStateFile(), {}), tmux = runTmux } = {}) {
-  // With ps giving no answer, no board's listen state is known, so the check waits for the next.
-  if (!running) return { compacted: [], failed: [] };
-  const state = Object.assign(Object.create(null), readJSON(compactStateFile(), {}));
-  const compacted = [];
-  const failed = [];
-  let dirty = false;
-  const hub = hubBoard(manifest)?.route;
-  for (const board of listBoards(manifest)) {
-    const reading = contextReading(board.owner?.session);
-    if (!contextFull(listenState(board, { now: now.getTime(), running, wakes }), reading)) {
-      if (routeRecord(state, board.route)) { delete state[board.route]; dirty = true; }
-      continue;
-    }
-    if (board.route !== hub || routeRecord(state, board.route) || !hasTmux(tmux, board.route)) continue;
-    const target = `=${tmuxName(board.route)}:`;
-    const typed = tmux(['send-keys', '-t', target, '-l', '/compact']);
-    const sent = typed.status === 0 ? tmux(['send-keys', '-t', target, 'Enter']) : typed;
-    const error = sent.status === 0 ? null : (sent.stderr || sent.stdout).trim().slice(0, 300) || `tmux exited ${sent.status}`;
-    state[board.route] = { session: board.owner.session, percent: reading.percent, at: now.toISOString(), ...(error ? { error } : {}) };
-    audit(boardAudit(board.dir), { call: 'compact', result: error ? 'failed' : 'typed /compact', reason: `Its session's context is ${reading.percent}% full and it isn't listening.${error ? ` ${error}` : ''}`, inputs: { session: board.owner.session, context: reading } }, { now });
-    dirty = true;
-    if (error) failed.push(`${board.route}: could not send /compact to tmux session ${tmuxName(board.route)} (${error})`);
-    else compacted.push(board.route);
-  }
-  if (dirty) saveJSON(compactStateFile(), state);
-  return { compacted, failed };
 }
 
 // Runs claude with argv in cwd. → {status, stdout, stderr}. A process `claude --bg` leaves behind can hold our pipes

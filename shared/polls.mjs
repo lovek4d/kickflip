@@ -93,7 +93,7 @@ export const POLLS = Object.freeze([
       { name: 'Keep awake' },
       { name: 'npm update check', cadence: 'checked every 15 s, due every 15 min' },
       { name: 'Prune dead prompts' },
-      { name: 'Session check', what: 'resumes or restarts sessions, /compact when full, logged-out push' },
+      { name: 'Session check', what: 'resumes or restarts sessions, logged-out push' },
     ] },
   { id: 'reminders', group: 'hub', name: 'Reminders', what: 'Sends each “remind me to” push whose time has come, once, through quiet hours and snooze.',
     ...on('quarter', 1), runs: 'Hub', where: 'hub/hub.mjs' },
