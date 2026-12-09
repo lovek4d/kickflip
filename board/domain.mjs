@@ -27,6 +27,7 @@ import { actorWord } from './actor.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
+import { REQUESTS } from './requests.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -36,7 +37,10 @@ for (const file of ['ui-enums.js', 'ui-order.js']) vm.runInContext(fs.readFileSy
 export const { BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, resolvedByOf } = enums.BoardUI;
 const { laneOrder, isMessage } = enums.BoardUI;
 
-export const ITEM_EVENTS = ['item-message', 'mark-ready', 'grill-more', 'prototype-request', 'visual-request', 'review-request', 'reask-request'];
+// The owner's requests on a card, one event each (ui-requests.js REQUESTS): grill-more, prototype-request,
+// visual-request, review-request and research-request.
+const REQUEST_EVENTS = REQUESTS.map((r) => r.event);
+export const ITEM_EVENTS = ['item-message', 'mark-ready', ...REQUEST_EVENTS, 'reask-request'];
 // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md
 // The events of a script offer on a card, each {key, id}: the owner's Run (with the script's sha), its result (exit,
 // output, timedOut, log, ms), written when the run ends, and the owner's Decline.
@@ -925,9 +929,9 @@ export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
 // orchestrator owes that brief (a reviewer's has none).
 export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
 const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning visual' };
-// The brief kinds an ask's --request names, one for each of the page's request rows (ui.js REQUESTS). Research has no
-// row: an ask asks for it with /research in its words (slashAsk).
-export const ASK_REQUESTS = BRIEF_KINDS.filter((k) => k !== RESEARCH);
+// The brief kinds an ask's request names, one for each of the page's requests (ui-requests.js REQUESTS), research's
+// included, which has no button: an ask asks for it with /research in its words (requests.mjs askIntent).
+export const ASK_REQUESTS = REQUESTS.map((r) => r.brief);
 
 // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md
 // The words for what the orchestrator did to a card's run (build, land), as its status line and thread line read:
@@ -1277,7 +1281,7 @@ function ownerTopics(topics, questions, closed = new Set()) {
 // with a request and an answer are the owner's messages, with the tap's words as their footer's status
 // (docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md).
 export const COMMANDS = {
-  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', [REVIEWER]: 'Review requested',
+  prototype: 'Prototype requested', grill: 'Grill requested', visual: 'Visual requested', [REVIEWER]: 'Review requested', [RESEARCH]: 'Research requested',
   'prototype-started': 'Prototype started', 'grill-started': 'Grill started', 'visual-started': 'Visual started', [`${REVIEWER}-started`]: 'Review started', [`${RESEARCH}-started`]: 'Research started',
   reask: 'Re-ask requested', hold: 'Blocked', resume: 'Unblocked', done: 'Marked done', reopened: 'Reopened', cancelled: 'Cancelled Implement',
   discussing: 'Marked as discussing', staged: 'Marked as staged', readied: 'Marked as ready',
@@ -1302,16 +1306,17 @@ export const COMMANDS = {
 };
 // Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's own lines.
 export const COMMAND_TONES = {
-  prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
+  prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
   discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
   created: 'blue', 'created-from': 'blue', 'blocked-by': 'grey', unblocks: 'grey',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
   tagged: 'grey', untagged: 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
   'blocker-removed': 'grey', 'blocks-removed': 'grey', 'blocked-until': 'grey', 'until-cleared': 'grey', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
 };
-export const REQUEST_COMMANDS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': 'visual', 'review-request': REVIEWER, 'reask-request': 'reask' };
+// A tap that asks for a planner, and the brief it owes.
+const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));
+export const REQUEST_COMMANDS = { ...REQUEST_BRIEFS, 'reask-request': 'reask' };
 export const ACTION_LABELS = { 'mark-ready': 'Mark ready', ...Object.fromEntries(Object.entries(REQUEST_COMMANDS).map(([kind, key]) => [kind, COMMANDS[key]])) };
-const REQUESTS = ['grill-more', 'prototype-request', 'visual-request', 'review-request'];
 export const ANSWERS_SUBMITTED = 'answers submitted';
 // docs/adr/2026-11-05-0300-implement-in-the-thread-queues-the-card-for-the-orchestrator.md
 // A Todo card's thread box sends with Reply (intent: 'reply') or Implement (intent: 'build'), and its message's footer
@@ -1320,7 +1325,7 @@ export const ANSWERS_SUBMITTED = 'answers submitted';
 export const INTENT_LABELS = { build: 'Implement' };
 const intentLabel = (e) => INTENT_LABELS[e.data.intent];
 const actionText = (e, asked) => {
-  if (!REQUESTS.includes(e.kind) || !asked.has(e.data.question)) return e.data.text || (e.data.files?.length ? '' : routeRecord(ACTION_LABELS, e.kind)) || '';
+  if (!REQUEST_EVENTS.includes(e.kind) || !asked.has(e.data.question)) return e.data.text || (e.data.files?.length ? '' : routeRecord(ACTION_LABELS, e.kind)) || '';
   const q = asked.get(e.data.question);
   const o = (q.options || []).find((x) => x.id === e.data.choice);
   return [numbered(asked, q), o && `${o.id}. ${o.label}`, e.data.note].filter(Boolean).join('\n→ ');
@@ -1427,7 +1432,7 @@ const commandLine = (command, who = 'claude') => ({ kind: 'command', command, re
 const requestOf = (e, asked) => {
   if (e.kind === 'item-message') return INTENT_LABELS[e.data.intent] ? { status: intentLabel(e) } : {};
   const command = { request: true, command: REQUEST_COMMANDS[e.kind] };
-  if (!REQUESTS.includes(e.kind)) return e.kind === 'reask-request' ? command : {};
+  if (!REQUEST_EVENTS.includes(e.kind)) return e.kind === 'reask-request' ? command : {};
   return (e.data.question ? asked.has(e.data.question) : String(e.data.text || '').trim() || e.data.files?.length) ? { status: ACTION_LABELS[e.kind] } : command;
 };
 // A Claude line answers the owner's messages before it; an agent's lines, the orchestrator's answer to a builder and its
@@ -2429,14 +2434,6 @@ function tagsLine(items, it, archived) {
 const TRIAGE_LINKS = '[--relate <keys>] [--parent <key> [--split]] [--blocked-by <keys>] [--ticket <id>]';
 const TRIAGE_SUMMARY = '--summary "<your understanding of the task>"';
 const TRIAGE = (key) => `item triage ${key} --title "<type>(<scope>): <summary>" --phase discussing|grilling|prototyping|researching|visual ${TRIAGE_SUMMARY} ${TRIAGE_LINKS}, or --fold-into <task> for a duplicate`;
-// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: an ask's words that lead with a slash
-// command, /research, and the words after it, its question: {command, rest}, or null for any other ask. The one parse of
-// an ask's command, so another command joins here.
-const SLASH_ASK = /^\s*\/(research)(?:\s+([\s\S]*\S))?\s*$/;
-export function slashAsk(words) {
-  const [, command, rest] = SLASH_ASK.exec(String(words ?? '')) || [];
-  return command && rest ? { command, rest } : null;
-}
 // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: whether ask id came with the owner's Implement, the
 // New task sheet's (quick) or one tapped on its New card, which item triage turns into staging. A Slack @kickflip
 // discusses first, Implement or not (docs/adr/2026-11-15-0130-an-at-kickflip-in-a-slack-dm-is-filed-as-a-routed-ask.md).
@@ -2585,8 +2582,6 @@ function moveWhy(i, to) {
 export const HAD_IMPLEMENT = { staging: 'staged', ready: 'ready', progress: 'in progress', review: 'in review', done: 'done' };
 // The taps that move a card, each carrying the version of the card the page drew it from.
 const CARD_TAPS = ['card-build', 'card-hold', 'card-done', 'card-reopen', 'card-cancel', 'card-merge'];
-// A tap that asks for a planner, and the brief it owes.
-const REQUEST_BRIEFS = { 'grill-more': 'grill', 'prototype-request': 'prototype', 'visual-request': VISUAL, 'review-request': REVIEWER };
 // The requests from a question that no round of questions follows, so the tap itself settles the question.
 const SETTLING_REQUESTS = ['visual-request', 'review-request'];
 // The event kinds tapPlan decides.

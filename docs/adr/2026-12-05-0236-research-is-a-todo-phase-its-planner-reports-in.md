@@ -15,3 +15,5 @@ A research task (benchmark the CLI against an MCP server) went through Implement
 
 - Whether a task's notes are research only is the orchestrator's judgment at staging; the board has no field for it and refuses nothing on it. A researching task can't go ready because it isn't staging.
 - A review or audit that should end on questions per finding still follows [a report card ends on its report and the owner's Done](2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md).
+
+The /research parse here (`slashAsk`, first word only) gave way to one parse of every slash word from every source: [a slash word is its button's intent from every source](2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md).

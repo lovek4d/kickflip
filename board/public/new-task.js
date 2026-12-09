@@ -85,7 +85,8 @@ globalThis.BoardNewTask = (function () {
     async function sendAsk(button, flag = null) {
       $('#askText').blur();
       const slash = BoardUI.slashOf($('#askText').value);
-      // The ask's request is its brief kind (ui.js REQUESTS): a Review is a reviewer.
+      // The ask's request is its brief kind (ui-requests.js REQUESTS): a Review is a reviewer. The board's intake reads
+      // an ask from anywhere else with the same parse (board/requests.mjs askIntent).
       const asked = flag || slash.flag;
       const request = asked && BoardUI.requestBy('flag', asked).brief;
       const text = request ? slash.text : $('#askText').value.trim();

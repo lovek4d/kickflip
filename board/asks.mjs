@@ -4,7 +4,7 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, OUTSIDE, outsideOf, slashAsk } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, OUTSIDE, outsideOf, RESEARCH } from './domain.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -168,11 +168,9 @@ function askText(ask, events) {
     .sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   return String(edit ? edit.data.text : ask.data?.text || '').trim();
 }
-// An ask's title as its card takes it: the first line of its words, a slash command's question's for a /research ask,
-// else its files' names.
+// An ask's title as its card takes it: the first line of its words, else its files' names.
 function askTitle(ask, events) {
-  const words = askText(ask, events);
-  return (slashAsk(words)?.rest ?? words).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
+  return askText(ask, events).split('\n')[0].trim() || (ask.data?.files || []).map((f) => f?.name).filter(Boolean).join(', ') || 'Ask';
 }
 
 // Files ask eventId as a New T-<n> card in the board's first item file: from_ask, titled by its first line, no phase,
@@ -191,10 +189,10 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   await writeJSON(source.file, itemFile);
   const key = `${source.slug}/${item.id}`;
   await postAskLinks(site, key, ask.data, options);
-  // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a /research ask's question is its
+  // docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research ask's question is its
   // research brief, from which the board launches the planner with no triage.
-  const slash = slashAsk(askText(ask, events));
-  if (slash) await placeBrief(site, key, slash.command, slash.rest);
+  const words = askText(ask, events);
+  if (ask.data?.request === RESEARCH && words) await placeBrief(site, key, RESEARCH, words);
   return key;
 });
 
@@ -279,21 +277,20 @@ async function askFile(site, slug) {
   return { source: sources[0], itemFile: { items: [] } };
 }
 // A New T-<n> card for ask, with its notes file, headed by its title over the ask's own notes. An ask with a request
-// (its Prototype, Grill, Visual or Review) owes that kind's brief, with its words and files, as the tap on a card does
-// (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md). A /research ask is sorted at once into
-// researching, owing its research brief (fileAsk writes it). Run under the tickets lock.
+// (its Prototype, Grill, Visual or Review, or Research, typed as a word anywhere it came from) owes that kind's brief,
+// with its words and files, as the tap on a card does (docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md).
+// A research ask is sorted at once into researching, owing its research brief (fileAsk writes it). The board reads the
+// request alone: the slash word became it at intake (requests.mjs askIntent). Run under the tickets lock.
 async function newAskCard(site, source, ask, title, events) {
   const created = new Date().toISOString();
   const item = { id: await nextTaskId(site), title, created, lane: 'todo', lane_at: created, from_ask: ask.id };
   await askLinks(site, item, source.slug, ask.data?.links);
   const words = askText(ask, events);
-  const slash = slashAsk(words);
-  const request = slash?.command ?? ask.data?.request;
+  const request = ask.data?.request;
   if (BRIEF_KINDS.includes(request)) {
-    const asked = slash?.rest ?? words;
-    owe(item, request, { ...(asked ? { text: asked } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
+    owe(item, request, { ...(words ? { text: words } : {}), ...(ask.data.files?.length ? { files: ask.data.files } : {}) }, ask.ts, true);
   }
-  if (slash) Object.assign(item, { phase: PLANNER_PHASE[slash.command], sorted_at: created });
+  if (request === RESEARCH) Object.assign(item, { phase: PLANNER_PHASE[RESEARCH], sorted_at: created });
   item.plan = freeNotesName(source.dir, item.id);
   await writeNotesFile(path.join(source.dir, item.plan), `# ${item.title}\n${ask.data?.notes ? `\n${ask.data.notes}` : ''}`);
   return item;

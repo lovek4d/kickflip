@@ -314,6 +314,7 @@ import { restarter } from './self-restart.mjs';
 import { saveUpload, sendUpload } from '../board/cards.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
+import { REQUESTS } from '../board/requests.mjs';
 import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
 import { defaultBacklog } from '../tickets/issue-pull.mjs';
 import { runMigrations } from '../board/migrations.mjs';
@@ -1857,7 +1858,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       const text = typeof input.text === 'string' ? input.text.trim() : '';
       const files = (Array.isArray(input.files) ? input.files : []).filter((f) => /^uploads\/\d+-[\w.-]+$/.test(f?.url)).map(({ name, url, type, size }) => ({ name, url, type, size }));
       if (!text && !files.length) return sendJSON(400, { error: 'Send some text or a file.' });
-      if (input.request !== undefined && !['prototype', 'grill', 'visual', 'reviewer'].includes(input.request)) return sendJSON(400, { error: 'request is prototype, grill, visual or reviewer.' });
+      const briefs = REQUESTS.map((r) => r.brief);
+      if (input.request !== undefined && !briefs.includes(input.request)) return sendJSON(400, { error: `request is ${briefs.join(', ')}.` });
       const fields = input.request ? { request: input.request } : input.quick === true ? { quick: true } : null;
       const sendId = typeof input.sendId === 'string' && /^[\w-]{1,64}$/.test(input.sendId) ? input.sendId : undefined;
       // A handoff names its session only from this host: a page's request is always the owner's, from the hub.

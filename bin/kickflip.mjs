@@ -61,7 +61,7 @@
 //   kickflip page <name> (--port <n> | --dir <folder> [--cmd …] | --session <id>) [join's flags]
 //               join for a site that isn't a board: a plain page with --port, --dir or --cmd, or with --session one this
 //               session answers, with --watch. Exit 2 for neither, for --template, and for a route a board holds
-//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reviewer]
+//   kickflip handoff [<route>] (--text <objective> | --file <file>) [--label <name>] [--request grill|prototype|visual|reviewer|research]
 //               with no route and no objective it prints the boards as the router reads them (../hub/router.mjs
 //               routingBoards: route, title, description, recent open tasks) for the session to pick from.
 //               files a session's objective on the board at route as an ask, which becomes a New task, carrying

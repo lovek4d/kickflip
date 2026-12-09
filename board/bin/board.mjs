@@ -289,7 +289,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
     line, for your judgment. Off, or for a Parent not staging, it is refused for the --ask form,
     and --ask --split of a staged task is refused for this one while it is on
   item add <file> --ask <request> [--parent <file>/<id> [--split]] [--relate <ids>] [--blocked-by <ids>] [--blocks
-    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|visual|reviewer]
+    <ids>] [--by builder|planner] [--from <file>/<id>] [--request grill|prototype|visual|reviewer|research]
       a task you file comes in as an ask through New, as the owner's do: an ask event, your plain-text request, filed
       at once as a New T-<n> task in <file>, born with the links it carries; it waits in intake for your triage,
       investigation and one reply. --request makes it owe that agent's brief, as the owner's New task does. Its thread

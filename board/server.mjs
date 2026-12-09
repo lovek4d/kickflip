@@ -165,6 +165,10 @@
 //                                reviewer brief on any open card, and once written the server launches a reviewer beside
 //                                any other agent once no other reviewer runs there
 //                                (docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md)
+//                                research-request {key, text?, files?} is /research in a task's thread: on a Todo card it
+//                                owes the orchestrator's research brief and moves a discussing or ready card to
+//                                researching (questions.mjs planAgain;
+//                                docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md)
 //                                reask-request {key?, question} asks the session to ask a resolved question again from the
 //                                card's current notes; one naming a question that isn't resolved → 400 {error}. The
 //                                question reads reask until question add names it in reask_of (domain.mjs ownerQuestion)
@@ -234,7 +238,7 @@
 //                                the run its Block stopped (runs.mjs resume). card-reopen {key} is a Done card's Reopen: it
 //                                moves the card back to In Review before its event (cards.mjs recordOwnerTap),
 //                                and one on a card not in Done → 400 {error}. card-cancel {key} is a staged or ready Todo card's Cancel: it moves the card back to discussing before its event, its Implement owed again with the mark re-set so no wait opens on the orchestrator, and one on any other card → 400 {error}. None of them wakes a session, nor do card-unbump,
-//                                grill-more, prototype-request or visual-request
+//                                grill-more, prototype-request, visual-request or research-request
 //                                (docs/adr/2026-11-06-1100-only-typed-thread-messages-wake-the-orchestrator.md); one whose item
 //                                file couldn't be written, or whose card is merged or dropped, → 400 or 500 {error}
 //                                and no event (docs/adr/2026-11-03-1850-a-tap-waits-for-the-server-to-record-it.md).

@@ -92,7 +92,7 @@
   // The board's items as this browser's outbox has them drawn
   // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md): a card with a tap in the
   // outbox, queued or in flight and not failed, carries its tapped buttons as sending, a list of acts ('finish', 'build',
-  // 'merge', 'hold', 'resume', 'reopen', 'cancel', 'bump', and each request's flag from ui.js REQUESTS),
+  // 'merge', 'hold', 'resume', 'reopen', 'cancel', 'bump', and each request's flag from ui-requests.js REQUESTS),
   // which draws each of those buttons disabled (ui.js SENDING; its thread line carries the spinner,
   // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md), and drops the Action needed a tapped button resolves,
   // keeping it as resolved for the card's top-right glyph, which stays drawn, disabled (ui-cards.js ownerNext). Its lane,

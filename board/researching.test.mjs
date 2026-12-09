@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBoard, briefsDue, PHASES, PLANNER_WORD, slashAsk } from './domain.mjs';
+import { buildBoard, briefsDue, PHASES, PLANNER_WORD } from './domain.mjs';
 import { researchBrief } from './headless.mjs';
 import { board, home, site, read, lines } from './board-fixture.mjs';
 
@@ -18,17 +18,11 @@ async function store() {
   process.env.HOME = home;
   return import('./store.mjs');
 }
-const ask = (text) => ({ id: 'a1', ts: '2026-12-04T10:00:00Z', kind: 'ask', data: { text } });
+const ask = (text, request) => ({ id: 'a1', ts: '2026-12-04T10:00:00Z', kind: 'ask', data: { text, ...(request ? { request } : {}) } });
 
 test('researching is a Todo phase after prototyping, and its planner reads researching', () => {
   assert.deepEqual([...PHASES.todo], ['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']);
   assert.equal(PLANNER_WORD.research, 'researching');
-});
-
-test('an ask whose words start with /research is a research ask, its question the rest; any other is not', () => {
-  assert.deepEqual(slashAsk('/research How slow is the CLI?\nAgainst an MCP server.'), { command: 'research', rest: 'How slow is the CLI?\nAgainst an MCP server.' });
-  assert.deepEqual(slashAsk('  /research   Why?'), { command: 'research', rest: 'Why?' });
-  for (const words of ['Research the CLI', '/researching x', '/research', '/research   ', 'see /research x', '/build x']) assert.equal(slashAsk(words), null, words);
 });
 
 test("item triage --phase researching files the card researching owing the orchestrator's research brief, and item brief --kind research moves a discussing card there", async () => {
@@ -49,8 +43,10 @@ test("item triage --phase researching files the card researching owing the orche
   assert.match((await board('item', 'set', 'audit/T-1', '--phase', 'ready', '--site', 'audit')).err, /reads researching, not staging/);
 });
 
-test("an ask starting /research is filed straight into researching, titled by its question, with its research brief written, so the board launches the planner with no triage", async () => {
-  auditEvents(ask('/research How slow is the CLI?\nTime ten commands.'));
+// docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md: intake reads /research into the
+// ask's request, and the board files by the request alone.
+test("a research ask is filed straight into researching, titled by its question, with its research brief written, so the board launches the planner with no triage", async () => {
+  auditEvents(ask('How slow is the CLI?\nTime ten commands.', 'research'));
   const s = await store();
   assert.equal(await s.fileAsk(audit(), 'a1'), 'audit/T-1');
   assert.deepEqual([t1().title, t1().phase, typeof t1().sorted_at], ['How slow is the CLI?', 'researching', 'string']);
@@ -58,7 +54,7 @@ test("an ask starting /research is filed straight into researching, titled by it
   assert.deepEqual([entry.kind, entry.tap, entry.brief.heading, entry.brief.text], ['research', true, 'Brief for research round 1', 'How slow is the CLI?\nTime ten commands.']);
   assert.match(notes(), /## Brief for research round 1\nHow slow is the CLI\?\nTime ten commands\.\n/);
   const built = buildBoard({
-    now: Date.parse('2026-12-04T10:01:00Z'), threads: {}, working: {}, prs: {}, owner: {}, events: [ask('/research How slow is the CLI?')],
+    now: Date.parse('2026-12-04T10:01:00Z'), threads: {}, working: {}, prs: {}, owner: {}, events: [ask('How slow is the CLI?', 'research')],
     files: [{ slug: 'audit', agents: {}, itemFile: { items: [t1()] } }],
   });
   const card = built.items.find((i) => i.key === 'audit/T-1');
@@ -69,7 +65,7 @@ test("an ask starting /research is filed straight into researching, titled by it
 });
 
 test("the board's research planner opens from its brief, and its builder done takes the card back to discussing once it posted its report; with no report it waits on the orchestrator", async () => {
-  auditEvents(ask('/research How slow is the CLI?'));
+  auditEvents(ask('How slow is the CLI?', 'research'));
   const s = await store();
   await s.fileAsk(audit(), 'a1');
   const started = await s.startPlanner(audit(), 'audit/T-1', 'research');

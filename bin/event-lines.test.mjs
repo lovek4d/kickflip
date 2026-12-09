@@ -28,7 +28,7 @@ const WRITERS = [
 const NO_EVENT = ['card-build', 'card-merge', 'wave-move', 'owner-answers', 'reviewers'];
 
 // Every kind the code writes: appendEvent and its callers, the hub's sendToBoards, and each page's send, with the
-// page's request table (ui.js REQUESTS).
+// page's request table (ui-requests.js REQUESTS).
 function writtenKinds() {
   const kinds = new Set();
   for (const file of ['board', 'hub', 'tickets', 'bin', 'shared'].flatMap((d) => sources(path.join(root, d)))) {
@@ -78,7 +78,8 @@ test('a new task, a message in an ask thread and an agent-added card wake the se
   assert.equal(wakes(event('item-message', { key: 'ask:a1', text: 'More' })), true);
   assert.equal(ON_CARD.ask('T-4', { id: 'a1' }), 'new task a1 received as T-4: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|researching|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate');
   assert.match(ON_CARD.ask('T-4', { id: 'a1', data: { asked: { by: 'builder', ref: 'T-2' } } }), /then investigate; if it rests on a claim nobody has checked, brief a reviewer first \(item brief <its key> --kind reviewer\)$/);
-  assert.equal(ON_CARD.ask('T-4', { id: 'a1', data: { text: '/research How slow is the CLI?' } }), 'new task a1 received as T-4, a /research ask: the board filed it researching and launches its research planner from its question; nothing to triage');
+  // docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md: the line reads the ask's request.
+  assert.equal(ON_CARD.ask('T-4', { id: 'a1', data: { text: 'How slow is the CLI?', request: 'research' } }), 'new task a1 received as T-4, a research ask: the board filed it researching and launches its research planner from its question; nothing to triage');
   assert.equal(ON_CARD.ask('T-4', { id: 'a1', data: { quick: true } }),'new task a1 received as T-4, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task');
   assert.equal(ON_CARD['card-added']('#7'), '#7 added by an agent: triage it first with item triage <its key> --title --phase --summary and its links, then item notes');
   assert.equal(ON_CARD['item-message']('the ask', event('item-message', { key: 'ask:a1' })), "message received from the ask's thread: reply in its thread; ask open points with reply --questions <json>, not in prose");
