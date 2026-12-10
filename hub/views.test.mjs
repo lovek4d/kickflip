@@ -458,6 +458,16 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found');
   slack = { answered_at: t(9, 45).toISOString(), read_at: t(9, 45).toISOString() };
   assert.match(data().slack.sub, /^Answers · DMs read /);
+  // The runs of the last 24 hours (slack.mjs slackState's runs) read as a failure rate; an older run counts for none.
+  const run = (hours, outcome) => ({ start: new Date(now.getTime() - hours * 3_600_000).toISOString(), outcome });
+  const runs = [run(30, 'error'), run(20, 'unreachable'), run(10, 'error'), ...Array.from({ length: 38 }, () => run(1, 'ok'))];
+  slack = { ...slack, runs };
+  assert.match(data().slack.sub, /^Answers · DMs read [^.]+ · 2 of 40 runs failed in 24 hours \(5%\)\. /);
+  assert.match(data().slack.summary, / · 2 of 40 runs failed in 24 hours \(5%\)$/);
+  slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not-found', runs };
+  assert.match(data().slack.sub, /^Slack connector not found · 2 of 40 runs failed in 24 hours \(5%\)\. /);
+  slack = { ...slack, runs: [] };
+  assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found', 'no runs logged, no rate');
 });
 
 test("the hub page lists Boards and Pages apart with each site's health and links, and says what the hub runs, polls and holds", () => {

@@ -12,7 +12,7 @@
 // is dropped, so an outage over before the queue flushes sends nothing; one already shown closes.
 import { deliver, withdraw as withdrawPush } from './push.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
-import { recordSlackCall, recordSlackPush, slackStatus } from './slack.mjs';
+import { recordSlackCall, recordSlackPush, recordSlackRun, slackStatus } from './slack.mjs';
 import { slackConnector, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { slackOwed, sendShape } from './slack-out.mjs';
 import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
@@ -81,8 +81,13 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
       }
       return result;
     }
+    // Each call logs one line (slack.mjs recordSlackRun), whether it answered or not.
+    const logRun = (fields) => {
+      try { recordSlackRun({ start: now.toISOString(), ms: clock() - now.getTime(), handed: shaped.length, done: 0, asks: 0, threads: 0, ...fields }); } catch (e) { result.failed.push(`logging the run: ${e.message}`); }
+    };
     let answer;
-    try { answer = await call({ sends: shaped, reads }); } catch (e) { return down(e.message); }
+    try { answer = await call({ sends: shaped, reads }); } catch (e) { logRun({ outcome: 'error', error: e.message }); return down(e.message); }
+    logRun({ done: answer.sent.length, asks: answer.asks.length, threads: answer.threads.length, ...(answer.unreachable ? { outcome: 'unreachable', unreachable: answer.unreachable } : { outcome: 'ok' }) });
     // What the call posted is recorded even when its Slack tools failed after, so the next call doesn't post it again.
     const sent = await recordSends(owed.sends, answer);
     result.posted = sent.posted;

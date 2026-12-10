@@ -39,9 +39,10 @@ beforeEach(() => {
 });
 
 // A poll over a fake connector. → {poll, world, connector, at, lines, pushes, routes, tick()}: tick(s) moves the clock
-// s seconds on and runs the poll. push and withdraw, when given, stand in for push.mjs's instead of recording titles.
-/** @param {{ push?: any, withdraw?: any }} [stand] */
-function poller({ push, withdraw = async () => ({ dropped: [], closed: [] }) } = {}) {
+// s seconds on and runs the poll. push and withdraw, when given, stand in for push.mjs's instead of recording titles;
+// call, when given, answers in the fake connector's place.
+/** @param {{ push?: any, withdraw?: any, call?: any }} [stand] */
+function poller({ push, withdraw = async () => ({ dropped: [], closed: [] }), call = undefined } = {}) {
   const world = { owner: 'U0', dms: { U1: 'D1', U2: 'D2' }, url: 'https://acme.slack.com/', messages: [], reactions: [] };
   const connector = fakeConnector(world);
   const at = { now: START };
@@ -49,7 +50,7 @@ function poller({ push, withdraw = async () => ({ dropped: [], closed: [] }) } =
   const pushes = [];
   const bodies = [];
   const routes = [];
-  const poll = slackPoll({ boards: () => boards, log: (...l) => lines.push(l.join(' ')), clock: () => at.now, call: connector.call,
+  const poll = slackPoll({ boards: () => boards, log: (...l) => lines.push(l.join(' ')), clock: () => at.now, call: call || connector.call,
     push: push || (async (p) => { pushes.push(p.title); bodies.push(p.body); return {}; }), withdraw, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
   return { poll, world, connector, at, lines, pushes, bodies, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
 }
@@ -428,4 +429,38 @@ test('slack sent records one of slack owed by its id, as posted, so it never goe
   assert.equal(await recordSent(send.id, { channel: 'D2', ts: '1.0' }, { boards }), 'a test');
   assert.deepEqual((await slackOwed({ boards })).sends, []);
   await assert.rejects(recordSent(send.id, { channel: 'D2', ts: '1.0' }, { boards }), /nothing owed to Slack has id/);
+});
+
+const runLines = () => fs.readFileSync(kf('slack-runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+
+test('each connector run appends one line to slack-runs.jsonl, and the file keeps only the last 7 days', async () => {
+  const old = { start: new Date(START - 8 * 86_400_000).toISOString(), ms: 1, handed: 0, done: 0, asks: 0, threads: 0, outcome: 'ok' };
+  const recent = { ...old, start: new Date(START - 6 * 86_400_000).toISOString() };
+  fs.mkdirSync(kf(), { recursive: true });
+  fs.writeFileSync(kf('slack-runs.jsonl'), `${JSON.stringify(old)}\n${JSON.stringify(recent)}\n`);
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  await p.tick();
+  Object.assign(p.world, { unreachable: 'refused' });
+  await queueSlack({ what: 'another', channel: 'D2', text: 'again' });
+  await p.tick();
+  const lines = runLines();
+  assert.deepEqual(lines[0], recent, 'the 8-day-old line is dropped');
+  assert.deepEqual(lines.slice(1).map(({ start, handed, done, asks, threads, outcome, unreachable }) => ({ start, handed, done, asks, threads, outcome, unreachable })), [
+    { start: new Date(START).toISOString(), handed: 0, done: 0, asks: 0, threads: 0, outcome: 'ok', unreachable: undefined },
+    { start: new Date(START + 60_000).toISOString(), handed: 1, done: 1, asks: 0, threads: 0, outcome: 'ok', unreachable: undefined },
+    { start: new Date(START + 120_000).toISOString(), handed: 1, done: 0, asks: 0, threads: 0, outcome: 'unreachable', unreachable: 'refused' },
+  ]);
+  assert.ok(lines.slice(1).every((l) => Number.isInteger(l.ms) && l.ms >= 0), 'each line has its wall ms');
+});
+
+test('a connector call that throws logs a line with outcome error and why', async () => {
+  const p = poller({ call: async () => { throw new Error('timed out'); } });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  const [line] = runLines();
+  assert.deepEqual([line.outcome, line.error, line.done], ['error', 'timed out', 0]);
 });

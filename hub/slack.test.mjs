@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall } from './slack.mjs';
+import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
 import { readinessRows } from './readiness.mjs';
 
 test("the digest's day opens at the review digest time, the Mac's time read in the Slack timezone, on weekdays only", () => {
@@ -128,6 +128,14 @@ test("Hub › Integrations › Slack reads the connector's calls: not reached ye
   }
   recordSlackCall({ at: '2026-11-02T17:03:00.000Z', read: true });
   assert.deepEqual([row().ready, slackStatus().error], [true, undefined]);
+  // docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md: the runs logged in the last 24 hours read as a
+  // failure rate after it; a run older than that counts for none.
+  const runRow = () => readinessRows({ slack: slackState() }, { now: Date.parse('2026-11-02T18:00:00Z') })[0];
+  assert.doesNotMatch(runRow().detail, /runs failed/, 'no runs logged, no rate');
+  for (const [start, outcome] of [['2026-11-01T17:00:00Z', 'error'], ['2026-11-02T16:00:00Z', 'ok'], ['2026-11-02T16:01:00Z', 'unreachable'], ['2026-11-02T16:02:00Z', 'ok'], ['2026-11-02T16:03:00Z', 'ok']]) {
+    recordSlackRun({ start, ms: 900, handed: 0, done: 0, asks: 0, threads: 0, outcome });
+  }
+  assert.match(runRow().detail, /^Claude's Slack connector answers · DMs read [^·]+ · 1 of 4 runs failed in 24 hours \(25%\)$/);
 });
 
 test("markdown reads as Slack's mrkdwn: bold, italics, strikes, links, headings and bullets; code and mrkdwn stay as written", () => {

@@ -8,7 +8,7 @@ import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
-import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI } from './slack.mjs';
+import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI, slackFailureRate } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -176,16 +176,19 @@ function remindersView({ boards, timed }, now) {
 }
 
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-// What Hub › Slack says of Claude's Slack connector, from the hub's calls to it (slack.mjs slackStatus): whether it
-// answers, and when the hub last read the owner's DMs through it.
+// What Hub › Slack says of Claude's Slack connector, from the hub's calls to it (slack.mjs slackState): whether it
+// answers, when the hub last read the owner's DMs through it, and how many of its runs in the last 24 hours failed
+// (docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md).
 function slackWords(slack, now) {
   const read = slack.read_at ? ` · DMs read ${clock(new Date(slack.read_at), now)}` : '';
+  const failures = slackFailureRate(slack.runs, now.getTime());
+  const rate = failures && ` · ${failures}`;
   const how = 'The hub reaches Slack through Claude’s Slack connector, once a minute, and posts as you through Claude’s app. Connect Slack in claude.ai, signed in on the host.';
   if (slack.error && !(slack.answered_at > slack.failed_at)) {
-    return { set: true, refused: true, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${SLACK_UNREACHABLE[slack.error] || slack.error}. ${how}`, summary: 'Connector doesn’t answer' };
+    return { set: true, refused: true, title: 'Claude’s Slack connector', down: 'doesn’t answer', sub: `${SLACK_UNREACHABLE[slack.error] || slack.error}${rate}. ${how}`, summary: `Connector doesn’t answer${rate}` };
   }
-  if (!slack.answered_at) return { set: false, title: 'Claude’s Slack connector', sub: `Not reached yet. ${how}`, summary: 'Not reached yet' };
-  return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}. ${how}`, summary: `Connector answers${read}` };
+  if (!slack.answered_at) return { set: false, title: 'Claude’s Slack connector', sub: `Not reached yet${rate}. ${how}`, summary: `Not reached yet${rate}` };
+  return { set: true, title: 'Claude’s Slack connector', sub: `Answers${read}${rate}. ${how}`, summary: `Connector answers${read}${rate}` };
 }
 
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md

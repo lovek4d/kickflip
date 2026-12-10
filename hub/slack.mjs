@@ -106,6 +106,39 @@ function writeCallStatus(next) {
   return next;
 }
 
+// docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md
+// ~/.claude/kickflip/slack-runs.jsonl, one line per connector run, the last RUNS_KEPT_MS of them: {start, ms, handed,
+// done, asks, threads, outcome: ok | unreachable | error, unreachable?: its raw word, error?: why the call threw}.
+// Hub › Integrations › Slack reads its last 24 hours as a failure rate.
+const RUNS_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+const runsFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack-runs.jsonl');
+// → the runs logged, oldest first.
+export function slackRuns(home) {
+  let text = '';
+  try { text = fs.readFileSync(runsFile(home), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  return text.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+}
+// Appends a run's line, dropping each line started more than RUNS_KEPT_MS before it.
+export function recordSlackRun(run) {
+  const after = Date.parse(run.start) - RUNS_KEPT_MS;
+  const kept = [...slackRuns().filter((r) => Date.parse(r.start) >= after), run];
+  const file = runsFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, kept.map((r) => JSON.stringify(r) + '\n').join(''));
+  fs.renameSync(tmp, file);
+}
+// What Hub › Integrations › Slack shows (its row, readiness.mjs; its modal, views.mjs settingsView's slack): slackStatus,
+// with the runs logged as runs.
+export const slackState = (home) => ({ ...slackStatus(home), runs: slackRuns(home) });
+// The runs started in the 24 hours before now (ms) as a failure rate, any outcome but ok a failure: "2 of 40 runs failed
+// in 24 hours (5%)", '' with none.
+export function slackFailureRate(runs = [], now) {
+  const day = runs.filter((r) => now - Date.parse(r.start) < 24 * 60 * 60 * 1000);
+  const failed = day.filter((r) => r.outcome !== 'ok').length;
+  return day.length ? `${failed} of ${day.length} runs failed in 24 hours (${Math.round((failed / day.length) * 1000) / 10}%)` : '';
+}
+
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
 // The hub reaches Slack only through the claude.ai Slack connector, in one headless Haiku call a minute
 // (slack-connector.mjs), so it posts as the owner through Claude's app. kickflip writes every message's exact text here

@@ -329,7 +329,7 @@ import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
-import { slackStatus, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
+import { slackState, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
@@ -1373,7 +1373,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackStatus(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
   };
 
   const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff() });

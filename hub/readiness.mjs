@@ -6,7 +6,7 @@ import { clock } from './schedule.mjs';
 import { gateFile, limitedUntil } from '../shared/gh.mjs';
 import { codexStatusReader } from '../shared/codex.mjs';
 import { linearStatus } from '../tickets/linear.mjs';
-import { slackStatus } from './slack.mjs';
+import { slackFailureRate, slackState } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { readSettings, subscriptions } from './push.mjs';
 import { tailnetOn, adapter } from '../shared/tailnet.mjs';
@@ -38,12 +38,13 @@ export function readinessRows(checks, { now = Date.now(), platform = process.pla
       case 'linear': return !value.set ? { ready: false, missing: 'No Linear key set', keyButton: 'Add key' }
         : value.refused ? { ready: false, refused: true, missing: 'Linear refused the key', keyButton: 'Configure' }
         : { ready: true, detail: `Key set · ${value.workspace} workspace`, keyButton: 'Configure' };
-      // value: slack.mjs slackStatus, how the hub's calls to Claude's Slack connector go
-      // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
+      // value: slack.mjs slackState, how the hub's calls to Claude's Slack connector go
+      // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md), with the failure rate of
+      // its runs on an answering row (docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md).
       case 'slack': return value.error && !(value.answered_at > value.failed_at)
         ? { ready: false, refused: true, missing: SLACK_UNREACHABLE[value.error] || `Claude's Slack connector didn't answer: ${value.error}`, fix: { text: 'Connect Slack in claude.ai, and sign in to claude.ai on the host' }, keyButton: 'Configure' }
         : !value.answered_at ? { ready: false, missing: "Claude's Slack connector hasn't answered yet", keyButton: 'Configure' }
-        : { ready: true, detail: `Claude's Slack connector answers${value.read_at ? ` · DMs read ${clock(new Date(value.read_at), new Date(now))}` : ''}`, keyButton: 'Configure' };
+        : { ready: true, detail: ["Claude's Slack connector answers", value.read_at && `DMs read ${clock(new Date(value.read_at), new Date(now))}`, slackFailureRate(value.runs, now)].filter(Boolean).join(' · '), keyButton: 'Configure' };
       // value: {off: true} while the tailnet is off (../shared/tailnet.mjs), a grey row nothing waits on; else the
       // tailnet adapter's check, which words its own row.
       case 'tailscale': return value.off ? { ready: false, off: true, detail: 'The hub serves this host only', fix: { command: 'kickflip tailnet on' }, waits: null }
@@ -67,7 +68,7 @@ export function readinessReader({ home = os.homedir(), env = process.env, now = 
     github: () => githubLogin({ env }).catch(() => null),
     codex,
     linear: () => linearStatus(home),
-    slack: () => slackStatus(home),
+    slack: () => slackState(home),
     tailscale: () => adapter.check({ run: asyncRun(env), env, home, port }),
     notifications: () => ({ on: readSettings(home).notifications.on, devices: subscriptions(home) }),
     ...probes,
