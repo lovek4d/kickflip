@@ -10,8 +10,8 @@ export const PATH = (description) => ({ type: 'string', description: `${descript
 export const REF = LIST('each PR, issue or Linear ticket the words name, as JSON: {"type":"pr"|"issue"|"linear","project":"owner/repo"|"ENG","id":12}; the words write {ref1}, {ref2} … where each goes, in this order, and a bare #12 is refused');
 
 // command: its words; description; args: its positionals' input names, in order; properties: every input; required;
-// read: whether it only reads (readOnlyHint).
-export const tool = (command, description, { args = [], properties = {}, required = args, read = false } = {}) => ({
-  command, description, args, read,
+// read: whether it only reads (readOnlyHint); defaults: the inputs a call that leaves them out gets.
+export const tool = (command, description, { args = [], properties = {}, required = args, read = false, defaults = {} } = {}) => ({
+  command, description, args, read, defaults,
   input: { type: 'object', properties, required, additionalProperties: false },
 });

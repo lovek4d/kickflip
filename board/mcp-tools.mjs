@@ -57,7 +57,7 @@ export const TOOLS = {
     properties: { key: KEY, wait: FLAG('block until every ask is answered'), timeout: MINUTES },
     read: true,
   }),
-  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it hands the task back to the orchestrator; else the main build's done finishes the task: it rebases once, runs the tests the change affects, and lands or opens the draft PR. A refusal says why and leaves the record open. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
+  builder_done: tool('builder done', "Ends the agent's record. With unverified calls it hands the task back to the orchestrator; else the main build's done finishes the task: it rebases once, runs the tests the change affects, and lands or opens the draft PR. A refusal says why and leaves the record open. A land still running after a minute runs on as its own process and the call says so: call it again to wait on that land. A helper's done takes text, its hand-back; a grill's or prototype's takes none.", {
     args: ['key'],
     properties: {
       key: KEY, agent: AGENT,
@@ -85,9 +85,11 @@ export const TOOLS = {
   }),
   agent_wait: tool('agent wait', "Blocks until the helper's builder done, then prints its hand-back and, for one that writes, its branch. Says so after the timeout (call again while it still runs) and once its process is gone without done (then do its task yourself).", {
     args: ['key'],
-    properties: { key: KEY, name: TEXT('the helper\'s name'), agent: TEXT('your own agent name, when you are a helper'), timeout: MINUTES },
+    properties: { key: KEY, name: TEXT('the helper\'s name'), agent: TEXT('your own agent name, when you are a helper'), timeout: { ...MINUTES, description: 'minutes before the wait gives up (4 by default): call again while it says still running' } },
     required: ['key', 'name'],
     read: true,
+    // Well inside the client's tool timeout, which ends the call; the CLI's wait keeps its 9 minutes.
+    defaults: { timeout: 4 },
   }),
   agent_merge: tool('agent merge', "Merges a done helper's branch into the task's worktree and removes its worktree and branch; on a conflict it names the files: resolve, commit and call it again.", {
     args: ['key'],
@@ -679,6 +681,7 @@ const PATHS = new Set(['file', 'body-file', 'questions', 'dir', 'notes-from', 's
 // A false or absent input is no flag. Refuses an input the tool has no field for.
 export function callOf(name, input = {}) {
   const t = TOOLS[name];
+  input = { ...t.defaults, ...input };
   const unknown = Object.keys(input).filter((k) => !Object.hasOwn(t.input.properties, k));
   if (unknown.length) throw new UsageError(`${name} takes no ${unknown.join(', ')}`);
   const args = t.args.flatMap((a) => (input[a] === undefined ? [] : [input[a]].flat().map(String)));
