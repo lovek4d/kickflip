@@ -207,6 +207,7 @@ test("a prototype planner draws each prototype the brief names and each of the o
     `Before any round is drawn, give each its own topic, in a-z, 0-9 and "-", that no other round and no prototype \`${b} prototype list\` shows uses.`,
     'launch one sub-agent per round with the Agent tool, all in one message so they draw in parallel, each on your own model (give it no model), a lone round too',
     'Brief each sub-agent with its topic, what its round shows, the request it answers and the rest of this step, which it does for its topic alone',
+    `go on to step 5 yourself. A sub-agent never runs \`${b} builder progress\`: you alone report progress, and the board shows each sub-agent from the run's log. Each round, in its sub-agent:`,
     'The owner\'s requests, one round each:',
     '- question a1-foot, noting "Neither: bolder": draw that question\'s next round, its question naming round_of a1-foot.',
     '- question a1-head, noting "On a phone", leaning to option B: draw that question\'s next round, its question naming round_of a1-head.',
