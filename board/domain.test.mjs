@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { reviewLinks } from './review.mjs';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn } from './domain.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, fixesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { landStep } from './land-step.mjs';
+import { fixesDue } from './ci-fix.mjs';
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 test("landStep gives a verified card's land one step for every way its lander can end", () => {
@@ -3921,6 +3922,19 @@ test('fixesDue lists each card whose ready PR has red CI and no builder, once pe
     ['checking', red(), { agents: { A1: { main: { kind: 'claude', started: '2026-11-05T10:00:00Z', done: '2026-11-05T10:20:00Z', handed_back: '2026-11-05T10:20:00Z' } } } }],
     ['done', red(), { item: { lane: 'done' } }],
   ]) assert.deepEqual(fixesDue(items(p, extra), {}), [], why);
+});
+
+// docs/adr/2026-12-10-1037-a-check-excused-on-a-head-starts-no-fix-run.md
+test("fixesDue leaves out the checks a verified fix run excused on the PR's head, and a new head clears them", () => {
+  const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['format'], ...extra });
+  const excused = { ci_excused: { head: 'aaaaaaaaaa', checks: ['format'] } };
+  const due = (p, sent = {}) => fixesDue(board({ pr: p, item: excused }).items, sent);
+  assert.deepEqual(due(red()), [], 'the excused check failing again on the same head');
+  assert.deepEqual(due(red({ failing: ['format', 'format'] })), [], 'an extra shard failing the same excused check');
+  assert.deepEqual(due(red(), { 'w/A1': 'aaaaaaaaaa:format,unit' }), [], 'a rerun that flips another check leaves only the excused one');
+  assert.deepEqual(due(red({ failing: ['format', 'unit'] })).map((d) => [d.fix, d.failing]), [['aaaaaaaaaa:unit', ['unit']]], 'another check failing is keyed without the excused one');
+  assert.deepEqual(due(red({ failing: ['format', 'unit'] }), { 'w/A1': 'aaaaaaaaaa:unit' }), [], 'and runs once for it');
+  assert.deepEqual(due(red({ headRefOid: 'bbbbbbbbbb' }), { 'w/A1': 'aaaaaaaaaa:format' }).map((d) => d.fix), ['bbbbbbbbbb:format'], 'a new head starts one');
 });
 
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md

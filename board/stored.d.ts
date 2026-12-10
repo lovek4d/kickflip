@@ -73,6 +73,8 @@ export interface Item {
   rebase_run?: { pr: number; base: string; conflict?: string; at: string };
   rebased?: { from: string; to: string; base: string; replayed?: unknown; at: string }[];
   fix_run?: { pr: number; fix: unknown; failing: unknown; at: string };
+  // The checks a verified fix run found not caused by the change, on the PR head it ran on (ci-fix.mjs excuseChecks).
+  ci_excused?: { head: string; checks: string[] };
   upstream_merge?: unknown;
   deps_ended?: unknown;
   no_reply?: Record<string, string>;

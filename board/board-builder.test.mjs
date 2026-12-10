@@ -156,6 +156,30 @@ test('builder verified marks a handed-back build with no calls, and refuses one 
   assert.equal(typeof read(main).verified.at, 'string');
 });
 
+// docs/adr/2026-12-10-1037-a-check-excused-on-a-head-starts-no-fix-run.md
+test('builder verified on a fix run remembers each check its calls found not caused by the change, against the head it ran on', async () => {
+  const main = at('waves', 'w', 'agents', 'A1.json');
+  const item = () => read(at('waves', 'w', 'wave.json')).items[0];
+  const fixRun = async (head, failing, calls) => {
+    const w = read(at('waves', 'w', 'wave.json'));
+    w.items[0] = { ...item(), lane: 'progress', fix_run: { pr: 7, fix: `${head}:${failing.join(',')}`, failing, at: '2026-12-10T10:00:00Z' } };
+    write(at('waves', 'w', 'wave.json'), w);
+    const started = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--label', 'Fix CI');
+    assert.equal(started.code, 0, started.err);
+    for (const c of calls) assert.equal((await board('--site', 'orch', 'builder', 'call', 'w/A1', c)).code, 0);
+    write(main, { ...read(main), done: new Date().toISOString(), handed_back: new Date().toISOString() });
+    const verified = await board('--site', 'orch', 'builder', 'verified', 'w/A1');
+    assert.equal(verified.code, 0, verified.err);
+    return item().ci_excused;
+  };
+  assert.deepEqual(await fixRun('aaaaaaaaaa', ['format', 'unit (1/2)'], ['Not caused by this change: format, main fails it too', 'Kept the helper']),
+    { head: 'aaaaaaaaaa', checks: ['format'] }, 'only a check a call names as not caused');
+  assert.deepEqual(await fixRun('aaaaaaaaaa', ['unit (1/2)'], ['Not caused by this change: unit (1/2), a flake']),
+    { head: 'aaaaaaaaaa', checks: ['format', 'unit (1/2)'] }, 'another check on the same head joins them');
+  assert.deepEqual(await fixRun('bbbbbbbbbb', ['lint'], ['Not caused by this change: lint, main fails it too']),
+    { head: 'bbbbbbbbbb', checks: ['lint'] }, 'a new head starts over');
+});
+
 test('builder asks --wait returns once every ask is answered and fails after its timeout while one waits', async (t) => {
   onHome(t);
   const orch = (...args) => board('--site', 'orch', ...args);

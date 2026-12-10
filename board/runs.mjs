@@ -57,7 +57,8 @@ import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { auditLines, boardAudit, readAudit } from '../shared/audit.mjs';
-import { cardPRs, prRefOf, storedPRs } from '../shared/card-prs.mjs';
+import { storedPRs } from '../shared/card-prs.mjs';
+import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
@@ -65,8 +66,9 @@ import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement, unpickedPrototype } from './questions.mjs';
 import { markdownPage } from './markdown-page.mjs';
+import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
-import { boardRepoOf, boardTarget } from './settings.mjs';
+import { boardTarget } from './settings.mjs';
 
 const fileOf = (site, name) => path.join(site, 'data', name);
 const TRACKED = 'headless-builders.json';
@@ -642,19 +644,10 @@ async function launchRebases(site, items, due, stopped, io, pass) {
   }
 }
 
-// The ref of card key's PR number pr, in the repo the card holds it in, for a line that names it.
-async function cardPRRef(site, key, pr) {
-  const { itemFile, item } = await loadItem(site, key);
-  const repo = boardRepoOf(site, itemFile);
-  return prRefOf(cardPRs(item, repo).find((p) => p.number === pr) ?? { number: pr }, repo);
-}
-
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// Each card whose open PR has red CI and no builder (due, launchesDue's fix entries from domain.mjs fixesDue) gets its builder launched on the PR's branch,
-// in the worktree its last build kept or one made from the PR's branch (startFix), once per red head and failing set,
-// recorded in fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the
-// PR's head or its failing checks change. The run is the card's builder after that, tracked and relaunched as any
-// build is, and takes the slot the card already holds.
+// Each card due a fix run (ci-fix.mjs fixesDue) gets one (startFix), once per red head and failing set, recorded in
+// fixes.json. A start that fails leaves a thread line and keeps its entry, so it isn't retried until the PR's head or
+// its failing checks change. The run is the card's builder after that, tracked and relaunched as any build is.
 async function launchFixes(site, due, io, pass) {
   if (!due.length) return;
   const file = fileOf(site, FIXES);
@@ -1283,7 +1276,7 @@ async function endRebaseRun(site, key) {
   await writeJSON(source.file, itemFile);
 }
 // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// The board server's fix run on a card whose open PR has red CI ({pr, fix, failing}, domain.mjs fixesDue): the card's
+// The board server's fix run on a card whose open PR has red CI ({pr, fix, failing}, ci-fix.mjs fixesDue): the card's
 // main builder record opens dispatched 'hub', labelled Fix CI, in the worktree its last build kept, else the one worktree
 // makes from the PR's branch, and the card records fix_run {pr, fix, failing, at} until the run pushes or another build
 // starts. → {key, kind, model, worktree}, as startTappedBuild's
@@ -1306,12 +1299,6 @@ export async function endFixRun(site, key) {
   if (!item.fix_run) return;
   delete item.fix_run;
   await writeJSON(source.file, itemFile);
-}
-// The number of the card's PR in its board's repo, which a finish pushes to instead of opening one, or null.
-export async function cardPR(site, key) {
-  const { itemFile, item } = await loadItem(site, key);
-  const repo = boardRepoOf(site, itemFile);
-  return cardPRs(item, repo).find((p) => p.repo === repo)?.number ?? null;
 }
 // A push to the card's open PR: from a rebase run (rebase_run), recorded in rebased [{from, to, base, replayed, at}], the
 // commits the run pushed, replayed when the push only replayed the PR's commits onto the base (finish.mjs), which
@@ -2138,6 +2125,7 @@ export async function listCalls(site, key, { dir, agent = 'main' }) {
 
 // The session's review puts each deferred ask to the owner before it marks the calls verified. A build handed back with
 // no calls is marked too, as builder done with none finishes: that is the way back for one whose verification was lost.
+// On a fix run, the checks its calls find not caused by the change are excused on the PR's head (ci-fix.mjs excuseChecks).
 export async function verifyCalls(site, key, { dir, agent = 'main', note }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
@@ -2147,6 +2135,8 @@ export async function verifyCalls(site, key, { dir, agent = 'main', note }) {
     const put = new Set((await readOwner(site, { items: [] })).items?.filter((q) => q.topic === `item:${key}` && q.ask).map((q) => q.ask));
     const owed = (await builderAsks(site, key)).find((a) => a.deferred && a.agent === agent && !put.has(a.id));
     if (owed) fail(`${owed.id} on ${key} was deferred to the owner; add its question with "ask": "${owed.id}" first`);
+    const { source, itemFile, item } = await loadItem(site, key);
+    if (agent === 'main' && excuseChecks(item, unverifiedCalls(record))) await writeJSON(source.file, itemFile);
   }
   await writeJSON(file, { ...record, verified: { at: new Date().toISOString(), ...(note === undefined ? {} : { note: text(note, '--note') }) } });
   return file;

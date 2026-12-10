@@ -29,6 +29,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { landStep } from './land-step.mjs';
+import { fixesDue } from './ci-fix.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -438,7 +439,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     finishable: lane !== 'done',
     merging, refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
-    redCI: idle && redReady && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort() } : null,
+    // excused: the checks a verified fix run found not caused by the change on this head (ci-fix.mjs).
+    redCI: idle && redReady && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort(),
+      excused: it.ci_excused && it.ci_excused.head === pr.headRefOid ? it.ci_excused.checks : [] } : null,
     rebaseFailed,
     commit: lane === 'done' && it.landed_sha ? { sha: it.landed_sha.slice(0, 7), url: repo ? `https://github.com/${repo}/commit/${it.landed_sha}` : null } : null,
     branch: it.branch || pr?.headRefName || pushed?.branch || null, pushed: lane === 'done' || stepWaits ? null : pushed,
@@ -2315,19 +2318,6 @@ export function rebasesDue(items, sent, baseOf) {
     const base = baseOf(i.key);
     const conflict = `${p.headRefOid}@${base}`;
     return routeRecord(sent, i.key) !== conflict ? [{ key: i.key, pr: p.number, branch: p.headRefName, base, conflict }] : [];
-  });
-}
-
-// docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md
-// For built items: the open work cards whose open PR has red CI and no builder on it (a card reading Fix the failing CI
-// in In Review), not blocked and with no reply of the owner's unanswered, each keyed on the PR's head and its failing
-// checks ({key: fix} in sent is the run already started for it, so a head is fixed once).
-// → [{key, pr, branch, failing, fix}]
-const fixOf = ({ head, failing }) => `${head ?? ''}:${failing.join(',')}`;
-export function fixesDue(items, sent) {
-  return items.filter((i) => i.kind === 'work' && i.redCI && !i.blocked && !closedLane(i)).flatMap((i) => {
-    const fix = fixOf(i.redCI);
-    return routeRecord(sent, i.key) === fix ? [] : [{ key: i.key, pr: i.redCI.pr, branch: i.redCI.branch, failing: i.redCI.failing, fix }];
   });
 }
 
