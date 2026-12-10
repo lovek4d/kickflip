@@ -289,6 +289,37 @@ test("a call the connector can't answer reads red with why at once, is pushed on
   assert.deepEqual([p.world.messages.map((m) => m.text), (await slackOwed({ boards })).sends], [[`hello${SIGN}`], []]);
 });
 
+test('a call whose Slack tools fail after it posted records what it posted, so the next call posts none of it again', async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  Object.assign(p.world, { unreachable: 'refused', postsFirst: true });
+  const failed = await p.tick();
+  assert.deepEqual([failed.error, failed.posted, slackStatus().error], ['refused', ['a test'], 'refused']);
+  assert.deepEqual(await queuedSlack(), [], 'nothing stays owed');
+  delete p.world.unreachable;
+  await p.tick();
+  assert.deepEqual(p.world.messages.map((m) => m.text), [`hello${SIGN}`]);
+});
+
+test("a call that times out after it posted loses its answer; the next is handed the send with when it first went, and finds it there instead of posting it again", async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  const { queueSlack } = await import('./slack-queue.mjs');
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  p.world.lost = true;
+  const first = (await p.tick()) && p.at.now;
+  delete p.world.lost;
+  const again = await p.tick();
+  assert.deepEqual(p.connector.calls.at(-2).sends.map((s) => s.since), [undefined], 'a first try reads nothing first');
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => s.since), [(first / 1000).toFixed(6)]);
+  assert.deepEqual([again.posted, p.world.messages.map((m) => m.text)], [['a test'], [`hello${SIGN}`]]);
+  assert.deepEqual(await queuedSlack(), []);
+});
+
 test('one failed call between working ones pushes nothing, and a working call ends the outage so the next one counts from its own first failure', async () => {
   const p = poller();
   write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });

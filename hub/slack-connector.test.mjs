@@ -31,6 +31,12 @@ test('the prompt carries each text exactly, and reads no DMs before intake has a
   assert.match(slackPrompt({ sends: [], reads: { asks_since: null, threads: [] } }), /Read no direct messages/);
 });
 
+test("a send handed with since is first looked for where it goes, from that ts, and recorded rather than posted when it is there", () => {
+  const prompt = slackPrompt({ ...batch, sends: [{ ...batch.sends[0], since: '1792800000.000000' }] });
+  assert.match(prompt, /For each item with "since".*at or after Slack ts "since".*exactly its text once leading and trailing whitespace is trimmed.*record that message in "sent"/s);
+  assert.ok(prompt.includes('"since":"1792800000.000000"'));
+});
+
 // A stand-in for claude that answers with answer as its JSON result. → the env to run it with
 function fakeClaude(answer) {
   const dir = tempDir('slack-connector-');
@@ -45,13 +51,13 @@ test('unreachable is one of the fixed words, never prose', () => {
   assert.match(slackPrompt(batch), /"unreachable": "not-found".*"unreachable": "refused"/);
 });
 
-test("the call's answer comes back as sent, failed, asks and threads; one with no Slack tools throws the fixed word", async () => {
+test("the call's answer comes back as sent, failed, asks and threads; one whose Slack tools fail keeps what it sent with the fixed word", async () => {
   const was = process.env.KICKFLIP_CLAUDE;
   try {
     process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] } });
     assert.deepEqual(await slackConnector(batch), { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [{ id: 'r', error: 'msg_too_long' }], asks: [], threads: [] });
-    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [], failed: [], asks: [], threads: [], unreachable: 'not-found' } });
-    await assert.rejects(slackConnector(batch), /^Error: not-found$/);
+    process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: false, structured_output: { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [], asks: [], threads: [], unreachable: 'refused' } });
+    assert.deepEqual(await slackConnector(batch), { sent: [{ id: 'h', channel: 'D1', ts: '2.0' }], failed: [], asks: [], threads: [], unreachable: 'refused' });
     process.env.KICKFLIP_CLAUDE = fakeClaude({ is_error: true, result: 'Not logged in' });
     await assert.rejects(slackConnector(batch), /Not logged in/);
   } finally {

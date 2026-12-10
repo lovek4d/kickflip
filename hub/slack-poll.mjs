@@ -50,9 +50,11 @@ const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
-  // The ids of the sends the last run was handed: only a send not among them starts a run early, so one that keeps
-  // failing goes again on the minute, not every tick.
-  let handed = new Set();
+  // Each send still owed that a run was handed → the Slack ts of the first run handed it. Only a send not among them
+  // starts a run early, so one that keeps failing goes again on the minute, not every tick. A send handed again goes
+  // with its first ts as since, so a run that posted it and lost its answer doesn't post it twice
+  // (docs/adr/2026-12-10-1215-a-slack-send-handed-again-is-looked-for-before-it-posts.md).
+  let handed = new Map();
   let loggedAt = 0;
   async function runOnce(now) {
     const result = { at: now.toISOString(), posted: [], filed: [], copied: [], heard: [], failed: [] };
@@ -62,23 +64,29 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     const follow = await followReads(all).catch((e) => { result.failed.push(`reading Slack-filed tasks: ${e.message}`); return { reads: [], follows: [] }; });
     const hear = await hearReads({ boards: all, now }).catch((e) => { result.failed.push(`reading day threads: ${e.message}`); return { reads: [], hears: [] }; });
     const reads = { ...askReads(now), threads: [...follow.reads, ...hear.reads] };
-    handed = new Set(owed.sends.map((s) => s.id));
-    let answer;
-    try { answer = await call({ sends: owed.sends.map(sendShape), reads }); } catch (e) {
-      result.error = e.message;
+    const since = (now.getTime() / 1000).toFixed(6);
+    handed = new Map(owed.sends.map((s) => [s.id, handed.get(s.id) || since]));
+    const shaped = owed.sends.map((s) => (s.react || handed.get(s.id) === since ? sendShape(s) : { ...sendShape(s), since: handed.get(s.id) }));
+    // A failed call records why, and is pushed once it has failed for DOWN_PUSH_AFTER_MS.
+    async function down(error) {
+      result.error = error;
       const wasDown = slackStatus().down_since;
-      const status = recordSlackCall({ at: now.toISOString(), error: e.message });
-      if (!wasDown) log(`slack: the connector call failed: ${e.message}`);
+      const status = recordSlackCall({ at: now.toISOString(), error });
+      if (!wasDown) log(`slack: the connector call failed: ${error}`);
       if (!status.pushed_at && now.getTime() - Date.parse(status.down_since) >= DOWN_PUSH_AFTER_MS) {
         recordSlackPush(now.toISOString());
-        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[e.message] || e.message}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
+        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[error] || error}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
       }
       return result;
     }
-    recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
+    let answer;
+    try { answer = await call({ sends: shaped, reads }); } catch (e) { return down(e.message); }
+    // What the call posted is recorded even when its Slack tools failed after, so the next call doesn't post it again.
     const sent = await recordSends(owed.sends, answer);
     result.posted = sent.posted;
     result.failed.push(...sent.failed);
+    if (answer.unreachable) return down(answer.unreachable);
+    recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
     for (const [part, run] of [
       ['filed', () => fileSlackAsks({ asks: answer.asks, boards: all, now })],
       ['copied', () => followSlackAsks({ follows: follow.follows, threads: answer.threads })],

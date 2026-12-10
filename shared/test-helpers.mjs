@@ -319,7 +319,9 @@ export function fakeConnector(world) {
   const shape = ({ ts, user, name, text, files, bot }) => ({ ts, user, name: name || user, text, ...(files ? { files } : {}), ...(bot ? { bot } : {}) });
   async function call(batch) {
     calls.push(structuredClone(batch));
-    if (world.unreachable) throw new Error(world.unreachable);
+    // world.unreachable answers with its word, as a call whose Slack tools fail; with world.postsFirst they fail only after
+    // the sends have gone.
+    if (world.unreachable && !world.postsFirst) return { sent: [], failed: [], asks: [], threads: [], unreachable: world.unreachable };
     const sent = [];
     const failed = [];
     const posted = new Map();
@@ -333,10 +335,17 @@ export function fakeConnector(world) {
       const parent = s.thread_of && posted.get(s.thread_of);
       if (s.thread_of && !parent) { failed.push({ id: s.id, error: 'its thread failed' }); continue; }
       const channel = parent?.channel || world.dms[s.channel] || s.channel;
-      const ts = say({ channel, user: world.owner, text: s.text, thread_ts: parent?.ts || s.thread_ts });
+      const thread_ts = parent?.ts || s.thread_ts;
+      const there = s.since && world.messages.find((m) => m.channel === channel && m.user === world.owner && (m.thread_ts || undefined) === thread_ts
+        && Number(m.ts) >= Number(s.since) && m.text.trim() === s.text.trim());
+      if (there) { posted.set(s.id, { channel, ts: there.ts }); sent.push({ id: s.id, channel, ts: there.ts }); continue; }
+      const ts = say({ channel, user: world.owner, text: s.text, thread_ts });
       posted.set(s.id, { channel, ts });
       sent.push({ id: s.id, channel, ts });
     }
+    if (world.unreachable) return { sent, failed, asks: [], threads: [], unreachable: world.unreachable };
+    // world.lost: the call posted, then timed out, so its answer is lost.
+    if (world.lost) throw new Error('timed out');
     const asks = batch.reads.asks_since === null ? [] : world.messages.filter((m) => m.channel.startsWith('D') && /kickflip/i.test(m.text || '') && Number(m.ts) > Number(batch.reads.asks_since)).map((m) => ({
       channel: m.channel, ts: m.ts, thread_ts: m.thread_ts || m.ts, user: m.user, name: m.name || m.user, text: m.text, permalink: permalink(m),
       ...(top(m) ? {} : { before: world.messages.filter((x) => x.channel === m.channel && (x.ts === m.thread_ts || x.thread_ts === m.thread_ts) && Number(x.ts) < Number(m.ts)).map((x) => ({ name: x.name || x.user, text: x.text })) }),
