@@ -24,6 +24,7 @@ import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
+import { sharedOpen } from './shared-ticket.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { recordPost } from './outside-posts.mjs';
@@ -797,18 +798,6 @@ export async function shownCard(site, key) {
   await loadItem(site, key);
   return (await builtCards(site)).get(key);
 }
-// Whether another open card on the board carries ticket.
-async function sharedOpen(site, key, ticket) {
-  if (!ticket) return false;
-  const open = await openKeys(site);
-  for (const s of await itemSources(site)) {
-    for (const it of (await readJSON(s.file, null))?.items || []) {
-      const own = `${s.slug}/${it.id}`;
-      if (own !== key && it.ticket === ticket && open.has(own)) return true;
-    }
-  }
-  return false;
-}
 // The keys of the open cards the board draws: not finished (domain.mjs workItem's finished).
 export const openKeys = async (site) => new Set([...(await builtCards(site)).values()].filter((c) => !c.finished).map((c) => c.key));
 // Whether the card has left Todo: it is stored in another lane. A command writing the card's stored lane reads it; a
@@ -1256,10 +1245,10 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (newTicket && item.ticket) fail(`${key} already has ticket ${item.ticket}`);
   const linking = ticket !== undefined || newTicket;
   if (linking) await assignTicket(site, itemFile, item, ticket, options, source.dir);
-  // The ticket stays open while the card waits on its owner step or its release, while another open card shares it, and
-  // when the card closed on a PR closed unmerged.
+  // The ticket stays open while the card waits on its owner step or its release, while another open card on any board
+  // shares it, and when the card closed on a PR closed unmerged.
   // The ticket is already closed when the card closed on its issue closing upstream.
-  const keepsTicket = done && (item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, key, item.ticket));
+  const keepsTicket = done && (item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, { file: source.file, id: item.id }, item.ticket, repo));
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
   // pulled task closed with no build behind it closes its issue as not planned.
   const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;

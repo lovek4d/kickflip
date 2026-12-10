@@ -1,8 +1,9 @@
-// A ticket closes only when every card sharing it is done, and never on a PR closed unmerged: the board's close path
-// leaves it open otherwise (board/cards.mjs changeItem), where the hub's poll already waits for every card.
+// A ticket closes only when every card sharing it is done, on any board the hub lists, and never on a PR closed
+// unmerged: the board's close path leaves it open otherwise (board/shared-ticket.mjs sharedOpen), where the hub's poll
+// already waits for every card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ticketCli, closeCard, site, write, read, lines } from './board-fixture.mjs';
+import { ticketCli, closeCard, site, at, write, read, lines } from './board-fixture.mjs';
 
 test('a done card leaves a ticket another open card shares, and the last card to finish closes it', async (t) => {
   const { saveBoardSettings, out, gh, ghAnswers, cli } = await ticketCli(t);
@@ -37,4 +38,25 @@ test('a card whose PR closed unmerged leaves its ticket open', async (t) => {
   await setItem(site('audit'), 'audit/U1', { merged: [], force: true, closing: ['prs-closed', { prs: '#9' }] }, { run: async (cmd, argv) => { gh.push(argv); return { status: 0, stdout: argv[0] === 'api' ? 'love\n' : argv[1] === 'view' ? JSON.stringify(ghAnswers.view) : '' }; } });
   assert.equal(read(waveFile).items.find((it) => it.id === 'U1').lane, 'done');
   assert.equal(gh.some((argv) => argv[1] === 'close'), false);
+});
+
+test("a Linear ticket two boards' cards share stays open when the first closes, and the last card on any board closes it", async (t) => {
+  const { world, linear } = await ticketCli(t);
+  const tickets = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' };
+  const board = (route, items, source = tickets) => {
+    write(site(route, 'board.json'), { title: route, items: 'data/items.json', slug: route, tickets: source });
+    write(site(route, 'data', 'items.json'), { title: route, repo: `o/${route}`, items });
+  };
+  board('audit', [{ id: 'L1', title: 'feat: here', ticket: 'ENG-60', lane: 'progress' }]);
+  board('beta', [{ id: 'L2', title: 'feat: there', ticket: 'ENG-60', lane: 'progress' }]);
+  // Another workspace's ENG-60 is another issue: its open card holds nothing.
+  board('gamma', [{ id: 'L3', title: 'feat: elsewhere', ticket: 'ENG-60', lane: 'progress' }], { ...tickets, workspace: 'other' });
+  const entry = (route) => ({ dir: site(route), port: 1, cmd: ['node', '/x/board/server.mjs'] });
+  write(at('kickflip', 'manifest.json'), { sites: { audit: entry('audit'), beta: entry('beta'), gamma: entry('gamma') } });
+  world.issues['ENG-60'] = { team: 'ENG', assignee: world.viewer.id, state: 's-rev' };
+  const close = async (route, id) => assert.equal((await closeCard(route, `${route}/${id}`, { text: 'Done.', options: { linearFetch: linear.fetch } })).code, 0);
+  await close('audit', 'L1');
+  assert.equal(world.issues['ENG-60'].state, 's-rev', "beta's open card keeps the ticket");
+  await close('beta', 'L2');
+  assert.equal(world.issues['ENG-60'].state, 's-done');
 });
