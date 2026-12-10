@@ -5703,6 +5703,7 @@ const CARD_TAPS = [
   { name: 'a Block sheet chip', card: workCard('T1', { holdable: true }), act: 'hold', sheet: true, kind: 'card-hold', line: 'Blocked' },
   { name: 'a bump', card: workCard('B1', { bumpable: true, sortAt: '2026-10-01T00:00:00.000Z', order: 0 }), kind: 'card-bump', line: 'Bumped to top of lane' },
   { name: 'Merge', card: workCard('M1', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } }), act: 'merge', kind: 'card-merge', line: 'Merge requested' },
+  { name: 'Merge anyway', card: workCard('M2', { lane: 'review', action: { kind: 'merge', url: '#selectedCard=w%2FM2', label: 'Merge' }, mergeAnyway: 'commits after the approval' }), act: 'merge', kind: 'card-merge', line: 'Merge anyway requested', fields: { anyway: true } },
 ];
 
 // A board holding the row's card open, its button tapped (and the Block sheet's chip after it), its POST held.
@@ -5729,6 +5730,7 @@ for (const row of CARD_TAPS) {
     assert.deepEqual(lines(), [`${row.line} · not sent`]);
     assert.ok(b.root.textContent.includes(REFUSED));
     assert.deepEqual(JSON.parse(JSON.stringify(b.sent)).map(([kind]) => kind), [row.kind]);
+    if (row.fields) assert.deepEqual(JSON.parse(JSON.stringify(b.sent))[0][1], { key: row.card.key, sendId: b.sent[0][1].sendId, ...row.fields });
     b.view.unmount();
   });
 }

@@ -263,7 +263,9 @@ BoardView.part((B) => {
   const CONFIRM = {
     resume: (it, ref) => `Unblock ${ref}?${it.ownerBlock?.until ? ` It's blocked until ${heldUntilWords(it.ownerBlock.until)}.` : ''} It can start again once nothing else blocks it.`,
     // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md
-    merge: (it, ref) => (it.mergeReady ? `Merge ${ref}? The board rebases ${it.mergeReady.branch} onto ${it.mergeReady.base} as it is now, reruns the tests if  moved, and lands it.`
+    // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md
+    merge: (it, ref) => (it.mergeAnyway ? `Merge ${ref} anyway, past ${it.mergeAnyway}? Claude squash-merges ${openPRs(it).map(prName).join(', ')} if nothing else stops it.`
+      : it.mergeReady ? `Merge ${ref}? The board rebases ${it.mergeReady.branch} onto ${it.mergeReady.base} as it is now, reruns the tests if  moved, and lands it.`
       : openPRs(it).length > 1
       ? `Merge ${ref}? Claude squash-merges ${openPRs(it).map(prName).join(', ')} in turn if they are still approved, green and clean.`
       : `Merge ${ref}? Claude squash-merges ${openPRs(it).map(prName).join('')} if it is still approved, green and clean.`),
@@ -694,7 +696,7 @@ BoardView.part((B) => {
     // The card stays where it is, open or closed, its button busy, until the board moves it
     // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
-    B.enqueue(key, { resume: { kind: 'card-hold', fields: { hold: false } }, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge' } }[act]);
+    B.enqueue(key, { resume: { kind: 'card-hold', fields: { hold: false } }, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act]);
   }
 
   function cardOf(key) { return state.board.items.find((i) => i.key === key); }

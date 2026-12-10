@@ -212,8 +212,8 @@
 //                                ~/.claude/kickflip/logs/merge-<id>-<time>.log, with no event and no session
 //                                (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). KICKFLIP_MERGE_CMD='["<cmd>", …]'
 //                                replaces node and board.mjs, called with --site <route> merge <key>. On a card with a
-//                                PR the server merges it (cards.mjs mergeCard) and appends no event; a refusal → 409
-//                                {error} and a thread line.
+//                                PR the server merges it (merge-card.mjs mergeCard; {anyway} is Merge anyway) with no
+//                                event; a refusal → 409 {error} and a thread line.
 //                                card-build {key} is the owner's Build: the server starts the build itself (runs.mjs
 //                                startTappedBuild, board/worktree.mjs boardWorktree) and launches its builder, Claude
 //                                or Codex, headless in its worktree (headless.mjs launchBuilder), appending no event; a
@@ -411,8 +411,9 @@ import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
 import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
-import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, mergeCard, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
+import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, sendUpload, markRead, saveUpload, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { archivePage } from './done-archive.mjs';
+import { mergeCard } from './merge-card.mjs';
 import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
@@ -1063,10 +1064,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         await tapMerge(here, key);
         runHeldMerge(key);
       }
-      // A refusal is a thread line too (cards.mjs mergeCard), and the board's answer to the tap: 409, which the page's
-      // outbox drops rather than reading it not sent and sending it again (docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md).
+      // A refusal is a thread line and a 409, which the page's outbox drops rather than sending again
+      // (docs/adr/2026-11-28-0128-a-check-is-its-newest-run.md).
       else if (effect.do === 'merge') {
-        try { await mergeCard(here, key, { tapped: true }); }
+        try { await mergeCard(here, key, { tapped: true, anyway: effect.anyway }); }
         catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
       }
       else if (effect.do === 'build') {

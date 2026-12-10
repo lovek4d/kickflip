@@ -2,7 +2,8 @@
 // tapped Merge (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). A PR merges here only with the board's
 // auto-merge on: off, its merge is the owner's, from its Merge button, which the board server runs with mergeCard itself
 // ([With auto-merge off, the orchestrator never merges a PR](../docs/adr/2026-12-10-0546-with-auto-merge-off-the-orchestrator-never-merges-a-pr.md)).
-import { heldMerge, mergeCard } from './cards.mjs';
+import { heldMerge } from './cards.mjs';
+import { mergeCard } from './merge-card.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { BoardError } from './checks.mjs';
 

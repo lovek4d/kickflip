@@ -48,7 +48,8 @@ test("the hub's migrations come from migrations.mjs", () => {
 // no code: it re-exports each concept's functions for board.mjs and the tests.
 const CONCEPTS = {
   'checks.mjs': ['BoardError', 'needSite', 'text', 'domId'],
-  'cards.mjs': ['setItem', 'addItem', 'moveCard', 'mergeCard', 'archiveCards', 'appendStatus', 'appendMessage', 'cardName', 'threadFile', 'askCardOf'],
+  'cards.mjs': ['setItem', 'addItem', 'moveCard', 'archiveCards', 'appendStatus', 'appendMessage', 'cardName', 'threadFile', 'askCardOf'],
+  'merge-card.mjs': ['mergeCard'],
   'questions.mjs': ['addQuestions', 'settleAnswers', 'resolveQuestion', 'settleQuestion', 'addNotes', 'writeBrief', 'addPrototype', 'itemNotes'],
   'asks.mjs': ['fileAsk', 'fileAsks', 'askItem', 'triageItem', 'moveAsk', 'handoff', 'writeReply', 'recordReview'],
   'settings.mjs': ['settingsOf', 'saveBoardSettings', 'setBoardSetting', 'readBoardRules', 'setReviewers', 'readHandshake', 'boardTarget'],

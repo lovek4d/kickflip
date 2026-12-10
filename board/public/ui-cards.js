@@ -313,18 +313,17 @@
     if (e.deps.length > 5) refs.push(`<span class="card-blocked">+${e.deps.length - 5} more</span>`);
     return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${esc(e.tail)}</span>` : '');
   }
-  // The open card's Merge, while the board's auto-merge is off: it confirms, then sends card-merge, waiting while the
-  // server records it (app-cards.js), and stays disabled with no spinner (ui.js SENDING) while the session merges it, or
-  // the board server lands a card with no PR, and from the tap until a board shows the card left In Review or its merge
-  // refused (ui.js pending) (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md,
-  // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
-  // A blocked card's Merge shows disabled, its tooltip naming what blocks it
-  // (docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md).
+  // The open card's Merge (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): it confirms and
+  // sends card-merge (app-cards.js), disabled with no spinner (ui.js SENDING) while it merges. Blocked, it is disabled,
+  // its tooltip what blocks it (docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md). A steps
+  // action offers it once the PRs could merge, and a refusal for the owner's judgment alone makes it Merge anyway
+  // (docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md).
   function mergeButton(it) {
     if (it?.mergeBlocked) return `<button class="primary" disabled title="${esc(it.mergeBlocked)}">Merge</button>`;
-    if (it?.action?.kind !== ACTION_KIND.merge && !it?.merging) return '';
-        // A merging card has no Action needed left, so its action's resolvedByOf is null by then: merging keeps the colour it gave.
-    return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${it.merging ? BoardUI.SENDING : ''}>Merge</button>`;
+    if (it?.action?.kind !== ACTION_KIND.merge && !it?.action?.merge && !it?.merging) return '';
+    const why = it.mergeAnyway ? ` title="${esc(`Not merged: ${it.mergeAnyway}`)}"` : '';
+    // Merging keeps the colour the action gave, which is gone by then.
+    return `<button class="${it.merging || BoardUI.resolvedByOf(it.action) === BUTTON.merge ? 'resolves' : 'primary'}" data-confirm="merge" data-key="${esc(it.key)}"${why}${it.merging ? BoardUI.SENDING : ''}>Merge${it.mergeAnyway ? ' anyway' : ''}</button>`;
   }
   // A builder reads "starting" until its first status line, from the Implement tap or the session's dispatch on, and
   // ends with how long ago that line was set. One whose process is gone leads with stopped; one whose live process

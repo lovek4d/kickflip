@@ -1435,9 +1435,19 @@ test("an open card waiting on the owner's Merge shows a Merge button that confir
   const waiting = { key: 'w/A1', action: { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }, merging: false };
   assert.deepEqual(merge(waiting), ['Merge', false, true, true]);
   assert.deepEqual(merge({ key: 'w/A1', action: null, merging: true }), ['Merge', true, true, true]);
-  assert.equal(merge({ key: 'w/A1', action: { kind: 'steps', url: '#selectedCard=w%2FA1', label: 'Run the manual steps, then merge' }, merging: false }), '');
+  const steps = { kind: 'steps', url: '#selectedCard=w%2FA1', label: 'Run the manual steps, then merge' };
+  assert.equal(merge({ key: 'w/A1', action: steps, merging: false }), '');
+  assert.deepEqual(merge({ key: 'w/A1', action: { ...steps, merge: true }, merging: false }), ['Merge', false, true, true]);
   assert.equal(merge({ key: 'w/A1', action: null, merging: false }), '');
   assert.equal(merge(undefined), '');
+});
+
+// docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md
+test("a card whose Merge was refused for the owner's judgment alone shows Merge anyway, its tooltip naming the reasons", () => {
+  const html = ui.mergeButton({ key: 'w/A1', action: { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }, merging: false, mergeAnyway: 'commits after the approval; manual steps' });
+  assert.equal(text(html), 'Merge anyway');
+  assert.match(html, /data-confirm="merge"/);
+  assert.match(html, /title="Not merged: commits after the approval; manual steps"/);
 });
 
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md

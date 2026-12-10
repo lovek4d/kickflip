@@ -29,7 +29,8 @@ import { namesKickflip } from './codeword.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
 import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
-import { appendMessage, appendRecord, appendStatus, setItem, mergeCard, shownCard, queuePRComment, endOutsideDep, prsInputs } from '../board/cards.mjs';
+import { appendMessage, appendRecord, appendStatus, setItem, shownCard, queuePRComment, endOutsideDep, prsInputs } from '../board/cards.mjs';
+import { mergeCard } from '../board/merge-card.mjs';
 import { blockWordsOf } from '../board/domain.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { boardBranch } from '../board/worktree.mjs';
@@ -386,7 +387,7 @@ async function readyGreenDraft(board, { p, key }, view, readied, failed) {
 }
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md: on a board with auto-merge on, a card whose PR
-// GitHub reads approved, green and CLEAN is merged here (board/cards.mjs mergeCard, which rereads every PR on the card), once
+// GitHub reads approved, green and CLEAN is merged here (board/merge-card.mjs mergeCard, which rereads every PR on the card), once
 // a check however many of its PRs show it. A refusal such as commits after the approval is left to the session, which
 // the github-change event wakes; a gh failure is reported.
 async function mergeApproved(board, { p }, view, tried, failed) {

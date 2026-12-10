@@ -212,6 +212,9 @@ export const HUB_LINES = {
   'nothing-landed': { tone: 'blue', mark: MOVE, text: () => 'Nothing landed: its branch has nothing to land, so it waits for your Done' },
   // The PRs a merge merged, each a ref (cards.mjs prsInputs); "Merged" with none.
   merged: { tone: 'purple', mark: DONE, text: ({ prs, many }) => (prs.length ? fit(`Merged PR${many ? 's' : ''} `, prs) : 'Merged'), longest: { prs: [PR, PR], many: true } },
+  // docs/adr/2026-12-10-1210-a-refused-merge-tap-offers-merge-anyway-for-the-owners-judgment.md: what the owner's Merge
+  // anyway merged past (merge-card.mjs mergeCard).
+  'merged-anyway': { tone: 'purple', mark: DONE, detail: ({ why }) => why, text: ({ why }) => fit('Merged anyway on your tap, past: ', why) },
   'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { prs: [PR, PR], many: true } },
   'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board) },
   'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`) },

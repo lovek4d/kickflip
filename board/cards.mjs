@@ -7,10 +7,10 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
-import { gh, limitWords } from '../shared/gh.mjs';
-import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
+import { gh } from '../shared/gh.mjs';
+import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
 import { PR_NOUNS, inThread } from './pr-waits.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -31,9 +31,8 @@ import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf, timeWords } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
-import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf, storedPRs } from '../shared/card-prs.mjs';
+import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
-import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { actorNow } from './actor.mjs';
 import { installOf } from './install-link.mjs';
@@ -431,16 +430,17 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
  * @param {string} key
  * @param {string} kind
  * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
- * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string}} [line]
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, anyway?: string[]}} [line]
+ * anyway: the open PRs' heads a merge refusal offers Merge anyway for (merge-card.mjs).
  */
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, anyway } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }
@@ -2325,104 +2325,6 @@ export async function askRereview(site, key) {
 }
 
 export const boardSource = async (site) => storedTickets((await boardConfig(site)).tickets);
-
-// docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md
-// `board.mjs merge`: merges the card's PRs with gh --squash, in the card's order, once GitHub reads every open one
-// approved, green and CLEAN (domain.mjs mergeBlockers, the test the Merge button uses), then records the card merged
-// (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A PR already merged or closed is left as it is. It refuses
-// commits after the newest approval unless afterApproval says why they're trivial, and a card with manual steps unless
-// confirmed quotes the owner. A refusal names every reason, each after its PR's name on a card with several, and also
-// goes in the card's thread when tapped, the owner's Merge tap (server.mjs).
-export async function mergeCard(site, key, { afterApproval, confirmed, tapped } = {}) {
-  needSite(site);
-  const { itemFile, item } = await loadItem(site, key);
-  if (!hasPR(item)) fail(`${key} has no PR`);
-  const card = await shownCard(site, key);
-  if (card.finished) fail(`${key} is done`);
-  // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md: auto-merge's refusal too.
-  const blocked = blockWordsOf(card);
-  if (blocked) {
-    if (tapped) await appendStatus(site, key, 'merge-blocked', { blocked });
-    fail(`Not merged: blocked ${blocked}.`);
-  }
-  const repo = boardRepoOf(site, itemFile);
-  const prs = cardPRs(item, repo);
-  if (!prs.length) fail(`${key} has no repo`);
-  const now = new Date().toISOString();
-  // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md: GitHub's limit refusing a read or the merge
-  // goes in the card's thread with its reset.
-  const limited = (until) => appendStatus(site, key, 'gh-limited', { what: 'Not merged', words: limitWords(until) });
-  let fetched;
-  try { fetched = await Promise.all(prs.map((p) => fetchPR({ repo: p.repo, pr: p.number, comments: false }))); } catch (e) {
-    if (e.limited) await limited(e.limited);
-    fail(e.message);
-  }
-  const states = fetched.map(({ view }) => view);
-  if (allLanded(states)) {
-    const merged = prs.map((p, i) => ({ ...p, at: states[i].mergedAt })).filter((_, i) => states[i].state === 'MERGED');
-    return setItem(site, key, { merged, closing: ['already-merged', prsInputs(merged, repo)] });
-  }
-  const open = prs.map((p, i) => ({ ...p, ...fetched[i] })).filter(({ view }) => view.state === 'OPEN');
-  // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a card no reviewer is on merges with no approval.
-  const needsApproval = reviewersOf(itemFile, (await boardConfig(site)).reviewers || []).length > 0;
-  const reasons = [];
-  let after = false;
-  // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: the board's rebase-only pushes
-  // after the approval are trivial, and the merge says so.
-  let rebasedOnly = false;
-  for (const p of open) {
-    const { view, reviews } = p;
-    const { failing, pending } = reportOf(p, { pr: p.number, since: now, me: null });
-    const own = mergeBlockers({ ...view, checks: { state: failing.length ? 'fail' : pending ? 'pending' : 'pass', failing, pending } }, { needsApproval });
-    const approved = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1)?.commit_id;
-    let later = Boolean(approved && view.headRefOid && approved !== view.headRefOid);
-    if (later && afterApproval === undefined && onlyRebased(item, approved, view.headRefOid)) { later = false; rebasedOnly = true; }
-    after ||= later;
-    if (later && afterApproval === undefined) own.push(`commits after the approval: pass --after-approval "<why they are trivial>" when they are, else pr rereview ${key} asks the approver to look again`);
-    reasons.push(...(prs.length > 1 ? own.map((r) => `${prNames([p], repo)} ${r}`) : own));
-  }
-  if (!open.length) reasons.push(prs.length > 1 ? 'every PR is closed' : 'PR is closed');
-  if (afterApproval !== undefined && !after) fail('--after-approval: no commit came after the approval; drop it');
-  const steps = item.manual_steps?.length ? (confirmed === undefined ? null : await ownerQuote(site, confirmed, '--confirmed')) : undefined;
-  if (confirmed !== undefined && steps === undefined) fail(`--confirmed: ${key} has no manual steps; drop it`);
-  if (steps === null) reasons.push('manual steps: merge only on the owner\'s word, with --confirmed "<their words>"');
-  if (reasons.length) {
-    const why = `Not merged: ${reasons.join('; ')}.`;
-    if (tapped) await appendStatus(site, key, 'merge-refused', { why: reasons.join('; ') });
-    fail(why);
-  }
-  // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md: the squash commit is the
-  // PR's title, ending " (<ticket>)" with the card's ticket and not GitHub's " (#<PR>)"
-  // (docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md), over its body
-  // and the card's trailers. docs/adr/2026-11-12-0800-a-cards-title-is-its-pr-title.md: every PR's title is a
-  // Conventional subject before any merges.
-  const sources = [];
-  for (const p of open) {
-    const viewed = await gh(['pr', 'view', String(p.number), '--repo', p.repo, '--json', 'title,body,commits']);
-    if (viewed.limited) await limited(viewed.limited);
-    if (viewed.status !== 0) fail(`gh pr view ${prNames([p], repo)} failed: ${viewed.stderr.trim().split('\n')[0] || `gh exited ${viewed.status}`}`);
-    const source = JSON.parse(viewed.stdout);
-    const fault = subjectFault(source.title);
-    if (fault) fail(`PR ${prNames([p], repo)}'s title "${source.title}" ${fault}; retitle it with gh pr edit ${p.number} --repo ${p.repo} --title "<type>(<scope>): <summary>" and merge again`);
-    sources.push(source);
-  }
-  const done = [];
-  const { ticket, refs } = await commitRefs(site, key);
-  for (const [n, p] of open.entries()) {
-    const { title, body, commits } = sources[n];
-    const message = ['--subject', withTicket(title, ticket), '--body', squashBody(refs, body, commits)];
-    const merged = await gh(['pr', 'merge', String(p.number), '--repo', p.repo, '--squash', ...message], { timeout: 120_000 });
-    if (merged.limited) await limited(merged.limited);
-    if (merged.status !== 0) fail(`gh pr merge ${prNames([p], repo)} failed: ${merged.stderr.trim().split('\n')[0] || `gh exited ${merged.status}`}${done.length ? ` (merged ${prNames(done, repo)} before it)` : ''}`);
-    done.push(p);
-  }
-  // The merge is the board's status line, and the orchestrator's words on it, when it gave any, its message after.
-  const said = [afterApproval !== undefined && `After the approval: ${text(afterApproval, '--after-approval')}`,
-    rebasedOnly && `After the approval: only the board's rebase onto ${item.rebased.at(-1).base}.`, steps && `The owner's word on the manual steps: "${steps}"`].filter(Boolean);
-  const set = await setItem(site, key, { merged: done });
-  if (said.length) await appendMessage(site, key, { text: said.join(' ') });
-  return set;
-}
 
 // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md
 // The card's verified branch waiting for the owner's Merge ({branch, at, tapped?}), or null.

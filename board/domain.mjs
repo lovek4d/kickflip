@@ -29,6 +29,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { landStep } from './land-step.mjs';
+import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
 import { checksOf, requestedAt } from './board-checks.mjs';
@@ -233,9 +234,6 @@ function waitsOnOf(lane, pr, builder, checking, pushed, skipDraft, { held, needs
   return null;
 }
 
-// Whether a PR's review lets it merge: approved, or on a card no reviewer is on, GitHub asking for no review or changes.
-const reviewed = (pr, needsApproval) => pr?.reviewDecision === 'APPROVED' || (!needsApproval && !['REVIEW_REQUIRED', 'CHANGES_REQUESTED'].includes(pr?.reviewDecision));
-
 // A done card has no next step, whatever its item file's `next` still says.
 // A card whose PR is ready for review reads its next step from GitHub, never from the item file's `next`, and a card
 // waiting on the owner reads its action. While its PR is changing, the builder line takes the place of a next step.
@@ -433,7 +431,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
     // excused: the checks a verified fix run found not caused by the change on this head (ci-fix.mjs).
     redCI: idle && redReady && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort(),
@@ -581,23 +579,6 @@ function installOf(install, pr) {
   return { url: install.url, label: install.label || null, builtAt: install.built_at || null, sha, older: Boolean(sha && head && !head.startsWith(sha)) };
 }
 
-// Why GitHub wouldn't merge the PR now, one short reason each; none means approved, CI green (or none) and the merge
-// state CLEAN. checks: {state, pending?, failing?: [name]}. needsApproval false, on a card no reviewer is on, waits on a
-// review only while GitHub asks for one or for changes (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md).
-// board.mjs merge refuses on the same reasons.
-export function mergeBlockers(pr, { needsApproval = true } = {}) {
-  if (pr?.state !== 'OPEN') return [`PR is ${String(pr?.state || 'unknown').toLowerCase()}`];
-  const { state, pending, failing } = pr.checks || {};
-  return [
-    pr.isDraft && 'it is a draft',
-    !reviewed(pr, needsApproval) && `review: ${String(pr.reviewDecision || 'none').toLowerCase().replace(/_/g, ' ')}`,
-    state === 'fail' && `failing: ${failing?.length ? failing.join(', ') : 'a check'}`,
-    state === 'pending' && `pending: ${pending ? plural(pending, 'check') : 'checks'}`,
-    pr.mergeStateStatus !== 'CLEAN' && `merge state: ${String(pr.mergeStateStatus || 'unknown').toLowerCase()}`,
-  ].filter(Boolean);
-}
-const mergeable = (pr, needsApproval) => !mergeBlockers(pr, { needsApproval }).length;
-
 // docs/adr/2026-11-15-0800-owner-actions-follow-state-gone-pushes-close-stale-taps-refused.md
 // The phases a Todo card owes the owner's Implement from; a staged or ready one has had it.
 export const OWES_IMPLEMENT = ['new', 'discussing'];
@@ -637,7 +618,8 @@ function actionOf(it, questionById, autoMerge) {
   // review or steps nudge; its merge only reaches placeOwnerWait, which turns it into the disabled Merge button.
   if (it.blocked) return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
   if (it.waitsOn === 'ready') return { kind: ACTION_KIND.ready, url: it.pr.url, label: `Review draft PR #${it.pr.number}` };
-  if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge' };
+  // A Merge beside the steps once the PRs could merge: its tap's refusal for the steps offers Merge anyway.
+  if (stepsOwed(it)) return { kind: ACTION_KIND.steps, url: thread, label: 'Run the manual steps, then merge', ...(merge && { merge: true }) };
   return merge ?? respondOf(it) ?? openItemsOf(it, questionById);
 }
 
@@ -657,10 +639,6 @@ function openItemsOf(it, questionById) {
   if (PROTOTYPE_URL.test(q?.url || '')) return { kind: ACTION_KIND.pick, url: `questions.html#${q.id}`, label: 'Prototypes ready: pick a take' };
   return { kind: ACTION_KIND.questions, url: `questions.html#${it.questions.first}`, label: `Answer ${plural(it.questions.open, 'question')}` };
 }
-
-// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
-const mergeOwed = (it, autoMerge) => it.waitsOn === 'merge' && (!autoMerge || it.mergeReady) && !it.merging && it.prs.every((p) => ['MERGED', 'CLOSED'].includes(p.state) || mergeable(p, it.reviewers.length > 0));
-const stepsOwed = (it) => it.waitsOn === 'merge' && it.manualSteps.length > 0 && !it.mergeReady;
 
 // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
 // docs/adr/2026-12-07-1200-a-cards-next-reads-the-order-of-its-action.md
@@ -797,7 +775,7 @@ function placeOwnerWait(it, questionById, autoMerge) {
     Object.assign(it, { action: it.doneWait ? closeOf(it) : null, waitsOn: 'owner', next: it.action.label });
     return;
   }
-  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = (it.pr?.reviewDecision === 'APPROVED' ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).ready;
+  if (it.action?.kind === ACTION_KIND.merge && !it.mergeReady) it.next = it.mergeAnyway ? `Not merged: ${it.mergeAnyway} · tap Merge anyway` : (it.pr?.reviewDecision === 'APPROVED' ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).ready;
   // A card waiting on its Done from its state waits for it in In Review, with no bump.
   if (it.doneWait && it.action?.kind === ACTION_KIND.close) {
     Object.assign(it, { lane: 'review', next: it.action.label, bumpable: false, bumpedAt: null });
@@ -2579,7 +2557,7 @@ export function tapPlan(card, kind, body) {
   if (kind === 'card-cancel') return [{ do: 'record', nothing: `${key} isn’t staged or ready, so there is no Implement to cancel.`, stops: false }, event];
   // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md, docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md:
   // a Merge records no event, so no session wakes.
-  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }] : [{ do: 'merge', held: false }];
+  if (kind === 'card-merge') return card?.mergeReady ? [{ do: 'merge', held: true }, { do: 'line', command: 'merge' }] : [{ do: 'merge', held: false, ...(body.anyway && { anyway: true }) }];
   // docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md
   if (kind === 'card-build') return [{ do: 'build' }];
   // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a bump moves the card's queued lands.

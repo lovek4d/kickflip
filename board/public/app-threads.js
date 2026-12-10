@@ -161,7 +161,7 @@ BoardView.part((B) => {
   // Unblock, Done, Reopen, Bump, Unbump, tag or link pick or ×, bell and bare Implement itself. A Merge's line is the board's on a held card; on a
   // card with a PR its own words stand until a thread load after the answer.
   const requested = (m) => requestBy('event', m.kind)?.words;
-  const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': () => 'Merge requested',
+  const CARD_TAPS = { 'card-hold': (m) => (m.fields.hold ? 'Blocked' : 'Unblocked'), 'card-done': () => 'Marked done', 'card-reopen': () => 'Reopened', 'card-cancel': () => 'Cancelled Implement', 'card-merge': (m) => (m.fields?.anyway ? 'Merge anyway requested' : 'Merge requested'),
     'card-bump': () => 'Bumped to top of lane', 'card-unbump': () => 'Unbumped', 'tag-archive': (m) => `${m.fields.on ? 'Archived' : 'Restored'} the tag ${m.fields.tag}`, 'card-tag': (m) => `${m.fields.on ? 'Tagged' : 'Untagged'} ${m.fields.tag}`,
     'card-bell': (m) => (m.fields.on ? 'Bell on' : 'Bell off'),
     'card-relate': (m) => `${m.fields.on ? 'Related to' : 'Unrelated from'} ${state.board?.items.find((i) => i.key === m.fields.other)?.ref || m.fields.other}`,
