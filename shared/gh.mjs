@@ -32,6 +32,7 @@ const readGate = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8
 
 // When the account's budget resets while the limit holds it, else null. Without a budget, the later of the account's
 // held budgets.
+/** @param {{ account?: string, budget?: string | null, now?: number, file?: string }} [options] */
 export function limitedUntil({ account = PRIMARY, budget, now = Date.now(), file = gateFile() } = {}) {
   const held = Object.entries(readGate(file)[account] || {}).filter(([b, at]) => (!budget || b === budget) && Date.parse(at) > now).map(([, at]) => at);
   return held.sort().at(-1) || null;
@@ -74,8 +75,12 @@ const gated = (result, args, account, file) => {
   return until ? { ...result, stderr: limitWords(until, account), limited: until } : result;
 };
 
-// One gh call through the gate. options: env, account, and execFile's timeout, maxBuffer and cwd.
+// A gh call's options: env, account, the gate file, and the child process's timeout, maxBuffer and cwd.
+/** @typedef {{ env?: NodeJS.ProcessEnv, account?: string, file?: string, timeout?: number, maxBuffer?: number, cwd?: string }} GhOptions */
+
+// One gh call through the gate, run with execFile.
 // → {status, stdout, stderr, limited?: the reset time when the limit refused or stopped it}; never rejects.
+/** @param {string[]} args @param {GhOptions} [options] */
 export async function gh(args, { env = process.env, account = PRIMARY, file = gateFile(), ...options } = {}) {
   const refused = refusal(args, account, file);
   if (refused) return refused;
@@ -88,6 +93,7 @@ export async function gh(args, { env = process.env, account = PRIMARY, file = ga
 }
 
 // gh's synchronous form, for a caller that runs gh with spawnSync. → as gh
+/** @param {string[]} args @param {GhOptions} [options] */
 export function ghSync(args, { env = process.env, account = PRIMARY, file = gateFile(), ...options } = {}) {
   const refused = refusal(args, account, file);
   if (refused) return refused;
