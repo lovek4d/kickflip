@@ -10,3 +10,5 @@ The owner, on #206: "if a card is decided to be stale, I would like to automatic
 - **What the orchestrator does with a stale review:** find out why (CI red, a conflict, changes requested, reviewers silent), fix what it can (rebase, fix CI, answer comments), re-ping silent reviewers once in Slack, write one thread line, and ask the owner only when a decision is needed (close it, change reviewers).
 
 Considered: a separate event and state file for the stale review, like `builder-stalled`. It duplicates the walk and the once-per-spell bookkeeping the list already does.
+
+Amended by [A review and its inline comments are one wait](2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md): the orchestrator's thread line answers a stale review, which then waits on its reviewers for another week.

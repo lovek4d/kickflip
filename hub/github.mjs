@@ -65,6 +65,8 @@ export function summarize(out) {
     // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md)
     url: out.url ?? null, mergedAt: out.mergedAt ?? null, headRefName: out.headRefName ?? null, headRefOid: out.headRefOid ?? null,
     updatedAt: out.updatedAt ?? null, checks: out.checks ?? null, reviews: out.reviews ?? {},
+    // Who a review is still requested from, whom an answered stale review waits on (board/pr-waits.mjs).
+    requested: out.requested ?? [],
   };
 }
 
@@ -283,24 +285,36 @@ async function linkHandPRs(board, open, failed) {
   return out;
 }
 
-// '' for an empty plain review: its inline comments arrive as their own events.
+// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md):
+// what a review's body says once the boilerplate a review bot wraps its findings in is gone (Codex's heading, its
+// "automated review suggestions" and "Reviewed commit" lines, a <details> block, an HTML comment): '' when that is all.
+const BOILERPLATE = [/<details>[\s\S]*?<\/details>/gi, /<!--[\s\S]*?-->/g, /^#+ .*codex review.*$/gim, /^here are some automated review suggestions.*$/gim, /^\*\*reviewed commit:\*\*.*$/gim];
+const bodyOf = (e) => (e.kind === 'review' ? BOILERPLATE.reduce((s, re) => s.replace(re, ''), e.body || '') : e.body || '').trim();
+// An inline finding's title: its first line with words once badges, tags and emphasis are gone, or ''.
+const titleOf = (body) => String(body || '').split('\n').map((l) => l.replace(/!\[[^\]]*\]\([^)]*\)|<[^>]+>|\*\*|__/g, '').trim()).find(Boolean) || '';
+
+// '' for an empty or boilerplate plain review: its inline comments have their own lines.
 function lineText(event) {
-  const body = (event.body || '').trim();
+  const body = bodyOf(event);
   const verdict = event.kind === 'review' && { APPROVED: 'Approved.', CHANGES_REQUESTED: 'Changes requested.' }[event.state];
   return [verdict, body].filter(Boolean).join(' ');
 }
 
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a comment that says something waits on
-// the orchestrator, unless it is an approval or a review with no body; its first words for the waits sheet, and
-// kickflip when its whole text names the codeword, the only comment words may go back to
+// the orchestrator, unless it is an approval or a review with no body and no inline comment; its first words for the
+// waits sheet, and kickflip when its whole text names the codeword, the only comment words may go back to
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
-const waitsOnUs = (e) => Boolean((e.body || '').trim()) && !(e.kind === 'review' && e.state === 'APPROVED');
+// A review's inline comments (findings) wait in its one wait, which reads its body, else its first finding's title.
+const waitsOnUs = (e, findings) => findings.length > 0 || (Boolean(bodyOf(e)) && !(e.kind === 'review' && e.state === 'APPROVED'));
 const WORDS = 120;
-function queued(e, { who, link, p }) {
-  const said = (e.body || '').replace(/\s+/g, ' ').trim();
+function queued(e, findings, { who, link, p }) {
+  const titled = findings.map((f) => titleOf(f.body)).find(Boolean);
+  const count = `${e.who === 'codex' ? 'Codex review' : 'Review'}: ${findings.length} finding${findings.length === 1 ? '' : 's'}`;
+  const said = (bodyOf(e) || titled || count).replace(/\s+/g, ' ').trim();
   const words = said.length > WORDS ? `${said.slice(0, WORDS - 1).trimEnd()}…` : said;
   return { id: e.id, kind: e.kind, repo: p.repo, pr: p.pr, at: e.at, who: who === 'love' ? 'You' : who, words, url: link, ...(e.in_reply_to ? { in_reply_to: e.in_reply_to } : {}),
-    ...(namesKickflip(e.body) ? { kickflip: true } : {}) };
+    ...(findings.length ? { findings: findings.map((f) => ({ id: f.id, url: f.url, ...(f.in_reply_to ? { in_reply_to: f.in_reply_to } : {}) })) } : {}),
+    ...([e, ...findings].some((x) => namesKickflip(x.body)) ? { kickflip: true } : {}) };
 }
 
 // docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md. siblings is every PR on the card, this one
@@ -314,6 +328,11 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
   const written = new Set(state.threaded[key]?.[recipient] || []);
   const itemFile = board.files.find((w) => w.slug === p.file)?.itemFile;
   const names = { ...board.reviewerLogins, ...reviewerLogins(itemFile?.reviewers) };
+  const eligible = report.events.filter((e) => ['user', 'reviewer', 'codex'].includes(e.who));
+  // Each review's inline comments, which queue in its wait rather than their own.
+  const reviews = new Set(eligible.filter((e) => e.kind === 'review').map((e) => e.id));
+  const findingsOf = (e) => (e.kind === 'review' ? eligible.filter((c) => c.kind === 'review_comment' && c.review_id === e.id) : []);
+  const folded = (e) => e.kind === 'review_comment' && reviews.has(e.review_id);
   for (const e of report.events) {
     const id = `${e.kind}:${e.id}`;
     if (!['user', 'reviewer', 'codex'].includes(e.who) || e.at <= p.since || written.has(id)) continue;
@@ -322,7 +341,8 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
     const link = e.url || `https://github.com/${p.repo}/pull/${p.pr}`;
     try {
       // Queued before its line, so a failed write retries both next check and the queue keeps it once.
-      if (waitsOnUs(e)) await queuePRComment(board.dir, card, queued(e, { who, link, p }));
+      const findings = findingsOf(e);
+      if (!folded(e) && waitsOnUs(e, findings)) await queuePRComment(board.dir, card, queued(e, findings, { who, link, p }));
       if (said) await appendMessage(board.dir, card, { text: said, via: 'github', who, link });
       if (e.who === 'user') await clearRecommends(board.dir, card, { source: 'github', at: e.at, repo: p.repo, pr: p.pr, thread: e.kind === 'review_comment' ? e.in_reply_to ?? e.id : null });
       written.add(id);

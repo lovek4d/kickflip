@@ -3,7 +3,7 @@ import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
 import { reviewLinks } from './review.mjs';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
-import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn } from './domain.mjs';
+import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { landStep } from './land-step.mjs';
 import { fixesDue } from './ci-fix.mjs';
@@ -532,10 +532,35 @@ test('a review gone stale waits on the orchestrator from the day it crossed seve
   const [wait] = waits(8);
   assert.deepEqual([wait.key, wait.kind, wait.since, wait.picked], ['w/A1', 'stale', staleAt, null]);
   assert.match(wait.next, /stale/i);
-  const said = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', text: 'Pinged Ann.' }] };
-  assert.equal(waits(8, said)[0].picked, '2026-11-01T00:00:00Z');
-  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md: a stale review re-wakes daily once picked up.
-  assert.deepEqual([wait.daily, waits(8, said)[0].daily], [true, true]);
+  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md: a stale review re-wakes daily.
+  assert.equal(wait.daily, true);
+  // A board line, such as the hub's own, answers nothing.
+  const hubLine = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', kind: 'hub', line: 'ci-passed', text: 'CI passed' }] };
+  assert.equal(waits(8, hubLine)[0].owed, staleAt);
+});
+
+// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
+test("the orchestrator's thread line on a stale review leaves it with the reviewers GitHub still asks, until another week passes", () => {
+  const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
+  const at = (days) => Date.parse('2026-10-24T00:00:00.000Z') + days * 86400000;
+  const said = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', text: 'Approved, but GitHub needs a code owner: pinged dee and core.' }] };
+  const requested = { ...greenDraft, isDraft: false, reviewDecision: 'REVIEW_REQUIRED', requested: ['dee', 'core'] };
+  const built = (days, pr = requested, threads = said) => { const opts = { pr, topicItems: sent, now: at(days), threads }; return board(opts); };
+  const waits = (days, pr = requested, threads = said) => orchestratorWaits(built(days, pr, threads)).filter((w) => w.key === 'w/A1');
+  const [answered] = waits(8);
+  assert.deepEqual([answered.kind, answered.since, answered.owed, answered.daily], ['stale', '2026-11-01T00:00:00Z', null, undefined]);
+  assert.equal(answered.next, 'Waiting on dee, core; back to you 2026-11-08 if it is still in review');
+  assert.equal(waitTone(answered, at(8)), 'grey', 'no longer red');
+  assert.equal(needsOrchestrator(answered), false, 'it wakes nobody');
+  assert.equal(built(8).items[0].stale, true, 'the card still reads stale');
+  // With no review asked of anyone on GitHub, the card's reviewers who haven't approved.
+  assert.match(waits(8, { ...requested, requested: [] })[0].next, /^Waiting on Ann;/);
+  // A week after the line, it is the orchestrator's again, until its next line.
+  const [back] = waits(16);
+  assert.deepEqual([back.since, back.owed, back.daily], ['2026-11-08T00:00:00.000Z', '2026-11-08T00:00:00.000Z', true]);
+  assert.match(back.next, /went stale/);
+  const again = { 'w/A1': [...said['w/A1'], { ts: '2026-11-09T00:00:00Z', who: 'claude', text: 'Still waiting on core.' }] };
+  assert.deepEqual([waits(16, requested, again)[0].owed, waits(16, requested, again)[0].next], [null, 'Waiting on dee, core; back to you 2026-11-16 if it is still in review']);
 });
 
 test("a card reads each reviewer's latest review, commented too, and every other GitHub login that approved, asked for changes or commented", () => {

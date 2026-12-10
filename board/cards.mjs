@@ -10,7 +10,8 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh, limitWords } from '../shared/gh.mjs';
 import { squashBody, startTitleFault, subjectFault, withTicket } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft, PR_NOUNS } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, mergeBlockers, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { PR_NOUNS, inThread } from './pr-waits.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
@@ -2195,7 +2196,7 @@ export async function prReport(site, key) {
 
 // `pr comment` and `pr reply`: Claude's words on a PR, a number in the board's repo or owner/repo#n in another, posted
 // as the board's github-login with the signature and marker added (hub/pr-report.mjs postToPR), so the next `pr` leaves
-// them out. A reply clears the inline comment it answers and the replies in its thread; a comment clears the
+// them out. A reply clears the inline comment it answers, its thread's replies and reviews (inThread); a comment clears the
 // comments and reviews of that PR answers names, each of which must be waiting, refused before anything posts
 // (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). Words go back only to a comment naming
 // kickflip, each judged on its own: a reply needs one waiting in its thread, --answers every comment it names, and a
@@ -2218,7 +2219,7 @@ export async function postPR(site, pr, { replyTo, body, answers }) {
   const onPR = (c) => c.repo === repo && c.pr === ref.number;
   const answered = replyTo === undefined
     ? (c) => onPR(c) && c.kind !== 'review_comment' && ids.includes(String(c.id))
-    : (c) => onPR(c) && c.kind === 'review_comment' && [c.id, c.in_reply_to].map(String).includes(replyTo);
+    : (c) => onPR(c) && inThread(c, replyTo);
   const queue = await waitingComments(site);
   const waiting = queue.filter(({ comment }) => answered(comment));
   const missing = ids.filter((id) => !waiting.some(({ comment }) => String(comment.id) === id));

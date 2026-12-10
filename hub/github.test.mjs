@@ -32,7 +32,7 @@ test('summarize keeps the state fields, sorted failing names and the newest even
     state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: 'abc1234567',
     failing: ['build', 'lint'], pending: 2, eventId: '12', eventAt: '2026-10-23T11:00:00Z',
     title: 'Fix', additions: 3, deletions: 1, files: 2, approved: true,
-    url: null, mergedAt: null, headRefName: null, headRefOid: null, updatedAt: null, checks: null, reviews: {},
+    url: null, mergedAt: null, headRefName: null, headRefOid: null, updatedAt: null, checks: null, reviews: {}, requested: [],
   });
 });
 
@@ -273,6 +273,45 @@ test("the poll queues on its card each new PR comment with words, once, anyone's
   writeIssueComments(home, 53, [comment(3, 'owner', '2026-10-23T11:01:00Z', 'kickflip, please rename it.'), comment(40, 'Ann-GH', '2026-10-23T12:00:00Z', 'One more.')]);
   await board.poll();
   assert.deepEqual(queued().map((c) => c.id), [3, 4, 5, 23, 30, 31, 40]);
+});
+
+// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
+test('a review and its inline comments queue as one wait, a boilerplate body read as its first finding', async () => {
+  const board = fileBoard('fold', { slug: 'q' }, [{ id: 'A1', pr: 54, gh_since: '2026-10-23T10:00:00Z' }]);
+  const url = (anchor) => `https://github.com/o/r/pull/54#${anchor}`;
+  const codex = 'chatgpt-codex-connector[bot]';
+  const boilerplate = '### 💡 Codex Review\n\nHere are some automated review suggestions for this pull request.\n\n**Reviewed commit:** `abc1234`\n\n<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\nCodex reviews pull requests.\n</details>';
+  const finding = (title) => `**<sub><sub>![P1 Badge](https://img.shields.io/badge/P1-orange?style=flat)</sub></sub>  ${title}**\n\nThe detail.\n\nUseful? React with 👍 / 👎.`;
+  const inline = (id, login, review, at, body) => ({ id, user: { login }, created_at: at, body, path: 'a.mjs', line: id, html_url: url(`discussion_r${id}`), pull_request_review_id: review });
+  writePR(home, 54, prView());
+  writeIssueComments(home, 54, []);
+  writeReviews(home, 54, [
+    { id: 60, user: { login: codex }, submitted_at: '2026-10-23T11:00:00Z', body: boilerplate, state: 'COMMENTED', html_url: url('pullrequestreview-60') },
+    { id: 70, user: { login: 'bea' }, submitted_at: '2026-10-23T11:10:00Z', body: 'Two nits, kickflip.', state: 'COMMENTED', html_url: url('pullrequestreview-70') },
+    { id: 80, user: { login: codex }, submitted_at: '2026-10-23T11:20:00Z', body: boilerplate, state: 'COMMENTED', html_url: url('pullrequestreview-80') },
+    { id: 90, user: { login: codex }, submitted_at: '2026-10-23T11:30:00Z', body: boilerplate, state: 'COMMENTED', html_url: url('pullrequestreview-90') },
+  ]);
+  writeReviewComments(home, 54, [
+    inline(61, codex, 60, '2026-10-23T11:00:00Z', finding('Keep the cursor before the queue')),
+    inline(62, codex, 60, '2026-10-23T11:00:00Z', finding('Clear the wait on merge')),
+    inline(71, 'bea', 70, '2026-10-23T11:10:00Z', 'Rename it.'),
+    inline(81, codex, 80, '2026-10-23T11:20:00Z', '![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)'),
+    inline(82, codex, 80, '2026-10-23T11:20:00Z', ''),
+  ]);
+  assert.deepEqual((await board.poll()).failed, []);
+  const queued = () => board.wave().items[0].pr_comments;
+  const findings = (...ids) => ids.map((id) => ({ id, url: url(`discussion_r${id}`) }));
+  const once = [
+    { id: 60, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:00:00Z', who: codex, words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'), findings: findings(61, 62) },
+    { id: 70, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:10:00Z', who: 'bea', words: 'Two nits, kickflip.', url: url('pullrequestreview-70'), findings: findings(71), kickflip: true },
+    // No finding with words to title it.
+    { id: 80, kind: 'review', repo: 'o/r', pr: 54, at: '2026-10-23T11:20:00Z', who: codex, words: 'Codex review: 2 findings', url: url('pullrequestreview-80'), findings: findings(81, 82) },
+  ];
+  assert.deepEqual(queued(), once, 'a boilerplate review with no finding asks nothing');
+  assert.deepEqual(board.thread('q/A1').map((l) => l.text), [finding('Keep the cursor before the queue'), finding('Clear the wait on merge'), 'Rename it.', 'Two nits, kickflip.', '![P2 Badge](https://img.shields.io/badge/P2-yellow?style=flat)'],
+    'a boilerplate body writes no thread line');
+  await board.poll();
+  assert.deepEqual(queued(), once);
 });
 
 // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md

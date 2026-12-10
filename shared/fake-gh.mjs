@@ -206,7 +206,7 @@ if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] =
         : { ...c, ...(startedAt ? { startedAt } : {}), ...(workflowName ? { checkSuite: { workflowRun: { workflow: { name: workflowName } } } } : {}) })) } } } }] },
       comments: { nodes: list('issue-comments', repo, n).map((c) => ({ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url })) },
       reviews: { nodes: list('reviews', repo, n).map((r) => ({ databaseId: r.id, author: author(r.user), submittedAt: r.submitted_at, body: r.body, state: r.state, url: r.html_url })) },
-      reviewThreads: { nodes: list('review-comments', repo, n).map((c) => ({ comments: { nodes: [{ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url, path: c.path, line: c.line, replyTo: c.in_reply_to_id == null ? null : { databaseId: c.in_reply_to_id } }] } })) },
+      reviewThreads: { nodes: list('review-comments', repo, n).map((c) => ({ comments: { nodes: [{ databaseId: c.id, author: author(c.user), createdAt: c.created_at, body: c.body, url: c.html_url, path: c.path, line: c.line, replyTo: c.in_reply_to_id == null ? null : { databaseId: c.in_reply_to_id }, pullRequestReview: c.pull_request_review_id == null ? null : { databaseId: c.pull_request_review_id } }] } })) },
     } };
   }
   console.log(JSON.stringify(errors.length ? { data, errors } : { data }));

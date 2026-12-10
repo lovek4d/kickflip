@@ -54,7 +54,7 @@ test('labels and maps each REST event shape, drops Claude and bots, and merges b
   assert.deepEqual(report.events, [
     { kind: 'issue_comment', id: 1, login: 'owner', at: '2026-10-23T11:00:00Z', body: 'Ask Claude to look', url: comment(1).html_url, who: 'user' },
     { kind: 'review', id: 9, login: 'ann', at: '2026-10-23T11:00:15Z', body: '', state: 'APPROVED', url: null, who: 'reviewer' },
-    { kind: 'review_comment', id: 8, login: 'bea', at: '2026-10-23T11:00:30Z', body: 'Comment 8', path: 'app.mjs', line: 12, in_reply_to: 88, url: comment(8).html_url, who: 'reviewer' },
+    { kind: 'review_comment', id: 8, login: 'bea', at: '2026-10-23T11:00:30Z', body: 'Comment 8', path: 'app.mjs', line: 12, in_reply_to: 88, review_id: null, url: comment(8).html_url, who: 'reviewer' },
     { kind: 'issue_comment', id: 3, login: 'chatgpt-codex-connector[bot]', at: '2026-10-23T11:02:00Z', body: 'Comment 3', url: comment(3).html_url, who: 'codex' },
     { kind: 'issue_comment', id: 7, login: 'ann', at: '2026-10-23T11:06:00Z', body: 'Comment 7', url: comment(7).html_url, who: 'reviewer' },
   ]);
@@ -87,12 +87,12 @@ test('state fields follow null fallthrough, and failing and pending read each ch
   const report = reportOf({ view, issueComments: [], reviewComments: [], reviews: [] }, { pr: '7', since, me: 'owner' });
   assert.deepEqual(report, { pr: 7, state: 'OPEN', isDraft: true, reviewDecision: '', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: '1234567890', failing: ['failure', 'error', 'legacy', 'null conclusion', 'empty conclusion', 'fallback'], pending: 2, events: [],
     title: null, additions: null, deletions: null, files: null, approved: false,
-    url: null, mergedAt: null, headRefName: null, headRefOid: '1234567890abcdef', updatedAt: null, checks: { total: 10, fail: 6, pending: 2, state: 'fail' }, reviews: {} });
+    url: null, mergedAt: null, headRefName: null, headRefOid: '1234567890abcdef', updatedAt: null, checks: { total: 10, fail: 6, pending: 2, state: 'fail' }, reviews: {}, requested: [] });
   const missing = reportOf({ view: {}, issueComments: [{ user: { login: 'ann' }, created_at: '2026-10-23T11:00:00Z' }], reviewComments: [{ created_at: '2026-10-23T12:00:00Z' }], reviews: [{ submitted_at: '2026-10-23T13:00:00Z' }] }, { ...input, me: 'owner' });
   assert.equal(missing.head, null);
   assert.equal(missing.state, null);
   assert.deepEqual(missing.events[0], { kind: 'issue_comment', id: null, login: 'ann', at: '2026-10-23T11:00:00Z', body: null, url: null, who: 'reviewer' });
-  assert.deepEqual(missing.events[1], { kind: 'review_comment', id: null, login: null, at: '2026-10-23T12:00:00Z', body: null, path: null, line: null, in_reply_to: null, url: null, who: 'reviewer' });
+  assert.deepEqual(missing.events[1], { kind: 'review_comment', id: null, login: null, at: '2026-10-23T12:00:00Z', body: null, path: null, line: null, in_reply_to: null, review_id: null, url: null, who: 'reviewer' });
   assert.equal(missing.events[2].state, null);
 });
 
@@ -204,7 +204,7 @@ test('fetchPRs reads every PR in one GraphQL query, in the shapes reportOf reads
   assert.deepEqual(report.events, [
     { kind: 'issue_comment', id: 1, login: 'owner', at: '2026-10-23T11:00:00Z', body: 'kickflip please', url: comment(1).html_url, who: 'user' },
     { kind: 'review', id: 9, login: 'ann', at: '2026-10-23T11:00:15Z', body: '', state: 'APPROVED', url: null, who: 'reviewer' },
-    { kind: 'review_comment', id: 8, login: 'bea', at: '2026-10-23T11:00:30Z', body: 'Comment 8', path: 'app.mjs', line: 12, in_reply_to: 88, url: comment(8).html_url, who: 'reviewer' },
+    { kind: 'review_comment', id: 8, login: 'bea', at: '2026-10-23T11:00:30Z', body: 'Comment 8', path: 'app.mjs', line: 12, in_reply_to: 88, review_id: null, url: comment(8).html_url, who: 'reviewer' },
     { kind: 'issue_comment', id: 3, login: 'chatgpt-codex-connector[bot]', at: '2026-10-23T11:02:00Z', body: 'Comment 3', url: comment(3).html_url, who: 'codex' },
   ]);
   assert.deepEqual(reportOf(results[0], { ...input, me: login }), reportOf(await fetchPR(input), { ...input, me: login }));

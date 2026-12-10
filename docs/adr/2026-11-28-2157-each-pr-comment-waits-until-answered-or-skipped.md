@@ -29,3 +29,5 @@ cursor by hand. Moving it past the newest comment after answering only some drop
   prototype round).
 
 Superseded in part by [Every message wakes the orchestrator; only a kickflip message gets LLM words back](2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md): every comment with words queues, the owner's without a codeword and Codex's included, Codex's with a thread line; "claude" is no codeword. `pr reply` and `pr comment` post only to a comment naming kickflip, and `pr skip` ends any other once handled.
+
+Amended by [A review and its inline comments are one wait](2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md): a review's inline comments queue in its one wait, and a comment queued before `builder resume` to a running builder is that builder's to answer.

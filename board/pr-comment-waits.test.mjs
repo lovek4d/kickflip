@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { buildBoard, orchestratorWaits, shownWait } from './domain.mjs';
+import { buildBoard, orchestratorWaits, shownWait, waitTone } from './domain.mjs';
 import { fakeGh, writeAccounts, tokens, writePRCommits, writePR, writePostFail, writeReviews, prView } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines } from './board-fixture.mjs';
 
@@ -45,6 +45,37 @@ test("queued PR comments leave the card's status line to its PR, and count on it
   // Beside another wait, the other one is the card's.
   const owed = built([card({ next: undefined, lane: 'progress', phase: 'ready', prs: [] })]).items[0];
   assert.notEqual(shownWait(owed)?.kind, 'pr-comment');
+});
+
+// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
+test("builder resume to a running builder hands it the PR comments waiting then, until a build's next done", () => {
+  const told = { ts: t(20), who: 'claude', kind: 'hub', line: 'builder-told', text: 'Passed to the builder: answer Codex after your push' };
+  const later = { id: 7, kind: 'issue_comment', repo: 'o/r', pr: 53, at: t(25), who: 'Ann', words: 'One more.', url: url('issuecomment-7') };
+  const progress = card({ lane: 'progress', pr_comments: [...queued, later] });
+  const waitsWith = (record) => orchestratorWaits(buildBoard({ now: Date.parse(t(59)), owner: {}, events: [], threads: { 'w/A1': [told] }, working: {}, delivered: {},
+    files: [{ slug: 'w', agents: { A1: { main: record } }, itemFile: { internal: true, repo: 'o/r', items: [progress] } }] })).filter((w) => w.kind === 'pr-comment');
+  const running = waitsWith({ started: t(1), kind: 'claude' });
+  assert.deepEqual(running.map((w) => [w.id, w.owed, w.next === 'The builder answers after its push']),
+    [[5, null, true], [23, null, true], [31, null, true], [2, null, true], [7, t(25), false]], 'one after the words stays the orchestrator\'s');
+  assert.equal(waitTone(running[0], Date.parse(t(59))), 'grey');
+  const done = waitsWith({ started: t(1), kind: 'claude', done: t(40) });
+  assert.deepEqual(done.map((w) => [w.id, w.owed]), [[5, t(40)], [23, t(40)], [31, t(40)], [2, t(40)], [7, t(25)]], "owed from the build's done");
+  assert.match(done[0].next, /^Handle Ann's comment/);
+});
+
+// A review's inline findings wait in its one wait, and a reply in a finding's thread answers it.
+test("a folded review's wait names its findings, and pr reply in a finding's thread clears it", async () => {
+  const review = { id: 60, kind: 'review', repo: 'o/r', pr: 53, at: t(11), who: 'chatgpt-codex-connector[bot]', words: 'Keep the cursor before the queue', url: url('pullrequestreview-60'),
+    findings: [{ id: 61, url: url('discussion_r61') }, { id: 62, url: url('discussion_r62') }], kickflip: true };
+  const [wait] = orchestratorWaits(built([card({ pr_comments: [review] })]));
+  assert.equal(wait.next, 'Handle chatgpt-codex-connector[bot]\'s review and its 2 inline findings on PR #53, which names kickflip: answer it where it was written with pr comment 53 --answers 60 --body "<answer>", or act on it and pr skip w/A1 60 --why "<what you did>"; a pushed fix ends it with pr fixed w/A1 60 --verb removed|fixed|added --commit <sha>');
+  const { cli, waiting } = cqBoard();
+  const items = read(site('cq', 'data', 'items.json'));
+  items.items[0].pr_comments = [review];
+  write(site('cq', 'data', 'items.json'), items);
+  const reply = await cli('pr', 'reply', '53', '62', '--body', 'Moved it.');
+  assert.equal(reply.code, 0, reply.err);
+  assert.deepEqual(waiting(), []);
 });
 
 // The board "cq" on o/r with card A1 holding queued, and gh faked with the board's github-login's token.

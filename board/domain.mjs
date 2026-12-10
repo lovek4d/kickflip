@@ -30,6 +30,7 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { landStep } from './land-step.mjs';
 import { fixesDue } from './ci-fix.mjs';
+import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -75,12 +76,9 @@ const BUILDER_STALE_AFTER = 15 * 60000;
 export const BUILD_REFUSED = 'build-refused';
 // The thread line kinds of a builder's ask and the orchestrator's answer or deferral of it (runs.mjs askOrchestrator).
 export const BUILDER_ASK = Object.freeze({ ask: 'builder-ask', answer: 'builder-answer' });
-const DAY = 86400000;
 // Done holds closed work cards and answered asks (docs/adr/2026-11-09-1430-answered-asks-fold-into-the-one-done-list.md).
 const closedLane = (i) => i.lane === 'done';
 // A finished item file's Done cards fold under a row of their own, which board/public/app-lanes.js reads back by this id.
-// A PR in review longer than this reads stale, still In Review (docs/adr/2026-10-29-1639-a-pr-in-review-shows-its-age-and-goes-stale-after-seven-days.md).
-const STALE_AFTER = 7 * DAY;
 
 // An old card's S<n> id reads INT-<n>; its stored id keys threads, builder records and events.
 const internalRef = (id) => String(id).replace(/^S(\d+)$/, 'INT-$1');
@@ -477,7 +475,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md):
     // the recommended replies waiting on the owner, oldest first.
     recommends: it.recommends || [],
-    waitFacts: waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened) }),
+    waitFacts: waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened), now }),
   };
 }
 
@@ -500,28 +498,6 @@ const answersOwner = (m) => m.who === 'claude' && !m.command && !['status', 'age
 // reply, a no-reply mark or the card's close ends one (SLACK_NEXT), and kickflip when it names the codeword.
 const slackOwed = (msgs) => msgs.filter((m) => m.via === 'slack' && m.eventId && (m.state === 'waiting' || m.state === 'working'))
   .map((m) => ({ ...m, kickflip: namesKickflip(m.text) }));
-// [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
-// the orchestrator handles every message; only one naming kickflip takes words back, and anything else it does ends
-// with the message marked, posting nothing.
-const HANDLE = 'act on it (a fix, a question for the owner, or nothing)';
-const UNNAMED = 'it names no kickflip, so nothing posts back to it';
-// [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md):
-// one that wants the owner's answer ends with the reply recommended to them instead.
-const RECOMMEND = (key, id) => `, or, when it wants the owner's answer, item recommend ${key} ${id} --text "<the reply you recommend>"`;
-// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: a reply goes where its comment was
-// written, an inline one in its thread, which GitHub names by its first comment.
-const PR_COMMENT = 'pr-comment';
-export const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
-function PR_COMMENT_NEXT(c, it) {
-  const ref = c.repo === it.repo ? `${c.pr}` : `${c.repo}#${c.pr}`;
-  const answer = c.kind === 'review_comment' ? `pr reply ${ref} ${c.in_reply_to ?? c.id}` : `pr comment ${ref} --answers ${c.id}`;
-  const comment = `${c.who}'s ${PR_NOUNS[c.kind]} on PR ${c.repo === it.repo ? '#' : ''}${ref}`;
-  const skip = `pr skip ${it.key} ${c.id} --why "<what you did>"`;
-  // [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
-  const fixed = `a pushed fix ends it with pr fixed ${it.key} ${c.id} --verb removed|fixed|added --commit <sha>`;
-  return c.kickflip ? `Handle ${comment}, which names kickflip: answer it where it was written with ${answer} --body "<answer>", or act on it and ${skip}; ${fixed}`
-    : `Handle ${comment}: ${HANDLE}, then ${skip}${RECOMMEND(it.key, c.id)}; ${fixed}; ${UNNAMED}`;
-}
 const ANSWER_NEXT = (s) => `Reply under the owner's answers: reply ${s.id} --text "<your reply to the answers>"${s.notes.length
   ? `, with --note "<question id>: <answer>" for every note, which makes --text optional. Their notes: ${s.notes.map((n) => `${n.question} (${n.id}): "${n.note}"`).join('; ')}` : ''}; for an answer the owner gave in the thread to an open question, question resolve <id> --note "Answered in the thread: <their words>", or --note "Settled by <what>" for one an answer settles, adding --close or --implement when it ends at the owner's Done or Implement`;
 const SLACK_NEXT = (s, it) => (s.kickflip
@@ -551,7 +527,7 @@ const unverifiedOf = (agents) => agents.some((a) => a.calls.some((c) => !a.verif
 // (limboFrom), whether its records hold unverified calls, and the session's writes on it: a thread line of Claude's
 // other than a status, agent, move, refusal or board command line (staged, related, followup: the board writes those,
 // not the session), a verify and a builder start. closed is when the card last closed.
-function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed }) {
+function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt, closed, now }) {
   const answered = new Set(thread.filter((m) => m.kind === BUILDER_ASK.answer).map((m) => m.ask));
   const ask = thread.filter((m) => m.kind === BUILDER_ASK.ask && !answered.has(m.ask)).sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
   const requestAt = (kind) => events.filter((e) => isRequest(e, kind)).pop()?.ts || null;
@@ -573,6 +549,11 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
       .map((m) => ({ at: String(m.ts), id: m.eventId, picked: m.state === 'working' ? m.since : null, notes: m.notes })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment still waiting.
     prComments: prComments(it),
+    // board/pr-waits.mjs: when the orchestrator passed the card's running builder words, when its builds were done,
+    // when the orchestrator wrote a thread line of its own, and the build's now.
+    told: thread.filter((m) => m.line === 'builder-told').map((m) => String(m.ts)).sort(),
+    dones: agents.filter((a) => a.kind !== HELPER).map((a) => a.done).filter(Boolean).map(String).sort(),
+    spoke: thread.filter((m) => m.who === 'claude' && !m.kind && !m.command && !m.line).map((m) => String(m.ts)).sort(), now,
     // When the newest script run ended or was declined: the orchestrator owes its next line on it.
     scriptAt: scriptEvents.filter((e) => e.kind !== SCRIPT_EVENTS.run).map((e) => String(e.ts)).sort().pop() || null,
     // A lapsed mark, a planner's end, a board or command line (a phase change, a question added) or an owner's answer
@@ -2872,7 +2853,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     ...facts.slack.map((s) => ({ kind: 'slack', since: s.at, picked: s.picked, next: SLACK_NEXT(s, it) })),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: each PR comment that needs a reply,
     // from when it was written, until it is answered or skipped.
-    ...facts.prComments.map((c) => ({ kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: PR_COMMENT_NEXT(c, it) })),
+    ...prCommentWaits(it, facts),
     // docs/adr/2026-11-17-0300-a-finished-script-run-waits-on-the-orchestrator.md: held until the orchestrator writes on the card.
     facts.scriptAt && !facts.writes.some((t) => t > facts.scriptAt) && { kind: 'script', since: facts.scriptAt, next: "Read the script's result (the owner ran or declined it): answer it in the thread, or act on it" },
     // docs/adr/2026-12-06-1705-every-agent-run-is-one-row-with-a-notes-log-and-waits-on-the-orchestrator.md: a planner
@@ -2892,7 +2873,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
       : idle ? (facts.ask || unblocked ? null
         : it.builder.stopped ? { kind: 'stale', since: it.builder.silentSince, next: `${it.builder.stopped}: ${RESTART_NEXT}, or drop the task` }
         : { kind: 'stale', since: it.builder.silentSince, next: `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` })
-      : it.lane === 'review' && it.stale && { kind: 'stale', since: new Date(Date.parse(it.inReviewSince) + STALE_AFTER).toISOString(), daily: true, next: `Find out why the review went stale (CI red, a conflict, changes requested, reviewers silent) and fix what you can: rebase, CI, comments; re-ping silent reviewers once in Slack; write one thread line, naming who when only a reviewer owes it; ask the owner only for a decision (close it, change reviewers); or ${STALL_NEXT}` },
+      : it.lane === 'review' && it.stale && staleReviewWait(it, facts, STALL_NEXT),
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
         // A verified card's wait says its land step; a lander that faulted, or one with no worktree to land from, is stale.
         : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.checkingAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key }) }
@@ -2921,7 +2902,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
     // A pickup from before the wait's since is another wait's.
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, owed: owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 
