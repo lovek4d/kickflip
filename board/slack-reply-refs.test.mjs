@@ -94,10 +94,10 @@ test('--allow-ref never lets a task key through, takes only a PR or ticket, and 
   assert.equal(replied('s1'), false);
 });
 
-test('a Done task posts nothing to Slack, so its reply is not checked', async () => {
+test('a Done task posts nothing to Slack, so its reply is refused before its refs are checked', async () => {
   boardWithTasks({ a1: { lane: 'done', phase: 'closed' } });
-  await ok('s1', 'As {ref1} did.', ...refs('o/r#44'));
-  assert.deepEqual(queued(), []);
+  assert.match((await say('s1', 'As {ref1} did.', ...refs('o/r#44'))).err, /^w\/A1 is Done, so a reply to "s1" can't post to its Slack thread/);
+  assert.deepEqual([replied('s1'), queued()], [false, []]);
 });
 
 test("on a Linear board, another task's issue is refused by id or URL, and the task's own passes", async () => {

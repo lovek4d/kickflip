@@ -36,3 +36,23 @@ test("Slackbot's and a bot's kickflip DMs are skipped and moved past; a person's
   assert.equal(read(kf('slack-intake.json')).since, '104');
   assert.equal(read(kf('route-queue.json')).queue.length, 1);
 });
+
+test("a message whose thread or permalink a board's ask already filed is not filed again, whatever its task became", async () => {
+  write(kf('slack.json'), { owner_slack_user: 'U0', slack_domain: 'acme' });
+  // Intake's own record forgot both threads; the boards' asks remember them.
+  write(kf('slack-intake.json'), { since: '200.000000', threads: {} });
+  fs.rmSync(kf('route-queue.json'), { force: true });
+  const link = (ts) => `https://acme.slack.com/archives/D3/p${ts}`;
+  const filedAsk = (id, ts, slack) => ({ id, ts: '2026-12-03T10:00:00Z', kind: 'ask', data: { text: 'Sam: hey kickflip', routed: { via: 'slack', by: 'Sam', link: link(ts), slack: { channel: 'D3', ts, ...slack } } } });
+  const dir = path.join(home, 'board');
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  // One filed as its thread's opener; one filed from a reply in a thread, which a later message must not file again.
+  fs.writeFileSync(path.join(dir, 'data', 'events.jsonl'), [filedAsk('e1', '201.000000', { thread_ts: '201.000000' }), filedAsk('e2', '202.500000', { thread_ts: '202.000000' })].map((e) => `${JSON.stringify(e)}\n`).join(''));
+  const dm = (ts, thread_ts = ts) => ({ channel: 'D3', ts, thread_ts, user: 'U3', name: 'Sam', text: 'hey kickflip <https://github.com/o/r/pull/9>', permalink: link(ts) });
+  const { filed, skipped, failed } = await fileSlackAsks({ asks: [dm('201.000000'), dm('203.000000', '202.000000'), dm('204.000000')], boards: /** @type {any} */ ([{ route: 'orch', dir }]) });
+  assert.deepEqual(failed, []);
+  assert.deepEqual(filed, [`Sam in D3: ${link('204.000000')}`]);
+  assert.deepEqual(skipped, [`${link('201.000000')}: a thread already filed`, `${link('203.000000')}: a thread already filed`]);
+  assert.deepEqual(read(kf('route-queue.json')).queue.map((q) => q.from.link), [link('204.000000')]);
+  assert.equal(read(kf('slack-intake.json')).since, '204');
+});

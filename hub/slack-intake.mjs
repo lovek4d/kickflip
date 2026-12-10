@@ -10,7 +10,8 @@
 // (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md).
 // Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own signed-off posts, a thread
 // already filed, and a board's day thread or its posts' threads, where an @kickflip is a slack-question (review-send.mjs
-// hearReviews). Each is still moved past.
+// hearReviews). Each is still moved past. A thread is already filed when intake filed it, or when any board's ask came
+// from that thread or permalink, whatever its task became, so nothing is filed twice; the run names those it skips.
 // ~/.claude/kickflip/slack-intake.json holds since, the Slack ts intake reads after, and threads, each filed thread's
 // "<channel>:<thread_ts>" mapped to its match's ts. Intake starts at its first call, past every match already there,
 // and keeps a thread for KEEP_DAYS.
@@ -23,7 +24,7 @@ import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
-import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
+import { boardPosts, filedSlackAsks, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
 const KEEP_DAYS = 30;
@@ -40,27 +41,31 @@ export function askReads(now = new Date()) {
 }
 
 // Files each new kickflip DM the call found as a queued request, which the router then routes at once. asks: the call's
-// asks. → {filed: ['<name> in <channel>: <link>'], failed: [why]}
+// asks. → {filed: ['<name> in <channel>: <link>'], skipped: ['<link>: a thread already filed'], failed: [why]}
 export async function fileSlackAsks({ asks, boards = listBoards(), now = new Date() }) {
   const filed = [];
+  const skipped = [];
   const failed = [];
   const saved = readJSON(INTAKE_FILE, null);
-  if (!saved) return { filed, failed };
+  if (!saved) return { filed, skipped, failed };
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
   const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isSignedOff(m.text) && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const ours = new Set();
+  const filedBefore = new Set();
   if (fresh.length) {
     for (const board of boards) {
       try { for (const ts of await boardPosts(board.dir)) ours.add(ts); } catch (e) { failed.push(`${board.route}: reading its Slack posts: ${e.message}`); }
+      try { for (const id of await filedSlackAsks(board.dir)) filedBefore.add(id); } catch (e) { failed.push(`${board.route}: reading its Slack asks: ${e.message}`); }
     }
   }
   const received = statusEmojis().received;
   for (const m of fresh) {
     const thread = m.thread_ts || m.ts;
     if (state.threads[key(m)] || ours.has(thread)) continue;
+    if (filedBefore.has(key(m)) || filedBefore.has(m.permalink)) { skipped.push(`${m.permalink}: a thread already filed`); continue; }
     const name = m.name || m.user;
     try {
       const words = [...(thread === m.ts ? [] : m.before || []), { name, text: m.text }].map((w) => `${w.name}: ${w.text}`).join('\n\n');
@@ -73,7 +78,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   }
   state.since = String(Math.max(Number(state.since), ...asks.filter((m) => m.channel?.startsWith('D')).map((m) => Number(m.ts)).filter(Number.isFinite)));
   saveJSON(INTAKE_FILE, state);
-  return { filed, failed };
+  return { filed, skipped, failed };
 }
 
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md

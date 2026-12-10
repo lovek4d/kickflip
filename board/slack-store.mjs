@@ -295,6 +295,13 @@ export async function followedSlackThreads(site) {
   }
   return out;
 }
+// docs/adr/2026-12-10-1915-a-reply-that-cant-post-to-its-outside-thread-is-refused.md
+// The Slack threads and permalinks this board's asks were filed from, whatever their tasks became, every day kept: the
+// matches intake never files again (hub/slack-intake.mjs fileSlackAsks).
+export async function filedSlackAsks(site) {
+  const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
+  return asks.flatMap((e) => [slackThreadId(e.data.routed.slack), e.data.routed.link].filter(Boolean));
+}
 // Records ts as the newest reply the hub has read in thread, one of followedSlackThreads.
 export const markSlackThreadHeard = (site, thread, ts) => editJSON(slackThreadsFile(site), (all) => { all.threads = { ...all.threads, [slackThreadId(thread)]: ts }; });
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md

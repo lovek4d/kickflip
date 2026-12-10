@@ -44,8 +44,8 @@ test("a reply by task key is refused while a Linear comment waits, naming it, si
   assert.match((await onOrch('reply', 'w/A1', '--text', 'Done.')).err, /name the one you answer with reply <id>: l1 \(Linear · Ann\), b2 \(board\), l3 \(Linear · Ann\)/);
 });
 
-test('a Done task posts nothing to Linear', async () => {
+test("a Done task posts nothing to Linear, so a reply to its comment is refused, naming why", async () => {
   linearBoard({ a1: { lane: 'done', phase: 'closed' } });
-  assert.equal((await say('l1', 'Closed it.')).code, 0);
+  assert.deepEqual(await say('l1', 'Closed it.'), { code: 1, out: '', err: `w/A1 is Done, so a reply to "l1" can't post to its Linear issue: answer the asker there yourself, or the owner's Reopen opens the task to post again\n` });
   assert.deepEqual(queued(), {});
 });

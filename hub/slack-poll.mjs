@@ -59,7 +59,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
   let handed = new Map();
   let loggedAt = 0;
   async function runOnce(now) {
-    const result = { at: now.toISOString(), posted: [], filed: [], copied: [], heard: [], failed: [] };
+    const result = { at: now.toISOString(), posted: [], filed: [], skipped: [], copied: [], heard: [], failed: [] };
     const all = boards();
     const owed = await slackOwed({ boards: all, now, listening });
     result.failed.push(...owed.failed);
@@ -106,6 +106,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
       try {
         const out = await run();
         result[part] = out[part] || out.sent || [];
+        result.skipped.push(...out.skipped || []);
         result.failed.push(...out.failed);
       } catch (e) { result.failed.push(`${part}: ${e.message}`); }
     }
@@ -119,6 +120,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     const result = await runOnce(now);
     for (const line of result.posted) log(`slack: posted ${line}`);
     for (const line of result.filed) log(`slack: @kickflip from ${line}, routed`);
+    for (const line of result.skipped) log(`slack: @kickflip not filed, ${line}`);
     for (const line of result.copied) log(`slack: copied a reply onto ${line}`);
     for (const line of result.heard) log(`slack: heard ${line}`);
     if (result.failed.length && clock() - loggedAt > ERROR_LOG_MS) {
