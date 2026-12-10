@@ -6,10 +6,13 @@ import { read as readSettingsFile, update as updateSettings, readCodexShare, rea
 import { FOREVER, durationEnd, storedEnd } from '../hub/duration.mjs';
 import { codexStatus, codexStatusReader, effectiveCodexShare } from './codex.mjs';
 import { MACHINE_NORMAL, readMachineState } from './machine-gate.mjs';
+import { runLimit } from './run-log.mjs';
 
 const validPauseAt = (value) => Number.isInteger(value) && value >= 50 && value <= 100 && value % 5 === 0;
 const timeOf = (now) => Number(now);
 const windows = ['five_hour', 'seven_day'];
+// A window's reported reset can drift by seconds between readings; a later window's reset is hours away.
+const sameReset = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) <= 300_000;
 
 // docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md
 // A manual pause's stored end (settings.json's paused_until for the hub, board.json's for a board) while it is still
@@ -45,8 +48,7 @@ export function usageGate({ claude, codex, pauseAt = DEFAULT_PAUSE_AT, keepGoing
   const details = (reading, window) => ({ window, used: window ? reading[window].used_percentage : null, resets_at: window ? reading[window].resets_at : null });
   const window = past(claude);
   const hit = details(claude, window);
-  // A window's reported reset can drift by seconds between readings; a later window's reset is hours away.
-  const covers = (kept, w, resets) => kept?.window === w && Math.abs(Date.parse(kept.until) - Date.parse(resets)) <= 300_000 && timeOf(now) < Date.parse(kept.until);
+  const covers = (kept, w, resets) => kept?.window === w && sameReset(kept.until, resets) && timeOf(now) < Date.parse(kept.until);
   const going = window && !keepGoing?.near && covers(keepGoing, window, hit.resets_at);
   const near = window ? null : nearOf(claude, line, now);
   if (near) {
@@ -114,6 +116,15 @@ export function readUsageGate({ home = os.homedir(), now = Date.now(), dir = nul
   const settings = readSettingsFile(home);
   return usageGate({ ...reader.usage({ codexShare: readCodexShare(reader.codex(), home) }), pauseAt: settings.pauseAt, keepGoing: settings.keepGoing,
     hubPause: settings.paused_until, boardPause: dir ? boardPausedUntil(dir, now) : null, machine: readMachineState(home), now });
+}
+
+// docs/adr/2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md
+// When the run whose log is file stopped on the usage limit (run-log.mjs runLimit): that window's reset, unless the hub's
+// Keep going at the line (not the near kind) covers it, so the run goes on as Keep going lets new work. → ISO or null.
+export function limitStop(file, { home = os.homedir(), now = Date.now() } = {}) {
+  const until = file ? runLimit(file, timeOf(now)) : null;
+  const kept = readSettingsFile(home).keepGoing;
+  return until && !(kept?.until && !kept.near && sameReset(kept.until, until)) ? until : null;
 }
 
 // Pause hub: a pauseEnd choice, or off. Settings writes keep other keys. → the stored end, or null.

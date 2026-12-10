@@ -217,11 +217,16 @@ export const isoOf = (v) => {
   return Number.isFinite(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
 };
 
+// docs/adr/2026-12-10-1356-a-run-that-ended-well-or-ran-on-overage-isnt-a-limit-stop.md
 // When a run whose log is file stopped on the limit: the reset of the window its last rate_limit_event rejected, while
-// that reset is after now, else null. → an ISO time or null.
+// that reset is after now, else null. A rejection the run went on past on overage (overageInUse or isUsingOverage) isn't
+// a stop, and neither is any rejection in a run whose last result is a clean one, as a run that handed back ends.
+// → an ISO time or null.
 export function runLimit(file, now = Date.now()) {
   const info = lastRateLimit(file);
-  if (info?.status !== 'rejected') return null;
+  if (info?.status !== 'rejected' || info.overageInUse || info.isUsingOverage) return null;
+  const ended = lastResult(file);
+  if (ended && !ended.is_error) return null;
   const rejected = Object.values(info.unifiedWindows || {}).find((w) => w?.status === 'rejected');
   const at = isoOf(rejected?.resetsAt ?? info.resetsAt);
   return at && Date.parse(at) > now ? at : null;

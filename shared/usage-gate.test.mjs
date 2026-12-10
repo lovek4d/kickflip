@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { usageGate, readUsageGate, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
+import { usageGate, readUsageGate, limitStop, setPauseAt, setKeepGoing, setHubPause, heldUsageEvent, builderPick, heldFor, holdsWork, launchHeldWords, onlyBusyHolds, tasksInProgressCap, pauseReasonFor, pauseReason, pausedLine } from './usage-gate.mjs';
 import { readClaudeModel, setClaudeModel, readOrchestratorModel, setOrchestratorModel } from './hub-settings.mjs';
 import { tempDir } from './temp-dir.mjs';
 import { FOREVER } from '../hub/duration.mjs';
@@ -370,4 +370,18 @@ test('only the busy host holds a build when no pause on its kind would hold it t
   assert.deepEqual(read({ boardPause: 'forever' }), [false, false]);
   assert.deepEqual(read({ claude: reading(95) }), [false, true], 'a usage pause on Claude holds its builds past the busy host too');
   assert.deepEqual(read({ machine: undefined }), [false, false]);
+});
+
+test('limitStop is a run log’s limit stop, unless Keep going covers the window it stopped on', (t) => {
+  const { home, write } = fixture(t);
+  const log = path.join(home, 'run.log');
+  fs.writeFileSync(log, JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Date.parse(until) / 1000 } }) + '\n');
+  assert.equal(limitStop(log, { home, now }), until);
+  write('settings.json', { keepGoing: { window: 'five_hour', until: new Date(Date.parse(until) + 30_000).toISOString() } });
+  assert.equal(limitStop(log, { home, now }), null, 'Keep going on for that window: no pause');
+  write('settings.json', { keepGoing: { window: 'five_hour', until: week } });
+  assert.equal(limitStop(log, { home, now }), until, 'Keep going for a later window leaves this one');
+  write('settings.json', { keepGoing: { window: 'five_hour', until, near: true } });
+  assert.equal(limitStop(log, { home, now }), until, 'Keep going near the line lifts only the halved cap');
+  assert.equal(limitStop(null, { home, now }), null);
 });

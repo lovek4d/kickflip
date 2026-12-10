@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { ADAPTERS, AGENT_LOG, lastResult, lastSteps, launchedAt, logName, logsDir, readTail, sessionId, subagentsOf } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, lastResult, lastSteps, launchedAt, logName, logsDir, readTail, runLimit, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -131,4 +131,18 @@ test('subagentsOf reads a growing log from where it left off, and a failed subag
   assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'done'], ['Phone pass', 'stopped'], ['Release pass', 'retried'], ['Release pass', 'running']]);
   fs.writeFileSync(file, SUBAGENT_LOG.slice(0, 3).join('\n') + '\n');
   assert.deepEqual(subagentsOf(file).map((s) => [s.description, s.state]), [['State pass', 'running']], 'a log written anew is read anew');
+});
+
+const limitEvent = (more = {}) => event({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1795000000, ...more } });
+const result = (more = {}) => event({ type: 'result', subtype: 'success', is_error: false, result: 'Done.', ...more });
+test('runLimit reads a rejected window as the stop, unless the run kept going on overage or ended well', () => {
+  const now = Date.parse('2026-11-18T00:00:00Z');
+  const reset = new Date(1795000000 * 1000).toISOString();
+  assert.equal(runLimit(write('limit.log', [limitEvent()]), now), reset);
+  assert.equal(runLimit(write('limit-error.log', [limitEvent(), result({ is_error: true, result: 'Claude AI usage limit reached' })]), now), reset);
+  assert.equal(runLimit(write('overage.log', [limitEvent({ overageStatus: 'allowed', isUsingOverage: true, overageInUse: true })]), now), null);
+  assert.equal(runLimit(write('overage-in-use.log', [limitEvent({ overageInUse: true })]), now), null);
+  assert.equal(runLimit(write('overage-using.log', [limitEvent({ isUsingOverage: true })]), now), null);
+  assert.equal(runLimit(write('success.log', [limitEvent(), assistant('t1', [{ type: 'text', text: 'Handed back.' }]), result()]), now), null, 'a run that ended well after the event finished');
+  assert.equal(runLimit(write('past.log', [limitEvent()]), Date.parse(reset)), null);
 });

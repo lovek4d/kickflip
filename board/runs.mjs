@@ -48,7 +48,7 @@ import { pageFiles } from './affected.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
 import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
-import { builderPick, heldFor, launchHeldWords, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
+import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
 import { logsDir, NO_RESULT, runFailure, runHeld, runLimit } from '../shared/run-log.mjs';
@@ -837,7 +837,7 @@ export async function reviveBuilders(tracked, open, { launch, handBack, alive: l
 
 // Once a minute: a headless builder whose usage isn't held and whose process exited with its record open launches again
 // once, and after that leaves a thread line; its record stays open, so its stale wait brings in the orchestrator. One
-// whose run log ends on the usage limit (shared/run-log.mjs runLimit) keeps its relaunch: it reads paused, and the pause pass
+// whose run stopped on a limit Keep going leaves (usage-gate.mjs limitStop) keeps its relaunch: it reads paused, and the pause pass
 // resumes it once the limit resets (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md). A
 // paused build is never relaunched. One pass per site at a time.
 const reviving = new Set();
@@ -883,7 +883,7 @@ async function reviveHeadless(site, built, io) {
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
     const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
-      limitedUntil: (entry) => (entry.log ? runLimit(entry.log) : null), atLimit, bumpOf: bumpIn(items) });
+      limitedUntil: (entry) => limitStop(entry.log), atLimit, bumpOf: bumpIn(items) });
     if (JSON.stringify(next) !== JSON.stringify(tracked)) await writeJSON(file, next, { from: tracked });
   } finally {
     reviving.delete(site);
