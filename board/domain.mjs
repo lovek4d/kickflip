@@ -22,7 +22,7 @@ import { cardPRs, hasPR, leastReady, prComments, prKeyOf, prURL } from '../share
 import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
-import { HUB, WAIT_LINES, hubLineOf, hubText, waitsOver, withoutLogClause } from './hub-lines.mjs';
+import { HUB, WAIT_LINES, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { actorWord } from './actor.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -360,13 +360,11 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const tapped = holdAsk && String(holdAsk.ts) > String(it.held_at || '');
   // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: the owner's block, stored as the item's held and pick_up_at
   // or the newer card-hold tap, {until}, until null for one with no time. Every open card reads it: In Progress it
-  // pauses the build until the owner's Unblock
-  // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md), and In Review it holds the
-  // PR, the Merge and the land
-  // (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md).
+  // pauses the build until the owner's Unblock, and In Review it holds the PR, the Merge and the land.
   const owned = lane !== 'done' && (tapped ? Boolean(holdAsk.data.hold) : Boolean(it.held));
   // docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
   const ownerBlock = owned ? { until: (tapped ? holdAsk.data.until : it.pick_up_at) || null } : null;
+  const until = timedUntil(it.blocked_until);
   // docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md
   // docs/adr/2026-11-06-1700-a-bump-marks-the-priority-through-every-lane.md: every open card bumps, and a bump lasts
   // until its unbump or the card's close, merged or Done; one made before the card last closed is over.
@@ -434,7 +432,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
     readiedAt: lane === 'todo' && it.phase === 'ready' ? it.ready_at || null : null,
-    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: it.blocked_until || null, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
+    deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
     merging, refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,

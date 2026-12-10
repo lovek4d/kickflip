@@ -237,15 +237,15 @@ export const COMMANDS = {
       await store.markCardWorking(site, key, f.working.trim());
       if (Object.keys(f).every((flag) => ['working', 'tag', 'untag'].includes(flag))) return null;
     }
-    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
+    return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
   }],
-  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'notes-file', 'plan', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
+  'item add': [['file[/id]'], ['title', 'notes', 'notes-from', 'blocks', 'blocked-by', 'blocked-until', 'notes-file', 'plan', 'ticket', 'new-ticket', 'blocked', 'parent', 'split', 'size', 'model', 'phase', 'state', 'relate', 'from-ask', 'text', 'ask', 'request', 'by', 'reply-on', 'from', 'implement', '...tag', '...ref'], async (site, [key], f, options) => {
     refuseNotesFile(f, 'seed a new task\'s notes with item add --notes-from <draft.md>');
     await store.refuseUnborn(site, f.text);
     // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
     if (f.ask !== undefined) {
-      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'pick-up-at', 'blocked', 'from-ask', 'text', 'implement', 'tag'].find((k) => f[k] !== undefined);
+      const decided = ['title', 'notes', 'notes-from', 'phase', 'state', 'size', 'model', 'ticket', 'new-ticket', 'blocked-until', 'blocked', 'from-ask', 'text', 'implement', 'tag'].find((k) => f[k] !== undefined);
       if (decided) throw new UsageError(`--ask files the orchestrator's request as an ask; triage titles, notes and sorts it, so drop --${decided}`);
       const refs = refsWith(f, [f.ask]);
       // An ask's words are an event's text, quoted into its task's notes: its placeholders are written as links, whose
@@ -258,7 +258,7 @@ export const COMMANDS = {
     store.refuseUnflaggedTap(f.text, f);
     if (f.phase === 'discussing' && f.text === undefined && f['from-ask'] === undefined) throw new UsageError('item add --phase discussing needs --text "<first message>": the task opens with it, after Created from, and reads the owner\'s turn');
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
-    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], pickUpAt: f['pick-up-at'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
+    return store.addItem(site, key, { title: f.title, notes: f.notes, notesFrom: f['notes-from'], before: f.blocks, deps: f['blocked-by'], ticket: f.ticket, newTicket: f['new-ticket'], blockedUntil: f['blocked-until'], block: f.blocked, parent: f.parent, split: f.split, size: f.size, model: f.model, phase: f.phase, state: f.state, relate: f.relate, fromAsk: f['from-ask'], text: f.text, refs: refsGiven(f), implement: f.implement, intake: true, filed: Boolean(site), replyOn: f['reply-on'], tag: f.tag }, options);
   }],
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': [['file/id'], ['...into', 'chain', '...ref'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain, refs: refsGiven(f) }, options)],

@@ -201,12 +201,8 @@ ${PR_USAGE}
       answered questions. grilling, prototyping or researching on a discussing, staging or ready task owes your
       brief for that round's planner, which the board starts from it. A ready task whose block ended waits on your re-check: ready
       again with --text "<what you re-checked>", which goes into its notes, releases it to the pull
-    [--blocked | --unblocked | --pick-up-at <time>] blocks or unblocks the task on the owner's words; the board
-      server records the owner's own Block and Unblock taps. A later --blocked/--unblocked overrides a tap.
-      --pick-up-at blocks it until an ISO time such as 2026-11-04T09:00 (the host's local time without an offset; a
-      past time is refused), stored as UTC pick_up_at. Within a minute of it the board server unblocks the task, adds
-      a thread line, and appends card-unblocked {key, until} unless a dep is unfinished. --blocked blocks it with no
-      time; --pick-up-at "" unblocks it
+    [--blocked | --unblocked] blocks or unblocks the task on the owner's words; the board server records the
+      owner's own Block and Unblock taps, a timed Block included. A later --blocked/--unblocked overrides a tap
     [--ticket <id> | --new-ticket]   links a ticket in the board’s source, or makes one there from the title and
       notes; the key stays
     [--title <t>]   renames the task
@@ -217,9 +213,11 @@ ${PR_USAGE}
     [--blocked-by <id>,<file>/<id>]   replaces its Blocked by list; --blocked-by "" clears it. Also another board's
       task, <route>:<file>/<id>, which its close unblocks, or a PR, #<n> in the board's repo or owner/repo#<n>, which
       its merge or close unblocks
-    [--blocked-until "<condition>"]   blocks it until a condition an agent can check, which the orchestrator checks on
-      its passes over the tasks; --blocked-until "" clears it, which threads and emits card-unblocked {key} once
-      nothing else blocks it
+    [--blocked-until "<condition>" | <time>]   blocks it until a condition an agent can check, which the
+      orchestrator checks on its passes over the tasks, or until an ISO time such as 2026-11-04T09:00 (the host's
+      local time without an offset; a past time is refused), stored as UTC. Within a minute of the time the board
+      server ends the block itself, with a thread line and card-unblocked {key, until} once nothing else blocks it.
+      --blocked-until "" clears either, which threads and emits card-unblocked {key} once nothing else blocks it
     [--block-reason "<reason>"]   why it is blocked, by its deps or its condition, which goes when the block does;
       --block-reason "" clears it. A block on a task In Progress keeps it there and asks its running build to pause
       at its next stopping point; one In Review stays, unlanded
@@ -266,7 +264,8 @@ ${PR_USAGE}
     [--blocked-by <id>,<file>/<id>]   the tasks it waits on: its Blocked by, which may name <route>:<file>/<id>, #<n>
       or owner/repo#<n> as item set's
     [--blocks <id>,<file>/<id>]   the tasks that wait on it, each gaining it as Blocked by
-    [--pick-up-at <time> | --blocked]   blocks it until then, or until unblocked, as item set's
+    [--blocked-until "<condition>" | <time>]   blocks it as item set's
+    [--blocked]   blocks it until unblocked, as item set's
     [--size small|large] [--model opus|sonnet]   as item set's
     [--tag <name>]…   as item triage's: live tags only; not with --ask, whose task triage tags
     On a board, --parent goes only with --ask: a task filed from another comes in as an ask, bar

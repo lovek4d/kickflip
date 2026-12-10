@@ -735,37 +735,35 @@ test('an owner-blocked item stays blocked when its dep finishes, and never start
   assert.equal(items()[1].lane, 'progress');
 });
 
-test('--pick-up-at blocks a card until a time, read as local time without an offset and stored as UTC; a past time is refused, "" and --unblocked unblock it, and --blocked drops the time', async () => {
+test('--blocked-until takes a time, read as local time without an offset and stored as UTC, a block of its own and not the owner\'s; a past time is refused, any other words stay a condition, and "" clears it', async () => {
   write(at('waves', 'd', 'wave.json'), { items: [{ id: 'A1', title: 'feat: one', lane: 'todo' }] });
   const item = (id = 'A1') => read(at('waves', 'd', 'wave.json')).items.find((it) => it.id === id);
   const later = new Date(Date.now() + 2 * 86_400_000);
   const pad = (n) => String(n).padStart(2, '0');
   const local = `${later.getFullYear()}-${pad(later.getMonth() + 1)}-${pad(later.getDate())}T09:00`;
   const nine = new Date(later.getFullYear(), later.getMonth(), later.getDate(), 9, 0).toISOString();
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch')).code, 0);
-  assert.deepEqual([item().held, item().pick_up_at], [true, nine]);
+  assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', local, '--site', 'orch')).code, 0);
+  assert.deepEqual([item().blocked_until, item().held, item().pick_up_at], [nine, undefined, undefined]);
   launched('orch', 'd/A1');
   const refused = await board('builder', 'start', 'd/A1', '--site', 'orch', '--kind', 'claude');
   assert.equal(refused.code, 1);
-  assert.match(refused.err, new RegExp(`d/A1 is blocked until ${nine}.*--unblocked`));
-  for (const bad of ['2020-01-01T09:00', '2026-11-04', 'Wed 9am']) {
-    const r = await board('item', 'set', 'd/A1', '--pick-up-at', bad, '--site', 'orch');
+  assert.match(refused.err, new RegExp(`d/A1 is blocked until ${nine}`));
+  for (const bad of ['2020-01-01T09:00', '2026-13-45T09:00']) {
+    const r = await board('item', 'set', 'd/A1', '--blocked-until', bad, '--site', 'orch');
     assert.equal(r.code, 1, bad);
-    assert.match(r.err, /--pick-up-at/);
+    assert.match(r.err, /--blocked-until/);
   }
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', local, '--blocked', '--site', 'orch')).code, 1);
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', later.toISOString(), '--site', 'orch')).code, 0);
-  assert.equal(item().pick_up_at, later.toISOString());
-  assert.equal((await board('item', 'set', 'd/A1', '--blocked', '--site', 'orch')).code, 0);
-  assert.deepEqual([item().held, item().pick_up_at], [true, undefined]);
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch')).code, 0);
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', '', '--site', 'orch')).code, 0);
-  assert.deepEqual([item().held, item().pick_up_at], [undefined, undefined]);
-  assert.equal((await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch')).code, 0);
-  assert.equal((await board('item', 'set', 'd/A1', '--unblocked', '--site', 'orch')).code, 0);
-  assert.deepEqual([item().held, item().pick_up_at], [undefined, undefined]);
-  assert.equal((await board('item', 'add', 'd/A2', '--relate', 'w/A1', '--title', 'feat: two', '--pick-up-at', local, '--site', 'orch')).code, 0);
-  assert.deepEqual([item('A2').lane, item('A2').phase, item('A2').held, item('A2').pick_up_at], ['todo', 'discussing', true, nine]);
+  assert.equal(item().blocked_until, nine, 'a refused time leaves the block as it was');
+  assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', later.toISOString(), '--site', 'orch')).code, 0);
+  assert.equal(item().blocked_until, later.toISOString());
+  assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', 'Wed 9am', '--site', 'orch')).code, 0);
+  assert.equal(item().blocked_until, 'Wed 9am', 'words that are no ISO time are a condition');
+  assert.equal((await board('item', 'set', 'd/A1', '--blocked-until', '', '--site', 'orch')).code, 0);
+  assert.equal(item().blocked_until, undefined);
+  const gone = await board('item', 'set', 'd/A1', '--pick-up-at', local, '--site', 'orch');
+  assert.equal(gone.code, 2, gone.err);
+  assert.equal((await board('item', 'add', 'd/A2', '--relate', 'w/A1', '--title', 'feat: two', '--phase', 'discussing', '--text', 'Later.', '--notes', 'x', '--blocked-until', local, '--site', 'orch')).code, 0);
+  assert.deepEqual([item('A2').blocked_until, item('A2').held], [nine, undefined]);
 });
 
 test("a build's start takes a prototype pick's note as guidance, and refuses while the newest answer to the card's prototypes picks no take", async () => {

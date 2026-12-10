@@ -133,6 +133,28 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
   assert.equal(itemOf().unblocked_at, undefined);
 });
 
+test('a timed --blocked-until reads as words, not the owner\'s block, and its end runs as a pick-up time\'s does', async (t) => {
+  asHome(t);
+  const until = '2026-11-22T17:00:00.000Z';
+  const card = a1Of(builtOf({ blocked_until: until }));
+  assert.deepEqual([card.ownerBlock, card.blockedUntilAt, card.blocked], [null, until, true]);
+  assert.equal(card.blockedUntil, new Date(until).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  assert.equal(blockWordsOf(card), `until ${card.blockedUntil}`);
+  assert.equal(a1Of(builtOf({ blocked_until: 'the API ships' })).blockedUntilAt, null, 'a condition has no time');
+
+  items({ lane: 'review', pr: 7, blocked_until: until, block_reason: 'the window opens then' });
+  write(site('orch', 'data', 'events.jsonl'), '');
+  await store.pickUp(site('orch'), 'w/A1', until);
+  const ended = threadOf().find((l) => l.line === 'hold-ended');
+  assert.deepEqual([itemOf().blocked_until, itemOf().block_reason, itemOf().unblocked_at, itemOf().unblock_timed], [undefined, undefined, ended.ts, true]);
+  assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1' && e.data.until === until));
+
+  // The owner's block still standing holds the card: the time's own block goes, the owner's stays.
+  items({ lane: 'review', pr: 7, held: true, blocked_until: until });
+  await store.pickUp(site('orch'), 'w/A1', until);
+  assert.deepEqual([itemOf().blocked_until, itemOf().held, itemOf().unblocked_at], [undefined, true, undefined]);
+});
+
 test('a blocker that closed without landing unblocks its waiters with a check; one that landed does not ask it', async (t) => {
   asHome(t);
   items({ lane: 'review', pr: 7, deps: ['B1'] });

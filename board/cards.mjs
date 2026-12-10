@@ -28,7 +28,7 @@ import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
-import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf } from './hub-lines.mjs';
+import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf, timeWords } from './hub-lines.mjs';
 import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { allLanded, cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf, storedPRs } from '../shared/card-prs.mjs';
@@ -1018,7 +1018,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, pickUpAt, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -1036,9 +1036,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (fromAsk !== undefined && said === undefined) fail('--from-ask needs --text "<first line>", the item\'s first thread line after the ask');
   if (next !== undefined && clearNext) fail('pass --next or --clear-next, not both');
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
-  const hold = holdOf({ block, unblock, pickUpAt });
+  const hold = holdOf({ block, unblock });
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --pick-up-at, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
@@ -1093,7 +1093,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // with one reason for either, which goes when the block does. lifted: the condition this call cleared, if any.
   const lifted = blockedUntil === '' ? item.blocked_until : undefined;
   if (blockedUntil !== undefined) {
-    if (blockedUntil === '') delete item.blocked_until; else item.blocked_until = text(blockedUntil, '--blocked-until');
+    if (blockedUntil === '') delete item.blocked_until; else item.blocked_until = untilOf(blockedUntil);
   }
   if (blockReason) {
     if (!item.deps?.length && !item.blocked_until) fail('--block-reason goes with a block: --blocked-by or --blocked-until');
@@ -1383,19 +1383,19 @@ function setBuildChoice(item, { size, model }) {
 
 // docs/adr/2026-10-29-1639-a-card-can-be-held-and-every-card-button-confirms.md, docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md
 // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md
-// The owner's block --blocked, --unblocked and --pick-up-at ask for, stored as the item's held and pick_up_at: {until}
-// blocks the card, until null meaning until the owner unblocks it, null unblocks it, and undefined leaves it.
-// --pick-up-at "" clears the time, which unblocks the card.
-function holdOf({ block, unblock, pickUpAt }) {
-  if ([block, unblock, pickUpAt !== undefined].filter(Boolean).length > 1) fail('pass one of --blocked, --unblocked and --pick-up-at');
-  if (pickUpAt !== undefined) return pickUpAt === '' ? null : { until: pickUpTime(pickUpAt) };
+// The owner's block --blocked and --unblocked ask for, stored as the item's held and pick_up_at: {until} blocks the
+// card, until null meaning until the owner unblocks it, null unblocks it, and undefined leaves it.
+function holdOf({ block, unblock }) {
+  if (block && unblock) fail('pass one of --blocked and --unblocked');
   return block ? { until: null } : unblock ? null : undefined;
 }
-// A past time is refused, so a typo can't start a card at once.
-function pickUpTime(value) {
-  const ms = typeof value === 'string' && AT_RE.test(value) ? Date.parse(value) : NaN;
-  if (Number.isNaN(ms)) fail('--pick-up-at takes an ISO time such as 2026-11-04T09:00, the host’s local time unless it names an offset, or "" to unblock the task');
-  if (ms <= Date.now()) fail(`--pick-up-at ${value} has passed; pass a later time, or --unblocked to unblock the task now`);
+// docs/adr/2026-12-10-0303-blocked-until-takes-a-time-and-ends-by-itself.md: --blocked-until's condition, or an ISO
+// time (local unless it names an offset) as UTC; a past one is refused, so a typo can't start a card at once.
+function untilOf(value) {
+  if (!AT_RE.test(value)) return text(value, '--blocked-until');
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) fail(`--blocked-until ${value} is no time: pass an ISO time such as 2026-11-04T09:00, or a condition in words`);
+  if (ms <= Date.now()) fail(`--blocked-until ${value} has passed; pass a later time, or "" to unblock the task now`);
   return new Date(ms).toISOString();
 }
 // A card that has left Todo is never still blocked by the owner, so a build's start, a hand-back, a close, --pr,
@@ -1410,18 +1410,19 @@ function setHold(item, hold) {
   item.held_at = new Date().toISOString();
 }
 
-// A card the owner blocked whose pick-up time `until` has passed (board/server.mjs checkPickUps), unblocked in its item
-// file. announce first adds a thread line and, unless a dep is unfinished or a condition blocks it, ends the block
-// (blockEnded, with until); it is false when those were sent before a restart cut the write short.
+// A card whose block until a time `until` has passed (board/server.mjs checkPickUps), the owner's or its timed
+// --blocked-until, unblocked in its item file. announce first adds a thread line and, unless another block still
+// holds it, ends the block (blockEnded, with until); it is false when those were sent before a restart cut the write short.
 export async function pickUp(site, key, until, { announce = true } = {}) {
+  const timed = (await loadItem(site, key)).item.blocked_until === until;
   if (announce) {
-    const at = new Date(until).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    const { line } = await appendStatus(site, key, 'hold-ended', { at });
+    const { line } = await appendStatus(site, key, 'hold-ended', { at: timeWords(until) });
     const card = await shownCard(site, key);
-    if (!card.blockedUntil && !card.blockedBy.length) await blockEnded(site, key, line.ts, { until });
+    if (!(timed ? card.ownerBlock : card.blockedUntil) && !card.blockedBy.length) await blockEnded(site, key, line.ts, { until });
   }
   const { source, itemFile, item } = await loadItem(site, key);
-  setHold(item, null);
+  if (timed) delete item.blocked_until; else setHold(item, null);
+  if (!item.deps?.length && !item.blocked_until) delete item.block_reason;
   await writeJSON(source.file, itemFile);
 }
 
@@ -1660,7 +1661,7 @@ export async function recordOwnerTap(site, kind, data, { blockEnds = true } = {}
     if (!(await isLanding(site, key))) await requestPause(site, key, { cause: 'held', words: 'blocked' });
     await closeBuilders(source.dir, id, false, { held: true });
   }
-  const at = until && new Date(until).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const at = until && timeWords(until);
   if (data.hold) return appendCommand(site, key, { text: at ? `${COMMANDS.hold} until ${at}` : COMMANDS.hold, who: 'love', command: 'hold' });
   const ts = new Date().toISOString();
   const written = await appendCommand(site, key, { who: 'love', command: 'resume', ts });
@@ -2629,7 +2630,7 @@ async function ticketOriginal(site, itemFile, ticket, options) {
 // is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
 // orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
 // task's notes in the lead sections.
-async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, pickUpAt, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
+async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
@@ -2652,7 +2653,8 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask);
-  const hold = holdOf({ block, pickUpAt });
+  const hold = holdOf({ block });
+  const until = blockedUntil === undefined ? undefined : untilOf(blockedUntil);
   if (ask && implementAsk(await readEvents(site), ask)) fail(IMPLEMENT_NOT_FILED(ask));
   if (ask && phase === undefined && !hold) fail(FROM_ASK_PHASE);
   // docs/adr/2026-11-17-0543-a-quick-ask-is-triaged-into-staging.md: a task goes ready only from staging.
@@ -2687,6 +2689,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   setBuildChoice(item, { size, model });
   if (tags.length) item.tags = tags;
   if (deps !== undefined) setBlockers(item, await blockerList(site, slug, deps));
+  if (until !== undefined) item.blocked_until = until;
   // before: each task listed gains the new one as a dep in the same write; checked before anything is written.
   const blocked = before === undefined ? [] : await depList(site, slug, before);
   if (hold) setHold(item, hold);

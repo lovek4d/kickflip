@@ -33,7 +33,7 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; two that only share a file wait on nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
 - When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
-- Work whose outcome is pending stays a task blocked with `--blocked-until`; end the rest with `--close`, follow-up filed.
+- Work pending an outcome or known time stays blocked: `--blocked-until <condition|time>`; end the rest with `--close`, follow-up filed.
 - When an ask belongs on another board, add a question "Move to <board>" on it first; on Move run `handoff`.
 - Hand a long build or investigation to a builder, and mark your own `item set --working`; run full suites, hubs, screenshots and `land` in the background.
 - Notes are the current understanding: append a dated section as things settle; later sections override.

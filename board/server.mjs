@@ -256,8 +256,7 @@
 //                                What waits on the owner (domain.mjs ownerActions) pushes nothing: the page and the
 //                                app badge show it, and the idle push covers it
 //                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
-//                                Within a minute of an owner block's until or pick_up_at the server unblocks it
-//                                (cards.mjs pickUp), at most once per time even across a restart.
+//                                Within a minute of a block's time it unblocks the card (cards.mjs pickUp), once even across a restart.
 //                                Each minute, unless the board is paused, it fires the board's schedules that are due
 //                                (schedules.mjs fireSchedules).
 //                                The Auto jobs below run on every board change and once at start, and on the minute
@@ -1564,11 +1563,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     checkingPickUps = true;
     try {
       const at = now().getTime();
-      const due = (await sharedBoard()).items
-        .filter((it) => it.ownerBlock?.until && it.lane !== 'done' && Date.parse(it.ownerBlock.until) <= at);
+      const due = (await sharedBoard()).items.flatMap((it) => (it.lane === 'done' ? [] : [it.ownerBlock?.until, it.blockedUntilAt])
+        .filter((until) => until && Date.parse(until) <= at).map((until) => ({ key: it.key, until })));
       // The resumed item file stops a second pick-up; the event log covers a restart between the event and that write.
       const sent = due.length ? await readEvents(here) : [];
-      for (const { key, ownerBlock: { until } } of due) {
+      for (const { key, until } of due) {
         await pickUp(here, key, until, { announce: !sent.some((e) => e.kind === 'card-unblocked' && e.data?.key === key && e.data?.until === until) });
         if (await copy()) continue;
         heldIf(await runs.resume(here, key, runIo));

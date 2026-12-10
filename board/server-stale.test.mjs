@@ -129,7 +129,7 @@ test('a silent builder wakes the session once per silent spell through the orche
   assert.ok(waits().every((w) => w.kind !== 'stale'), 'no silent-builder wait after done');
 });
 
-test('a held card resumes itself within a minute of its pick-up time, once per time across a restart, announcing card-unblocked unless a dep is unfinished', async (t) => {
+test('a held card, or one blocked until a time, resumes itself within a minute of its pick-up time, once per time across a restart, announcing card-unblocked unless a dep is unfinished', async (t) => {
   const { siteDir, dataDir, clock } = scratch(t, 'pick-up', Date.parse('2026-11-04T16:30:00Z'), { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true' });
   const waveFile = path.join(dataDir, 'items.json');
   const eventsFile = path.join(dataDir, 'events.jsonl');
@@ -143,6 +143,7 @@ test('a held card resumes itself within a minute of its pick-up time, once per t
     { id: 'A3', title: 'Tapped', lane: 'todo' },
     { id: 'A4', title: 'Forever', lane: 'todo', held: true, held_at: iso(clock.at - 60000) },
     { id: 'A5', title: 'Cut short', lane: 'todo', held: true, pick_up_at: at, held_at: iso(clock.at - 60000) },
+    { id: 'A6', title: 'Until a time', lane: 'todo', blocked_until: at },
   ] }));
   fs.writeFileSync(eventsFile, [
     { id: 'e1', ts: iso(clock.at - 30000), kind: 'card-hold', data: { key: 't/A3', hold: true, until: at } },
@@ -160,16 +161,16 @@ test('a held card resumes itself within a minute of its pick-up time, once per t
   fs.appendFileSync(eventsFile, JSON.stringify({ id: 'e2', ts: iso(clock.at), kind: 'card-unblocked', data: { key: 't/A5', until: at } }) + '\n');
   clock.advance(31);
   await board.start();
-  assert.ok(!items().A1.held && !items().A2.held && !items().A5.held && items().A3.held_at, 'the due holds resume');
-  assert.deepEqual(unblocked().map((d) => [d.key, d.until]).sort(), [['t/A1', at], ['t/A3', at], ['t/A5', at]]);
+  assert.ok(!items().A1.held && !items().A2.held && !items().A5.held && items().A3.held_at && !items().A6.blocked_until, 'the due holds resume');
+  assert.deepEqual(unblocked().map((d) => [d.key, d.until]).sort(), [['t/A1', at], ['t/A3', at], ['t/A5', at], ['t/A6', at]]);
   // Moving a phase-less card to discussing writes no line.
-  assert.deepEqual(['A1', 'A2', 'A3', 'A5'].map(threadLines), [1, 1, 1, 0]);
+  assert.deepEqual(['A1', 'A2', 'A3', 'A5', 'A6'].map(threadLines), [1, 1, 1, 0, 1]);
   assert.deepEqual([items().A1.pick_up_at, items().A4.held], [undefined, true]);
   await board.stop();
   await board.start();
   await board.minute();
-  assert.equal(unblocked().length, 3);
-  assert.deepEqual(['A1', 'A2', 'A3', 'A5'].map(threadLines), [1, 1, 1, 0]);
+  assert.equal(unblocked().length, 4);
+  assert.deepEqual(['A1', 'A2', 'A3', 'A5', 'A6'].map(threadLines), [1, 1, 1, 0, 1]);
 });
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
