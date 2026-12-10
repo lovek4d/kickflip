@@ -98,7 +98,8 @@ export function testDependencies(dir, files = repoFiles(dir), map = testMap(dir)
 // uncommitted edits and its untracked files. → {files, full}, the files repo-relative and sorted; full is null, or why
 // every test file runs: a change to a FULL file or one of the map's full files, a deleted or renamed file other than
 // markdown, or a changed file no test reaches. A markdown file no test reaches, changed, renamed or deleted, needs none. The map's
-// core tests are always among the files.
+// core tests are always among the files. A test in a nested package whose dependencies aren't installed
+// (uninstalledPackages) is left out of files and touched, and skipped names each such package a test of the run was in.
 export function affectedTests(dir, base) {
   const [since] = git(dir, 'merge-base', base, 'HEAD');
   const files = repoFiles(dir);
@@ -117,7 +118,14 @@ export function affectedTests(dir, base) {
   for (const file of gone) files.add(file);
   const deps = testDependencies(dir, files, map);
   const all = [...deps.keys()];
-  if (lost) return { files: all, full: lost, touched: all };
+  const uninstalled = uninstalledPackages(dir, files, all);
+  // The answer for the tests chosen: those that can run, and the packages of those that can't.
+  const can = (test) => !uninstalled.has(test);
+  const answer = (full, chosen, touched) => ({
+    files: chosen.filter(can), full, touched: touched.filter(can),
+    skipped: [...new Set(chosen.map((test) => uninstalled.get(test)).filter(Boolean))].sort(),
+  });
+  if (lost) return answer(lost, all, all);
   changed.push(...gone);
   changed.push(...git(dir, 'ls-files', '--others', '--exclude-standard'));
   const run = new Set(map.core);
@@ -130,7 +138,33 @@ export function affectedTests(dir, base) {
     for (const test of reached) run.add(test);
   }
   // A broad change runs every file, but only the files it reaches are ones it touched.
-  return { files: broad ? all : [...run].sort(), full: broad, touched: [...touched].sort() };
+  return answer(broad, broad ? all : [...run].sort(), [...touched].sort());
+}
+
+// [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
+// Each of tests in a nested package whose dependencies the worktree at dir lacks → that package's folder. A test's
+// package is the nearest folder above it, below the root, with a package.json among files; it lacks its dependencies
+// when one its package.json declares is in no node_modules from its folder up to the root's, where Node would look.
+function uninstalledPackages(dir, files, tests) {
+  const lacking = new Map();
+  const lacks = (pkg) => {
+    if (!lacking.has(pkg)) {
+      const { dependencies = {}, devDependencies = {} } = JSON.parse(fs.readFileSync(path.join(dir, pkg, 'package.json'), 'utf8'));
+      const folders = [];
+      for (let at = pkg; at !== '.'; at = path.posix.dirname(at)) folders.push(at);
+      folders.push('.');
+      const found = (name) => folders.some((at) => fs.existsSync(path.join(dir, at, 'node_modules', name)));
+      lacking.set(pkg, !Object.keys({ ...dependencies, ...devDependencies }).every(found));
+    }
+    return lacking.get(pkg);
+  };
+  const found = new Map();
+  for (const test of tests) {
+    let pkg = path.posix.dirname(test);
+    while (pkg !== '.' && !files.has(`${pkg}/package.json`)) pkg = path.posix.dirname(pkg);
+    if (pkg !== '.' && lacks(pkg)) found.set(test, pkg);
+  }
+  return found;
 }
 
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md

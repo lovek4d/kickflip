@@ -854,13 +854,13 @@ export function syncBase(repo, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run.
-// [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
-// the test files the change adds or edits among them (ownTests) run first, and only once they pass do the others, the
-// two runs answering as one: the counts summed, the rest the failing run's. A change with no test files of its own, or
-// only its own, runs them at once. Each stage's report starts with its name, so the card's live line says which runs.
+// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run and
+// what it leaves out. [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
+// those the change adds or edits (ownTests) run first, the rest only once they pass, answering as one (counts
+// summed, else the failing run's). Each stage's report starts with its name, for the card's live line.
 export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
-  const { files, full, touched } = affectedTests(dir, base);
+  const { files, full, touched, skipped } = affectedTests(dir, base);
+  for (const pkg of skipped) say(`not testing ${pkg}: its dependencies aren't installed in the worktree`);
   const own = ownTests(dir, base).filter((f) => files.includes(f));
   if (!own.length || own.length === files.length) {
     say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);

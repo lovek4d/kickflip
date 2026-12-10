@@ -303,6 +303,30 @@ test('a passing own stage goes on to the other test files the change affects, an
   assert.deepEqual(lines.filter(([kind]) => kind === 'start'), [['start', 'own tests, 1 test files'], ['start', 'other tests, 1 test files']]);
 });
 
+// [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
+test("a land running every test file passes over a nested package with no installed dependencies, saying it didn't test it", async (t) => {
+  const dir = home(t);
+  const repo = path.join(dir, 'repo');
+  fs.mkdirSync(path.join(repo, 'app'), { recursive: true });
+  const git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' });
+  git('init', '--quiet', '-b', 'main');
+  git('config', 'user.name', 'T');
+  git('config', 'user.email', 't@t');
+  fs.writeFileSync(path.join(repo, 'root.test.mjs'), "import test from 'node:test';\ntest('root', () => {});\n");
+  fs.writeFileSync(path.join(repo, 'app/package.json'), '{"devDependencies":{"not-installed-pkg":"1"}}\n');
+  fs.writeFileSync(path.join(repo, 'app/app.test.mjs'), "import 'not-installed-pkg';\n");
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'base');
+  git('switch', '--quiet', '-c', 'change');
+  fs.writeFileSync(path.join(repo, 'loose.mjs'), 'export const x = 1;\n');
+  git('add', '-A');
+  git('commit', '--quiet', '-m', 'change');
+  const said = [];
+  const run = await affectedRun('main', (l) => said.push(l))(repo, { concurrency: 1 });
+  assert.equal(run.ok, true, run.failures?.join('\n'));
+  assert.deepEqual(said, ["not testing app: its dependencies aren't installed in the worktree", 'testing every test file, as loose.mjs reaches no test']);
+});
+
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 test('a failing run names the test files holding a failing test', async (t) => {
   const dir = home(t);

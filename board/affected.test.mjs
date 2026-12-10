@@ -50,7 +50,7 @@ test('a change runs the tests that reach the changed file through imports, with 
   const dir = repo(t);
   put(dir, 'lib/b.mjs', 'export const b = 2;\n');
   commit(dir);
-  assert.deepEqual(affectedTests(dir, 'main'), { files: ['a.test.mjs', 'core.test.mjs'], full: null, touched: ['a.test.mjs'] });
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['a.test.mjs', 'core.test.mjs'], full: null, touched: ['a.test.mjs'], skipped: [] });
 });
 
 test('the full suite names as touched only the tests the change reaches, so an untouched failure can be told from one the change made', (t) => {
@@ -98,7 +98,7 @@ test('a markdown file no test names runs only the core', (t) => {
   put(dir, 'notes.md', '# notes, edited\n');
   put(dir, 'docs/adr/2026-11-13-0500-x.md', '# x\n');
   commit(dir);
-  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs'], full: null, touched: [] });
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs'], full: null, touched: [], skipped: [] });
 });
 
 test('a renamed or deleted markdown file no test names runs only the core, and one a test names runs that test', (t) => {
@@ -110,7 +110,7 @@ test('a renamed or deleted markdown file no test names runs only the core, and o
   git(dir, 'mv', 'notes.md', 'docs/notes.md');
   git(dir, 'rm', '--quiet', 'docs/guide.md');
   commit(dir);
-  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'docs.test.mjs'], full: null, touched: ['docs.test.mjs'] });
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'docs.test.mjs'], full: null, touched: ['docs.test.mjs'], skipped: [] });
 });
 
 test('the full suite runs for package files, CI, the selector, the shared fixture, a deleted or renamed file, or a file no test reaches', async (t) => {
@@ -144,7 +144,64 @@ test('a repo with no test map runs the tests the change reaches, with no core', 
   git(dir, 'branch', '--quiet', '-f', 'main');
   put(dir, 'lib/b.mjs', 'export const b = 2;\n');
   commit(dir);
-  assert.deepEqual(affectedTests(dir, 'main'), { files: ['a.test.mjs'], full: null, touched: ['a.test.mjs'] });
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['a.test.mjs'], full: null, touched: ['a.test.mjs'], skipped: [] });
+});
+
+// [A land skips a nested package's tests when its dependencies aren't installed](../docs/adr/2026-12-10-0915-a-land-skips-a-nested-packages-tests-when-its-dependencies-arent-installed.md)
+// A nested package, a folder below the root with its own package.json: its src/x.test.mjs imports its src/x.mjs, and
+// installed puts a node_modules beside its package.json.
+/** @type {(dir: string, pkg: string, opts?: { installed?: boolean, deps?: Record<string, string> }) => void} */
+const nested = (dir, pkg, { installed = false, deps = { vitest: '1' } } = {}) => {
+  put(dir, `${pkg}/package.json`, JSON.stringify({ devDependencies: deps }));
+  put(dir, `${pkg}/src/x.mjs`, 'export const x = 1;\n');
+  put(dir, `${pkg}/src/x.test.mjs`, "import { x } from './x.mjs';\n");
+  if (installed) put(dir, `${pkg}/node_modules/vitest/index.js`, '');
+};
+
+test("every test file leaves out a nested package's tests when its dependencies aren't installed, and names the package", (t) => {
+  const dir = repo(t);
+  nested(dir, 'app');
+  nested(dir, 'tool', { installed: true });
+  commit(dir);
+  git(dir, 'branch', '--quiet', '-f', 'main');
+  put(dir, 'lib/unused.mjs', 'export const u = 2;\n');
+  commit(dir);
+  const { files, full, skipped } = affectedTests(dir, 'main');
+  assert.equal(full, 'lib/unused.mjs reaches no test');
+  assert.ok(files.includes('tool/src/x.test.mjs'));
+  assert.ok(!files.includes('app/src/x.test.mjs'));
+  assert.deepEqual(skipped, ['app']);
+});
+
+test('a change inside a nested package with no installed dependencies runs none of its tests and names the package', (t) => {
+  const dir = repo(t);
+  nested(dir, 'app');
+  commit(dir);
+  git(dir, 'branch', '--quiet', '-f', 'main');
+  put(dir, 'app/src/x.mjs', 'export const x = 2;\n');
+  commit(dir);
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs'], full: null, touched: [], skipped: ['app'] });
+});
+
+test("a nested package runs its tests when its dependencies are installed in the root's node_modules, where Node finds them", (t) => {
+  const dir = repo(t);
+  nested(dir, 'packages/app');
+  put(dir, 'node_modules/vitest/index.js', '');
+  commit(dir);
+  git(dir, 'branch', '--quiet', '-f', 'main');
+  put(dir, 'packages/app/src/x.mjs', 'export const x = 2;\n');
+  commit(dir);
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'packages/app/src/x.test.mjs'], full: null, touched: ['packages/app/src/x.test.mjs'], skipped: [] });
+});
+
+test('a nested package that declares no dependencies runs its tests with nothing installed', (t) => {
+  const dir = repo(t);
+  nested(dir, 'plain', { deps: {} });
+  commit(dir);
+  git(dir, 'branch', '--quiet', '-f', 'main');
+  put(dir, 'plain/src/x.mjs', 'export const x = 2;\n');
+  commit(dir);
+  assert.deepEqual(affectedTests(dir, 'main'), { files: ['core.test.mjs', 'plain/src/x.test.mjs'], full: null, touched: ['plain/src/x.test.mjs'], skipped: [] });
 });
 
 const BOARD = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
@@ -208,7 +265,7 @@ test('the literal paths of a module are its quoted strings, single or joined in 
 // has it. OTHER lists the names a test quotes that aren't that repo file: a scratch file of the same name, a URL a
 // server is checked to refuse, a path outside the repo, or words in a title or a fixture.
 const OTHER = new Set([
-  'board/headless.test.mjs SKILL.md', 'board/phases.test.mjs colors.css',
+  'board/headless.test.mjs SKILL.md', 'board/phases.test.mjs colors.css', 'board/suite-run.test.mjs package.json',
   'board/ui.test.mjs sw.js', 'board/ui.test.mjs boards.mjs',
   'shared/service.test.mjs hub.mjs', 'hub/files.test.mjs index.html', 'hooks-plugin/hooks/waits-filter-gate.test.mjs wait-events.mjs',
 ]);
