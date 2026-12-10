@@ -1275,14 +1275,14 @@ export const COMMANDS = {
   // reply the owner's own message at its source cleared, or their Dismiss; each line names which.
   'recommend-cleared': 'Recommended reply cleared', 'recommend-dismissed': 'Dismissed the recommended reply',
 };
-// Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's own lines.
+// Each tap command's tone (hub-lines.mjs TONES): a request for a planner is blue like a planner's lines.
 export const COMMAND_TONES = {
   prototype: 'blue', grill: 'blue', visual: 'blue', [REVIEWER]: 'blue', [RESEARCH]: 'blue', 'prototype-started': 'blue', 'grill-started': 'blue', 'visual-started': 'blue', [`${REVIEWER}-started`]: 'blue', [`${RESEARCH}-started`]: 'blue', reask: 'blue', hold: 'grey', resume: 'orange', done: 'green', reopened: 'grey', cancelled: 'grey',
-  discussing: 'grey', staged: 'blue', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
-  created: 'blue', 'created-from': 'blue', 'blocked-by': 'grey', unblocks: 'grey',
+  discussing: 'grey', staged: 'orange', readied: 'green', related: 'grey', unrelated: 'grey', followup: 'grey', 'followup-of': 'grey', filed: 'blue',
+  created: 'blue', 'created-from': 'blue', 'blocked-by': 'blue', unblocks: 'blue',
   bumped: 'grey', unbumped: 'grey', merge: 'orange', served: 'orange', killed: 'grey', 'script-ran': 'orange', 'script-declined': 'grey',
   tagged: 'grey', untagged: 'grey', 'tag-archived': 'grey', 'tag-restored': 'grey', belled: 'blue', unbelled: 'grey',
-  'blocker-removed': 'grey', 'blocks-removed': 'grey', 'blocked-until': 'grey', 'until-cleared': 'grey', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
+  'blocker-removed': 'blue', 'blocks-removed': 'blue', 'blocked-until': 'blue', 'until-cleared': 'blue', 'recommend-cleared': 'grey', 'recommend-dismissed': 'grey',
 };
 // A tap that asks for a planner, and the brief it owes.
 const REQUEST_BRIEFS = Object.fromEntries(REQUESTS.map((r) => [r.event, r.brief]));

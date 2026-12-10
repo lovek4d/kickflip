@@ -109,23 +109,23 @@ export const HUB_LINES = {
   'reminder-dropped': { tone: 'grey', mark: REMINDER, text: () => 'Reminder dropped: it closed without needing you' },
   // [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
   'reminder-ended': { tone: 'grey', mark: REMINDER, text: () => 'Bell ended with your Done' },
-  'hold-ended': { tone: 'orange', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
+  'hold-ended': { tone: 'blue', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
   // No longer written: a blocked card is never ready, so none stays ready at its block's end. It stays so threads
   // written before still render.
   'recheck-released': { tone: 'grey', mark: RESUMED, text: ({ card }) => fit('Stays ready: ', card, " touched none of this task's files") },
-  unblocked: { tone: 'orange', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
-  'unblocked-done': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },
-  'unblocked-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing') },
+  unblocked: { tone: 'blue', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
+  'unblocked-done': { tone: 'blue', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },
+  'unblocked-closed': { tone: 'blue', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without landing') },
   // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md: a PR the card waited on, its ref.
-  'unblocked-merged': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' merged'), longest: { card: PR } },
-  'unblocked-pr-closed': { tone: 'orange', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without merging'), longest: { card: PR } },
+  'unblocked-merged': { tone: 'blue', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' merged'), longest: { card: PR } },
+  'unblocked-pr-closed': { tone: 'blue', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' closed without merging'), longest: { card: PR } },
   // Blocks.
-  'blocked-pausing': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
-  'blocked-stays': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },
+  'blocked-pausing': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': its builder pauses at its next stopping point and it stays In Progress') },
+  'blocked-stays': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Blocked ', blocked, ': it stays In Progress') },
   'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
   'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
-  'merge-blocked': { tone: 'grey', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
+  'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },

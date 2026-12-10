@@ -1,5 +1,7 @@
 # Blocked and staged read blue
 
+Revised by [block lines read blue and staged orange](2026-12-10-0115-block-lines-read-blue-and-staged-orange.md): staged is orange again, and the Unblocked thread lines are blue.
+
 #1567. The owner: "i think blocked and staged footers should be blue instead of orange. to make orange more strictly immediate attention needed". [Colour says who's waiting](2026-11-01-1817-colour-says-whos-waiting.md) put a card's blocked words (by a task, by the owner, until a time) and its staged phase word in orange, beside Action needed and a builder's line, so orange no longer singled out what needs the owner now.
 
 ## Decision

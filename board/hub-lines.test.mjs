@@ -159,8 +159,16 @@ test('every status line kind has a tone: a fault is red from its fault flag, eve
     assert.equal(hubLineOf({ line: name }).tone, kind.fault ? 'red' : kind.tone, name);
   }
   assert.deepEqual(Object.fromEntries(['merged', 'ci-passed', 'pulled', 'new-question', 'paused', 'merge-blocked', 'host-busy', 'prs-closed', 'build-refused', 'notes-shared'].map((k) => [k, hubLineOf({ line: k }).tone])),
-    { merged: 'purple', 'ci-passed': 'green', pulled: 'orange', 'new-question': 'blue', paused: 'grey', 'merge-blocked': 'grey', 'host-busy': 'grey', 'prs-closed': 'grey', 'build-refused': 'red', 'notes-shared': 'red' });
+    { merged: 'purple', 'ci-passed': 'green', pulled: 'orange', 'new-question': 'blue', paused: 'grey', 'merge-blocked': 'blue', 'host-busy': 'grey', 'prs-closed': 'grey', 'build-refused': 'red', 'notes-shared': 'red' });
   assert.equal(hubLineOf({ line: 'gone-kind' }).tone, undefined);
+});
+
+// docs/adr/2026-12-10-0115-block-lines-read-blue-and-staged-orange.md
+test('a block or unblock line reads blue, like the blocked footer; a hold, a pause or a waiting builder keeps its tone', () => {
+  const block = ['unblocked', 'unblocked-done', 'unblocked-closed', 'unblocked-merged', 'unblocked-pr-closed', 'hold-ended', 'blocked-pausing', 'blocked-stays', 'merge-blocked'];
+  for (const name of block) assert.equal(hubLineOf({ line: name }).tone, 'blue', name);
+  assert.deepEqual(Object.fromEntries(['land-waiting', 'test-waiting', 'land-held-on-base', 'split-moved', 'paused'].map((k) => [k, hubLineOf({ line: k }).tone])),
+    { 'land-waiting': 'orange', 'test-waiting': 'orange', 'land-held-on-base': 'orange', 'split-moved': 'grey', paused: 'grey' });
 });
 
 test('style.css colours every tone a status line can take, merged purple from the shared colour constant', () => {

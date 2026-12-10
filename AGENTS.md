@@ -7,8 +7,8 @@ Repo-wide conventions for agents working in this repo. CONTEXT.md holds the voca
 When several statuses compete for one mark (a dot, a badge, a line's colour, a row's word), the order is **red > orange > blue > green > purple > grey**.
 
 - red: faults and what needs the owner now (broken, down, not listening, N need you).
-- orange: attention and work the owner or an agent acts on now (busy, working, starting, Action needed, a builder's line).
-- blue: info for the owner to read or see (updates, review, planners, a card blocked by the owner or by a task, staged).
+- orange: attention and work the owner or an agent acts on now (busy, working, starting, Action needed, a builder's line, staged).
+- blue: info for the owner to read or see (updates, review, planners, a card blocked by the owner or by a task, its block and unblock lines).
 - green: done and well.
 - purple: merged, past done.
 - grey: idle and paused.

@@ -3631,7 +3631,8 @@ test('every tap command has a tone, and a thread line carries its kind\'s tone; 
   const lines = Object.keys(COMMANDS).map((command, n) => ({ ts: at(n), who: 'claude', text: COMMANDS[command], command }));
   const tones = Object.fromEntries(threadOf('w/A1', { lines }).map((m) => [m.command, m.tone]));
   assert.deepEqual(tones, COMMAND_TONES);
-  assert.equal(COMMAND_TONES.staged, 'blue');
+  assert.equal(COMMAND_TONES.staged, 'orange');
+  for (const command of ['blocked-by', 'unblocks', 'blocked-until', 'blocker-removed', 'until-cleared', 'blocks-removed']) assert.equal(COMMAND_TONES[command], 'blue', command);
   assert.equal(COMMAND_TONES.prototype, 'blue');
   assert.equal(COMMAND_TONES.readied, 'green');
   assert.equal(COMMAND_TONES.hold, 'grey');
@@ -3856,7 +3857,7 @@ test('a wait line draws orange while its wait is on, whatever is written after i
   const toneOf = (lines) => Object.fromEntries(threadOf('w/A1', { lines }).filter((m) => m.line).map((m) => [m.line === 'unblocked-done' ? 'later' : m.text, m.tone]));
   const later = { ts: '2026-11-18T10:05:00.000Z', who: 'claude', kind: 'hub', line: 'unblocked-done', text: 'Added questions', card: '#5' };
   // Still waiting, though other lines follow it.
-  assert.deepEqual(toneOf([wait(1, 'test-waiting', process.pid), later]), { 'Waiting 1': 'orange', later: 'orange' });
+  assert.deepEqual(toneOf([wait(1, 'test-waiting', process.pid), later]), { 'Waiting 1': 'orange', later: 'blue' });
   // Its land recorded the end, which the thread reader (cards.mjs readThreadLog) marks on the wait line.
   const ended = [{ ...wait(1, 'test-waiting', process.pid), over: true }, wait(3, 'land-waiting', process.pid)];
   assert.deepEqual(toneOf(ended), { 'Waiting 1': 'grey', 'Waiting 3': 'orange' });

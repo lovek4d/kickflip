@@ -2182,12 +2182,12 @@ test("a discussing card's time line reads discussing in grey on either turn", ()
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test("a staged card's time line reads staged in blue where ready reads", () => {
+test("a staged card's time line reads staged in orange where ready reads", () => {
   const laneSince = ago(24 * 2);
   const card = { ...workCard, lane: 'todo', pr: null, prs: [], reviewers: [], next: null, laneSince, staging: true, phase: 'staging' };
   const html = workLines(card, { unread: 1 });
   assert.deepEqual(lines(html).slice(-2), [`${ui.cardTime(laneSince)} · staged`, '1 new message']);
-  assert.match(html, /<span class="card-phase ph-info">staged<\/span><\/div>/);
+  assert.match(html, /<span class="card-phase ph-notice">staged<\/span><\/div>/);
   assert.match(lines(workLines({ ...card, ownerBlock: { until: null } })).slice(-1)[0], /^.* · staged · blocked/);
   assert.doesNotMatch(html, /ph-success/);
 });
@@ -2376,10 +2376,10 @@ test('a builder status line, and an agent starting or finishing, reads as one li
   const requests = ui.threadMessages([
     { ts: ago(2), who: 'love', via: 'site', kind: 'grill-more', request: true, text: 'Grill requested', eventId: 'g1', state: 'waiting', files: [] },
     { ts: ago(1), who: 'love', via: 'site', kind: 'prototype-request', request: true, text: 'Prototype requested', eventId: 'p1', state: 'waiting', files: [] },
-    { ts: ago(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'blue', by: 'Dana Reyes' },
+    { ts: ago(3), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange', by: 'Dana Reyes' },
   ]);
   assert.match(requests, new RegExp(`<div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Grill requested']}</span>Grill requested <span class="muted">· [^<]+ · <span>waiting…</span></span></div><div class="msg status-line request"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Prototype requested'].replace(/[.*+?()[\]]/g, '\\$&')}</span>Prototype requested <span class="muted">`));
-  assert.ok(requests.includes(`<div class="msg status-line request tone-blue"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Marked as staged']}</span>Marked as staged <span class="muted">· Dana Reyes · `));
+  assert.ok(requests.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS['Marked as staged']}</span>Marked as staged <span class="muted">· Dana Reyes · `));
   assert.doesNotMatch(requests, /class="who"|data-event/);
   assert.match(requests, /Marked as staged <span class="muted">· Dana Reyes · [^<]+<\/span><\/div>/);
 });
@@ -3660,14 +3660,14 @@ test("a Todo thread message's footer leads with an icon for Implement, a Reply's
   const html = ui.threadMessages([
     { ts: ago(2), who: 'love', via: 'site', kind: 'item-message', text: 'hello', eventId: 'm1', state: 'waiting', files: [] },
     { ts: ago(1), who: 'love', via: 'site', kind: 'item-message', text: 'go', status: 'Implement', eventId: 'm2', state: 'waiting', files: [] },
-    { ts: ago(0.5), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'blue' },
+    { ts: ago(0.5), who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', tone: 'orange' },
   ]);
   assert.equal(html.split('class="foot-status"').length - 1, 1);
   assert.match(ui.MARK_ICONS.Implement, /^<span class="it it-current"><span class="it-i it-code"/);
   assert.ok(html.includes(`<span class="foot-status"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Implement}</span>Implement</span>`));
   assert.equal(ui.MARK_ICONS['Marked as staged'], ui.MARK_ICONS.Implement);
   assert.equal(ui.MARK_ICONS['Implementation requested'], ui.MARK_ICONS['Marked as staged']);
-  assert.ok(html.includes(`<div class="msg status-line request tone-blue"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Implement}</span>Marked as staged`));
+  assert.ok(html.includes(`<div class="msg status-line request tone-orange"><span class="mark" aria-hidden="true">${ui.MARK_ICONS.Implement}</span>Marked as staged`));
 });
 
 test('a ↗ in a card title, a card details line, a thread line and a question draws as the arrow icon, never the character', () => {
@@ -3699,10 +3699,10 @@ test("a bare visual request is a request line led by the image mark, and the age
 });
 
 // docs/adr/2026-11-08-0900-ready-and-staging-moves-are-bare-status-lines.md
-test('a "Marked as staged" line is a bare blue status line and a "Marked as ready" line is the same in green', () => {
+test('a "Marked as staged" line is a bare orange status line and a "Marked as ready" line is the same in green', () => {
   const line = (command, text, tone) => ({ ts: ago(1), who: 'claude', kind: 'command', command, request: true, mark: text, text, tone });
-  const html = ui.threadMessages([line('staged', 'Marked as staged', 'blue'), line('readied', 'Marked as ready', 'green')]);
-  assert.deepEqual([...html.matchAll(/<div class="msg status-line ([^"]*)">/g)].map((m) => m[1]), ['request tone-blue', 'request tone-green'], 'bare status lines, each in its own tone');
+  const html = ui.threadMessages([line('staged', 'Marked as staged', 'orange'), line('readied', 'Marked as ready', 'green')]);
+  assert.deepEqual([...html.matchAll(/<div class="msg status-line ([^"]*)">/g)].map((m) => m[1]), ['request tone-orange', 'request tone-green'], 'bare status lines, each in its own tone');
   for (const words of ['Marked as staged', 'Marked as ready']) assert.ok(html.includes(ui.MARK_ICONS[words]), words);
   assert.doesNotMatch(html, /class="who"/);
 });
