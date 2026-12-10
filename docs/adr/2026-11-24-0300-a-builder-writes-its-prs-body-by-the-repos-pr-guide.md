@@ -1,6 +1,6 @@
 # A builder writes its PR's body by the repo's PR guide
 
-Status: accepted (#1176, 11/24). Amends [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md) on the squash body and the scope.
+Status: accepted (#1176, 11/24). Amends [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md) on the squash body and the scope. Amended by [a builder gets no kickflip PR format](2026-12-10-1400-a-builder-gets-no-kickflip-pr-format.md): with no repo guide the brief names no format of its own, and kickflip's default below is gone.
 
 ## Context
 

@@ -79,13 +79,12 @@ const helperSteps = (b, key) => [
 
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 // docs/adr/2026-12-10-0930-a-builders-pr-guide-is-read-per-agents-md-item.md
+// docs/adr/2026-12-10-1400-a-builder-gets-no-kickflip-pr-format.md
 // The guide a builder writes its PR's body by, from its worktree: a doc (a link or a backticked path to a .md file there)
 // that an AGENTS.md item about describing a PR names, else .github's PR template, else a doc an item about PRs names,
-// else kickflip's default. An item is a list item or a paragraph, its wrapped lines included.
-const PR_DEFAULT = "kickflip's default PR guide, as this repo has none: ## Summary (Problem / Solution / Impact), ## Verification (the commands you ran, on the base then on the branch, in a collapsed <details> block, a \"Not checked:\" line, and screenshots when the change alters what a page looks like), ## Known limits when there are any, and ## Merge risk (the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch)";
-// A builder launched with no worktree yet, on a board with no repo, gets the default.
+// else none. An item is a list item or a paragraph, its wrapped lines included.
 function prGuide(worktree) {
-  if (!worktree) return PR_DEFAULT;
+  if (!worktree) return null;
   let agents = '';
   try { agents = fs.readFileSync(path.join(worktree, 'AGENTS.md'), 'utf8'); } catch {}
   // A blank line, a heading or a list marker starts an item; any other line continues the one before.
@@ -98,11 +97,13 @@ function prGuide(worktree) {
   const describing = (item) => /\b(descri(be|bes|bing|ption|ptions)|body|bodies)\b/i.test(item);
   const guide = [...items.filter(describing).flatMap(docs), '.github/PULL_REQUEST_TEMPLATE.md', '.github/pull_request_template.md',
     ...items.filter((item) => !describing(item)).flatMap(docs)].find((rel) => fs.existsSync(path.join(worktree, rel)));
-  return guide ? `the repo's PR guide, ${guide}, in the worktree: read it first` : PR_DEFAULT;
+  return guide ? `the repo's PR guide, ${guide}, in the worktree: read it first` : null;
 }
+// With no guide to name, kickflip gives no format of its own: the repo's guidance rules, else the session's CLAUDE.md.
+const guideWords = (worktree) => prGuide(worktree) ?? "the repo's own guidance, and the session's CLAUDE.md where the repo has none";
 const bodyLine = (worktree, fix) => (fix
-  ? `- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${prGuide(worktree)}.`
-  : `- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${prGuide(worktree)}. The merge squashes its Summary section, wrapped at 72, into the commit on main.`);
+  ? `- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is. A new body follows ${guideWords(worktree)}.`
+  : `- --body-file <path> is the draft PR's body on a board with pull requests, markdown with no length cap; --text stays the short line of what you checked, the thread's closing line. Write the body by ${guideWords(worktree)}.`);
 
 // The standard brief for a card's headless builder. card: {route, key, ref, title, notes, worktree, base, rules, links}.
 // With fix, {pr, failing: [check name]}, it is the fix run of a PR whose CI is red (docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md).
