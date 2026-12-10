@@ -95,9 +95,14 @@
   // and `after` behind it, so no kind can leave its time out
   // (docs/adr/2026-11-13-1959-every-status-line-shows-its-time-from-one-shell.md). A line with `rest` is a closed details
   // line whose summary is the shell's words and whose body is rest; `summary` is the summary's own attributes.
+  // A line's words longer than STATUS_CLAMP_CHARS, such as a skipped PR comment it quotes, clamp at STATUS_CLAMP_LINES
+  // with Show more (docs/adr/2026-12-10-1125-a-long-status-line-clamps-at-four-lines.md); a shorter one draws as it is.
+  const STATUS_CLAMP_LINES = 4;
+  const STATUS_CLAMP_CHARS = 160;
   const statusLine = (cls, head, ts, { by, after, rest, summary = '', sendId } = {}) => {
     const words = `${head} <span class="muted">· ${by ? `${esc(by)} · ` : ''}${esc(time(ts))}${after ? ` · ${after}` : ''}</span>`;
-    return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${words}</div>`
+    const long = head.replace(/<[^>]*>/g, '').length > STATUS_CLAMP_CHARS;
+    return rest === undefined ? `<div class="msg status-line ${cls}"${sendId ? ` data-send="${esc(sendId)}"` : ''}>${long ? globalThis.BoardUI.clamped(words, STATUS_CLAMP_LINES) : words}</div>`
       : `<details class="msg status-line ${cls}"><summary${summary}>${words}</summary>${rest}</details>`;
   };
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted on a line (domain.mjs threadOf's actedBy),
