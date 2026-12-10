@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SKILLS_SOURCE, addArgv, addCommand, missingSkills } from '../shared/skills.mjs';
 import { cloneRoot as runningClone } from '../shared/repos.mjs';
+import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { hubService, runCommand } from '../shared/service.mjs';
 import { tailnetOn, localUrl, adapter } from '../shared/tailnet.mjs';
 
@@ -141,6 +142,7 @@ export async function runInstall({ home = os.homedir(), cloneRoot = runningClone
     return;
   }
   for (const { link, target, created, replaced } of installLinks({ home, cloneRoot })) log(`${created || replaced ? 'linked' : 'checked'} ${link} -> ${target}`);
+  if (registerMergeDrivers(cloneRoot)) log(`registered the ceilings merge driver in ${cloneRoot}`);
   for (const note of installClaudeSettings({ home })) log(note);
   for (const note of removeRetiredState({ home })) log(note);
   const missing = missingSkills(home);

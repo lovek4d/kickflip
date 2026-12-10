@@ -9,28 +9,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const LIMIT = 48 * 1024;
 
-// Each oversized file's size in bytes, a ceiling. Lower it when the file shrinks; delete the line once the file is under LIMIT.
-const CEILINGS = {
-  'board/domain.mjs': 278996,
-  'board/cards.mjs': 200813,
-  'board/runs.mjs': 165929,
-  'board/server.mjs': 169059,
-  'hub/hub.mjs': 151686,
-  'board/public/style.css': 127225,
-  'board/questions.mjs': 82371,
-  'board/public/ui-cards.js': 74448,
-  'board/worktree.mjs': 76642,
-  'board/bin/board.mjs': 72752,
-  'hub/try.mjs': 72750,
-  'board/asks.mjs': 69229,
-  'board/public/view-settings.js': 68350,
-  'board/headless.mjs': 68128,
-  'board/commands.mjs': 58128,
-  'board/public/ui.js': 63863,
-  'bin/kickflip-commands.mjs': 59438,
-  'board/public/dialogs.js': 54794,
-  'hub/sessions.mjs': 54260,
-};
+// Each oversized file's size in bytes, a ceiling, in source-ceilings.json. Lower it when the file shrinks; delete its
+// line once the file is under LIMIT. Two branches that lower ceilings merge by each file's minimum
+// (scripts/merge-ceilings.mjs), so they never conflict there.
+const CEILINGS = JSON.parse(fs.readFileSync(path.join(ROOT, 'shared', 'source-ceilings.json'), 'utf8'));
 
 const sources = execFileSync('git', ['ls-files', '-z', '--', '*.mjs', '*.js', '*.cjs', '*.css'], { cwd: ROOT, encoding: 'utf8' })
   .split('\0')

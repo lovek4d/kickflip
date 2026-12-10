@@ -31,6 +31,8 @@ import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { linkNodeModules } from './node-modules-link.mjs';
+import { refuseNumberedAdr } from './adr-names.mjs';
+import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
 import { tapFailures } from './tap-failures.mjs';
 
 export const skillRepo = cloneRoot;
@@ -127,6 +129,7 @@ function buildAside(card) {
     fail(`--worktree: git ${step} failed: ${r.err}`);
   }
   linkNodeModules(tree);
+  registerMergeDrivers(tree);
   return aside;
 }
 
@@ -771,14 +774,6 @@ export function clearStoppedLand(card, pids) {
   for (const t of tickets.filter((t) => pids.includes(ticketPid(t)))) fs.rmSync(path.join(queueDir('land'), t), { force: true });
 }
 
-// An ADR is named by the minute it was written, docs/adr/YYYY-MM-DD-HHMM-<slug>.md, so parallel builds never take the same name.
-// A branch adding one named with a number instead (0181-<slug>.md) is refused.
-function refuseNumberedAdr(repo, base, branch) {
-  const added = git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${base}...${branch}`, '--', 'docs/adr').out.split('\n');
-  const numbered = added.find((f) => /^docs\/adr\/\d{4}-(?!\d{2}-\d{2}-\d{4}-)/.test(f));
-  if (numbered) fail(`land: ${numbered} is named with a number; name it docs/adr/YYYY-MM-DD-HHMM-${path.basename(numbered).replace(/^\d{4}-/, '')}, the time you wrote it, and land again`);
-}
-
 // docs/adr/2026-11-11-2318-every-land-squashes-the-branch-into-one-commit.md
 // The commits branch adds since it left base made one commit in the worktree dir, its message squashMessage's (with
 // commit, the card's store.commitRefs: its ticket ending the subject and its Refs trailers; title the builder's
@@ -1014,11 +1009,12 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
   }
   const fault = title !== undefined && subjectFault(title);
   if (fault) fail(`--title "${title}" ${fault}; pass --title "<type>(<scope>): <summary>", at most 100 characters`);
-  refuseNumberedAdr(repo, base, branch);
+  refuseNumberedAdr(git(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=A', `${base}...${branch}`, '--', 'docs/adr').out.split('\n'));
   if (commit?.upstream) landUpstreamMerge(dir, repo, base, branch, { commit });
   else squash(dir, repo, base, branch, { commit, title });
 
   if (!git(repo, 'merge-base', '--is-ancestor', base, branch).ok) {
+    registerMergeDrivers(dir);
     const rebased = git(dir, 'rebase', '--quiet', base);
     if (!rebased.ok) {
       const conflicted = git(dir, 'diff', '--name-only', '--diff-filter=U').out.split('\n').filter(Boolean);

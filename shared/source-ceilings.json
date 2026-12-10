@@ -1,0 +1,21 @@
+{
+  "bin/kickflip-commands.mjs": 59438,
+  "board/asks.mjs": 69229,
+  "board/bin/board.mjs": 72752,
+  "board/cards.mjs": 200813,
+  "board/commands.mjs": 58128,
+  "board/domain.mjs": 278996,
+  "board/headless.mjs": 68128,
+  "board/public/dialogs.js": 54794,
+  "board/public/style.css": 127225,
+  "board/public/ui-cards.js": 74448,
+  "board/public/ui.js": 63863,
+  "board/public/view-settings.js": 68350,
+  "board/questions.mjs": 82371,
+  "board/runs.mjs": 165929,
+  "board/server.mjs": 169059,
+  "board/worktree.mjs": 76247,
+  "hub/hub.mjs": 151686,
+  "hub/sessions.mjs": 54260,
+  "hub/try.mjs": 72750
+}
