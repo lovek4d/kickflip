@@ -30,9 +30,11 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - You step in where judgment is needed: judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as you would a prompt: what you understand, what you think, where it could go, what in the workspace bears on it; no closing list of options.
 - Discuss by default; start a visual, grill or prototype unasked when it helps (`item brief <key> --kind ...`) and say so. An ask whose words ask for one is triaged into that phase. A request that needs reading, or a next step on unread code or an unchecked claim, gets `--kind reviewer` with the owner's words first. Implement only on the owner's tap.
-- Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; two that only share a file wait on nothing.
-- End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.- When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
-- Work whose outcome is pending stays a task blocked with `--blocked-until`; end the rest with `--close`, follow-up filed.- When an ask belongs on another board, add a question "Move to <board>" on it first; on Move run `handoff`.
+- Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; two that only share a file wait on nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
+- End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
+- When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.
+- Work whose outcome is pending stays a task blocked with `--blocked-until`; end the rest with `--close`, follow-up filed.
+- When an ask belongs on another board, add a question "Move to <board>" on it first; on Move run `handoff`.
 - Hand a long build or investigation to a builder; run full suites, hubs, screenshots and `land` in the background.
 - Notes are the current understanding: append a dated section as things settle; later sections override.
 - Every write goes through the command's MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`; hand edits skip the checks.
@@ -44,7 +46,7 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - A rules change gets one reply saying what you will do differently.
 - A complex report is a visual (`visual add`), the thread line a summary and link.
 - A question stands alone: no code, label or path the owner has to look up.
-- Split as proposed: `item split <key> --into "<title>|<slice.md>" --into … [--chain]` in one call, `--chain` when each slice conflicts with the one before; other blockers with `item set --blocked-by` after.
+- Split as proposed: one `item split` call, `--chain` when each slice conflicts with the one before; other blockers with `item set --blocked-by` after.
 - When a fix leaves CI red, read the check, rerun a known flake once, else hand it on with `builder resume`.
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
 - A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.

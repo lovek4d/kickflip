@@ -33,3 +33,14 @@ test('the reference says how an @kickflip in a 1:1 Slack DM is filed, and what i
   for (const words of ["Claude's Slack connector", '1:1', 'no backfill', 'group DM']) assert.ok(reference.includes(words), words);
   assert.ok(!reference.includes('search:read'));
 });
+
+// docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
+test('SKILL.md names board-only card tags, links their definition, and says how to set them', () => {
+  const line = skill.split('\n').find((l) => l.includes('[tags](CONTEXT.md)'));
+  assert.ok(line, 'no line links tags to CONTEXT.md');
+  for (const words of ['Board-only', '`item set --tag`', '`--untag`']) assert.ok(line.includes(words), words);
+});
+
+test('every Reference bullet in SKILL.md is its own line', () => {
+  assert.deepEqual(skill.split('\n').filter((l) => /\S- [A-Z]/.test(l) && /[.)`]- /.test(l)), []);
+});
