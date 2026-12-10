@@ -26,10 +26,11 @@ import { readBoardSettings } from './settings.mjs';
 import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, builderFile, isVerified, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, git, joiningLand, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
+import { builderRepo, git, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
+import { landingAlone } from './land-marker.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { boardRepo } from '../hub/board-repo.mjs';
 import { commentTicket } from '../tickets/tickets.mjs';
@@ -63,13 +64,15 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   const settings = await readBoardSettings(site);
   const github = remote ? boardRepo(boardAt(site).route).github : null;
   if (remote && (!github || settings.prs)) return refusable(() => sendForReview(site, key, { ...tree, title, text: said(text) }));
-  // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md: a finish asked for a card already landing joins
-  // that land, then finishes what it left, if anything.
+  // [A second land of a task refuses while its first runs](../docs/adr/2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md):
+  // a finish asked for a card already landing refuses, naming that land, unless it is a Merge tap's
+  // (docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md), which joins that land, then finishes what it
+  // left, if anything.
   // The joined land landed the card when it recorded a new landed commit (setItem --landed, with the card's release on a
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await joiningLand(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn })), { merge });
+  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn })), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge, title, resume });

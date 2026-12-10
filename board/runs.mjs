@@ -47,7 +47,8 @@ import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUS
 import { pageFiles } from './affected.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
-import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
+import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
+import { clearStoppedLand, runningLand } from './land-marker.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
@@ -798,26 +799,24 @@ export async function unstarted(site, key) {
 
 // docs/adr/2026-11-04-1010-a-dead-headless-builder-is-relaunched-once.md
 // tracked is {<key>: {kind, model, pid, log, relaunched}}, the headless builds launched or meant to launch (pid null:
-// held by the usage pause or not yet launched). open is the set of keys whose builder record is still open. A tracked
-// build whose record has closed drops. One with no pid yet launches; one whose process has exited with its record still
-// open launches again once, and the second time goes to handBack, once: it stays tracked, marked handedBack, so its
-// card reads stopped (alive). One whose kind held(kind) says its usage holds waits as it is
-// (docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md). One the orchestrator stopped (stopped, the keys
-// whose card reads it) is handed back at once, with no line, since the stop wrote its own. One paused (paused, the keys
-// whose build reads paused) waits as it is, since the board resumes it
+// held by the usage pause or not yet launched); open, the keys whose builder record is open. One whose record closed
+// drops. One with no pid yet launches; one whose process exited with its record open launches again once,
+// and the second time goes to handBack, once: it stays tracked, marked handedBack, so its card reads stopped (alive).
+// One whose card's land runs (landing(key)) is running. One whose kind held(kind) says its usage holds waits
+// (docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md). One the orchestrator stopped (stopped) is handed
+// back at once, no line, since the stop wrote one. One paused (paused) waits, since the board resumes it
 // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). One whose process exited on
 // the usage limit (limitedUntil(entry), its reset, else null) doesn't spend its relaunch: atLimit(card, until) pauses it,
-// pid null. launch({key, kind, model}) → {pid, log}, or null when refused its claim, which leaves the entry as it is.
-// The bumped cards' builds (bumpOf(key), the card's bump or null) go first, the earliest bump first, and
-// held(kind, bumped) reads whether a hold keeps a bumped card's
-// (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
+// pid null. launch({key, kind, model}) → {pid, log}, or null when refused its claim, leaving the entry as it is.
+// Bumped cards' builds (bumpOf(key): its bump or null) go first, earliest first; held(kind, bumped) reads whether a
+// hold keeps a bumped one (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md).
 // → the tracked map as it now stands.
-export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, bumpOf = () => null }) {
+export async function reviveBuilders(tracked, open, { launch, handBack, alive: lives = pidAlive, landing = async (_key) => null, held = () => false, stopped = new Set(), paused = new Set(), limitedUntil = () => null, atLimit = async () => {}, bumpOf = () => null }) {
   // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: domain.mjs reviveStep
   // decides each entry's step, as the launches due read it.
   const next = {};
   for (const [key, entry] of byBump(Object.entries(tracked), ([k]) => bumpOf(k))) {
-    const alive = entry.pid !== null && lives(entry.pid);
+    const alive = entry.pid !== null && (lives(entry.pid) || await landing(key));
     const until = entry.pid !== null && !alive ? limitedUntil(entry) : null;
     const step = reviveStep(key, { ...entry, alive, limited: Boolean(until) }, { open, stopped, paused });
     if (step === 'drop') continue;
@@ -835,11 +834,11 @@ export async function reviveBuilders(tracked, open, { launch, handBack, alive: l
   return Object.fromEntries(Object.keys(tracked).filter((key) => Object.hasOwn(next, key)).map((key) => [key, next[key]]));
 }
 
-// Once a minute: a headless builder whose usage isn't held and whose process exited with its record open launches again
-// once, and after that leaves a thread line; its record stays open, so its stale wait brings in the orchestrator. One
-// whose run stopped on a limit Keep going leaves (usage-gate.mjs limitStop) keeps its relaunch: it reads paused, and the pause pass
-// resumes it once the limit resets (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md). A
-// paused build is never relaunched. One pass per site at a time.
+// Once a minute: a headless builder whose usage isn't held and whose process exited with its record open, no land of
+// its card running, launches again once, then leaves a thread line; its record stays open, so its stale wait brings in
+// the orchestrator. One stopped on a limit Keep going leaves (usage-gate.mjs limitStop) keeps its relaunch: it reads
+// paused, and the pause pass resumes it once the limit resets
+// (docs/adr/2026-11-06-1249-the-pause-line-reads-every-headless-agents-usage.md). One pass per site at a time.
 const reviving = new Set();
 async function reviveHeadless(site, built, io) {
   if (reviving.has(site)) return;
@@ -882,7 +881,7 @@ async function reviveHeadless(site, built, io) {
       io.stale();
     };
     // A paused build, or one a block holds, waits as it is: its block's end relaunches it.
-    const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
+    const next = await reviveBuilders(tracked, open, { launch: relaunch, handBack, landing: async (key) => runningLand(await cardName(site, key)), held: (kind, bumped) => heldFor(readUsageGate({ dir: site }), kind, bumped), stopped, paused,
       limitedUntil: (entry) => limitStop(entry.log), atLimit, bumpOf: bumpIn(items) });
     if (JSON.stringify(next) !== JSON.stringify(tracked)) await writeJSON(file, next, { from: tracked });
   } finally {
@@ -2080,9 +2079,10 @@ async function cardLinks(site, key) {
 // verified. A lander lands one with no skip; skip says why one gets none (land-step.mjs landStep reads it as the card's
 // step): {step: 'worktree-gone'}, else {step: 'resuming'} while its build waits on the board to resume its builder
 // (rerun: the orchestrator's builder resume, a failed land), else {step: 'asking'} while a question on it is open, else
-// {step: 'running'} while a land of it runs. unpushed is {base, error} when its land stopped with its commit on base and not on origin
-// (unpushedOf), or null. What blocks the card, and whether it has finished, are the built card's (domain.mjs landSkipOf, finished): the snapshot reader calls this
-// before any card is built (snapshot.mjs readSnapshot), so its callers apply them.
+// {step: 'running'} while a land of it runs. unpushed is {base, error} when its land stopped with its commit on base,
+// not origin (unpushedOf), or null. What blocks the card, and whether it finished, are the built card's (domain.mjs
+// landSkipOf, finished): the snapshot reader calls this before any card is built (snapshot.mjs readSnapshot), so its
+// callers apply them.
 // → [{key, verified, kind, model, skip, unpushed}], verified the newest verification's time, and kind and model the newest
 // record's, so the lander runs as the agent that built the card.
 export async function landable(site) {
@@ -2111,8 +2111,7 @@ export async function landable(site) {
 
 // A card whose lander stopped partway (its process gone) keeps the lander's record open, the verification on it
 // (startBuilder); this closes that record as handed back, so landable finds the card again and the board server's
-// land step for it (land-step.mjs landStep) relaunches or faults it, counting from its data/landers.json entry
-// (runs.mjs).
+// land step for it (land-step.mjs landStep) relaunches or faults it, counting from its data/landers.json entry.
 export async function relaunchLander(site, key) {
   releaseLaunch(site, key);
   await setItem(site, key, { handBack: true });

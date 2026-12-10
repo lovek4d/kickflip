@@ -11,3 +11,5 @@ Only one fast-forward of main runs at a time on the host (a land can restart the
 - **Refusals that need the owner stay**: a conflict or failing tests after the rebase hand off to a lander, and a repo off its branch is still refused.
 
 Since #606 the tap spins through `B.spinUntil` until a board shows the card merging or gone from In Review, and `mergeButton` draws BUSY from `merging` alone; `BoardUI.pending`'s keyed entries are gone ([a tap spins until the board shows its change](2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md)).
+
+Since #1593 only a Merge tap joins a running land; any other land of the card refuses, naming it ([A second land of a task refuses while its first runs](2026-12-10-1300-a-second-land-of-a-task-refuses-while-its-first-runs.md)).

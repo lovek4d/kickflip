@@ -567,15 +567,14 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
 // lock. A waiter wakes when its own ask is moved, the queue's turn moves, or the one file it waits on goes: the lock,
 // or the nearest ask ahead of it. A lock or ask whose process is gone is taken over, found by a slow recheck since a process that dies removes
 // neither.
-const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
-const landing = () => path.join(kickflipDir(), 'landing');
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+export const kickflipDir = () => path.join(os.homedir(), '.claude', 'kickflip');
+export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const RECHECK_MS = 5000;
 // Resolves once any of files is removed or replaced, or after RECHECK_MS; at once if one is already gone. On macOS a
 // file's watch is a kqueue note the event loop registers on its next poll, so the files are checked again once a poll
 // has run (two immediates on, since one can fall in the check phase right after the poll that ran this): a file removed
 // before the note was live is caught there (docs/adr/2026-11-05-2159-a-land-waits-on-one-file-and-a-hub-event-is-written-once.md).
-async function untilGone(files) {
+export async function untilGone(files) {
   const watched = [];
   let timer;
   try {
@@ -732,43 +731,8 @@ export function landLock() {
   } catch { return null; }
 }
 
-// One land per card: ~/.claude/kickflip/landing/<card> {pid, at, merge?} while fn runs, merge marking the land a held
-// card's Merge tap started (finish.mjs landHeld). A land asked for a card already landing joins that land instead: it
-// waits for it to end and → {joined: true}, so the caller reads what became of the card. A marker whose process is gone
-// is taken over.
-export async function joiningLand(card, fn, { merge = false } = {}) {
-  const dir = landing();
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, encodeURIComponent(card));
-  let joined = false;
-  for (;;) {
-    if (joined && !fs.existsSync(file)) return { joined: true };
-    try { fs.writeFileSync(file, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), ...(merge ? { merge } : {}) }), { flag: 'wx' }); break; }
-    catch (e) {
-      if (e.code !== 'EEXIST') throw e;
-      let held = null;
-      try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
-      if (!(Number.isInteger(held?.pid) && alive(held.pid))) { fs.rmSync(file, { force: true }); continue; }
-      joined = true;
-      await untilGone([file]);
-    }
-  }
-  try { return await fn(); } finally { fs.rmSync(file, { force: true }); }
-}
-
-// The live land of card, its landing marker {pid, at, merge?}, or null.
-export function runningLand(card) {
-  try {
-    const held = JSON.parse(fs.readFileSync(path.join(landing(), encodeURIComponent(card)), 'utf8'));
-    return Number.isInteger(held?.pid) && alive(held.pid) ? held : null;
-  } catch { return null; }
-}
-
-// After a stop: card's landing marker and the queued asks whose process was one of pids leave, so neither reads as
-// waiting.
-export function clearStoppedLand(card, pids) {
-  const marker = path.join(landing(), encodeURIComponent(card));
-  try { if (pids.includes(JSON.parse(fs.readFileSync(marker, 'utf8')).pid)) fs.rmSync(marker, { force: true }); } catch {}
+// After a stop: the queued land asks whose process was one of pids leave, so none reads as waiting.
+export function clearStoppedAsks(pids) {
   let tickets = [];
   try { tickets = fs.readdirSync(queueDir('land')); } catch {}
   for (const t of tickets.filter((t) => pids.includes(ticketPid(t)))) fs.rmSync(path.join(queueDir('land'), t), { force: true });

@@ -474,7 +474,7 @@ export const COMMANDS = {
     if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
     if (site && f.dir === undefined) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
     const ref = site ? await store.cardName(site, key) : undefined;
-    const ran = await worktrees.joiningLand(ref ?? key, async () => {
+    return (await import('./land-marker.mjs')).landingAlone(ref ?? key, async () => {
       if (site) await store.checkClose(site, key, f.text, f['owner-step'], f.check);
       await store.checkCallsVerified(site, key, { dir: f.dir });
       const recorded = await store.recordedWorktree(site, key, { dir: f.dir });
@@ -487,7 +487,6 @@ export const COMMANDS = {
       const kept = await worktrees.removeClosedWorktree(tree, tree);
       return { lines: [...lines, ...(kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`])] };
     });
-    return ran.joined ? { lines: [`joined the land already running for ${ref ?? key}`] } : ran;
   }],
   'builder stop': [['file/id'], [], (site, [key], f, { ps, grace }) => runs.stop(needSite(site, 'builder stop'), key, { kill: true, ps, grace })],
   // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md

@@ -10,7 +10,8 @@ import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
 import { stopRuns } from './headless.mjs';
 import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, pidLines, startsBy, stopHeldMerge, stoppedLines, stopProcess } from './runs.mjs';
-import { clearStoppedLand, landLock, landQueue, moveQueuedLand, runningLand } from './worktree.mjs';
+import { landLock, landQueue, moveQueuedLand } from './worktree.mjs';
+import { clearStoppedLand, runningLand } from './land-marker.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';
 

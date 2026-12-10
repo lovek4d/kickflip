@@ -308,7 +308,7 @@ test("a board checks a release with the repo's .kickflip/release until its site 
 
 // docs/adr/2026-11-04-2320-a-merge-tap-waits-its-turn-to-land.md,
 // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md
-test("a finish that joins a release card's land returns once that land records its landed commit, though the release holds the card in In Review, and lands nothing again", async (t) => {
+test("a Merge tap's finish that joins a release card's land returns once that land records its landed commit, though the release holds the card in In Review, and lands nothing again", async (t) => {
   const repo = scratchRepo();
   write(at('waves', 'w', 'wave.json'), { title: 'W', items: [{ id: 'A1', title: 'chore(release): A1' }] });
   write(path.join(repo, '.kickflip', 'release'), '#!/bin/sh\necho "$1 ok"\n');
@@ -329,7 +329,7 @@ test("a finish that joins a release card's land returns once that land records i
   t.after(() => { process.env.HOME = old; });
   const { finishCard } = await import('./finish.mjs');
   const { cardName, setItem } = await import('./cards.mjs');
-  // Another finish of the card is landing: its marker, held by this live process. Once the joiner waits on it, that
+  // Another finish of the card is landing: its marker, held by this live process. Once the tap's finish joins it, that
   // land records its commit and the card's release, and ends.
   const marker = at('kickflip', 'landing', encodeURIComponent(await cardName(site('orch'), 'w/A1')));
   write(marker, { pid: process.pid, at: new Date().toISOString() });
@@ -343,7 +343,7 @@ test("a finish that joins a release card's land returns once that land records i
     }
     return watcher;
   });
-  const joined = await finishCard(site('orch'), 'w/A1', { text: 'Built it.' });
+  const joined = await finishCard(site('orch'), 'w/A1', { text: 'Built it.', merge: true });
   await landed;
   assert.equal(joined.said, 'landed by the land it joined');
   assert.equal(git(repo, 'rev-parse', 'main'), before, 'the joiner landed nothing');

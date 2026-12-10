@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { queuedAsks, holdingLandLock, joiningLand, landInTurn } from './worktree.mjs';
+import { queuedAsks, holdingLandLock, landInTurn } from './worktree.mjs';
+import { landingAlone } from './land-marker.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -163,17 +164,18 @@ test('a held land whose tested commit is still on top of main lands without test
   assert.equal(git(tree.repo, 'show', 'main:d.txt'), 'd');
 });
 
-test('a land asked for a card already landing joins that land: it waits for it to end and lands nothing itself', async (t) => {
+test("a Merge tap's land asked for a card already landing joins that land: it waits for it to end and lands nothing itself; any other land refuses", async (t) => {
   home(t);
   const order = [];
   let release;
-  const first = joiningLand('#251', async () => { order.push('first start'); await new Promise((r) => { release = r; }); order.push('first end'); return { said: 'landed' }; });
-  const second = joiningLand('#251', async () => { order.push('second ran'); });
+  const first = landingAlone('#251', async () => { order.push('first start'); await new Promise((r) => { release = r; }); order.push('first end'); return { said: 'landed' }; });
+  await assert.rejects(landingAlone('#251', async () => { order.push('refused ran'); }), { message: new RegExp(`^#251 is already landing \\(pid ${process.pid}, since `) });
+  const second = landingAlone('#251', async () => { order.push('second ran'); }, { merge: true });
   release();
   assert.deepEqual(await Promise.all([first, second]), [{ said: 'landed' }, { joined: true }]);
   assert.deepEqual(order, ['first start', 'first end']);
   // Another card does not join it.
-  const other = await Promise.all([joiningLand('#1', async () => 1), joiningLand('#2', async () => 2)]);
+  const other = await Promise.all([landingAlone('#1', async () => 1), landingAlone('#2', async () => 2)]);
   assert.deepEqual(other, [1, 2]);
 });
 
@@ -228,14 +230,14 @@ test('an ask ahead that leaves the moment its waiter starts watching still wakes
   }
 });
 
-test('a land that ends the moment another joins it still wakes the joiner', async (t) => {
+test('a land that ends the moment a Merge tap joins it still wakes the joiner', async (t) => {
   home(t);
   churnWatches(t);
   noRecheck(t);
   for (let i = 0; i < 5; i++) {
     let release;
-    const first = joiningLand('#251', () => new Promise((r) => { release = r; }));
-    const second = joiningLand('#251', async () => {});
+    const first = landingAlone('#251', () => new Promise((r) => { release = r; }));
+    const second = landingAlone('#251', async () => {}, { merge: true });
     release();
     await first;
     assert.deepEqual(await second, { joined: true });
