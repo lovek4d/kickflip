@@ -712,8 +712,7 @@
   };
 
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
-  // card's line, publishing in orange while the hub watches its tag run, published in green, or its failure in red, the
-  // run linked.
+  // card's line, publishing while the hub watches its tag run, published, or its failure, the run linked.
   function releaseLine(r) {
     if (!r) return '';
     const run = (words) => (r.url ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${escText(words)} ${LINK_ARROW}</a>` : escText(words));
@@ -742,7 +741,7 @@
       : it.refusal ? `<div class="line3 sub refused">${escText(it.refusal)}</div>`
       : it.landStopped ? `<div class="line3 sub">${escText(withCount(it.landStopped.words, it.landStopped.at))}</div>`
       : it.working ? orchestratorStatus(it)
-      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
+      : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : it.nextInfo ? ' info' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
     // line, whatever else the card shows: what it reviews and for how long.
     const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';

@@ -18,6 +18,16 @@ export function fixesDue(items, sent) {
   });
 }
 
+// A ready PR's red CI on a card: the checks excused on its head (excuseChecks below), and its Next. A PR failing only
+// those reads them, for the owner to read (info), since no fix run starts for them
+// (docs/adr/2026-12-10-1900-a-pr-failing-only-excused-checks-reads-them-in-blue.md). → {excused, next, info}
+export function redOf(item, pr) {
+  const excused = item.ci_excused && item.ci_excused.head === pr.headRefOid ? item.ci_excused.checks : [];
+  const failing = [...new Set(pr.failing || [])].sort();
+  const info = failing.length > 0 && failing.every((c) => excused.includes(c));
+  return { excused, info, next: info ? `CI fails only on checks this change didn't cause: ${failing.join(', ')}` : 'Fix the failing CI' };
+}
+
 // The fix brief's call for a failure the change didn't cause (headless.mjs builderBrief).
 const NOT_CAUSED = 'Not caused by this change: ';
 

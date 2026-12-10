@@ -90,8 +90,7 @@ button.chip { border: 0; }
 .sub.agent { color: var(--color-notice); }
 .sub.next { color: var(--color-notice); }
 /* docs/adr/2026-12-09-2135-blocked-and-staged-read-blue.md */
-.card-owner-block { color: var(--color-info); }
-.card-blocked { color: var(--color-info); }
+.card-owner-block, .card-blocked, .sub.next.info { color: var(--color-info); }
 /* docs/adr/2026-11-11-1200-every-lane-has-phases.md: a card's phase word, toned by who acts next (ui-cards.js PHASE_LOOK). */
 .card-phase.ph-quiet { color: var(--color-quiet); }
 .card-phase.ph-info { color: var(--color-info); }

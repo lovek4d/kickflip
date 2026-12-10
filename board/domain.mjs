@@ -30,7 +30,7 @@ import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
-import { fixesDue } from './ci-fix.mjs';
+import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
 import { checksOf, requestedAt } from './board-checks.mjs';
 import { markHeld, workingMarkOf } from './working-mark.mjs';
@@ -244,7 +244,6 @@ const OWNER_MERGE_NEXT = { waiting: 'Approved, Merge shows once CI and the merge
 // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: a ready PR on a card no reviewer is on, and a held branch.
 const UNREVIEWED_MERGE_NEXT = { auto: 'Ready, merges once CI and the merge state allow', waiting: 'Ready, Merge shows once CI and the merge state allow', ready: 'Ready and green: tap Merge' };
 const heldNext = (base) => `Verified: tap Merge to land it on ${base}`;
-const FIX_CI = 'Fix the failing CI';
 const REPLY_WAITS = 'Your reply waits on the orchestrator';
 const TAP_DONE = 'Tap Done';
 
@@ -383,6 +382,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // When the card last came into In Progress: its reopening, else its latest build agent's start.
   const progressSince = reopenAt || agents.filter(builds).map((a) => a.started).filter(Boolean).map(String).sort().pop() || null;
   const approved = pr?.reviewDecision === 'APPROVED';
+  const red = redReady ? redOf(it, pr) : null;
   const reviewNext = pushed && waitsOn === 'owner' ? `merge ${pushed.branch} into ${base}`
     : mergeReady && waitsOn === 'merge' ? (merging ? mergingNext : heldNext(base))
     : waitsOn === 'merge' && !autoMerge ? (merging ? mergingNext : (approved ? OWNER_MERGE_NEXT : UNREVIEWED_MERGE_NEXT).waiting)
@@ -431,11 +431,11 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     deps: it.deps || [], depsEnded: it.deps_ended || {}, blockedUntil: until ? timeWords(until) : it.blocked_until || null, blockedUntilAt: until, blockReason: it.block_reason || null, ownerBlock, risk: it.risk || null, tags: it.tags || [], remindWhen: it.remind_when || null, ownerClosed: Boolean(it.owner_closed), bumpable, bumpedAt: bumpable && bumpStands ? bumpedAt : null,
     holdable: lane !== 'done', hasNotes: Boolean(it.plan || String(it.notes || '').trim()),
     finishable: lane !== 'done',
-    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : redReady ? FIX_CI : rebasedNext || reviewNext || it.next || draftNext || null,
+    merging, mergeAnyway: mergeAnywayOf(thread, views), refusal, manualSteps: it.manual_steps || [], fromAsk: it.from_ask || null, unfiled: Boolean(it.unfiled), filedHeld: Boolean(it.filed_held), next: changing || lane === 'done' || waitsOn === 'checking' ? null : idle && ownerPending ? REPLY_WAITS : red ? red.next : rebasedNext || reviewNext || it.next || draftNext || null,
     // docs/adr/2026-11-19-1500-red-ci-on-a-cards-pr-launches-its-builder.md: a red PR waiting for a builder, which fixesDue lists.
-    // excused: the checks a verified fix run found not caused by the change on this head (ci-fix.mjs).
-    redCI: idle && redReady && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort(),
-      excused: it.ci_excused && it.ci_excused.head === pr.headRefOid ? it.ci_excused.checks : [] } : null,
+    // excused, and nextInfo when only they fail: ci-fix.mjs redOf.
+    nextInfo: Boolean(red?.info) && !(idle && ownerPending),
+    redCI: idle && red && !ownerPending ? { pr: prs[least].number, head: pr.headRefOid || null, branch: pr.headRefName || null, failing: [...(pr.failing || [])].sort(), excused: red.excused } : null,
     rebaseFailed,
     commit: lane === 'done' && it.landed_sha ? { sha: it.landed_sha.slice(0, 7), url: repo ? `https://github.com/${repo}/commit/${it.landed_sha}` : null } : null,
     branch: it.branch || pr?.headRefName || pushed?.branch || null, pushed: lane === 'done' || stepWaits ? null : pushed,

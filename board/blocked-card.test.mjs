@@ -65,8 +65,9 @@ test("a working mark from before the unblock doesn't pick up the wait a block he
 });
 
 test("a card's blocked words, the owner's block and a task's, carry the info colour", () => {
-  assert.match(css, /\.card-owner-block \{ color: var\(--color-info\); \}/);
-  assert.match(css, /\.card-blocked \{ color: var\(--color-info\); \}/);
+  // A rule may list them among other blue selectors.
+  assert.match(css, /\.card-owner-block[^{}]*\{ color: var\(--color-info\); \}/);
+  assert.match(css, /\.card-blocked[^{}]*\{ color: var\(--color-info\); \}/);
 });
 
 test('a blocked In Review card has no action, and its Merge button reads disabled with the blocked words',  () => {

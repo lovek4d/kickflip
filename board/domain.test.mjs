@@ -3989,6 +3989,17 @@ test("fixesDue leaves out the checks a verified fix run excused on the PR's head
   assert.deepEqual(due(red({ headRefOid: 'bbbbbbbbbb' }), { 'w/A1': 'aaaaaaaaaa:format' }).map((d) => d.fix), ['bbbbbbbbbb:format'], 'a new head starts one');
 });
 
+test("a PR failing only checks excused on its head reads them as its blue Next, not Fix the failing CI", () => {
+  const red = (extra) => ({ ...greenDraft, isDraft: false, headRefOid: 'aaaaaaaaaa', headRefName: 'feat-a', checks: { state: 'fail' }, failing: ['format', 'lint', 'format'], ...extra });
+  const excused = { ci_excused: { head: 'aaaaaaaaaa', checks: ['format', 'lint'] } };
+  const card = (p, item) => board({ pr: p, item: item ?? excused }).items.find((i) => i.key === 'w/A1');
+  const look = (c) => [c.lane, c.waitsOn, c.next, Boolean(c.nextInfo), c.action];
+  assert.deepEqual(look(card(red())), ['review', null, "CI fails only on checks this change didn't cause: format, lint", true, null]);
+  assert.deepEqual(look(card(red({ failing: ['format', 'unit'] }))), ['review', null, 'Fix the failing CI', false, null], 'an unexcused check failing too');
+  assert.deepEqual(look(card(red({ headRefOid: 'bbbbbbbbbb' }))), ['review', null, 'Fix the failing CI', false, null], 'a new head clears the excuse');
+  assert.deepEqual(look(card(red(), {})), ['review', null, 'Fix the failing CI', false, null], 'nothing excused');
+});
+
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
 test('a read-only helper never moves a card: Todo stays Todo, running or finished, and In Review stays In Review', () => {
   const at = '2026-11-23T10:00:00Z';

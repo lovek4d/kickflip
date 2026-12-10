@@ -3339,6 +3339,7 @@ test("a card waiting on its owner step reads the step as its orange Next, with D
   const waiting = { ...workCard, lane: 'review', waitsOn: 'owner', next: step, action: { kind: 'close', url: '#selectedCard=w%2FB5&reply', label: step, step }, bumpable: false };
   assert.deepEqual(lines(workLines(waiting)).slice(0, 2), ['ENG-1 Five', `Next: ${step}`]);
   assert.match(workLines(waiting), /<div class="line3 sub next">Next: /);
+  assert.match(workLines({ ...waiting, action: null, waitsOn: null, nextInfo: true }), /<div class="line3 sub next info">Next: /, 'a Next for the owner to read is blue');
   assert.match(workLines(waiting), /<div class="ask-actions"><button type="button" class="ghost icon owner-done" data-confirm="finish" data-key="w\/B5" aria-label="Done" title="Done: Add the npm trusted publisher"><svg/);
   assert.doesNotMatch(workLines({ ...waiting, action: null }), /owner-done/);
   // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: every card has its "…", beside the check.
