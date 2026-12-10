@@ -56,3 +56,22 @@ test("a message whose thread or permalink a board's ask already filed is not fil
   assert.deepEqual(read(kf('route-queue.json')).queue.map((q) => q.from.link), [link('204.000000')]);
   assert.equal(read(kf('slack-intake.json')).since, '204');
 });
+
+test('a reply in a thread a task owns is not routed, however long ago intake filed it', async () => {
+  write(kf('slack.json'), { owner_slack_user: 'U0', slack_domain: 'acme' });
+  // Filed 40 days before the reply: past KEEP_DAYS, so intake's own record dropped the thread.
+  const filedTs = '1000000.000000';
+  const replyTs = String(1000000 + 40 * 86400) + '.000000';
+  write(kf('slack-intake.json'), { since: String(1000000 + 39 * 86400), threads: { [`D4:${filedTs}`]: filedTs } });
+  fs.rmSync(kf('route-queue.json'), { force: true });
+  const link = (ts) => `https://acme.slack.com/archives/D4/p${ts}`;
+  const dir = path.join(home, 'owner-board');
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'data', 'events.jsonl'), `${JSON.stringify({ id: 'e9', ts: '2026-11-01T10:00:00Z', kind: 'ask', data: { text: 'Sam: kickflip, fix export', routed: { via: 'slack', by: 'Sam', link: link(filedTs), slack: { channel: 'D4', thread_ts: filedTs, ts: filedTs } } } })}\n`);
+  const reply = { channel: 'D4', ts: replyTs, thread_ts: filedTs, user: 'U3', name: 'Sam', text: 'kickflip, any news?', permalink: link(replyTs) };
+  const { filed, skipped, failed } = await fileSlackAsks({ asks: [reply], boards: /** @type {any} */ ([{ route: 'orch', dir }]), now: new Date(Number(replyTs) * 1000) });
+  assert.deepEqual(failed, []);
+  assert.deepEqual(filed, []);
+  assert.deepEqual(skipped, [`${link(replyTs)}: a thread already filed`]);
+  assert.equal(fs.existsSync(kf('route-queue.json')), false, 'nothing is routed');
+});

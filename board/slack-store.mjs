@@ -281,7 +281,8 @@ const slackThreadsFile = (site) => path.join(site, 'data', 'slack-threads.json')
 const slackThreadId = (t) => `${t.channel}:${t.thread_ts}`;
 // The Slack threads this board's tasks follow: each ask routed from a Slack @kickflip whose card is not Done, as
 // {key, channel, thread_ts, ts, by, link, heard}: routed.slack, the @kickflip's sender and permalink, and heard, the
-// newest reply read, else the @kickflip's ts, since the replies up to it were its words.
+// newest reply read, else the @kickflip's ts, since the replies up to it were its words. A thread is followed once, by
+// the first such ask that names it, so each reply is copied to one task once however many asks name the thread.
 export async function followedSlackThreads(site) {
   const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
@@ -291,6 +292,7 @@ export async function followedSlackThreads(site) {
     const card = await askTaskOf(site, e.id);
     if (!card || card.item.lane === 'done') continue;
     const { slack, by, link } = e.data.routed;
+    if (out.some((t) => slackThreadId(t) === slackThreadId(slack))) continue;
     out.push({ key: card.key, ...slack, by, link, heard: heard[slackThreadId(slack)] || slack.ts });
   }
   return out;
@@ -314,7 +316,8 @@ export const queueSlackReply = (site, key, name, thread) => editJSON(slackThread
 // question. The owner's own steps (a close or Implement mark, Merge, Run script, a stall) stay on the board.
 const waitsOnOwner = (card) => card.questions?.open > 0;
 // What the hub posts to each Slack-filed task's thread: [{key, channel, thread_ts, replies: [{name, text}]}],
-// its replies not yet posted. Where the task stands is the orchestrator's to tell, in its replies.
+// its replies not yet posted, one entry per task and thread however many of its asks name the thread, so each reply
+// posts once. Where the task stands is the orchestrator's to tell, in its replies.
 export async function slackOutbox(site) {
   const asks = (await readEvents(site)).filter((e) => e.kind === 'ask' && e.data?.routed?.via === 'slack' && e.data.routed.slack);
   if (!asks.length) return [];
@@ -325,6 +328,7 @@ export async function slackOutbox(site) {
     if (!card) continue;
     const { channel, thread_ts } = e.data.routed.slack;
     const id = slackThreadId({ channel, thread_ts });
+    if (out.some((t) => t.key === card.key && slackThreadId(t) === id)) continue;
     // A reply goes to the thread it names, else to the task's own ask's thread.
     const owed = await Promise.all(Object.entries(replies).filter(([, r]) => r.key === card.key && !r.ts && (r.thread ? slackThreadId(r.thread) === id : !card.folded))
       .map(async ([name]) => ({ name, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8') })));
