@@ -174,7 +174,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
         linear = opts.body.has('remove') ? { set: false } : opts.body.get('key') === 'bad' ? { set: true, refused: true } : { set: true, workspace: 'Acme', url_key: 'acme' };
         return { ok: true, json: async () => data() };
       }
-      if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard' }) };
+      if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' }) };
       if (url === '/_hub/settings/notifications') {
         const choice = opts.body.get('snooze');
         const end = choice === 'off' ? null : durationEnd(now, choice);
@@ -1352,9 +1352,9 @@ test("the hub page's New task box sends through the page's outbox: its row leads
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md
 test("Hub › Slack's emoji rows: each PR state's reaction and the signature, with its default's name and the name picked over it", () => {
   const rows = (view) => view.rows.map((r) => [r.kind, r.title, r.standard, r.name]);
-  const has = prEmojiView({ picks: {}, signOff: 'skateboard' });
+  const has = prEmojiView({ picks: {}, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
   assert.equal(has.label, 'Reactions and signature');
-  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
+  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature, “_- written by Claude Opus :skateboard:_”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
   assert.deepEqual(rows(has), [
     ['approved', 'Approved', 'white_check_mark', ''],
     ['merged', 'Merged', 'large_purple_circle', ''],
@@ -1368,7 +1368,7 @@ test("Hub › Slack's emoji rows: each PR state's reaction and the signature, wi
   assert.ok(has.standard.some((e) => e.name === 'white_check_mark' && e.char === '✅'));
   assert.ok(has.rows.every((r) => has.standard.some((e) => e.name === r.standard)), 'every default previews');
   // A custom name keeps its name; a pick that is the default's own name is the default.
-  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'x' }, signOff: 'ship_it' })).filter((r) => r[3]), [
+  assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'x' }, signOff: 'ship_it', line: '_- written by Claude Opus :ship_it:_' })).filter((r) => r[3]), [
     ['approved', 'Approved', 'white_check_mark', 'tada'],
     ['signature', 'Signature', 'skateboard', 'ship_it'],
   ]);

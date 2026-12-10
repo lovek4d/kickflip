@@ -195,8 +195,9 @@ function slackWords(slack, now) {
 const EMOJI_TITLES = { approved: 'Approved', merged: 'Merged', closed: 'Closed', received: 'Received', thinking: 'Thinking', waiting: 'Waiting on owner', done: 'Done', signature: 'Signature' };
 // What Hub › Slack shows for the PR states' and task statuses' reactions (hub/slack.mjs PR_EMOJI) and the signature, the sign-off line's
 // emoji: a row each with its default's name and the name picked over it, empty at the default; then the standard emoji
-// a row's preview knows. picks: readPREmoji's; signOff: readSignOff's.
-export function prEmojiView({ picks, signOff }) {
+// a row's preview knows, and the note quotes the signature line. picks: readPREmoji's; signOff: readSignOff's; line:
+// signOffLine's.
+export function prEmojiView({ picks, signOff, line }) {
   const kinds = { ...PR_EMOJI, signature: { standard: SIGN_OFF_DEFAULT } };
   const chosen = { ...picks, signature: signOff };
   const rows = Object.entries(kinds).map(([kind, { standard }]) => (
@@ -204,7 +205,7 @@ export function prEmojiView({ picks, signOff }) {
   ));
   return {
     label: 'Reactions and signature',
-    note: "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.",
+    note: `One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature, “${line}”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.`,
     rows,
     standard: STANDARD_EMOJI,
   };

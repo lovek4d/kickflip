@@ -3,8 +3,9 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
+import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
 import { readinessRows } from './readiness.mjs';
+import { setOrchestratorModel } from '../shared/hub-settings.mjs';
 
 test("the digest's day opens at the review digest time, the Mac's time read in the Slack timezone, on weekdays only", () => {
   write(kf('settings.json'), { nightly: '02:00', digest: '07:30' });
@@ -43,6 +44,7 @@ test("the hub serves Hub › Slack's PR state emoji and signature, the standard 
   const { base } = await inProcessHub(t);
   const names = (view) => view.rows.map((r) => r.name || r.standard);
   const view = await (await fetch(`${base}/_hub/api/slack-emoji`)).json();
+  assert.match(view.note, /ends with the signature, “_- written by Claude Opus :skateboard:_”/);
   assert.deepEqual([names(view), 'customs' in view, 'warning' in view], [['white_check_mark', 'large_purple_circle', 'x', 'eyes', 'thinking_face', 'raised_hand', 'white_check_mark', 'skateboard'], false, false]);
   const pick = (body) => fetch(`${base}/_hub/settings/slack-emoji`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });
   const picked = await (await pick('state=approved&emoji=tada')).json();
@@ -59,28 +61,32 @@ test("the hub serves Hub › Slack's PR state emoji and signature, the standard 
   assert.deepEqual([bad.status, (await bad.json()).error], [400, 'Unknown PR state reviewing']);
 });
 
-test('every message the hub sends ends with a “- :skateboard:” line by default, or with the signature picked in Hub › Slack', async () => {
-  assert.equal(signedOff('one'), 'one\n- :skateboard:');
+test('every message the hub sends ends with an italic “_- written by Claude Opus :skateboard:_” line by default, the Orchestrators model and the signature picked in Hub › Slack', async () => {
+  assert.equal(signedOff('one'), 'one\n_- written by Claude Opus :skateboard:_');
   await setSignOff('tada');
-  assert.equal(signedOff('two\nlines'), 'two\nlines\n- :tada:');
+  assert.equal(signedOff('two\nlines'), 'two\nlines\n_- written by Claude Opus :tada:_');
   assert.equal(read(kf('slack.json')).sign_off_emoji, 'tada');
   await assert.rejects(setSignOff(':tada:'), /emoji must be an emoji name/);
+  await setOrchestratorModel('sonnet');
+  assert.equal(signOffLine(), '_- written by Claude Sonnet :tada:_', "a model change in Hub settings changes the next post's line");
 });
 
-test("GitHub's signature is “- ” and the picked emoji's character, the skateboard when the pick is a custom emoji", async () => {
-  assert.equal(githubSignOffLine(), '- 🛹');
+test("GitHub's signature is the same italic line with the picked emoji's character, the skateboard when the pick is a custom emoji", async () => {
+  assert.equal(githubSignOffLine(), '_- written by Claude Opus 🛹_');
   await setSignOff('tada');
-  assert.equal(githubSignOffLine(), '- 🎉');
+  assert.equal(githubSignOffLine(), '_- written by Claude Opus 🎉_');
   await setSignOff('ship_it');
-  assert.equal(githubSignOffLine(), '- 🛹');
+  assert.equal(githubSignOffLine(), '_- written by Claude Opus 🛹_');
+  await setOrchestratorModel('sonnet');
+  assert.equal(githubSignOffLine(), '_- written by Claude Sonnet 🛹_');
 });
 
 test('a message signed off with the picked emoji reads as ours, and so does one signed with any emoji picked before it or :claude_kickflip:; no other does, the robot included', async () => {
-  const ours = (emoji) => isSignedOff(`words\n- :${emoji}:`);
+  const ours = (emoji) => isSignedOff(`words\n_- written by Claude Opus :${emoji}:_`);
   assert.deepEqual(['robot_face', 'claude_kickflip', 'tada', 'ship_it'].map(ours), [false, true, false, false]);
   await setSignOff('tada');
   assert.deepEqual(['robot_face', 'claude_kickflip', 'tada', 'ship_it'].map(ours), [false, true, true, false]);
-  assert.ok(isSignedOff('+1/-0\n- :tada: · _updated 09:00_'));
+  assert.ok(isSignedOff('+1/-0\n_- written by Claude Opus :tada:_ · _updated 09:00_'));
   await setSignOff('ship_it');
   assert.deepEqual(['robot_face', 'claude_kickflip', 'tada', 'ship_it'].map(ours), [false, true, true, true]);
   await setSignOff('');
@@ -88,6 +94,14 @@ test('a message signed off with the picked emoji reads as ours, and so does one 
   assert.deepEqual(read(kf('slack.json')).sign_off_past, ['tada', 'ship_it']);
   assert.equal(readSignOff(), 'skateboard');
   assert.ok(ours('skateboard'));
+});
+
+test('a post signed by another model, or with the bare “- :emoji:” line from before the model was named, still reads as ours', () => {
+  assert.ok(isSignedOff('words\n_- written by Claude Sonnet :skateboard:_'));
+  assert.ok(isSignedOff('words\n- :skateboard:'));
+  assert.ok(isSignedOff('words\n- :skateboard: · _updated 14:05_'));
+  assert.ok(!isSignedOff('words\n_- written by Bob :skateboard:_'));
+  assert.ok(!isSignedOff('words\n- written by Claude Opus :skateboard:'));
 });
 
 test("Hub's pick of a PR state's emoji wins over its default, one set in slack.json beside the identity, which a Slack setting keeps; an empty pick goes back to the default", async () => {
@@ -104,7 +118,7 @@ test("Hub's pick of a PR state's emoji wins over its default, one set in slack.j
 });
 
 test("a message an earlier build edited still reads as ours by its sign-off; a sign-off that isn't the last line doesn't", () => {
-  assert.ok(isSignedOff('Board Digest\n- :skateboard: · _updated 14:05_'));
+  assert.ok(isSignedOff('Board Digest\n_- written by Claude Opus :skateboard:_ · _updated 14:05_'));
   assert.ok(isSignedOff('words\n- :claude_kickflip:'));
   assert.ok(!isSignedOff('words\n- :claude_kickflip: · updated later'));
   assert.ok(!isSignedOff('- :claude_kickflip:\nmore words'));

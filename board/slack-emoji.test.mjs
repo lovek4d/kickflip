@@ -34,7 +34,7 @@ function page({ picks: start = {}, offline = false } = {}) {
         picks = name ? { ...rest, [kind]: name } : rest;
       }
       const { signature, ...prPicks } = picks;
-      const view = JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard' }));
+      const view = JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard', line: `_- written by Claude Opus :${signature || 'skateboard'}:_` }));
       return { ok: true, json: async () => JSON.parse(view) };
     },
   });

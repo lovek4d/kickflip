@@ -134,8 +134,7 @@
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
-//   /_hub/api/slack-emoji GET Hub › Slack's emoji for each PR state's reaction and for the signature (views.mjs
-//                     prEmojiView)
+//   /_hub/api/slack-emoji GET Hub › Slack's reaction emoji and signature line (views.mjs prEmojiView)
 //   /_hub/settings/slack-emoji POST state=approved|merged|closed|signature, emoji=<name>, empty for the default
 //                     (slack.mjs setPREmoji, setSignOff) → /_hub/api/slack-emoji's JSON, or 400 {error}
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
@@ -329,7 +328,7 @@ import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
-import { slackState, readPREmoji, setPREmoji, readSignOff, setSignOff } from './slack.mjs';
+import { slackState, readPREmoji, setPREmoji, readSignOff, setSignOff, signOffLine } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
@@ -1376,7 +1375,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
   };
 
-  const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff() });
+  const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff(), line: signOffLine() });
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
 

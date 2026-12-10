@@ -14,7 +14,7 @@
   "board/runs.mjs": 165003,
   "board/server.mjs": 168397,
   "board/worktree.mjs": 73888,
-  "hub/hub.mjs": 151502,
+  "hub/hub.mjs": 151490,
   "hub/sessions.mjs": 54260,
   "hub/try.mjs": 70503
 }

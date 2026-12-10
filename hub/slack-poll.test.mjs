@@ -54,7 +54,7 @@ function poller({ push, withdraw = async () => ({ dropped: [], closed: [] }), ca
     push: push || (async (p) => { pushes.push(p.title); bodies.push(p.body); return {}; }), withdraw, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
   return { poll, world, connector, at, lines, pushes, bodies, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
 }
-const SIGN = '\n- :skateboard:';
+const SIGN = '\n_- written by Claude Opus :skateboard:_';
 
 test("a reviewer's day thread opens with the digest, its PR's link as its reply, in one call; the digest has no count and nothing goes twice", async () => {
   const p = poller();
