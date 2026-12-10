@@ -3,13 +3,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { startBoard } from '../shared/start-board.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { REVIEW_SKILLS } from '../shared/skills.mjs';
+import { withFileLock } from '../hub/locks.mjs';
 
 const serverFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
+
+// `board.mjs arch file app/T-1` in a child process, which this process waits for without blocking: the board server runs
+// in this process, and a pass of it can hold items.json's lock as the command starts. A spawnSync stops this process's
+// event loop until the child exits, so that pass never releases the lock and the command times out waiting for it.
+// → its stdout lines
+async function archFile(b) {
+  const { stdout } = await promisify(execFile)(process.execPath, [path.join(path.dirname(serverFile), 'bin', 'board.mjs'), '--site', 'app', 'arch', 'file', 'app/T-1'], { env: { ...process.env, HOME: b.home } });
+  return stdout.trim().split('\n');
+}
 
 const readJSON = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 // The server's clock, which names each review.
@@ -101,21 +112,16 @@ test('arch file files each answered finding as a Child of the audit card that wa
     finding('f3', 'Drop the cache?', 'Drop the cache'),
   ] }));
   const answer = (id, choice, note = '') => fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: `answer-${id}`, ts: new Date().toISOString(), kind: 'owner-answer', data: { id, choice, note } }) + '\n');
-  const file = () => {
-    const r = spawnSync(process.execPath, [path.join(path.dirname(serverFile), 'bin', 'board.mjs'), '--site', 'app', 'arch', 'file', 'app/T-1'], { env: { ...process.env, HOME: b.home }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout.trim().split('\n');
-  };
   const itemFile = () => readJSON(path.join(b.site, 'data', 'items.json'));
   const resolved = () => Object.fromEntries(readJSON(path.join(b.site, 'data', 'owner.json')).items.map((q) => [q.id, q.resolved]));
   answer('f1', 'A', 'Keep the API.');
   answer('f2', 'skip');
-  assert.deepEqual(file(), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2', 'waiting: f3']);
+  assert.deepEqual(await archFile(b), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2', 'waiting: f3']);
   const filed = itemFile().items.find((it) => it.id === 'T-2');
   assert.deepEqual([filed.title, fs.readFileSync(path.join(b.site, 'data', filed.plan), 'utf8'), filed.deps, filed.parent], ['Split the store', "# Split the store\n\nMove the readers out.\n\n- Readers own their files.\n\nOwner's note: Keep the API.\n\nFrom the finding: Split the store?\n", ['T-1'], 'app/T-1']);
   assert.deepEqual(resolved(), { f1: 'Filed as T-2.', f2: 'Skipped.', f3: undefined });
   answer('f3', 'A');
-  assert.deepEqual(file().slice(0, 2), ['findings of T-1 filed', 'filed: T-3 from f3']);
+  assert.deepEqual((await archFile(b)).slice(0, 2),['findings of T-1 filed', 'filed: T-3 from f3']);
   const third = itemFile().items.find((it) => it.id === 'T-3');
   assert.deepEqual([third.deps, third.parent, 'waves' in itemFile()], [['T-1'], 'app/T-1', false]);
   const audit = itemFile().items.find((it) => it.id === 'T-1');
@@ -133,16 +139,23 @@ test('arch file files findings whose answers Send already resolved, and a second
   const answer = (id, choice) => fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: `answer-${id}`, ts, kind: 'owner-answer', data: { id, choice, note: '' } }) + '\n');
   answer('f1', 'A');
   answer('f2', 'skip');
-  const file = () => {
-    const r = spawnSync(process.execPath, [path.join(path.dirname(serverFile), 'bin', 'board.mjs'), '--site', 'app', 'arch', 'file', 'app/T-1'], { env: { ...process.env, HOME: b.home }, encoding: 'utf8' });
-    assert.equal(r.status, 0, r.stderr);
-    return r.stdout.trim().split('\n');
-  };
-  assert.deepEqual(file().slice(0, 3), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2']);
+  assert.deepEqual((await archFile(b)).slice(0, 3), ['findings of T-1 filed', 'filed: T-2 from f1', 'skipped: f2']);
   assert.deepEqual(Object.fromEntries(readJSON(path.join(b.site, 'data', 'owner.json')).items.map((q) => [q.id, q.resolved])), { f1: 'Filed as T-2.', f2: 'Skipped.' });
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);
-  assert.deepEqual(file().filter((l) => /^(filed|skipped):/.test(l)), []);
+  assert.deepEqual((await archFile(b)).filter((l) => /^(filed|skipped):/.test(l)), []);
   assert.equal(readJSON(path.join(b.site, 'data', 'items.json')).items.filter((it) => it.parent === 'app/T-1').length, 1);
+});
+
+test('arch file waits out an items.json write this process has in hand as it starts, as a board server pass can', async (t) => {
+  const b = await boardServer(t);
+  assert.equal((await b.run()).status, 200);
+  fs.writeFileSync(path.join(b.site, 'data', 'owner.json'), JSON.stringify({ items: [{ id: 'f1', topic: 'item:app/T-1', question: 'Split the store?', options: [{ id: 'A', label: 'Split the store' }, { id: 'skip', label: 'Skip' }] }] }));
+  fs.appendFileSync(path.join(b.site, 'data', 'events.jsonl'), JSON.stringify({ id: 'answer-f1', ts: new Date().toISOString(), kind: 'owner-answer', data: { id: 'f1', choice: 'A', note: '' } }) + '\n');
+  // The write ends on this process's next turn, which a spawnSync would hold off until the command had given up.
+  const held = withFileLock(path.join(b.site, 'data', 'items.json'), () => new Promise((resolve) => setImmediate(resolve)));
+  const filing = archFile(b);
+  await held;
+  assert.deepEqual((await filing).slice(0, 2), ['findings of T-1 filed', 'filed: T-2 from f1']);
 });
 
 test('a review waits, saying why, while the mattpocock skills are missing', async (t) => {
