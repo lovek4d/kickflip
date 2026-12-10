@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   { id: 'runRelease', name: 'Run release script', allows: 'Runs the board’s release script ship after main as a release task lands, and lets the session run the script.', rule: 'Bash(.kickflip/release *)', needsReleaseScript: true },
   { id: 'draftPr', name: 'Open draft PRs', allows: 'Lets the session open a PR as a draft.', rule: 'Bash(gh pr create --draft *)' },
   { id: 'approvePr', name: 'Approve PRs', allows: 'Lets the session review a PR with gh: approve, request changes or comment. It reviews only PRs the owner names on the board.', rule: 'Bash(gh pr review *)' },
+  { id: 'updatePrBranch', name: 'Update PR branches from base', allows: 'Lets the session run gh pr update-branch on a task’s open PR that is red from a failure the current base doesn’t have, or whose base moved past a fix it needs; the session merges the base in and never passes --rebase.', rule: 'Bash(gh pr update-branch *)' },
 ];
 
 // folder: the board's repo, its session's folder (hub/board-repo.mjs boardRepo's repo).
