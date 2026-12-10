@@ -75,17 +75,26 @@ const helperSteps = (b, key) => [
 ];
 
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
-// The guide a builder writes its PR's body by, from its worktree: the doc AGENTS.md names on a line about PRs (a link or
-// a backticked path to a .md file there), else .github's PR template, else kickflip's default.
+// docs/adr/2026-12-10-0930-a-builders-pr-guide-is-read-per-agents-md-item.md
+// The guide a builder writes its PR's body by, from its worktree: a doc (a link or a backticked path to a .md file there)
+// that an AGENTS.md item about describing a PR names, else .github's PR template, else a doc an item about PRs names,
+// else kickflip's default. An item is a list item or a paragraph, its wrapped lines included.
 const PR_DEFAULT = "kickflip's default PR guide, as this repo has none: ## Summary (Problem / Solution / Impact), ## Verification (the commands you ran, on the base then on the branch, in a collapsed <details> block, a \"Not checked:\" line, and screenshots when the change alters what a page looks like), ## Known limits when there are any, and ## Merge risk (the level, a one-way or two-way door, the blast radius, the deploy order, the rollback, what to watch)";
 // A builder launched with no worktree yet, on a board with no repo, gets the default.
 function prGuide(worktree) {
   if (!worktree) return PR_DEFAULT;
   let agents = '';
   try { agents = fs.readFileSync(path.join(worktree, 'AGENTS.md'), 'utf8'); } catch {}
-  const named = agents.split('\n').filter((l) => /\b(PRs?|pull requests?)\b/i.test(l))
-    .flatMap((l) => [...l.matchAll(/\]\(([^)\s#]+\.md)\)|`([^`\s]+\.md)`/g)].map((m) => path.normalize(m[1] ?? m[2])));
-  const guide = [...named, '.github/PULL_REQUEST_TEMPLATE.md', '.github/pull_request_template.md'].find((rel) => fs.existsSync(path.join(worktree, rel)));
+  // A blank line, a heading or a list marker starts an item; any other line continues the one before.
+  const items = agents.split('\n').reduce((all, l) => {
+    if (!l.trim() || /^\s*(#|[-*+]\s|\d+[.)]\s)/.test(l) || !all.length) all.push(l);
+    else all[all.length - 1] += `\n${l}`;
+    return all;
+  }, []).filter((item) => /\b(PRs?|pull requests?)\b/i.test(item));
+  const docs = (item) => [...item.matchAll(/\]\(([^)\s#]+\.md)\)|`([^`\s]+\.md)`/g)].map((m) => path.normalize(m[1] ?? m[2]));
+  const describing = (item) => /\b(descri(be|bes|bing|ption|ptions)|body|bodies)\b/i.test(item);
+  const guide = [...items.filter(describing).flatMap(docs), '.github/PULL_REQUEST_TEMPLATE.md', '.github/pull_request_template.md',
+    ...items.filter((item) => !describing(item)).flatMap(docs)].find((rel) => fs.existsSync(path.join(worktree, rel)));
   return guide ? `the repo's PR guide, ${guide}, in the worktree: read it first` : PR_DEFAULT;
 }
 const bodyLine = (worktree, fix) => (fix

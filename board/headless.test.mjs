@@ -127,6 +127,36 @@ test("a builder's brief has it write the PR's body to a file by the repo's PR gu
   assert.match(bodyLine(builderBrief({ ...card, fix: { pr: 9, failing: [] } })), /^- --body-file <path> replaces the open PR's body; leave it out to keep the body as it is\./);
 });
 
+// docs/adr/2026-12-10-0930-a-builders-pr-guide-is-read-per-agents-md-item.md
+test("a builder's PR guide reads AGENTS.md per item: a wrapped item keeps its link, and the item about describing a PR wins", () => {
+  const wt = tempDir('pr-guide-items-');
+  const guide = () => builderBrief({ ...card, worktree: wt }).split('\n').find((l) => l.startsWith('- --body-file')).match(/PR guide, ([^,]+), in the worktree/)?.[1];
+  fs.mkdirSync(path.join(wt, 'docs'));
+  fs.writeFileSync(path.join(wt, 'docs', 'change-descriptions.md'), '# Describing a change\n');
+  fs.writeFileSync(path.join(wt, 'docs', 'agent-code-review.md'), '# Reviews\n');
+  const items = [
+    '- **Writing or updating a PR description:** follow',
+    '  [describing a change](docs/change-descriptions.md).',
+    '- **Requesting or re-running a Codex or Claude review, or answering a',
+    '  finding:** see [how agents review pull requests](docs/agent-code-review.md).',
+  ];
+  fs.writeFileSync(path.join(wt, 'AGENTS.md'), `# Agents\n\n${items.join('\n')}\n`);
+  assert.equal(guide(), 'docs/change-descriptions.md');
+  // The review item alone names its doc, while no template is there.
+  fs.writeFileSync(path.join(wt, 'AGENTS.md'), `# Agents\n\n${items.slice(2).join('\n')}\n`);
+  assert.equal(guide(), 'docs/agent-code-review.md');
+  // An item that only mentions PRs doesn't beat the PR template.
+  fs.mkdirSync(path.join(wt, '.github'));
+  fs.writeFileSync(path.join(wt, '.github', 'PULL_REQUEST_TEMPLATE.md'), '## What\n');
+  assert.equal(guide(), '.github/PULL_REQUEST_TEMPLATE.md');
+  // The description item still beats the template, its link on the item's second line.
+  fs.writeFileSync(path.join(wt, 'AGENTS.md'), `# Agents\n\n${items.join('\n')}\n`);
+  assert.equal(guide(), 'docs/change-descriptions.md');
+  // A paragraph is one item too: its link on the line after the one about PR bodies.
+  fs.writeFileSync(path.join(wt, 'AGENTS.md'), '# Agents\n\nA PR body follows\n[describing a change](docs/change-descriptions.md).\n\nSee [the style guide](docs/agent-code-review.md).\n');
+  assert.equal(guide(), 'docs/change-descriptions.md');
+});
+
 // docs/adr/2026-11-16-1915-the-hub-status-opens-the-load-sheet-at-any-load-collapsed.md
 test("a builder's brief has it stop any process it starts in the background before the command returns, never leaving one detached", () => {
   assert.match(builderBrief(card), /A process you start in the background \(CPU load such as `yes` to reproduce a flake, a server, a watcher\) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached\. builder done refuses while one still runs in your worktree, and names it\./);
