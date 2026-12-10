@@ -21,3 +21,6 @@ verified`, the excused land comes after, and the card goes to Done, so main stay
 - `waitOnMainFix` moved from `runs.mjs` to `finish.mjs`, beside its only caller.
 - A base failure is still excused when the test errored before it checked anything (a type check that stopped at
   setup); telling that apart is left open.
+
+Amended by [a land excuses only a main failure whose test reached its checks](2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md):
+a file that failed before its checks, in the run or on base, refuses the land.

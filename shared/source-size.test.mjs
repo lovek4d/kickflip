@@ -20,7 +20,7 @@ const CEILINGS = {
   'bin/kickflip.mjs': 84785,
   'board/questions.mjs': 82371,
   'board/public/ui-cards.js': 81873,
-  'board/worktree.mjs': 79089,
+  'board/worktree.mjs': 76646,
   'board/bin/board.mjs': 76360,
   'hub/try.mjs': 72750,
   'board/asks.mjs': 69229,

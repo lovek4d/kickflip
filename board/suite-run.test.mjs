@@ -335,6 +335,29 @@ test("a land passes a run whose failing files fail on the base too, each untouch
   assert.equal(own.failsOnBase, undefined, 'x.test.mjs passes on the base, so the change broke it');
 });
 
+// docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md
+test('a failing run names the files that failed before their checks: a throw outside any test, a failed hook', async (t) => {
+  const dir = home(t);
+  fs.writeFileSync(path.join(dir, 'top.test.mjs'), "import test from 'node:test';\nthrow new Error('no tool');\ntest('a', () => {});\n");
+  fs.writeFileSync(path.join(dir, 'hook.test.mjs'), "import { test, before } from 'node:test';\nbefore(() => { throw new Error('no tool'); });\ntest('a', () => {});\n");
+  fs.writeFileSync(path.join(dir, 'check.test.mjs'), "import test from 'node:test';\nimport assert from 'node:assert/strict';\ntest('a', () => { assert.equal(1, 2); });\ntest('b', () => { throw new TypeError('x'); });\n");
+  const r = await nodeTests(dir, /** @type {any} */ ({ files: ['check.test.mjs', 'hook.test.mjs', 'top.test.mjs'] }));
+  assert.deepEqual(r.failedFiles, ['check.test.mjs', 'hook.test.mjs', 'top.test.mjs']);
+  assert.deepEqual(r.setupFiles, ['hook.test.mjs', 'top.test.mjs']);
+});
+
+test("a land isn't excused by a file that fails on the base before its checks: it refuses as the change's own failure", async (t) => {
+  home(t);
+  const run = (setupFiles = []) => () => ({ ok: false, fail: 1, failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, setupFiles, touched: ['x.test.mjs'], failures: ['x'] });
+  const base = (setupFiles = []) => async () => ({ failedFiles: ['x.test.mjs'], signatures: { 'x.test.mjs': ['a'] }, setupFiles });
+  for (const [here, there] of [[[], ['x.test.mjs']], [['x.test.mjs'], ['x.test.mjs']], [['x.test.mjs'], []]]) {
+    const e = await passTests('/wt', { say: () => assert.fail('excused'), runTests: run(here), outcome: 'nothing landed', onBaseRun: base(there), report: undefined, wait: undefined }).catch((err) => err);
+    assert.match(e.message, /tests failed in \/wt/);
+    assert.match(e.message, /x\.test\.mjs fails on the base too, but before its checks ran, so it doesn't excuse the change/);
+    assert.equal(e.failsOnBase, undefined, "the land refuses as the change's own failure, not main's");
+  }
+});
+
 test('a failing run keys each failure by its file, the same wherever the run is checked out: no location, duration or stack', async (t) => {
   const dir = home(t);
   const sigs = [];

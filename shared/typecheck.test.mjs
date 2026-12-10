@@ -343,11 +343,11 @@ for (const line of output.split('\n')) {
   if (at) errors.set(at[1], (errors.get(at[1]) ?? 0) + 1);
   else if (/\berror TS\d+/.test(line)) unplaced.push(line);
 }
-
-test('tsc runs the whole repo and every error is in a file', () => {
-  assert.ok(run.status === 0 || errors.size, `tsc exited ${run.status} without a type error:\n${output}`);
-  assert.deepEqual(unplaced, [], 'tsc reported an error in no file: fix tsconfig.json');
-});
+// A tsc that didn't start, or stopped at its setup (an error in no file, such as types it can't find), checked nothing:
+// it fails the file outside any test, so a land on a main failing the same way isn't excused
+// ([A land excuses only a main failure whose test reached its checks](../docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md)).
+assert.ok(run.status === 0 || errors.size, `tsc exited ${run.status} without a type error:\n${output}`);
+assert.deepEqual(unplaced, [], 'tsc reported an error in no file: fix tsconfig.json');
 
 test('a file has no type error, or no more than its ceiling', () => {
   for (const [file, count] of errors) {

@@ -31,6 +31,7 @@ import { DETAIL_CAP } from './hub-lines.mjs';
 import { heard } from './heard.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 import { linkNodeModules } from './node-modules-link.mjs';
+import { tapFailures } from './tap-failures.mjs';
 
 export const skillRepo = cloneRoot;
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');
@@ -420,6 +421,8 @@ export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 
     // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
     result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
     result.signatures = Object.fromEntries(result.failedFiles.map((rel) => [rel, failed.filter((f) => f.location?.includes(`/${rel}:`)).map((f) => f.key)]));
+    // The failing files with a failure before their checks ran (tapFailures setup).
+    result.setupFiles = result.failedFiles.filter((rel) => failed.some((f) => f.setup && f.location?.includes(`/${rel}:`)));
     const firstErr = stderr.trim().split('\n')[0];
     result.error = `${signal ? `test runner killed by ${signal}` : `test runner exited ${status}`}${firstErr ? `: ${firstErr}` : ''}`;
     return result;
@@ -541,63 +544,6 @@ async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, r
     ...(run.left ? { hung: { after: duration(limit), files: [shown] } } : {}),
     ...saveLog(run.both, run.left, 'log'),
   };
-}
-
-// Each failing test of a TAP run in dir: {text, the name, location and error excerpt a refusal shows; location; key,
-// its name and diagnostic without the location, duration and stack, and dir read as ".", so the same failure in another
-// checkout of the repo has the same key}.
-const UNKEYED = ['location', 'duration_ms', 'stack'];
-function tapFailures(tap, dir) {
-  // The longer first, so a symlinked tmp's real path (/private/var/…) isn't half replaced through its link (/var/…).
-  const here = [...new Set([dir, fs.realpathSync(dir)])].sort((a, b) => b.length - a.length);
-  const lines = tap.split('\n');
-  const parents = [];
-  const failures = [];
-  const scalar = (s) => s.startsWith("'") ? s.slice(1, -1).replaceAll("''", "'") : s.startsWith('"') ? JSON.parse(s) : s;
-  for (let i = 0; i < lines.length; i++) {
-    const subtest = /^(\s*)# Subtest: (.*)$/.exec(lines[i]);
-    if (subtest) {
-      const indent = subtest[1].length;
-      while (parents.length && parents.at(-1).indent >= indent) parents.pop();
-      parents.push({ indent, name: subtest[2] });
-    }
-    const failed = /^(\s*)not ok \d+ - (.*)$/.exec(lines[i]);
-    if (!failed || / # (?:TODO|SKIP)\b/i.test(failed[2])) continue;
-    const indent = failed[1].length;
-    const name = [...parents.filter((p) => p.indent < indent).map((p) => p.name), failed[2]].join(' > ');
-    const diagnostic = [];
-    for (let j = i + 1; j < lines.length && lines[j].startsWith(' '.repeat(indent + 2)); j++) diagnostic.push(lines[j]);
-    const field = (key) => diagnostic.find((line) => line.startsWith(`${' '.repeat(indent + 2)}${key}: `))?.slice(indent + key.length + 4);
-    const location = field('location');
-    const error = field('error');
-    let excerpt = [];
-    if (error && /^[|>]/.test(error)) {
-      const start = diagnostic.findIndex((line) => line.startsWith(`${' '.repeat(indent + 2)}error: `)) + 1;
-      for (let j = start; j < diagnostic.length && diagnostic[j].startsWith(' '.repeat(indent + 4)); j++) excerpt.push(diagnostic[j].slice(indent + 4));
-    } else if (error) excerpt = scalar(error).split('\n');
-    if (excerpt[0] === 'test failed') {
-      const output = [];
-      let j = i - 1;
-      if (lines[j]?.startsWith('# Subtest: ')) j--;
-      for (; j >= 0 && lines[j].startsWith('# ') && !lines[j].startsWith('# Subtest: '); j--) output.unshift(lines[j].slice(2));
-      const start = output.findIndex((line) => /^\w*Error(?: \[[^\]]+\])?:/.test(line));
-      if (start >= 0) excerpt = output.slice(start);
-    }
-    const kept = [];
-    let dropping = false;
-    for (const line of diagnostic) {
-      const key = line.startsWith(' '.repeat(indent + 2)) && !line.startsWith(' '.repeat(indent + 3)) && /^\s*([\w-]+):/.exec(line)?.[1];
-      if (key) dropping = UNKEYED.includes(key);
-      else if (line.slice(indent + 2).startsWith('...') || line.slice(indent + 2).startsWith('---')) dropping = false;
-      if (!dropping) kept.push(line.slice(indent + 2));
-    }
-    failures.push({
-      text: `${name}\n  ${location ? scalar(location) : 'file not reported by test runner'}${excerpt.length ? '\n' + excerpt.slice(0, 3).map((line) => `  ${line}`).join('\n') : ''}`,
-      location: location && scalar(location),
-      key: here.reduce((k, d) => k.split(d).join('.'), [name, ...kept].join('\n')),
-    });
-  }
-  return failures;
 }
 
 // Brings a checked worktree's branch into the live repo's base branch (builderRepo's base), saying each step: refuses
@@ -931,11 +877,11 @@ export const affectedRun = (base, say = console.log) => async (dir, { report, co
 };
 // docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
 // Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
-// fail there too, signatures: each one's failures' keys (nodeTests)}.
+// fail there too, signatures: each one's failures' keys, setupFiles: those that failed before their checks (nodeTests)}.
 export function failingOnBase(repo, base, files, { concurrency } = {}) {
   return onCheckout(repo, base, `to rerun ${files.join(', ')}`, async (dir) => {
     const rerun = await nodeTests(dir, { files: files.filter((f) => fs.existsSync(path.join(dir, f))), concurrency });
-    return rerun.ok ? { failedFiles: [], signatures: {} } : { failedFiles: rerun.failedFiles, signatures: rerun.signatures };
+    return rerun.ok ? { failedFiles: [], signatures: {}, setupFiles: [] } : { failedFiles: rerun.failedFiles, signatures: rerun.signatures, setupFiles: rerun.setupFiles };
   });
 }
 
@@ -1014,14 +960,19 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 // failure left to main's fix (found), not the card.
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
 // files, so the land waits on main's fix rather than the card's.
+// A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
+// on main can't say the change kept it, so the run refuses as the change's own failure
+// (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
   linkNodeModules(dir);
-  const { tests, failsOnBase, excused } = await turn(async ({ concurrency } = {}) => {
+  const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
     if (!bumped) await untilHostEases({ say, report, wait });
     const tests = await runTests(dir, { report, concurrency });
     if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
     const onBase = await onBaseRun(tests.failedFiles, { concurrency });
     if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
+    const unchecked = tests.failedFiles.filter((f) => tests.setupFiles?.includes(f) || onBase.setupFiles?.includes(f));
+    if (unchecked.length) return { tests, unchecked };
     const same = (f) => tests.touched?.includes(f) === false
       || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
     return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
@@ -1035,6 +986,7 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
   if (!tests.ok) throw Object.assign(new BoardError([
     `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
     ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),
+    ...unchecked.map((f) => `${f} fails on the base too, but before its checks ran, so it doesn't excuse the change`),
     ...log,
   ].join('\n')), failsOnBase ? { failsOnBase, log: tests.log } : {});
   say(tests.passed ?? `tests passed: ${tests.pass}`);
