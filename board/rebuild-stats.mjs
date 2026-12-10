@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const WINDOW_MS = 10 * 60 * 1000;
 const TOP = 5;
 // sharedBoard's key, part by part.
-export const KEY_PARTS = ['version', 'outside', 'replies', 'acted-on', 'working', 'delivered', 'watcher'];
+export const KEY_PARTS = ['version', 'outside', 'replies', 'acted-on', 'working', 'delivered', 'card-working', 'watcher'];
 const asking = new AsyncLocalStorage();
 
 // Runs fn with label ("GET /api/board") as the request every rebuild it starts is counted against.

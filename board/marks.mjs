@@ -61,3 +61,22 @@ export async function restampWorking(site, askIds) {
   const at = new Date().toISOString();
   await editJSON(workingFile(site), (file) => { file.events = { ...file.events, ...Object.fromEntries(askIds.map((id) => [id, at])) }; });
 }
+
+// docs/adr/2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md
+// data/card-working.json {cards: {<file>/<id>: {text, at}}}: the cards the orchestrator marked as being worked on (item
+// set --working), each with what it is doing and when it said so. Its next thread line or notes on the card end the mark
+// (commands.mjs ENDS_WORKING), as --working "" does; working-mark.mjs ends it after an hour with no write.
+const cardWorkingFile = (site) => path.join(site, 'data', 'card-working.json');
+export async function readCardWorking(site) {
+  return (await readJSON(cardWorkingFile(site), {})).cards || {};
+}
+const without = (cards = {}, keys) => Object.fromEntries(Object.entries(cards).filter(([key]) => !keys.includes(key)));
+export async function markCardWorking(site, key, text) {
+  const at = new Date().toISOString();
+  await editJSON(cardWorkingFile(site), (file) => { file.cards = { ...without(file.cards, [key]), ...(text ? { [key]: { text, at } } : {}) }; });
+}
+export async function endCardWorking(site, keys) {
+  const marked = await readCardWorking(site);
+  if (!keys.some((key) => routeRecord(marked, key))) return;
+  await editJSON(cardWorkingFile(site), (file) => { file.cards = without(file.cards, keys); });
+}

@@ -1,6 +1,6 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js and ui-progress-bar.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, thinkingLine, withCount, PAUSED, badge, cardBumpItem, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, thinkingLine, withCount, counted, PAUSED, badge, cardBumpItem, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -470,8 +470,9 @@
   // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a card idle on the
   // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking while the session's current turn holds one of its waits,
   // from its first pickup there (working, workingSince), and waiting for orchestrator otherwise, with how long it waited.
+  // workingWord: working-mark.mjs.
   function orchestratorStatus(it) {
-    if (it.working) return `<div class="line3 sub agent">${thinkingLine(it.workingSince)}</div>`;
+    if (it.working) return `<div class="line3 sub agent">${it.workingWord ? counted('thinking', esc(it.workingWord), it.workingSince) : thinkingLine(it.workingSince)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${esc(withCount('waiting for orchestrator', shownWait(it).since))}</div>`;
   }
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
@@ -496,7 +497,7 @@
   // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
   // A build only the busy host holds (domain.mjs busyHolds) reads its hold as the live status line, in orange, counting
   // from when the hold began, with no dot since nothing runs.
-  const busyStatus = (hold) => `<div class="line3 sub agent">${globalThis.BoardUI.counted('busy-hold', hold.words, hold.since, '')}</div>`;
+  const busyStatus = (hold) => `<div class="line3 sub agent">${counted('busy-hold', hold.words, hold.since, '')}</div>`;
   const unreadCount = (othersAt, seenAt) => (seenAt ? (othersAt || []).filter((t) => String(t) > seenAt).length : 0);
   // When a block or a pause ends, as a card reads it: the time today, the weekday within six days, else the date
   // (docs/adr/2026-11-02-1727-a-card-can-be-held-until-a-time.md).
@@ -674,10 +675,10 @@
   // "waiting…" until then.
   const PICKUP_WAIT = `<span class="pickup-wait">waiting…</span>`;
   const THINKING = `<span class="new-thinking">${DOT}thinking…</span>`;
-  const thinking = (since) => (since ? globalThis.BoardUI.counted('new-thinking', 'thinking…', since) : THINKING);
+  const thinking = (since) => (since ? counted('new-thinking', 'thinking…', since) : THINKING);
   // docs/adr/2026-11-15-0730-a-new-task-is-triaged-in-one-command-before-it-is-investigated.md: a New task waiting for
   // pick-up reads a grey "waiting…", its dot still, counting up from when it was asked through the shared duration.
-  const pickupWait = (askedAt, word = 'waiting…') => globalThis.BoardUI.counted('pickup-wait', word, askedAt, '');
+  const pickupWait = (askedAt, word = 'waiting…') => counted('pickup-wait', word, askedAt, '');
   // A handed ask's source line links the card it came from
   // (docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md). On a New board whose
   // orchestrator hasn't joined yet, a waiting ask reads waiting for the orchestrator (state starting, domain.mjs withHub;
@@ -832,11 +833,11 @@
       : it.builder ? builderStatus(it)
       : it.refusal ? `<div class="line3 sub refused">${escText(it.refusal)}</div>`
       : it.landStopped ? `<div class="line3 sub">${escText(withCount(it.landStopped.words, it.landStopped.at))}</div>`
-      : it.working ? `<div class="line3 sub agent">${thinkingLine(it.workingSince)}</div>`
+      : it.working ? orchestratorStatus(it)
       : nextWords(it) ? `<div class="line3 sub next${it.lane === 'todo' || it.lane === 'done' || it.ownerBlock ? ' idle' : ''}">Next: ${escText(nextWords(it))}</div>` : '';
     // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: a running reviewer's grey row under the status
     // line, whatever else the card shows: what it reviews and for how long.
-    const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${globalThis.BoardUI.counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';
+    const reviewer = it.reviewer ? `<div class="line3 sub agent waiting-gray reviewer">${counted('reviewing', `Reviewer · Reviewing the ${it.reviewer.target}`, it.reviewer.since)}</div>` : '';
     const eta = it.eta && it.builder ? `<div class="line3 sub eta">${escText(etaLine(it.eta))}</div>` : '';
     // The owner step's code check, which closes the card when it passes (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
     const ownerCheck = it.action?.check;

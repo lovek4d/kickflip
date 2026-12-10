@@ -728,12 +728,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // A reply is a new file in data/replies, so the folder's own stamp moves with it: a reply whose change signal never
     // arrived (a lost POST from the writing process) still ends its event's Working mark here.
     // The orchestrator's command on a card (acted-on.json), an event's Working mark and its delivery to the session
-    // (working.json, delivered.json) are each replaced by rename, so the file's own stamp moves with a write whose signal
-    // was lost (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
+    // (working.json, delivered.json), a card's mark (card-working.json) are each replaced by rename, so the file's
+    // own stamp moves with a write whose signal was lost
+    // (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
     // watcher's start and exit (watcher.json) end and begin the session's turn, which thinking reads (domain.mjs turnOf):
     // its stamp: shared-build.mjs.
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
-    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
+    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'card-working'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
     return buildShared(JSON.stringify(parts), parts);
   }
 

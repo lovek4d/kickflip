@@ -18,8 +18,10 @@ import { readBoardSettings } from './settings.mjs';
 import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
 import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
+import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 
 export { BOOLEAN, UsageError } from './command-flags.mjs';
+export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
 // store.mjs's modules, runs.mjs and worktree.mjs are one import cycle of about 90 modules. runCommand loads it before
@@ -134,49 +136,6 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
 
-// The words each flag of item set adds to the line it prints; null for a flag that only shapes another (--text is the
-// message of --from-ask). Every flag item set takes is named here, so none is accepted and left unreported.
-export const ITEM_SET_SAYS = {
-  status: null, 'clear-status': null,
-  next: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),
-  'clear-next': () => 'next line cleared',
-  pr: (f) => `PR #${f.pr}`,
-  pushed: (f) => `pushed ${f.pushed}`,
-  base: (f) => (f.base ? `base ${f.base}` : "base cleared, the board's"),
-  'gh-since': (f) => `GitHub read to ${f['gh-since']}`,
-  'from-ask': (f) => `from task ${f['from-ask']}`,
-  phase: (f) => f.phase,
-  state: (f) => `state ${f.state}`,
-  blocked: () => 'blocked',
-  unblocked: () => 'unblocked',
-  'pick-up-at': (f) => (f['pick-up-at'] ? `blocked until ${f['pick-up-at']}` : 'unblocked'),
-  'notes-file': null, plan: null,
-  'blocked-by': (f) => (f['blocked-by'] ? `blocked by ${f['blocked-by']}` : 'blocked by cleared'),
-  'blocked-until': (f) => (f['blocked-until'] ? `blocked until ${f['blocked-until']}` : 'blocked until cleared'),
-  'block-reason': (f) => (f['block-reason'] ? 'block reason set' : 'block reason cleared'),
-  parent: (f) => (f.parent ? `parent ${f.parent}` : 'parent cleared'),
-  related: (f) => (f.related ? `related to ${f.related.split(',').join(', ')}` : 'related cleared'),
-  relate: (f) => `related to ${f.relate.split(',').join(', ')} added`,
-  unrelate: (f) => `unrelated from ${f.unrelate.split(',').join(', ')}`,
-  tag: (f) => `tagged ${f.tag.split(',').map((t) => t.trim()).join(', ')}`,
-  untag: (f) => `untagged ${f.untag.split(',').map((t) => t.trim()).join(', ')}`,
-  install: () => 'install published',
-  'install-sha': null, 'install-label': null,
-  'clear-install': () => 'install cleared',
-  title: () => 'renamed',
-  size: (f) => `size ${f.size}`,
-  model: (f) => `model ${f.model}`,
-  ticket: (f) => `ticket ${f.ticket}`,
-  'new-ticket': () => 'ticket made',
-  text: null,
-  'owner-step': (f) => `owner step ${f['owner-step'].trim()}`,
-  check: (f) => (f.check.trim() ? `check ${f.check.trim().split(/\s+/).join(' ')}` : 'check removed'),
-  'reply-on': null,
-  ref: null,
-};
-export const ITEM_SET_FLAGS = ['status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'pick-up-at', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', '...ref'];
-const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
-if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 // visual add, and artifact add, its old name.
 const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
 export const COMMANDS = {
@@ -271,6 +230,12 @@ export const COMMANDS = {
       const changed = await store.tagItem(site, key, { tag: f.tag, untag: f.untag });
       if (!changed) throw new BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
+    }
+    // docs/adr/2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md
+    if (f.working !== undefined) {
+      await store.cardTitleOf(needSite(site, 'item set --working'), key);
+      await store.markCardWorking(site, key, f.working.trim());
+      if (Object.keys(f).every((flag) => ['working', 'tag', 'untag'].includes(flag))) return null;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
       install: f.install, installSha: f['install-sha'], installLabel: f['install-label'], clearInstall: f['clear-install'], title: titleWith(f.title, refs), size: f.size, model: f.model, ticket: f.ticket, newTicket: f['new-ticket'], text: f.text, refs, ownerStep: f['owner-step'], check: f.check, replyOn: f['reply-on'] }, options);
@@ -591,10 +556,6 @@ const plural = (list, word) => `${word}${list.length === 1 ? '' : 's'} ${list.jo
 const askedAfter = (asked) => `${plural(asked.map((q) => q.id), 'question')} asked after it`;
 const builderOf = (f) => (f.agent === undefined || f.agent === 'main' ? 'builder' : `builder ${f.agent}`);
 
-function itemChanges(f) {
-  return Object.entries(ITEM_SET_SAYS).filter(([flag, says]) => says && f[flag] !== undefined && f[flag] !== false).map(([, says]) => says(f)).filter(Boolean).join(', ');
-}
-
 /*
  * The one line a command prints before its own lines, naming the card and what it did. A board's session adds no
  * text of its own outside a typed prompt, so these lines are what its terminal shows (bin/wait-events.mjs QUIET).
@@ -700,6 +661,7 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 // (a test's clock or runner). → the lines it prints: the one naming the card and what it did (SAID), then the command's own
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
 // hub, which a board copied under another HOME refuses (settings.mjs copyLine).
+const ENDS_WORKING = new Set(['thread', 'reply', 'item notes']);
 const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'lander', 'merge']);
 export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
   const command = routeRecord(COMMANDS, name);
@@ -720,7 +682,11 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (site && writes) await store.refuseInIntake(site, await writes(site, args, opts));
   const result = await run(site, args, opts, options);
   const acts = routeRecord(ACTS, name);
-  if (site && acts) await store.markActedOn(site, await acts(site, args, opts, result));
+  const actedOn = site && acts ? await acts(site, args, opts, result) : [];
+  if (actedOn.length) await store.markActedOn(site, actedOn);
+  // docs/adr/2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md: the orchestrator's
+  // thread line or notes on a card end its working mark (item set --working); its other commands keep it.
+  if (ENDS_WORKING.has(name) && actedOn.length) await store.endCardWorking(site, actedOn);
   const said = routeRecord(SAID, name);
   const line = said && await said(site, args, opts, result);
   return [line, ...((typeof result === 'object' && result?.lines) || [])].filter(Boolean);

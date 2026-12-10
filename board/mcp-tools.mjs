@@ -312,6 +312,7 @@ export const TOOLS = {
       'owner-step': TEXT('the owner step it waits on'),
       check: TEXT('the code check "<name> <args>" on its owner step; "" removes it'),
       'reply-on': TEXT('your reply to the owner, written first on a linked card that waits on one'),
+      working: TEXT('it reads working… <this> until your next line or notes on it, or an hour; "" clears it'),
     },
     required: ['key'],
   }),

@@ -2,9 +2,9 @@
 // The board CLI: argv into a call of commands.mjs runCommand, its lines printed, and --help from USAGE.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { routeRecord } from '../../hub/routes.mjs';
 import { BoardError } from '../checks.mjs';
-import { BOOLEAN, COMMANDS, UsageError, commandOf, runCommand } from '../commands.mjs';
+import { BOOLEAN, UsageError, commandOf, runCommand } from '../commands.mjs';
+import { help, linesOf, usageBlocks } from './help.mjs';
 import { actorFromEnv, asActor } from '../actor.mjs';
 import { PR_USAGE } from './pr-usage.mjs';
 
@@ -223,6 +223,9 @@ ${PR_USAGE}
     [--block-reason "<reason>"]   why it is blocked, by its deps or its condition, which goes when the block does;
       --block-reason "" clears it. A block on a task In Progress keeps it there and asks its running build to pause
       at its next stopping point; one In Review stays, unlanded
+    [--working "<what>"]   marks it as being worked on past your acknowledging line: its card reads working… with
+      the text where thinking shows, until your next thread line, reply or notes on it, an hour with no command on it,
+      or --working "", which clears it
     [--parent <file>/<id>]   sets its Parent, refusing itself or a task below it; --parent "" clears it
     [--related <id>,<file>/<id>]   replaces the tasks it is Related to, which both tasks show; --related "" clears it,
       on both
@@ -727,22 +730,6 @@ function parse(argv) {
 }
 
 
-// USAGE's command blocks: a line indented two spaces opens one and deeper lines continue it. A block belongs to the
-// longest command its words start with; the prose above the first block heads the index.
-function usageBlocks() {
-  const lines = USAGE.split('\n');
-  const first = lines.findIndex((line) => /^  \S/.test(line));
-  const blocks = [];
-  for (const line of lines.slice(first)) {
-    if (!/^  \S/.test(line)) { blocks.at(-1).lines.push(line); continue; }
-    const command = commandOf(line.trim().split(/\s+/));
-    if (!command) throw new Error(`USAGE line names no command: ${line}`);
-    blocks.push({ command, lines: [line] });
-  }
-  const bare = Object.keys(COMMANDS).filter((name) => !blocks.some((b) => COMMANDS[b.command] === COMMANDS[name]));
-  if (bare.length) throw new Error(`USAGE has no lines for ${bare.join(', ')}`);
-  return { head: lines.slice(0, first), blocks };
-}
 // The command words of an argv: the leading words, past --site <route>, and past help.
 function wordsOf(argv) {
   const words = [];
@@ -753,22 +740,10 @@ function wordsOf(argv) {
   }
   return words[0] === 'help' ? words.slice(1) : words;
 }
-// An alias (install) prints the blocks of the command it names.
-const linesOf = (blocks, command) => blocks.filter((b) => COMMANDS[b.command] === COMMANDS[command]).flatMap((b) => b.lines).join('\n');
-// No words: the head and one signature line per command. A command: its blocks in full, then the signature lines of
-// the commands under it (builder → builder start, …).
-function help(words) {
-  const { head, blocks } = usageBlocks();
-  const index = (of) => [...new Map(of.map((b) => [b.command, `  ${b.lines[0].slice(2).split(/ {2,}/)[0]}`])).values()];
-  if (!words.length) return [...head, ...index(blocks), '', 'kickflip board --site <route> <command> --help prints one command in full: its flags, limits and what it prints.'].join('\n');
-  const target = [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key) || blocks.some((b) => b.command.startsWith(`${key} `)));
-  if (!target) throw new UsageError(`unknown command "${words.join(' ')}"`);
-  return [linesOf(blocks, target), ...index(blocks.filter((b) => b.command.startsWith(`${target} `)))].filter(Boolean).join('\n');
-}
 
 export async function main(argv, options = {}) {
   try {
-    if (!argv.length || argv[0] === 'help' || argv.includes('--help')) { console.log(help(wordsOf(argv))); return 0; }
+    if (!argv.length || argv[0] === 'help' || argv.includes('--help')) { console.log(help(USAGE, wordsOf(argv))); return 0; }
     const { flags, rest } = parse(argv);
     const name = commandOf(rest);
     if (!name) throw new UsageError(rest.length ? `unknown command "${rest.slice(0, 2).join(' ')}"` : 'no command given');
@@ -782,7 +757,7 @@ export async function main(argv, options = {}) {
   } catch (e) {
     if (e instanceof UsageError) {
       const command = commandOf(wordsOf(argv));
-      console.error(command ? `${e.message}\n\n${linesOf(usageBlocks().blocks, command)}` : `${e.message} (kickflip board --site <route> --help lists the commands)`);
+      console.error(command ? `${e.message}\n\n${linesOf(usageBlocks(USAGE).blocks, command)}` : `${e.message} (kickflip board --site <route> --help lists the commands)`);
       return 2;
     }
     if (e instanceof BoardError) { console.error(e.message); return e.exitCode ?? 1; }

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createRebuildStats, causesOf, askedBy, WINDOW_MS } from './rebuild-stats.mjs';
 
 test('causesOf names the key parts that moved, and the first build', () => {
-  assert.deepEqual(causesOf(null, [1, 2, 3, 4, 5, 6, 7]), ['first']);
-  assert.deepEqual(causesOf([1, 2, 3, 4, 5, 6, 7], [2, 2, 3, 4, 5, 6, 8]), ['version', 'watcher']);
+  assert.deepEqual(causesOf(null, [1, 2, 3, 4, 5, 6, 7, 8]), ['first']);
+  assert.deepEqual(causesOf([1, 2, 3, 4, 5, 6, 7, 8], [2, 2, 3, 4, 5, 6, 8, 9]), ['version', 'card-working', 'watcher']);
 });
 
 test('summary counts rebuilds, their causes, requests and p50/p95 ms', () => {

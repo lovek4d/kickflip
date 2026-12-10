@@ -31,6 +31,8 @@ import { REQUESTS } from './requests.mjs';
 import { landStep } from './land-step.mjs';
 import { fixesDue } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
+import { checksOf, requestedAt } from './board-checks.mjs';
+import { markHeld, workingMarkOf } from './working-mark.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -1616,6 +1618,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 // snapshot: {files: [{slug, itemFile, agents: {<id>: {<agent>: record}}}], fromWaves,
 //   prs: {"<repo>#<n>": pr}, threads: {<key>: [line]}, events: [event with reply, hidden ones left out],
 //   working: {<event id>: ts}, actedOn: {<file>/<id>: ts} (data/acted-on.json, the orchestrator's last command on each card),
+//   cardWorking: {<file>/<id>: {text, at}} (data/card-working.json, the cards item set --working marked),
 //   checked: data/checked.json, listen, watcher: data/watcher.json, askLinks: {<ask event id>: <file>/<id>},
 //   owner: owner.json,
 //   autoMerge: board.json's auto_merge (true leaves merging to the GitHub tick, so no card gets the owner's Merge),
@@ -1629,7 +1632,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 // moved maps ask:<event id> to the work item whose thread holds that ask.
 // An event marked working needs its reply loaded, or it counts as still working.
 export function buildBoard(snapshot) {
-  const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {}, threadOf: threadView = threadOf } = snapshot;
+  const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {}, cardWorking = {}, threadOf: threadView = threadOf } = snapshot;
   const now = snapshot.now ?? Date.now();
   const turn = turnOf(snapshot.watcher);
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
@@ -1957,6 +1960,7 @@ export function buildBoard(snapshot) {
     it.workingSince = it.waits?.length ? it.waits.map((w) => w.held).filter(Boolean).sort()[0] || null
       : [...workingOn.filter((w) => w.key === it.key && inTurn(turn, w.since)).map((w) => String(w.since)), thinkingFrom.get(it.key)].filter(Boolean).sort()[0] || null;
     it.working = Boolean(it.workingSince);
+    if (routeRecord(cardWorking, it.key)) it.workingMark = workingMarkOf(routeRecord(cardWorking, it.key), routeRecord(actedOn, it.key));
     if (it.ask?.state === 'working' && !inTurn(turn, it.ask.since)) it.ask = ASK_WAITS(it.ask);
   }
   for (const it of items) if (it.kind === 'work') threadViews[it.key] = markWaitStarts(threadViews[it.key], it.waits);
@@ -1994,10 +1998,6 @@ export function buildBoard(snapshot) {
 // pulls and waits read, keeps its working marks. So does a session that is idle (busy false): the owner's message reads
 // thinking only while the session works. A listen the caller didn't name leaves the build as built.
 const notListening = (listen, busy) => (Boolean(listen) && listen !== 'listening') || busy === false;
-// A page's GitHub check request reads pending until a check lands or GITHUB_GIVE_UP passes; checksOf names it pending or landed
-// and this, read each time since the shared build is cached, gives a pending one up.
-const GITHUB_GIVE_UP = 5 * 60000;
-const requestedAt = (requested, now) => (requested?.state === 'pending' && now - Date.parse(requested.at) > GITHUB_GIVE_UP ? { ...requested, state: 'gave-up' } : requested);
 const ASK_WAITS = ({ since, ...ask }) => ({ ...ask, state: ask.state === 'working' ? 'waiting' : ask.state });
 // Listen 'starting' (hub/boards.mjs listenState) is a new board whose orchestrator is booting behind it
 // (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); its watcher reads starting, so
@@ -2006,7 +2006,7 @@ const ASK_WAITS = ({ since, ...ask }) => ({ ...ask, state: ask.state === 'workin
 const ASK_STARTS = (ask) => (ask.state === 'waiting' ? { ...ask, state: 'starting' } : ask);
 export function withHub(built, { listen, busy, prompts = [], now = Date.now() } = {}) {
   const needs = [...promptLines(prompts), ...built.needs];
-  const waited = notListening(listen, busy) ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? { ...it, working: false, ...(it.ask ? { ask: ASK_WAITS(it.ask) } : {}) } : it)) : built.items;
+  const waited = (notListening(listen, busy) ? built.items.map((it) => (it.working || it.ask?.state === 'working' ? { ...it, working: false, ...(it.ask ? { ask: ASK_WAITS(it.ask) } : {}) } : it)) : built.items).map((it) => markHeld(it, now));
   const items = listen === 'starting' ? waited.map((it) => (it.ask ? { ...it, ask: ASK_STARTS(it.ask) } : it)) : waited;
   const boardAsks = notListening(listen, busy) ? built.boardAsks.map(ASK_WAITS) : built.boardAsks;
   return { ...built, items, boardAsks, prompts, needs, needsSummary: needsSummary(needs), checks: { ...built.checks, watcher: { listening: 'running', asleep: 'asleep', starting: 'starting' }[listen] || 'stopped', requested: requestedAt(built.checks.requested, now) } };
@@ -2049,29 +2049,6 @@ function linkCards(items, byKey, stored, refs) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-// checked is data/checked.json {at, every (minutes), idle?}, watcher data/watcher.json {since} or null, replyAt the newest reply file's time
-// (docs/adr/2026-10-29-1639-the-board-shows-github-checks-and-watcher-health.md). claudeAt is the newest write of Claude's the
-// board can see: a reply, a Claude thread line, a working mark, a builder record or a watcher start. checked.json
-// doesn't count, since the hub writes it on every poll (hub/github.mjs).
-function checksOf({ checked, watcher, replyAt, threads = {}, working = {}, files = [], events = [] }, now) {
-  const every = Number(checked?.every) || 30;
-  const writes = [
-    replyAt, watcher?.since, ...Object.values(working),
-    ...Object.values(threads).flat().filter((l) => l.who === 'claude').map((l) => l.ts),
-    ...files.flatMap((w) => Object.values(w.agents || {}).flatMap((byAgent) => Object.values(byAgent || {})).map((r) => r?.done || r?.started)),
-  ].filter((t) => typeof t === 'string' && !Number.isNaN(Date.parse(t)));
-  const claudeAt = writes.reduce((latest, t) => (latest && Date.parse(latest) > Date.parse(t) ? latest : t), null);
-  const idle = Boolean(checked?.idle);
-  // The newest check-github a page sent; the daily wake's and auto-merge's carry a reason and aren't requests. It is
-  // answered once a check lands at or after it (data/checked.json at).
-  const request = events.filter((e) => e.kind === 'check-github' && !e.data?.reason).pop();
-  const requested = request ? { at: request.ts, state: checked?.at && Date.parse(checked.at) >= Date.parse(request.ts) ? 'landed' : 'pending' } : null;
-  return {
-    at: checked?.at || null, every: idle ? null : every, idle, late: !idle && Boolean(checked?.at) && now - Date.parse(checked.at) > 2 * every * 60000,
-    claudeAt, requested,
-  };
-}
 
 // Needs you: one line per topic not tied to an item with open questions, and one per item with open
 // questions or a draft waiting on Ready. Card lines come in the board's own order (items arrive sorted by laneOrder), so a line sits

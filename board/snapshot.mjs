@@ -14,7 +14,7 @@ import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { archivedRefs, readArchivedTags, readAgents, readAskLinks, readHidden, readReplyIndex, readThreadLog, replyFilesOf, threadFile } from './cards.mjs';
-import { readActedOn, readDelivered, readWorking } from './marks.mjs';
+import { readActedOn, readCardWorking, readDelivered, readWorking } from './marks.mjs';
 import { itemNotes } from './questions.mjs';
 import { opensPRs, settingsOf } from './settings.mjs';
 import { boardAt, githubStateFile } from '../hub/boards.mjs';
@@ -206,7 +206,7 @@ async function itemSnapshot(site, { cfg, github, local, hub, remote, branch }, f
   const settings = settingsOf(cfg);
   return { github, remote, branch, reviewers: opensPRs({ github, local, hub }, settingsOf(cfg, { hub })) ? cfg.reviewers || [] : [], fromWaves: cfg.items === 'waves',
     autoMerge: settings.auto_merge, skipDraft: settings.skip_draft, autoBuild: settings.auto_build, tickets: settings.tickets, files, threads: threadLines,
-    working: await readWorking(site), delivered: await readDelivered(site), actedOn: await readActedOn(site), autoReview: settings.auto_review,
+    working: await readWorking(site), delivered: await readDelivered(site), actedOn: await readActedOn(site), cardWorking: await readCardWorking(site), autoReview: settings.auto_review,
     incoming: await readJSON(path.join(data, 'incoming.json'), null), reviewRecords: await readJSON(path.join(data, 'reviews.json'), {}) };
 }
 
