@@ -2760,6 +2760,15 @@ test("a line's stored refs show short on the board's own repo and in full elsewh
   assert.ok(shown(html).includes('ENG-9 and OPS-2; {ref7} stays.'));
 });
 
+test("on a card's own thread its own ticket links to the issue on GitHub, and another card's ticket still opens that card", () => {
+  const msgs = [{ ts: ago(1), who: 'claude', text: 'Pulled in from GitHub issue {ref1}; see {ref2}.', refs: [kickflip('issue', 27), kickflip('issue', 28)] }];
+  const items = [...homeItems, { key: 'hub/A3', file: 'hub', kind: 'work', id: 'A3', ref: '#28', lane: 'todo', linear: [], repo: 'lovek4d/kickflip' }];
+  assert.deepEqual(anchors(ui.threadMessages(msgs, ui.linkContext(items, 'hub/A1'))), [
+    ['https://github.com/lovek4d/kickflip/issues/27', '#27', true],
+    ['#selectedCard=hub%2FA3', '#28', false],
+  ]);
+});
+
 test("a stored ref on another repo shows in full even where the board has a card with that number", () => {
   const msgs = [{ ts: ago(1), who: 'claude', text: 'Unlike {ref1}.', refs: [{ type: 'issue', project: 'o/audit', id: 27 }] }];
   assert.deepEqual(anchors(ui.threadMessages(msgs, ui.linkContext(homeItems, 'hub/A2'))), [['https://github.com/o/audit/issues/27', 'o/audit#27', true]]);

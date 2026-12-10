@@ -14,8 +14,8 @@
   // from its ref, to its card's key, the issue url prefix of each Linear team the board's cards link to (none on a
   // board without a workspace), each card's ticket in long form to its card's key, the board's repo (`repo`: that
   // item's, else the one repo every card is on, null across several) for a bare #n that is no card's ref and for a
-  // stored ref to show short, and `base`, which a page other than the board sets to './' so a card link opens the
-  // board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
+  // stored ref to show short, `key` itself, and `base`, which a page other than the board sets to './' so a card link
+  // opens the board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
   // id, such as B1, links only from that file's cards, since another item file's plan reuses those names.
   function linkContext(items = [], key = null, { base = '' } = {}) {
     const file = key && !key.startsWith('ask:') ? key.slice(0, key.indexOf('/')) : null;
@@ -55,7 +55,7 @@
     const prRepos = Object.fromEntries((item?.prs || []).filter((p) => p.repo).map((p) => [`#${p.number}`, p.repo]));
     const boardRepos = new Set(items.map((i) => i.repo).filter(Boolean));
     const repo = item?.repo || (boardRepos.size === 1 ? [...boardRepos][0] : null);
-    return { refs, lanes, current, teams, repos, prRepos, tickets, repo, base };
+    return { refs, lanes, current, teams, repos, prRepos, tickets, repo, key, base };
   }
 
   const TOKEN = new RegExp([
@@ -117,9 +117,10 @@
 
   // docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md
   // A line's stored ref ({type, project, id}, shared/refs.mjs), drawn from the ref, never from the words: short (#N) on
-  // the board's repo, else its long form (owner/repo#N, TEAM-N). A card's ticket opens that card, ending with its lane
-  // ring, as a typed #N does; any other links to its PR, issue or Linear page, and a Linear ticket of a team the board
-  // has no workspace for stays text.
+  // the board's repo, else its long form (owner/repo#N, TEAM-N). Another card's ticket opens that card, ending with its
+  // lane ring, as a typed #N does; any other, the drawn card's own ticket among them, links to its PR, issue or Linear
+  // page, and a Linear ticket of a team the board has no workspace for stays text
+  // (docs/adr/2026-12-10-1440-a-cards-own-ticket-on-its-thread-links-to-its-page.md).
   function storedRef(ref, ctx) {
     const linear = ref.type === 'linear';
     const long = linear ? `${ref.project}-${ref.id}` : `${ref.project}#${ref.id}`;
@@ -127,7 +128,7 @@
     const prefix = linear && record(ctx.teams || {}, ref.project);
     const url = !linear ? `https://github.com/${ref.project}/${ref.type === 'pr' ? 'pull' : 'issues'}/${ref.id}` : prefix ? prefix + long : null;
     const key = record(ctx.tickets || {}, long);
-    if (key) return taskLink(key, shown, record(ctx.lanes || {}, key), { base: ctx.base || '' });
+    if (key && key !== ctx.key) return taskLink(key, shown, record(ctx.lanes || {}, key), { base: ctx.base || '' });
     return url ? out(url, shown) : escText(shown);
   }
 
