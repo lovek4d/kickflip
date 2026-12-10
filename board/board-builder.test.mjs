@@ -766,6 +766,29 @@ test("--dispatch on a record the Build tap opened leaves it alone and says it's 
   assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')), tapped);
 });
 
+test('--dispatch on a record the pull opened says the hub starts the builder and the session launches none', async () => {
+  const pulled = { label: 'Builder', kind: 'claude', model: 'sonnet', started: '2026-11-03T10:00:00.000Z', dispatched: 'hub', worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
+  write(at('waves', 'w', 'agents', 'A1.json'), pulled);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
+  const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--dispatch', '--kind', 'build');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, 'A1: already open: the hub opened its record and is starting its headless builder; launch no agent\n');
+  assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')), pulled);
+});
+
+test('builder start refuses a record a live headless builder holds, naming it, with or without --dispatch', async () => {
+  const held = { label: 'Builder', kind: 'claude', model: 'sonnet', started: '2026-11-03T10:05:00.000Z', session: { id: 's1', pid: process.pid, log: null, at: '2026-11-03T10:00:00.000Z' }, worktree: { path: '/w/A1', branch: 'A1', repo: '/r' } };
+  write(at('waves', 'w', 'agents', 'A1.json'), held);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
+  launched('orch', 'w/A1');
+  for (const extra of [[], ['--dispatch']]) {
+    const r = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', ...extra);
+    assert.equal(r.code, 1);
+    assert.match(r.err, new RegExp(`w/A1's Builder \\(claude, sonnet\\) holds its record, the board's headless builder, pid ${process.pid}; start no second builder`));
+    assert.deepEqual(read(at('waves', 'w', 'agents', 'A1.json')), held);
+  }
+});
+
 test('builder start under another agent name refuses while the Build tap opened the main record and nobody took it up', async () => {
   write(at('waves', 'w', 'agents', 'A1.json'), { label: 'Builder', kind: 'codex', started: '2026-11-03T10:00:00.000Z', dispatched: 'tap' });
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });

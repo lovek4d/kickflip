@@ -456,7 +456,6 @@ export const COMMANDS = {
   'builder start': [['file/id'], ['label', 'phase', 'progress', 'dir', 'agent', 'kind', 'model', 'eta', 'worktree', 'repo', 'dispatch'], (site, [key], { worktree, repo, dispatch, ...f }) => {
     if (repo !== undefined && !worktree) throw new UsageError('--repo goes with --worktree');
     const make = (opts) => worktrees.boardWorktree(site, key.split('/')[1], { repo, ...opts });
-    // A build on a board works in its own worktree even when the start doesn't ask for one (board/runs.mjs startBuilder).
     const onBoard = site && f.dir === undefined && boardAt(site);
     return store.startBuilder(site, key, { ...f, dispatch: dispatch ? 'session' : undefined, worktree: worktree ? make : undefined, ownWorktree: onBoard ? make : undefined });
   }],
@@ -637,7 +636,7 @@ const SAID = {
   'schedule add': (site, [id], f, { schedules: list }) => `schedule ${id} added: ${f.cadence}, first fire ${list.find((s) => s.id === id).due_at}`,
   'schedule set': (site, [id], f, { schedules: list }) => `schedule ${id} changed: ${list.find((s) => s.id === id).cadence}, next fire ${list.find((s) => s.id === id).due_at}`,
   'schedule rm': (site, [id]) => `schedule ${id} removed`,
-  'builder start': async (site, [key], f, result) => `${await card(site, key)}: ${result.alreadyOpen ? 'already open: the Implement tap opened its record; launch the agent, whose own builder start takes it up' : `${builderOf(f)} started`}`,
+  'builder start': async (site, [key], f, { alreadyOpen: by }) => `${await card(site, key)}: ${by ? `already open: the ${by === 'hub' ? 'hub opened its record and is starting its headless builder; launch no agent' : 'Implement tap opened its record; launch the agent, whose own builder start takes it up'}` : `${builderOf(f)} started`}`,
   'builder progress': async (site, [key]) => `progress line on ${await card(site, key)}`,
   'builder done': async (site, [key], f, result) => `${await card(site, key)}: ${result?.said ?? `${builderOf(f)} done${f['owner-step'] === undefined ? '' : `; owner step "${f['owner-step'].trim()}"`}`}`,
   'builder notes': async (site, [key]) => `notes log kept on ${await card(site, key)}`,

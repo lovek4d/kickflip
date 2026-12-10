@@ -526,12 +526,12 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       --kind build records the pick's kind and prints "kind: <kind>. <reason>"; on the open record a Build tap started
       or --dispatch opened, it keeps that record's kind and worktree. On a board, a build's start is its agent's
       check-in: it refuses with no launch to take up (a record the pull, a tap or --dispatch opened, a launch the
-      board made, or a handed-back build). The pull launches a ready task's builder, and the board restarts an In
-      Progress task with nothing building in place
+      board made, or a handed-back build), and one a live headless builder holds. The pull launches a ready task's
+      builder; the board restarts an In Progress task with nothing building in place
     [--dispatch]   --dispatch: the session runs this right before it launches an agent of any kind (build, prototype,
       grill) so the record is open at launch and the task reads starting; the agent's own builder start takes it up.
-      On a record the Build tap opened it changes nothing and prints "already open". The record keeps dispatched: tap
-      or session, whoever opened it. --agent <other name> refuses while the tap's main record is open and not taken
+      On a record the tap or pull opened it changes nothing, printing "already open"; it refuses as a start
+      does. --agent <other name> refuses while the tap's main record is open and not taken
       up. A build's start clears the task's Next. A build (--kind build, claude or codex) on a task not done and not
       In Progress moves it to In Progress first, refusing what item set's build start refuses; Prints "ref: <ref>",
       the task's label, which commits name in a "Refs: <ref>" trailer. Resolves the task's answered questions, noting

@@ -1058,29 +1058,26 @@ const PLANNER_MODEL = { prototype: 'sonnet', grill: 'opus', [RESEARCH]: 'opus', 
 // A start's refusal by a hold, a pause or a busy host, which a Todo card's pull or Implement tap waits out (leaveReady).
 const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
 
-// worktree, when given, makes the builder's worktree once every flag has passed (board/worktree.mjs makeWorktree), told
-// the worktrees the card's other open builder records keep ({busy: [path]}), and returns {path, branch, repo}, which the
-// record keeps for `board.mjs land`, and remade, the line saying it remade a leftover worktree, which goes in the output
-// and the card's thread, or reattached, the line saying it kept one holding work, which goes in the output. A build (--kind build, claude or codex) on an
-// open card marks it building first, refusing what item set --status building refuses
+// A build marks an open card building first, refusing as item set --status building does
 // (docs/adr/2026-11-03-0003-the-board-records-what-it-knows-and-commands-make-the-rule-calls.md).
-// dispatch marks the record open before its agent runs, as dispatched: 'tap' for the owner's Build tap
-// (startTappedBuild), 'hub' for a pull or a planner the board server starts
-// (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md), or 'session' for the session's --dispatch right before it launches some other agent. A
-// builder's own start on that open record takes it up: --kind build keeps the record's kind, its Claude model and
-// worktree stay, and the record starts again at now, no longer dispatched. A session's dispatch on a record the tap
-// opened leaves it as it is, and a start under another agent name refuses until main's tap-opened record is taken up
-// (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
+// dispatch marks the record open before its agent runs: 'tap' for the owner's Build tap, 'hub' for the board
+// server's pull or planner, 'session' for a session's --dispatch
+// (docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md). A builder's own start takes that record up,
+// keeping its kind, Claude model and worktree, restarted at now, undispatched. A session's dispatch
+// leaves a record the tap or the pull opened as it is; a session's start or dispatch on one a live headless builder took
+// up refuses (docs/adr/2026-12-10-0945-a-session-starts-no-builder-beside-the-hubs.md); a start under another agent name
+// refuses until main's tap-opened record is taken up (docs/adr/2026-11-03-0219-a-build-tap-starts-the-build-in-the-board-server.md,
 // docs/adr/2026-11-03-0513-the-session-opens-the-builder-record-when-it-dispatches-an-agent.md,
 // docs/adr/2026-11-03-1718-a-card-reads-starting-from-its-tap-with-one-dispatched-mark.md).
 // A build's start clears the card's Next.
-// worktree makes the card's worktree (board/worktree.mjs boardWorktree), as --worktree and the tap ask. ownWorktree makes
-// it only for a main build whose record keeps none, so every build on a board works in a worktree
+// worktree({busy}) makes the card's worktree once every flag has passed, as --worktree and the tap ask, → {path, branch,
+// repo, remade, reattached}, the last two lines for the output. ownWorktree makes it only for a main build whose record
+// keeps none, so every build on a board works in a worktree
 // (docs/adr/2026-10-30-1654-every-builder-works-in-a-worktree.md, docs/adr/2026-11-03-1842-more-of-the-skill-moves-into-code.md).
 // A Claude build takes the hub's Claude model when it is Opus or Sonnet, refusing a --model it rules out, and otherwise
 // the pick's, which reads the card's size and model (docs/adr/2026-11-03-1526-usage-picks-opus-auto-or-sonnet-for-claude-builders.md).
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
-// {file, alreadyOpen: true, lines: []} for a session's dispatch on a record the tap opened.
+// {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
 export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, review = false }) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
@@ -1095,7 +1092,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const build = ['build', ...PICKED].includes(asked);
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
-  if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: true, lines: [] };
+  if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
+  const boardBuild = build && agent === 'main' && site && !dir;
+  if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // A visual agent, a reviewer or a helper runs beside any other, the tap's record included.
   if (agent !== 'main' && !beside({ kind: given }) && given !== HELPER && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Implement tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
   const takeUp = before?.dispatched && !before.done ? before : null;
@@ -1116,7 +1115,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // it takes up a launch: a record the pull, a tap or a session's dispatch opened, a launch the board made (one that lives,
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
-  if (build && agent === 'main' && site && !dir && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key))) fail(NO_LAUNCH(key));
+  if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key))) fail(NO_LAUNCH(key));
   const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
