@@ -8,8 +8,9 @@
 // each as "<name>: <text>". Its from names the Slack thread, {channel, thread_ts, ts, reacted}, reacted the received
 // status's emoji (statusEmojis), the reaction the task's status then adds to
 // (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md).
-// Not filed: a group DM or channel, our own signed-off posts, a thread already filed, and a board's day thread or its
-// posts' threads, where an @kickflip is a slack-question (review-send.mjs hearReviews).
+// Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own signed-off posts, a thread
+// already filed, and a board's day thread or its posts' threads, where an @kickflip is a slack-question (review-send.mjs
+// hearReviews). Each is still moved past.
 // ~/.claude/kickflip/slack-intake.json holds since, the Slack ts intake reads after, and threads, each filed thread's
 // "<channel>:<thread_ts>" mapped to its match's ts. Intake starts at its first call, past every match already there,
 // and keeps a thread for KEEP_DAYS.
@@ -26,6 +27,8 @@ import { boardPosts, followedSlackThreads, markSlackPost, markSlackThreadHeard, 
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
 const KEEP_DAYS = 30;
+// The user id Slack's own notices (reminders, tips) come from.
+const SLACKBOT = 'USLACKBOT';
 
 // What the call reads for intake: {asks_since}, intake's mark, or null before intake's first call, which reads none
 // and sets the mark at now.
@@ -46,7 +49,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
-  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && namesKickflip(m.text) && !isSignedOff(m.text) && !state.threads[key(m)])
+  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isSignedOff(m.text) && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const ours = new Set();
   if (fresh.length) {

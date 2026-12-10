@@ -8,7 +8,7 @@
 //     [{id, react: {channel, ts, name}}] adds a reaction.
 //   reads: {asks_since: ts | null, threads: [{channel, thread_ts, after}]}: the messages naming kickflip in the owner's
 //     1:1 DMs after asks_since (none when null), and each thread's replies after its ts.
-// → {sent: [{id, channel, ts}], failed: [{id, error}], asks: [{channel, ts, thread_ts, user, name, text, permalink,
+// → {sent: [{id, channel, ts}], failed: [{id, error}], asks: [{channel, ts, thread_ts, user, name, text, permalink, bot?,
 // before: [{name, text}]}], threads: [{channel, thread_ts, messages: [{ts, user, name, text, files?: [{name, permalink}],
 // bot?}]}], unreachable?: a SLACK_UNREACHABLE word}, unreachable when the call has no working Slack tools, its sent still
 // what it posted before they failed. kickflip
@@ -36,7 +36,7 @@ const ANSWER = {
     sent: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, channel: { type: 'string' }, ts: { type: 'string' } }, required: ['id', 'channel', 'ts'] } },
     failed: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, error: { type: 'string' } }, required: ['id', 'error'] } },
     asks: { type: 'array', items: { type: 'object', properties: { channel: { type: 'string' }, ts: { type: 'string' }, thread_ts: { type: 'string' }, user: { type: 'string' }, name: { type: 'string' },
-      text: { type: 'string' }, permalink: { type: 'string' }, before: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'] } } },
+      text: { type: 'string' }, permalink: { type: 'string' }, bot: { type: 'boolean' }, before: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: { type: 'string' } }, required: ['name', 'text'] } } },
     required: ['channel', 'ts', 'user', 'text', 'permalink'] } },
     threads: { type: 'array', items: { type: 'object', properties: { channel: { type: 'string' }, thread_ts: { type: 'string' }, messages: { type: 'array', items: message } }, required: ['channel', 'thread_ts', 'messages'] } },
     unreachable: { type: 'string', enum: Object.keys(SLACK_UNREACHABLE) },
@@ -48,7 +48,7 @@ export function slackPrompt({ sends, reads }) {
   return `You carry messages between a program and Slack, using only your Slack tools. Do exactly the steps below and then answer with the JSON asked for; add nothing of your own. If you have no Slack tools, do nothing and answer with "unreachable": "not-found"; if Slack refuses them (signed out, not connected), do nothing and answer with "unreachable": "refused"; either way, every list is empty.
 
 1. Sends, in the order given. For each item with "text": post a Slack message whose text is exactly that text, character for character (it is Slack mrkdwn; don't reformat, shorten or add to it), in "channel" (a DM id starting with D, or a person's user id starting with U: post in your direct message with that person). With "thread_ts", post it as a reply in that thread; with "thread_of", as a reply in the thread of the message you posted for that earlier item's id. For each item with "since" (an earlier run may have posted it and lost its answer), before posting it read the messages where it would go (that thread, or that DM) posted at or after Slack ts "since": if one posted by you has exactly its text once leading and trailing whitespace is trimmed, post nothing and record that message in "sent". For each item with "react": add the reaction named "name" to the message at "channel" and "ts" (a reaction already there counts as added). Record each item done in "sent" with its id, the channel id it went to and the message's ts (for a reaction, its message's channel and ts); record each that failed in "failed" with its id and why, and skip any whose thread_of failed.
-2. ${reads.asks_since ? `Search the owner's one-to-one direct messages (not group DMs or channels) for messages containing the word kickflip or the text !kf, in any case, posted after Slack ts ${reads.asks_since}. Put each in "asks": its channel id, ts, thread_ts (its thread's ts, or its own ts when it isn't a reply), user id, the user's name, text, permalink, and, when it is a reply, "before": the thread's earlier messages, oldest first, each {name, text}.` : 'Read no direct messages: "asks" is [].'}
+2. ${reads.asks_since ? `Search the owner's one-to-one direct messages (not group DMs or channels) for messages containing the word kickflip or the text !kf, in any case, posted after Slack ts ${reads.asks_since}. Put each in "asks": its channel id, ts, thread_ts (its thread's ts, or its own ts when it isn't a reply), user id, the user's name, text, permalink, bot: true when a bot or app posted it, and, when it is a reply, "before": the thread's earlier messages, oldest first, each {name, text}.` : 'Read no direct messages: "asks" is [].'}
 3. ${reads.threads.length ? `For each thread listed under "threads", read its replies posted after "after" and put them in "threads" as {channel, thread_ts, messages}, oldest first, each message {ts, user id, the user's name, text, files: [{name, permalink}] when it has files, bot: true when a bot or app posted it}. A thread with no new replies gets "messages": [].` : 'Read no threads: "threads" is [].'}
 
 Sends:

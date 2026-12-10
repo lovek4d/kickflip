@@ -347,7 +347,7 @@ export function fakeConnector(world) {
     // world.lost: the call posted, then timed out, so its answer is lost.
     if (world.lost) throw new Error('timed out');
     const asks = batch.reads.asks_since === null ? [] : world.messages.filter((m) => m.channel.startsWith('D') && /kickflip/i.test(m.text || '') && Number(m.ts) > Number(batch.reads.asks_since)).map((m) => ({
-      channel: m.channel, ts: m.ts, thread_ts: m.thread_ts || m.ts, user: m.user, name: m.name || m.user, text: m.text, permalink: permalink(m),
+      channel: m.channel, ts: m.ts, thread_ts: m.thread_ts || m.ts, user: m.user, name: m.name || m.user, text: m.text, permalink: permalink(m), ...(m.bot ? { bot: true } : {}),
       ...(top(m) ? {} : { before: world.messages.filter((x) => x.channel === m.channel && (x.ts === m.thread_ts || x.thread_ts === m.thread_ts) && Number(x.ts) < Number(m.ts)).map((x) => ({ name: x.name || x.user, text: x.text })) }),
     }));
     const threads = batch.reads.threads.map((t) => ({ channel: t.channel, thread_ts: t.thread_ts,

@@ -28,6 +28,8 @@ test('the prompt carries each text exactly, and reads no DMs before intake has a
   assert.match(prompt, /after Slack ts 1792800000\.000100/);
   // A DM that only says !kf is never fetched unless the search asks for it too.
   assert.match(prompt, /containing the word kickflip or the text !kf/);
+  // Intake skips a match from Slackbot or a bot, so each carries its sender's user id and whether a bot posted it.
+  assert.match(prompt, /user id, the user's name, text, permalink, bot: true when a bot or app posted it/);
   assert.match(slackPrompt({ sends: [], reads: { asks_since: null, threads: [] } }), /Read no direct messages/);
 });
 
