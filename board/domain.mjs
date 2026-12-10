@@ -18,7 +18,7 @@ import { linkedTickets, ticketBadge, ticketIn } from '../tickets/tickets.mjs';
 import { prLinks, reviewLinks, reviewTime, reviewersOf } from './review.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
-import { cardPRs, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
+import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
@@ -163,8 +163,8 @@ const unpushedWhy = ({ base, error }) => `${base} didn't reach origin: ${error ?
 // nor a lander.
 const changesCode = (agent) => agent.kind !== BUILDER_KIND.install && agent.label !== LANDER;
 
-// The state of one of a card's PRs (ui-enums.js PR_STATE): merged once GitHub or the PR's merge mark on the card says
-// so, or null before GitHub is read.
+// The state of one of a card's PRs (ui-enums.js PR_STATE): merged once GitHub or the card's merge mark says so, or
+// null before GitHub is read.
 function prStateOf(pr, mergedAt) {
   if (pr?.state === 'MERGED' || mergedAt) return PR_STATE.merged;
   if (pr?.state === 'CLOSED') return PR_STATE.closed;
@@ -1687,7 +1687,7 @@ export function buildBoard(snapshot) {
       claudeAt.set(key, claudeAtOf(msgs));
       items.push(workItem({
         slug, itemFile, it, order, repo, remote, base: snapshot.branch || 'main',
-        prs: cardPRs(it, repo).map((p) => ({ ...p, gh: routeRecord(prs, prKeyOf(p)) || null })),
+        prs: cardPRs(it, repo).map((p) => ({ ...p, gh: ghOf(p, routeRecord(prs, prKeyOf(p))) })),
         ...((agents) => ({ agents, builder: builderOf(agents, routeRecord(threads, key), now, snapshot.moved?.[worktreeOf(routeRecord(records, it.id))] ?? null, routeRecord(snapshot.alive, key) ?? null, Boolean(routeRecord(snapshot.loggedOut, key))), reachedPhase: reachedPhaseOf(agents, routeRecord(threads, key)), eta: agents.map((a) => a.eta).filter(Boolean).sort().pop() || null }))(agentsOf(routeRecord(records, it.id))),
         worktree: worktreeOf(routeRecord(records, it.id)) ?? it.worktree?.path ?? null,
         // Whether the card's own latest status line is the finish step's landing line.

@@ -1199,6 +1199,31 @@ test("a ready PR on a card no reviewer is on waits on the merge with no approval
   assert.deepEqual([reviewed.waitsOn, reviewed.next, reviewed.action], ['reviewers', 'Waiting for PR reviewers', null]);
 });
 
+// The board records a merge on the card (merged_at), and the hub's read of the PR can still say open after it.
+test('a reopened card whose PRs have all merged offers no Merge and no merge Next, blocked or not; one PR still open keeps its Merge', () => {
+  const at = (m) => `2026-12-07T10:${String(m).padStart(2, '0')}:00.000Z`;
+  const open = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
+  const back = { lane: 'review', lane_at: at(5), closed_at: at(1), reopened_at: at(5) };
+  const card = (item, prs) => buildBoard({
+    fromWaves: true, branch: 'trunk', prs,
+    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', ...back, ...item }, { id: 'B2', title: 'Two' }] } }],
+  }).items.find((i) => i.id === 'A1');
+  const prs = [{ number: 7, merged_at: at(1) }, { number: 8, merged_at: at(2) }];
+  const reads = { github: { 'o/r#7': { ...open, state: 'MERGED', mergedAt: at(1) }, 'o/r#8': { ...open, state: 'MERGED', mergedAt: at(2) } }, stale: { 'o/r#7': open, 'o/r#8': open }, none: {} };
+  for (const [read, ghs] of Object.entries(reads)) {
+    for (const item of [{ prs }, { prs, deps: ['B2'] }, { prs, blocked_until: 'the API ships' }]) {
+      const it = card(item, ghs);
+      const was = `${read} ${JSON.stringify(item)}`;
+      assert.deepEqual([it.lane, it.mergeBlocked], ['review', null], was);
+      assert.notEqual(it.waitsOn, 'merge', was);
+      assert.notEqual(it.action?.kind, 'merge', was);
+      assert.doesNotMatch(String(it.next ?? ''), /merge/i, was);
+    }
+  }
+  const oneOpen = card({ prs: [{ number: 7, merged_at: at(1) }, { number: 8 }] }, { 'o/r#7': open, 'o/r#8': open });
+  assert.deepEqual([oneOpen.waitsOn, oneOpen.action?.kind], ['merge', 'merge']);
+});
+
 // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
 test('a blocked card waiting on its Merge stays In Review with no Action needed, its Merge disabled and naming what blocks it', () => {
   const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };

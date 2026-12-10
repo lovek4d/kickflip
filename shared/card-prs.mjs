@@ -14,6 +14,10 @@ export const storedPRs = (item) => (Array.isArray(item?.prs) ? item.prs : Number
 // PR has no repo to read, so it is left out.
 export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
 
+// A card's PR's GitHub state as the board reads it, gh being the hub's read or null: one the board marked merged
+// (merged_at) reads merged while the hub's read still says open, so a card whose PRs have all merged waits on no merge.
+export const ghOf = (p, gh) => (p.merged_at && gh && gh.state !== 'MERGED' ? { ...gh, state: 'MERGED', mergedAt: gh.mergedAt || p.merged_at } : gh || null);
+
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR comments waiting on a card for
 // a reply, oldest first, as the hub's poll queued them: [{id, kind: issue_comment | review | review_comment, repo, pr, at,
 // who, words, url, in_reply_to?}].
