@@ -9,6 +9,7 @@ import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, orchestratorWaits } from './domain.mjs';
 import { stageBlockedReady } from './migrations.mjs';
+import { builtBoard } from './snapshot.mjs';
 
 // ---- The waits: stale is a fault only, and a block's end opens the unblocked wait ----
 const now = Date.parse('2026-11-22T12:00:00Z');
@@ -97,6 +98,22 @@ test('blocking a ready card sends it back to staging, by a task, a condition, or
   items(ready);
   await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: true });
   assert.deepEqual([itemOf().phase, itemOf().held], ['staging', true]);
+});
+
+test('a task filed to block a ready card sends it back to staging, and its blocker landing opens its staging wait', async (t) => {
+  asHome(t);
+  notes();
+  items({ phase: 'ready', ready_at: new Date().toISOString(), ready_main: 'abc' }, { lane: 'done' });
+  const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--relate', 'A1', '--blocks', 'A1');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().ready_main, Boolean(itemOf().staged_at)], ['staging', undefined, undefined, true]);
+  assert.ok(threadOf().some((l) => l.command === 'staged'));
+  assert.deepEqual(orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => w.kind), [], 'no staging wait while blocked');
+
+  await store.setItem(site('orch'), 'w/C1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
+  const wait = orchestratorWaits(await builtBoard(site('orch'))).find((w) => w.key === 'w/A1');
+  assert.deepEqual([wait?.kind, wait?.since], ['staging', itemOf().unblocked_at]);
+  assert.equal(itemOf().phase, 'staging', 'it comes back to staging judgment, never ready on its own');
 });
 
 test('editing its blockers so none is open ends the block: a line, unblocked_at and card-unblocked', async () => {
