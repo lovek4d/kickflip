@@ -88,6 +88,8 @@ test('paused watchers hold hub work through owner wakes and restarts, and report
   // Every wake walks the cards idle on the orchestrator, lanes top-down, after the events and before the rules.
   assert.match(out.stdout, /Stay orange\? \(builder answer it, or builder defer it\)\nwaits calls A1 w\/A1 since 2026-11-04T10:00:00.000Z: Verify the builder's judgment calls\nwaits answer A2 w\/A2 bumped since 2026-11-04T10:05:00.000Z, picked up 2026-11-04T10:06:00.000Z: Act on the owner's answer\nrule hub /);
   assert.match(out.stdout, new RegExp(`rule hub Hub rule[^]*rule board Board rule[^]*setting auto-merge off[^]*\\nquiet [^\\n]*AskUserQuestion[^]*usage paused ${reset} five_hour 91%`));
+  // A task is named by its key (T-96): a bare #N reads as a PR or issue.
+  assert.match(out.stdout, /^quiet .*name tasks by key \(T-96\); a bare #N names a PR or issue,/m);
   const saved = JSON.parse(fs.readFileSync(cursor, 'utf8'));
   assert.equal(saved['data/events.jsonl'], 8);
   assert.equal(saved.$usageHeld['data/events.jsonl'].length, 4);
