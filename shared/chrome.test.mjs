@@ -38,9 +38,13 @@ async function startedThenKilled() {
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve) => child.stdout.once('data', resolve));
   assert.ok(withProfile(dir).length > 0, 'Chrome runs against the profile');
+  const chromePid = execFileSync('pgrep', ['-P', String(child.pid)], { encoding: 'utf8' }).trim();
   const closed = new Promise((resolve) => child.once('exit', resolve));
   child.kill('SIGKILL');
   await closed;
+  // The sweep ends only a Chrome whose parent is gone, so wait until the kernel has handed it to pid 1; each ps paces the loop.
+  const parent = () => { try { return execFileSync('ps', ['-o', 'ppid=', '-p', chromePid], { encoding: 'utf8' }).trim(); } catch { return ''; } };
+  for (let ppid = parent(); ppid !== '1'; ppid = parent()) assert.notEqual(ppid, '', 'the Chrome outlives its test file');
   return dir;
 }
 

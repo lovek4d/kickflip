@@ -111,12 +111,16 @@ export async function openTab(port) {
 
 // Ends each headless Chrome whose parent is gone (parent 1) and whose profile dir is under the temp dir: one a test file
 // started with startChrome and was killed before it could stop. A Chrome of a test file still running has its parent.
+// Returns once every group it killed is gone, so a ps read after it no longer lists them.
 export async function sweepOrphanChromes() {
   const { stdout } = await promisify(execFile)('/bin/ps', ['-A', '-o', 'pid=,ppid=,args=']);
   const profiles = [os.tmpdir(), fs.realpathSync(os.tmpdir())].map((dir) => `--user-data-dir=${dir}${path.sep}`);
+  const killed = [];
   for (const line of stdout.split('\n')) {
     const [, pid, ppid, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
     if (ppid !== '1' || !args.includes('--headless') || !args.includes('--remote-debugging-port=0') || !profiles.some((p) => args.includes(p))) continue;
-    try { process.kill(-Number(pid), 'SIGKILL'); } catch { /* gone */ }
+    try { process.kill(-Number(pid), 'SIGKILL'); killed.push(Number(pid)); } catch { /* gone */ }
   }
+  // SIGKILL lands at once, but the kernel reaps the group's members a moment later.
+  for (const pgid of killed) while (groupAlive(pgid)) await sleep(20);
 }
