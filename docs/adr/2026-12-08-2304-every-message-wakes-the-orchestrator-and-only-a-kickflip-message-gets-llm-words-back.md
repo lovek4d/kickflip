@@ -32,5 +32,9 @@ The rule covers LLM-written text only: "strictly respond with LLM text only if t
   [a board post to the outside is a template](2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md). A board question asked from a message
   is a clarification for the owner; its answer stays on the board.
 
+- **!kf is the codeword too** (the owner, 12/10: "Also add !kickflip and !kf"). `namesKickflip` matches kickflip as a
+  word, bare, with @ or with !, or !kf (the bang, then kf as a word), in any case; a bare kf stays plain text. The
+  hub's Slack call searches the owner's 1:1 DMs for kickflip or !kf, so a DM saying only !kf is fetched.
+
 Supersedes in part [Every Slack message on a task waits on a reply](2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md)
 and [Each PR comment waits until answered or skipped](2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md).

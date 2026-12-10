@@ -26,6 +26,8 @@ test('the prompt carries each text exactly, and reads no DMs before intake has a
   const prompt = slackPrompt(batch);
   for (const s of batch.sends) assert.ok(prompt.includes(JSON.stringify(s.text)), s.id);
   assert.match(prompt, /after Slack ts 1792800000\.000100/);
+  // A DM that only says !kf is never fetched unless the search asks for it too.
+  assert.match(prompt, /containing the word kickflip or the text !kf/);
   assert.match(slackPrompt({ sends: [], reads: { asks_since: null, threads: [] } }), /Read no direct messages/);
 });
 

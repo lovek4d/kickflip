@@ -58,9 +58,9 @@ async function linearBoard(t, route, items, { mirror } = {}) {
   return { ...b, dir: path.join(home, route), woken: () => b.woken(route) };
 }
 
-test('the codeword is kickflip as a word, with or without the @, in any case', () => {
-  for (const words of ['kickflip, look', 'hey @kickflip', '!kickflip fix it', 'Ask KickFlip.', 'line one\n@Kickflip line two']) assert.equal(namesKickflip(words), true, words);
-  for (const words of ['kickflips', 'kick flip', '', undefined]) assert.equal(namesKickflip(words), false, String(words));
+test('the codeword is kickflip as a word, with or without the @ or !, or !kf, in any case', () => {
+  for (const words of ['kickflip, look', 'hey @kickflip', '!kickflip fix it', 'Ask KickFlip.', 'line one\n@Kickflip line two', 'Kickflip', 'KICKFLIP', '@Kickflip', '!kf', '!KF', 'ok !kf please']) assert.equal(namesKickflip(words), true, words);
+  for (const words of ['kickflips', 'kick flip', 'kf', 'kfc', '!kfc', '', undefined]) assert.equal(namesKickflip(words), false, String(words));
 });
 
 // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
