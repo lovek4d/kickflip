@@ -14,7 +14,9 @@ import { readPermissions } from './permissions.mjs';
 import { validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
-import { loadItem, openKeys } from './cards.mjs';
+// [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
+// cards.mjs loads when a setting reads the cards, so reading the settings stays out of the store's import cycle.
+const cards = () => import('./cards.mjs');
 
 // The join handshake (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md): data/handshake.json
 // {ping: {id, at, session}, ack: {id, at} | null, done_at?}, written by hub/boards.mjs handshake.
@@ -68,7 +70,7 @@ async function writeReviewers(site, change) {
     return { set: { reviewers }, reviewers };
   });
   const lines = [];
-  const open = await openKeys(site);
+  const open = await (await cards()).openKeys(site);
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, null);
     if (!(itemFile?.items || []).some((it) => open.has(`${source.slug}/${it.id}`))) continue;
@@ -201,7 +203,7 @@ const descriptionProposalTitle = (route) => `chore(board): update /${route}'s de
 async function openProposal(site, entry) {
   const key = entry.description_proposal;
   if (!key) return null;
-  try { return (await loadItem(site, key)).item.lane === 'done' ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
+  try { return (await (await cards()).loadItem(site, key)).item.lane === 'done' ? null : key; } catch (e) { if (e instanceof BoardError) return null; throw e; }
 }
 // → {description, source, at, checked, proposal}: checked is when a triage last judged it ('' never), proposal the open
 // proposal's task key, else null.

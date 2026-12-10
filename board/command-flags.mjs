@@ -1,7 +1,9 @@
 // A board command's flags as a call gives them (commands.mjs runCommand): which take no value, and how they are read
-// and checked before the command runs.
+// and checked before the command runs, the --ref values and the words they fill among them.
 import fs from 'node:fs';
 import { VISUAL } from './domain.mjs';
+import { BoardError } from './checks.mjs';
+import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
 
 export class UsageError extends Error {}
 // The flags that take no value: argv's --<name> alone, an MCP tool's true.
@@ -52,4 +54,34 @@ export function checkInputs(allowed, opts) {
   if (typeof opts.file === 'string' && opts.file !== '-' && !fs.existsSync(opts.file)) {
     throw new UsageError(`--file ${opts.file}: no such file`);
   }
+}
+
+// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: an agent names each PR, issue or
+// ticket in its words with a --ref '<json>' and a {refN} placeholder where it goes. refsWith reads the --ref values and
+// refuses words whose placeholders and refs disagree, or that write a PR or issue bare. → [ref]
+export const refsGiven = (f) => (f.ref || []).map((value) => {
+  try { return parseRef(value); } catch (e) { throw e instanceof RefError ? new UsageError(e.message) : e; }
+});
+export function refsWith(f, texts) {
+  const refs = refsGiven(f);
+  const fault = refsFault(texts, refs);
+  if (fault) throw new BoardError(fault);
+  return refs;
+}
+// A --title with each placeholder written in full: a title is a PR's title and a commit's subject
+// (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md). undefined stays undefined.
+export const titleWith = (title, refs) => (title === undefined ? undefined : fillRefs(title, refs));
+// A question file's words: each question and option label, one line, and each context and option detail, markdown.
+export const questionWords = (input) => [input].flat().filter((q) => q && typeof q === 'object')
+  .flatMap((q) => [q.question, q.context, ...(Array.isArray(q.options) ? q.options.flatMap((o) => [o?.label, o?.detail]) : [])]);
+// The question file input with each placeholder in its words written out: a line's as the long form, markdown's as a
+// link. Questions go to the owner's sheet and to Slack as written, so they keep no refs of their own.
+export function questionsWithRefs(input, refs) {
+  if (!refs.length) return input;
+  const fill = (record, key, form) => (typeof record[key] === 'string' ? { [key]: fillRefs(record[key], refs, form) } : {});
+  const each = (q) => (!q || typeof q !== 'object' ? q : {
+    ...q, ...fill(q, 'question'), ...fill(q, 'context', refLink),
+    ...(Array.isArray(q.options) ? { options: q.options.map((o) => (!o || typeof o !== 'object' ? o : { ...o, ...fill(o, 'label'), ...fill(o, 'detail', refLink) })) } : {}),
+  });
+  return Array.isArray(input) ? input.map(each) : each(input);
 }

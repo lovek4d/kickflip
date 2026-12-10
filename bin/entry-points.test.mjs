@@ -56,18 +56,21 @@ test('kickflip board --site <route> is the board CLI: it runs the command and ke
 });
 
 // docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md
-test('kickflip board --site loads only what its command runs, with the compile cache on: --help and waits skip the render check and kickflip\'s own commands', () => {
+test('kickflip board --site loads only what its command runs, with the compile cache on: --help, waits and settings skip the render check, the store and kickflip\'s own commands', () => {
   ok(cli('board', 'Lean shop', '--session', 's-lean'));
   // A preload that records every module the call loads, and the compile cache's folder, on stderr's last line.
   const record = "import module from 'node:module'; const loaded = [];"
     + 'module.registerHooks({ load(url, context, next) { loaded.push(url); return next(url, context); } });'
     + "process.on('exit', () => process.stderr.write('\\n' + JSON.stringify({ loaded, cache: module.getCompileCacheDir() ?? null })));";
-  for (const words of [['--help'], ['waits']]) {
+  for (const words of [['--help'], ['waits'], ['settings'], ['slack', 'signature']]) {
     const r = spawnSync(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(record)}`, CLI, 'board', '--site', 'lean-shop', ...words], { cwd: home, env: { ...process.env, KICKFLIP_HUB_PORT: '1' }, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const { loaded, cache } = JSON.parse(r.stderr.trim().split('\n').at(-1));
     assert.ok(loaded.some((url) => url.endsWith('/board/commands.mjs')), `${words} runs the board CLI`);
-    for (const heavy of ['node:http', '/board/render-check.mjs', '/board/finish.mjs', '/board/slack-store.mjs', '/bin/kickflip-commands.mjs']) {
+    // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
+    // the store's import cycle (cards, runs, questions, asks and the worktree) loads only for a command that uses it.
+    for (const heavy of ['node:http', '/board/render-check.mjs', '/board/finish.mjs', '/board/slack-store.mjs', '/bin/kickflip-commands.mjs',
+      '/board/store.mjs', '/board/cards.mjs', '/board/runs.mjs', '/board/worktree.mjs']) {
       assert.ok(!loaded.some((url) => url === heavy || url.endsWith(heavy)), `${words} loads ${heavy}`);
     }
     assert.equal(typeof cache, 'string', `${words} runs with Node's compile cache`);

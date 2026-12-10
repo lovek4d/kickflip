@@ -50,14 +50,6 @@ const externalRead = () => actorNow().role === 'external';
 /** @typedef {import('./stored.d.ts').RunRecord} RunRecord */
 /** @typedef {import('./stored.d.ts').OwnerFile} OwnerFile */
 
-// A route a board was renamed from is its current one's folder.
-export async function siteDir(route) {
-  if (!/^[\w-]+$/.test(route || '')) fail(`--site takes a route such as ios-orchestrator, not "${route}"`);
-  const dir = path.join(sitesDir(), currentRoute(route));
-  if (!(await fs.stat(dir).then((s) => s.isDirectory(), () => false))) fail(`no site at ${dir}`);
-  return dir;
-}
-
 export const threadFile = (site, key) => path.join(site, 'data', 'threads', key.replace(/[^\w.-]+/g, '__') + '.jsonl');
 export const ownerFile = (site) => path.join(site, 'data', 'owner.json');
 // The board's questions, data/owner.json, or fallback while it has none.

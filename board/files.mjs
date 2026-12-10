@@ -12,9 +12,18 @@ import { withFileLock } from '../hub/locks.mjs';
 import { merge3 } from './merge3.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 import { dayFile, dayFiles } from '../shared/retention.mjs';
+import { currentRoute } from '../hub/routes.mjs';
+import { fail } from './checks.mjs';
 
 export const sitesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'sites');
 export const wavesDir = () => path.join(os.homedir(), '.claude', 'waves');
+// A route a board was renamed from is its current one's folder.
+export async function siteDir(route) {
+  if (!/^[\w-]+$/.test(route || '')) fail(`--site takes a route such as ios-orchestrator, not "${route}"`);
+  const dir = path.join(sitesDir(), currentRoute(route));
+  if (!(await fs.stat(dir).then((s) => s.isDirectory(), () => false))) fail(`no site at ${dir}`);
+  return dir;
+}
 
 // An object read from a file carries the text it was read from, so writeJSON can merge in what others wrote meanwhile.
 const READ_AS = Symbol('read as');

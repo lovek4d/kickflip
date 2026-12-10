@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { routeRecord } from '../../hub/routes.mjs';
-import * as store from '../store.mjs';
+import { BoardError } from '../checks.mjs';
 import { BOOLEAN, COMMANDS, UsageError, commandOf, runCommand } from '../commands.mjs';
 import { actorFromEnv, asActor } from '../actor.mjs';
 
@@ -802,7 +802,7 @@ export async function main(argv, options = {}) {
       console.error(command ? `${e.message}\n\n${linesOf(usageBlocks().blocks, command)}` : `${e.message} (kickflip board --site <route> --help lists the commands)`);
       return 2;
     }
-    if (e instanceof store.BoardError) { console.error(e.message); return e.exitCode ?? 1; }
+    if (e instanceof BoardError) { console.error(e.message); return e.exitCode ?? 1; }
     throw e;
   }
 }

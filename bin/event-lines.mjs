@@ -4,11 +4,15 @@
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { askedBy, longWaitsLine, OUTSIDE, outsideOf, owedSince, RESEARCH, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
-import { cardName, editedAsks, markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/store.mjs';
-import { askCardOf } from '../board/cards.mjs';
+import { markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { logParts } from '../shared/retention.mjs';
+
+// [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
+// cards.mjs loads when a line names a card, so board.mjs waits stays out of the store's import cycle.
+const cards = () => import('../board/cards.mjs');
+const cardName = async (dir, key) => (await cards()).cardName(dir, key);
 
 // The plain line the watcher prints for a re-wake's cards at time at (ms):
 // "still waiting on you: <ref> <kind> for <age>: <next>", the cards joined by "; ".
@@ -175,7 +179,7 @@ export async function plainLine(dir, line) {
 // that became none.
 async function requestKey(dir, e) {
   if (e.kind === 'item-message') return typeof e.data?.key === 'string' ? e.data.key : null;
-  return (await askCardOf(dir, e.kind === 'ask' ? e.id : e.data?.id))?.key ?? null;
+  return (await (await cards()).askCardOf(dir, e.kind === 'ask' ? e.id : e.data?.id))?.key ?? null;
 }
 // The line that signals owner-words event e: what came in, on which card, and the read that hands it over.
 export async function signalLine(dir, e) {
@@ -214,7 +218,7 @@ export async function readInbox(dir, key = null, now = Date.now()) {
   const events = unread.map(({ e }) => e);
   await markWorking(dir, events.filter((e) => WORKING_KINDS.includes(e.kind)).map((e) => e.id));
   await markDelivered(dir, events.map((e) => e.id));
-  await restampWorking(dir, editedAsks(events));
+  await restampWorking(dir, (await cards()).editedAsks(events));
   const lines = [];
   for (const { line, e } of unread) {
     // An ask from outside is one a Slack @kickflip filed; a teammate's message from outside (one with a sender's name)

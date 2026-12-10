@@ -3,28 +3,31 @@
 // runCommand checks a call's arguments and flags and runs it. The CLI (bin/board.mjs main) parses argv into a call;
 // the board server's MCP endpoint (mcp.mjs) maps a tool's input onto one. Both print or return the lines it gives.
 // [The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md):
-// the modules every command shares (store and what it reads) load with this one; a module only some commands use loads
-// when one of them runs.
+// a module only some commands use loads when one of them runs.
 import { readSlack, setSlack, signOffLine } from '../hub/slack.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as store from './store.mjs';
 import { followReleaseHome } from './permissions.mjs';
 import { waitsHistory, waitsHistoryLines } from './domain.mjs';
-import { boardWorktree, builderRepo, joiningLand, landInTurn, mergeHelper, nodeTests, passTests, removeClosedWorktree, repoRun, worktreePath } from './worktree.mjs';
 import { ownTests } from './affected.mjs';
-import { pidAlive } from './headless.mjs';
-import * as runs from './runs.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { builtCards } from './snapshot.mjs';
-import { readEvents, readWaitsRecords } from './files.mjs';
+import { readEvents, readWaitsRecords, siteDir } from './files.mjs';
+import { BoardError } from './checks.mjs';
+import { readBoardSettings } from './settings.mjs';
 import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
-import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
-import { UsageError, checkInputs, flagsOf } from './command-flags.mjs';
+import { fillRefs, refLink } from '../shared/refs.mjs';
+import { UsageError, checkInputs, flagsOf, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 
+// [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
+// store.mjs's modules, runs.mjs and worktree.mjs are one import cycle of about 90 modules. runCommand loads it before
+// each command but NO_STORE's, which read no card.
+/** @type {typeof import('./store.mjs')} */ let store;
+/** @type {typeof import('./runs.mjs')} */ let runs;
+/** @type {typeof import('./worktree.mjs')} */ let worktrees;
+const NO_STORE = new Set(['waits', 'settings', 'slack', 'slack signature', 'script show']);
 const slackStore = () => import('./slack-store.mjs');
 const schedules = () => import('./schedules.mjs');
 const finish = () => import('./finish.mjs');
@@ -43,35 +46,6 @@ const OUTSIDE = {
   'pr comment': ['body'], 'pr reply': ['body'], 'slack answer': ['text'], 'slack say': ['text'],
   'builder done': ['title'], 'builder verified': ['title'],
 };
-// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md: an agent names each PR, issue or
-// ticket in its words with a --ref '<json>' and a {refN} placeholder where it goes. refsWith reads the --ref values and
-// refuses words whose placeholders and refs disagree, or that write a PR or issue bare. → [ref]
-const refsGiven = (f) => (f.ref || []).map((value) => {
-  try { return parseRef(value); } catch (e) { throw e instanceof RefError ? new UsageError(e.message) : e; }
-});
-function refsWith(f, texts) {
-  const refs = refsGiven(f);
-  const fault = refsFault(texts, refs);
-  if (fault) throw new store.BoardError(fault);
-  return refs;
-}
-// A --title with each placeholder written in full: a title is a PR's title and a commit's subject
-// (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md). undefined stays undefined.
-const titleWith = (title, refs) => (title === undefined ? undefined : fillRefs(title, refs));
-// A question file's words: each question and option label, one line, and each context and option detail, markdown.
-const questionWords = (input) => [input].flat().filter((q) => q && typeof q === 'object')
-  .flatMap((q) => [q.question, q.context, ...(Array.isArray(q.options) ? q.options.flatMap((o) => [o?.label, o?.detail]) : [])]);
-// The question file input with each placeholder in its words written out: a line's as the long form, markdown's as a
-// link. Questions go to the owner's sheet and to Slack as written, so they keep no refs of their own.
-function questionsWithRefs(input, refs) {
-  if (!refs.length) return input;
-  const fill = (record, key, form) => (typeof record[key] === 'string' ? { [key]: fillRefs(record[key], refs, form) } : {});
-  const each = (q) => (!q || typeof q !== 'object' ? q : {
-    ...q, ...fill(q, 'question'), ...fill(q, 'context', refLink),
-    ...(Array.isArray(q.options) ? { options: q.options.map((o) => (!o || typeof o !== 'object' ? o : { ...o, ...fill(o, 'label'), ...fill(o, 'detail', refLink) })) } : {}),
-  });
-  return Array.isArray(input) ? input.map(each) : each(input);
-}
 const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
 // A page check (render-check.mjs, which drives headless Chrome over node:http) loads when a check runs.
 const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undefined : async (...args) => (await import('./render-check.mjs'))[name](...args));
@@ -101,7 +75,7 @@ async function replyToEvent(site, id, md, title, notes, allowRefs) {
 // input is the --questions file as read (questionsWithRefs), undefined with none.
 async function withQuestions(site, f, input, post, task) {
   if (input === undefined) return post();
-  if (f.implement || f.close) throw new store.BoardError('--questions asks open questions, so it takes no --implement or --close: the task is not waiting on that');
+  if (f.implement || f.close) throw new BoardError('--questions asks open questions, so it takes no --implement or --close: the task is not waiting on that');
   if (task) {
     input = [input].flat().map((q) => (q?.topic === undefined ? { ...q, topic: `item:${task}` } : q));
     for (const q of input) {
@@ -109,7 +83,7 @@ async function withQuestions(site, f, input, post, task) {
       const instead = typeof q?.topic === 'string' && q.topic.startsWith('item:')
         ? `for that task use: thread ${q.topic.slice(5)} --questions <file>`
         : 'for a declared topic use: question add --file <file>';
-      throw new store.BoardError(`question ${q?.id ?? '?'}.topic ${JSON.stringify(q?.topic)}: reply ${task} --questions puts questions on item:${task} only; ${instead}`);
+      throw new BoardError(`question ${q?.id ?? '?'}.topic ${JSON.stringify(q?.topic)}: reply ${task} --questions puts questions on item:${task} only; ${instead}`);
     }
   }
   await store.checkQuestions(site, input, renderCheck());
@@ -119,7 +93,7 @@ async function withQuestions(site, f, input, post, task) {
 }
 function readJSONInput(file) {
   if (!file) throw new UsageError('--file <path> is required');
-  try { return JSON.parse(readInput(file)); } catch (e) { throw new store.BoardError(`${file}: ${e.message}`); }
+  try { return JSON.parse(readInput(file)); } catch (e) { throw new BoardError(`${file}: ${e.message}`); }
 }
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board names a card's notes file, so neither
@@ -136,7 +110,7 @@ async function keepBody(site, key, file, f) {
   if (!site || f.dir) throw new UsageError('--body-file goes on a board task: pass --site, not --dir');
   if ((f.agent ?? 'main') !== 'main') throw new UsageError("--body-file goes on the build's own done, not a helper's");
   const body = readInput(file);
-  if (!body.trim()) throw new store.BoardError(`--body-file ${file} is empty: write the PR's body there`);
+  if (!body.trim()) throw new BoardError(`--body-file ${file} is empty: write the PR's body there`);
   await store.refuseCites(site, [body]);
   await store.keepPRBody(site, key, body);
 }
@@ -156,7 +130,7 @@ async function builderDone(site, key, { 'owner-step': ownerStep, check, text, ti
   const handed = onBoard && await store.handBackCalls(site, key, f);
   if (handed) return handed;
   if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
-    if (text === undefined) throw new store.BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
+    if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
     return await store.handBackPage(site, key) ?? (await finish()).finishCard(site, key, { text, ownerStep, title });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
@@ -296,7 +270,7 @@ export const COMMANDS = {
     // before the rest of the call's changes.
     if (f.tag !== undefined || f.untag !== undefined) {
       const changed = await store.tagItem(site, key, { tag: f.tag, untag: f.untag });
-      if (!changed) throw new store.BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
+      if (!changed) throw new BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, pickUpAt: f['pick-up-at'], deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
@@ -369,7 +343,7 @@ export const COMMANDS = {
     const repo = boardAt(dir)?.owner?.repo;
     const file = repo ? memoryFile(repo) : null;
     return { lines: briefLines({
-      route: path.basename(dir), cards: [...(await builtCards(dir)).values()], events: await readEvents(dir),
+      route: path.basename(dir), cards: [...(await (await import('./snapshot.mjs')).builtCards(dir)).values()], events: await readEvents(dir),
       memory: file ? { file, exists: fs.existsSync(file) } : { file: 'none, since the board session has no folder recorded', exists: true }, now: new Date(),
     }) };
   }],
@@ -398,7 +372,7 @@ export const COMMANDS = {
   'slack set': [[], ['self-dm', 'user', 'domain', 'timezone'], async (site, _, f) => {
     const fields = { 'self-dm': 'self_dm', user: 'owner_slack_user', domain: 'slack_domain', timezone: 'timezone' };
     try { return { lines: [JSON.stringify(await setSlack(Object.fromEntries(Object.entries(f).map(([k, v]) => [fields[k], v]))))] }; }
-    catch (e) { throw new store.BoardError(e.message); }
+    catch (e) { throw new BoardError(e.message); }
   }],
   'slack thread': [['eventId'], [], async (site, [id]) => (await slackStore()).slackThread(needSite(site, 'slack thread'), id)],
   'slack answer': [['eventId'], ['text'], async (site, [id], f) => (await slackStore()).slackAnswer(needSite(site, 'slack answer'), id, f.text)],
@@ -417,7 +391,7 @@ export const COMMANDS = {
     if (!f.channel || !f.ts) throw new UsageError('slack sent needs --channel <id> --ts <ts>');
     const { recordSent } = await import('../hub/slack-out.mjs');
     try { return { lines: [`recorded ${await recordSent(id, { channel: f.channel, ts: f.ts, ...(f['thread-ts'] ? { thread_ts: f['thread-ts'] } : {}) })}`] }; }
-    catch (e) { throw new store.BoardError(e.message); }
+    catch (e) { throw new BoardError(e.message); }
   }],
   'slack task': [['eventId', 'file'], ['title', 'notes', 'notes-from', '...ref'], async (site, [id, file], f) => {
     if (f.notes !== undefined && f['notes-from'] !== undefined) throw new UsageError('pass --notes or --notes-from, not both');
@@ -445,12 +419,12 @@ export const COMMANDS = {
   'schedule add': [['id'], ['text', 'cadence'], async (site, [id], f) => (await schedules()).addSchedule(needSite(site, 'schedule add'), id, f)],
   'schedule set': [['id'], ['text', 'cadence'], async (site, [id], f) => (await schedules()).setSchedule(needSite(site, 'schedule set'), id, f)],
   'schedule rm': [['id'], [], async (site, [id]) => (await schedules()).removeSchedule(needSite(site, 'schedule rm'), id)],
-  settings: [[], [], async (site) => ({ lines: [JSON.stringify(await store.readBoardSettings(site))] })],
+  settings: [[], [], async (site) => ({ lines: [JSON.stringify(await readBoardSettings(site))] })],
   description: [[], [], async (site) => ({ lines: [JSON.stringify(await store.describeBoard(needSite(site, 'description')))] })],
   'description checked': [[], [], async (site) => ({ lines: [JSON.stringify(await store.checkedDescription(needSite(site, 'description checked')))] })],
   'description set': [['text'], [], async (site, [text]) => ({ lines: [JSON.stringify(await store.saveBoardDescription(needSite(site, 'description set'), text, 'triage'))] })],
   build: [['file/id'], ['asked'], async (site, [key], f) => {
-    if (!site) throw new store.BoardError('build needs --site <route>');
+    if (!site) throw new BoardError('build needs --site <route>');
     store.parseKey(key);
     const line = await store.askedGate(site, key, f.asked);
     try {
@@ -459,11 +433,11 @@ export const COMMANDS = {
         body: JSON.stringify({ route: path.basename(site), key }), signal: AbortSignal.timeout(10_000),
       });
       const out = await r.json();
-      if (!r.ok) throw new store.BoardError(out.error || 'The hub refused the build.');
+      if (!r.ok) throw new BoardError(out.error || 'The hub refused the build.');
       return { lines: ['started', ...(await store.appendMessage(site, key, { text: line })).lines] };
     } catch (e) {
-      if (e instanceof store.BoardError) throw e;
-      throw new store.BoardError(`Could not start the build: ${e.message}`);
+      if (e instanceof BoardError) throw e;
+      throw new BoardError(`Could not start the build: ${e.message}`);
     }
   }],
   'main set': [[], ['install', 'install-sha'], (site, _, f) => store.setMainInstall(site, { install: f.install, installSha: f['install-sha'] })],
@@ -481,7 +455,7 @@ export const COMMANDS = {
   }],
   'builder start': [['file/id'], ['label', 'phase', 'progress', 'dir', 'agent', 'kind', 'model', 'eta', 'worktree', 'repo', 'dispatch'], (site, [key], { worktree, repo, dispatch, ...f }) => {
     if (repo !== undefined && !worktree) throw new UsageError('--repo goes with --worktree');
-    const make = (opts) => boardWorktree(site, key.split('/')[1], { repo, ...opts });
+    const make = (opts) => worktrees.boardWorktree(site, key.split('/')[1], { repo, ...opts });
     // A build on a board works in its own worktree even when the start doesn't ask for one (board/runs.mjs startBuilder).
     const onBoard = site && f.dir === undefined && boardAt(site);
     return store.startBuilder(site, key, { ...f, dispatch: dispatch ? 'session' : undefined, worktree: worktree ? make : undefined, ownWorktree: onBoard ? make : undefined });
@@ -494,13 +468,13 @@ export const COMMANDS = {
   'builder done': [['file/id'], ['dir', 'agent', 'next', 'owner-step', 'check', 'text', 'title', 'risk', 'summary', 'body-file'], (site, [key], f) => builderDone(site, key, f)],
   'builder pick': [['file/id'], [], (site, [key]) => store.pickBuilder(site, key)],
   'agent launch': [['file/id'], ['name', 'task', 'writes', 'model'], (site, [key], f) => store.requestHelper(site, key, f)],
-  'agent wait': [['file/id'], ['name', 'agent', 'timeout'], (site, [key], f) => store.waitHelper(site, key, { ...f, alive: pidAlive })],
+  'agent wait': [['file/id'], ['name', 'agent', 'timeout'], async (site, [key], f) => store.waitHelper(site, key, { ...f, alive: (await import('./headless.mjs')).pidAlive })],
   'agent merge': [['file/id'], ['name'], async (site, [key], f) => {
     const { record, card: tree } = await store.helperOf(site, key, f.name);
-    if (!record.done) throw new store.BoardError(`helper ${f.name} is still open; run agent wait ${key} --name ${f.name} first`);
-    if (!record.writes || !record.worktree) throw new store.BoardError(`helper ${f.name} writes no code, so there is nothing to merge`);
-    if (!tree) throw new store.BoardError(`${key} has no worktree to merge helper ${f.name} into`);
-    return mergeHelper(tree, record.worktree, await store.cardName(site, key));
+    if (!record.done) throw new BoardError(`helper ${f.name} is still open; run agent wait ${key} --name ${f.name} first`);
+    if (!record.writes || !record.worktree) throw new BoardError(`helper ${f.name} writes no code, so there is nothing to merge`);
+    if (!tree) throw new BoardError(`${key} has no worktree to merge helper ${f.name} into`);
+    return worktrees.mergeHelper(tree, record.worktree, await store.cardName(site, key));
   }],
   audit: [['...file/id?'], [], (site, [key, ...more]) => {
     if (more.length) throw new UsageError('audit takes one <file/id> at most');
@@ -531,8 +505,8 @@ export const COMMANDS = {
     // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md: a refusal resumes the build's own builder with it.
     const { finishCard } = await finish();
     try { return await finishCard(site, key, { text: f.note ?? 'Judgment calls verified.', title: f.title, resume: true }); } catch (e) {
-      if (!(e instanceof store.BoardError)) throw e;
-      throw Object.assign(new store.BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}${e.resumes ? '\nThe board resumes its builder with that; builder resume adds your words to it.' : ''}`), { exitCode: e.exitCode });
+      if (!(e instanceof BoardError)) throw e;
+      throw Object.assign(new BoardError(`judgment calls verified, but ${await store.cardName(site, key)} didn't finish: ${e.message}${e.resumes ? '\nThe board resumes its builder with that; builder resume adds your words to it.' : ''}`), { exitCode: e.exitCode });
     }
   }],
   land: [['file/id'], ['repo', 'dir', 'text', 'owner-step', 'check'], async (site, [key], f) => {
@@ -543,17 +517,17 @@ export const COMMANDS = {
     if (f.check !== undefined && f['owner-step'] === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
     if (site && f.dir === undefined) return (await finish()).finishCard(site, key, { text: f.text, ownerStep: f['owner-step'], check: f.check, repo: f.repo });
     const ref = site ? await store.cardName(site, key) : undefined;
-    const ran = await joiningLand(ref ?? key, async () => {
+    const ran = await worktrees.joiningLand(ref ?? key, async () => {
       if (site) await store.checkClose(site, key, f.text, f['owner-step'], f.check);
       await store.checkCallsVerified(site, key, { dir: f.dir });
       const recorded = await store.recordedWorktree(site, key, { dir: f.dir });
-      const { repo, base } = builderRepo(site, { repo: f.repo ?? recorded?.repo });
+      const { repo, base } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
       const report = site ? await store.testReport(site, key, { phase: 'landing' }) : undefined;
-      const tree = { path: recorded?.path ?? worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base };
-      await landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
+      const tree = { path: recorded?.path ?? worktrees.worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base };
+      await worktrees.landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
       if (site) await store.dropPRBody(site, key);
       const { lines } = site ? await store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };
-      const kept = await removeClosedWorktree(tree, tree);
+      const kept = await worktrees.removeClosedWorktree(tree, tree);
       return { lines: [...lines, ...(kept ? [`kept its worktree ${tree.path}: ${kept}`] : [`worktree removed: ${tree.path}`, `branch deleted: ${tree.branch}`])] };
     });
     return ran.joined ? { lines: [`joined the land already running for ${ref ?? key}`] } : ran;
@@ -583,9 +557,9 @@ export const COMMANDS = {
     if (!scripted) say(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
     const card = site ? await store.cardOfWorktree(site, dir) : null;
     const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
-    const runTests = scripted ? repoRun({ site, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
+    const runTests = scripted ? worktrees.repoRun({ site, base, say }) : (at, opts) => worktrees.nodeTests(at, { ...opts, files });
     const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
-    await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
+    await worktrees.passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   lander: [['file/id'], [], async (site, [key]) => {
@@ -596,7 +570,7 @@ export const COMMANDS = {
   merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (site && await store.heldMerge(site, key) ? (await finish()).landHeld(site, key)
     : store.mergeCard(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed }))],
   'arch file': [['file/id'], [], async (site, [key]) => {
-    if (!site) throw new store.BoardError('arch file needs --site <route>');
+    if (!site) throw new BoardError('arch file needs --site <route>');
     return (await import('./arch-review.mjs')).fileFindings(site, key);
   }],
   remind: [['file/id'], ['when', 'cancel'], (site, [key], f) => store.remindItem(needSite(site, 'remind'), key, { when: f.when, cancel: f.cancel })],
@@ -724,7 +698,7 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 
 // Runs the command name with its positional args and flags ({<name>: [value, …] | true}, as argv's --<name> gives
 // them) on the board at route (none: the waves), or on the board in the folder site, as its own server calls it.
-// Refuses bad arguments with UsageError and what the board won't take with store.BoardError. options are the run's own
+// Refuses bad arguments with UsageError and what the board won't take with BoardError. options are the run's own
 // (a test's clock or runner). → the lines it prints: the one naming the card and what it did (SAID), then the command's own
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
 // hub, which a board copied under another HOME refuses (settings.mjs copyLine).
@@ -738,7 +712,8 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (variadic ? args.length < least : args.length !== params.length) throw new UsageError(`${name} takes ${params.map((p) => `<${p.replace(/^\.\.\.|\?$/g, '')}>`).join(' ') || 'no arguments'}`);
   const opts = flagsOf(name, allowed, flags);
   checkInputs(allowed, opts);
-  const site = dir ?? (route === undefined ? null : await store.siteDir(route));
+  if (!NO_STORE.has(name)) [store, runs, worktrees] = await Promise.all([import('./store.mjs'), import('./runs.mjs'), import('./worktree.mjs')]);
+  const site = dir ?? (route === undefined ? null : await siteDir(route));
   if (site && COPY_REFUSES.has(name)) await store.refuseCopy(site);
   if (site && TO_OWNER[name] && (name !== 'thread' || (opts.who ?? 'claude') === 'claude')) await store.refuseQuestionIds(site, TO_OWNER[name].map((flag) => opts[flag]));
   if (name === 'thread' && (opts.who ?? 'claude') === 'claude') store.refuseLocalPaths([opts.text], args[0]);
