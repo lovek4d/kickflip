@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import { pauseReason, pauseReasonFor } from '../shared/usage-gate.mjs';
 import assert from 'node:assert/strict';
-import { reviewLinks } from './review.mjs';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, queuedPlannerKey, queuedPlannerCard, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, prototypeWaits, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
@@ -116,7 +115,7 @@ test('every launch due reads the hold on its card exactly when only the busy hos
   const pause = { cause: 'usage', words: 'usage limit', at: at(10), paused: at(20) };
   const items = [
     readyItem('R1'), readyItem('R2'),
-    { id: 'F1', title: 'feat: F1', pr: 1 }, { id: 'C1', title: 'feat: C1', pr: 2 },
+    { id: 'F1', title: 'feat: F1', prs: [{ number: 1 }] }, { id: 'C1', title: 'feat: C1', prs: [{ number: 2 }] },
     { id: 'G1', title: 'feat: G1', phase: 'grilling', briefs: [{ kind: 'grill', at: at(1), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(2) } }] },
     { id: 'Q1', title: 'feat: Q1', phase: 'prototyping' },
     ...['P1', 'P2', 'H1', 'L1', 'L2'].map(progressItem), { ...progressItem('S1'), lane_at: at(5) },
@@ -209,14 +208,14 @@ test("a verified card's status line and its wait on the orchestrator print its l
 const greenDraft = { state: 'OPEN', isDraft: true, checks: { state: 'pass' }, reviews: {} };
 const runningBuilders = (...ids) => Object.fromEntries(ids.map((id) => [id, { main: { started: '2026-10-23T10:00:00Z' } }]));
 
-function board({ agents = {}, pr = greenDraft, owner = {}, events = [], topicItems = {}, now, held = false, threads = {}, item = {}, fromWaves = true, skipDraft, moved, alive, loggedOut } = {}) {
+function board({ agents = {}, pr = greenDraft, owner = {}, events = [], prSlack = {}, now, held = false, threads = {}, item = {}, fromWaves = true, skipDraft, moved, alive, loggedOut } = {}) {
   return buildBoard({
     now,
     moved,
     alive,
     loggedOut,
     skipDraft,
-    topicItems,
+    prSlack,
     threads,
     fromWaves,
     files: [{
@@ -225,7 +224,7 @@ function board({ agents = {}, pr = greenDraft, owner = {}, events = [], topicIte
       itemFile: {
         repo: 'o/r',
         reviewers: [{ name: 'Ann', github: 'ann' }],
-        items: [{ id: 'A1', title: 'One', pr: 7, held, ...item }, { id: 'ENG-1', title: 'Later', created: '2026-10-22T00:00:00Z', parent: 'A1' }],
+        items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], held, ...item }, { id: 'ENG-1', title: 'Later', created: '2026-10-22T00:00:00Z', parent: 'A1' }],
       },
     }],
     prs: { 'o/r#7': pr },
@@ -240,7 +239,7 @@ test("a builder's ask and the orchestrator's answer leave the card quiet, and th
     { ts: '2026-10-23T10:02:00Z', who: 'Claude Opus builder', kind: 'builder-ask', ask: 'ask1', text: 'Stay orange?' },
     { ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'builder-answer', ask: 'ask1', text: 'Go quiet.' },
   ] };
-  const quiet = board({ pr: null, item: { pr: undefined, lane: 'progress' }, threads, events: [msg], agents: { A1: { main: { kind: 'claude', model: 'opus', started: '2026-10-23T10:00:00Z' } } } });
+  const quiet = board({ pr: null, item: { prs: undefined, lane: 'progress' }, threads, events: [msg], agents: { A1: { main: { kind: 'claude', model: 'opus', started: '2026-10-23T10:00:00Z' } } } });
   const card = quiet.items.find((i) => i.key === 'w/A1');
   assert.deepEqual([card.othersAt, card.waitsOn, card.action], [[], 'builder', null]);
   const thread = threadOf('w/A1', { lines: threads['w/A1'], events: [msg] });
@@ -250,11 +249,11 @@ test("a builder's ask and the orchestrator's answer leave the card quiet, and th
   // At review: the deferred question waits on the owner from In Progress, with Open questions and no Action needed.
   const owner = { items: [{ id: 'q-ask', topic: 'item:w/A1', ask: 'ask2', question: 'Fold Done?', asked_at: '2026-10-23T11:00:00Z' }] };
   const handedBack = { A1: { main: { kind: 'claude', started: '2026-10-23T10:00:00Z', done: '2026-10-23T10:30:00Z', handed_back: '2026-10-23T10:30:00Z' } } };
-  const asked = board({ pr: null, item: { pr: undefined, lane: 'progress' }, agents: handedBack, owner }).items.find((i) => i.key === 'w/A1');
+  const asked = board({ pr: null, item: { prs: undefined, lane: 'progress' }, agents: handedBack, owner }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual([asked.lane, asked.waitsOn, asked.action, asked.next], ['progress', 'owner', null, 'Answer 1 question']);
   assert.deepEqual(asked.questions.askedAt, ['2026-10-23T11:00:00Z']);
   // Any other open question still needs the owner's action.
-  const both = board({ pr: null, item: { pr: undefined, lane: 'progress' }, agents: handedBack, owner: { items: [...owner.items, { id: 'q2', topic: 'item:w/A1', question: 'Ship it?', asked_at: '2026-10-23T11:05:00Z' }] } }).items.find((i) => i.key === 'w/A1');
+  const both = board({ pr: null, item: { prs: undefined, lane: 'progress' }, agents: handedBack, owner: { items: [...owner.items, { id: 'q2', topic: 'item:w/A1', question: 'Ship it?', asked_at: '2026-10-23T11:05:00Z' }] } }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual([both.waitsOn, both.action?.kind, both.questions.askedAt], ['checking', 'questions', ['2026-10-23T11:00:00Z', '2026-10-23T11:05:00Z']]);
 });
 
@@ -270,7 +269,7 @@ test("a message the hub copied from a task's Slack thread draws under its sender
 });
 
 test('manifest github selects PR state and card links ahead of wave repo with a wave fallback', () => {
-  const files = [{ slug: 'w', itemFile: { repo: 'old/project', items: [{ id: 'A1', pr: 7 }, { id: 'F1', parent: 'A1' }] } }];
+  const files = [{ slug: 'w', itemFile: { repo: 'old/project', items: [{ id: 'A1', prs: [{ number: 7 }] }, { id: 'F1', parent: 'A1' }] } }];
   const prs = { 'new/project#7': { ...greenDraft, title: 'selected' }, 'old/project#7': { state: 'CLOSED', title: 'legacy' } };
   for (const github of ['new/project', undefined]) {
     const repo = github || 'old/project';
@@ -523,11 +522,11 @@ test('lanes follow the PR, with a red ready PR in In Review until a fix builder 
 // docs/adr/2026-11-05-0200-a-stale-review-and-a-silent-builder-join-the-orchestrator-list.md
 test('a review gone stale waits on the orchestrator from the day it crossed seven days, and a thread line picks it up', () => {
   const ready = { ...greenDraft, isDraft: false };
-  const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
+  const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
   const sentAt = '2026-10-24T00:00:00.000Z';
   const staleAt = '2026-10-31T00:00:00.000Z';
   const at = (days) => Date.parse(sentAt) + days * 86400000;
-  const waits = (days, threads = {}) => orchestratorWaits(board({ pr: ready, topicItems: sent, now: at(days), threads })).filter((w) => w.key === 'w/A1');
+  const waits = (days, threads = {}) => orchestratorWaits(board({ pr: ready, prSlack: sent, now: at(days), threads })).filter((w) => w.key === 'w/A1');
   assert.deepEqual(waits(6), [], 'still in Review');
   const [wait] = waits(8);
   assert.deepEqual([wait.key, wait.kind, wait.since, wait.picked], ['w/A1', 'stale', staleAt, null]);
@@ -541,11 +540,11 @@ test('a review gone stale waits on the orchestrator from the day it crossed seve
 
 // [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
 test("the orchestrator's thread line on a stale review leaves it with the reviewers GitHub still asks, until another week passes", () => {
-  const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
+  const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
   const at = (days) => Date.parse('2026-10-24T00:00:00.000Z') + days * 86400000;
   const said = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', text: 'Approved, but GitHub needs a code owner: pinged dee and core.' }] };
   const requested = { ...greenDraft, isDraft: false, reviewDecision: 'REVIEW_REQUIRED', requested: ['dee', 'core'] };
-  const built = (days, pr = requested, threads = said) => { const opts = { pr, topicItems: sent, now: at(days), threads }; return board(opts); };
+  const built = (days, pr = requested, threads = said) => { const opts = { pr, prSlack: sent, now: at(days), threads }; return board(opts); };
   const waits = (days, pr = requested, threads = said) => orchestratorWaits(built(days, pr, threads)).filter((w) => w.key === 'w/A1');
   const [answered] = waits(8);
   assert.deepEqual([answered.kind, answered.since, answered.owed, answered.daily], ['stale', '2026-11-01T00:00:00Z', null, undefined]);
@@ -573,32 +572,32 @@ test("a card reads each reviewer's latest review, commented too, and every other
 
 test('a review waits with its age, and reads stale in In Review after a week', () => {
   const ready = { ...greenDraft, isDraft: false };
-  const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
+  const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
   const sentAt = '2026-10-24T00:00:00.000Z';
   const at = (days) => Date.parse(sentAt) + days * 86400000;
-  const item = (days) => board({ pr: ready, topicItems: sent, now: at(days) }).items.find((i) => i.key === 'w/A1');
+  const item = (days) => board({ pr: ready, prSlack: sent, now: at(days) }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual(item(2).review, { Ann: { state: 'sent', since: sentAt, github: 'ann' } });
   assert.deepEqual([item(2).lane, item(2).stale], ['review', false]);
   assert.deepEqual([item(8).lane, item(8).stale], ['review', true]);
   assert.equal(item(8).waitsOn, 'reviewers');
   assert.equal(item(8).next, 'Waiting for PR reviewers');
-  const approved = board({ pr: { ...ready, reviews: { ann: 'APPROVED' }, reviewDecision: 'APPROVED' }, topicItems: sent, now: at(2) }).items.find((i) => i.key === 'w/A1');
+  const approved = board({ pr: { ...ready, reviews: { ann: 'APPROVED' }, reviewDecision: 'APPROVED' }, prSlack: sent, now: at(2) }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual(approved.review, { Ann: { state: 'approved', since: null, github: 'ann' } });
   assert.equal(approved.waitsOn, 'merge');
   const fileBoard = buildBoard({
-    now: at(8), fromWaves: false, prs: { 'o/r#7': ready },
-    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', pr: 7, review_sent: { Ann: '1792800000.000100' } }] } }],
+    now: at(8), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent,
+    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }] }] } }],
   }).items[0];
   assert.deepEqual([fileBoard.lane, fileBoard.stale, fileBoard.review.Ann.since], ['review', true, sentAt]);
   assert.match(approved.next, /^Approved/);
   const steps = buildBoard({
     now: at(2), fromWaves: false, prs: { 'o/r#7': { ...ready, reviewDecision: 'APPROVED' } },
-    files: [{ slug: 'f', itemFile: { repo: 'o/r', items: [{ id: 'B1', title: 'Two', pr: 7, manual_steps: ['Run the backfill'] }] } }],
+    files: [{ slug: 'f', itemFile: { repo: 'o/r', items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }], manual_steps: ['Run the backfill'] }] } }],
   }).items[0];
   assert.deepEqual([steps.lane, steps.waitsOn, steps.action, resolvedByOf(steps.action)], ['review', 'merge', { kind: 'steps', url: '#selectedCard=f%2FB1', label: 'Run the manual steps, then merge' }, 'github']);
   const fixing = buildBoard({
-    now: at(2), fromWaves: false, prs: { 'o/r#7': ready },
-    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', pr: 7, lane: 'progress', next: 'Reply to Codex', review_sent: { Ann: '1792800000.000100' } }] } }],
+    now: at(2), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent,
+    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }], lane: 'progress', next: 'Reply to Codex' }] } }],
   }).items[0];
   assert.deepEqual([fixing.lane, fixing.waitsOn, fixing.builder, fixing.next], ['review', 'reviewers', null, 'Waiting for PR reviewers']);
   const changing = board({ pr: ready, item: { lane: 'progress' }, agents: runningBuilders('A1') }).items.find((i) => i.key === 'w/A1');
@@ -755,7 +754,7 @@ test('needs lists each Needs you line: open topics apart from items, then items 
   ]);
   assert.equal(board({ owner, events: answered }).needsSummary, '2 questions · 1 draft waiting on Ready');
   // docs/adr/2026-11-05-0500-held-only-stops-the-automatic-pull.md: a held card's open question is a Needs you line too.
-  assert.deepEqual(lines(board({ owner, events: answered, held: true, item: { pr: undefined } })), [
+  assert.deepEqual(lines(board({ owner, events: answered, held: true, item: { prs: undefined } })), [
     { kind: 'Question', text: 'A1: One · 1 question', url: '#selectedCard=w%2FA1' },
     { kind: 'Question', text: 'Site · 1 question', url: 'questions.html#q1' },
   ]);
@@ -1149,7 +1148,7 @@ test("with auto-merge off an approved, green, clean PR waits on the owner's Merg
   const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
   const card = ({ pr = clean, autoMerge, events = [], threads = {}, item = {} } = {}) => buildBoard({
     fromWaves: false, autoMerge, events, threads, prs: { 'o/r#7': pr },
-    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, ...item }] } }],
+    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...item }] } }],
   });
   const off = card();
   const it = off.items[0];
@@ -1159,12 +1158,12 @@ test("with auto-merge off an approved, green, clean PR waits on the owner's Merg
     assert.equal(card({ pr }).items[0].action, null, JSON.stringify(pr));
   }
   assert.equal(card({ pr: { ...clean, mergeStateStatus: 'BLOCKED' } }).items[0].next, 'Approved, Merge shows once CI and the merge state allow');
-  assert.equal(card({ item: { held: true, pr: undefined } }).items[0].action, null);
+  assert.equal(card({ item: { held: true, prs: undefined } }).items[0].action, null);
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: In Review the
   // owner's block still reads, and holds the Merge.
   const inReview = card({ item: { held: true, pick_up_at: '2026-11-05T17:00:00.000Z' } }).items[0];
   assert.deepEqual([inReview.lane, inReview.ownerBlock, inReview.blocked, inReview.action?.kind === 'merge'], ['review', { until: '2026-11-05T17:00:00.000Z' }, true, false]);
-  const doneHeld = card({ item: { held: true, lane: 'done', pr: undefined } }).items[0];
+  const doneHeld = card({ item: { held: true, lane: 'done', prs: undefined } }).items[0];
   assert.deepEqual([doneHeld.lane, doneHeld.ownerBlock], ['done', null]);
   assert.equal(card({ item: { manual_steps: ['Run the backfill'] } }).items[0].action.kind, 'steps');
 
@@ -1186,7 +1185,7 @@ test("a ready PR on a card no reviewer is on waits on the merge with no approval
   const ready = { state: 'OPEN', isDraft: false, reviewDecision: null, mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
   const card = ({ pr = ready, autoMerge, reviewers } = {}) => buildBoard({
     fromWaves: false, autoMerge, reviewers, prs: { 'o/r#7': pr },
-    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7 }] } }],
+    files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }] }] } }],
   }).items[0];
   const off = card();
   assert.deepEqual([off.lane, off.waitsOn, off.next, off.action], ['review', 'merge', 'Ready and green: tap Merge', { kind: 'merge', url: '#selectedCard=w%2FA1', label: 'Merge' }]);
@@ -1231,11 +1230,11 @@ test('a blocked card waiting on its Merge stays In Review with no Action needed,
     fromWaves: true, autoMerge, branch: 'trunk', prs: { 'o/r#7': clean },
     files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', ...item }, { id: 'B2', title: 'Two' }] } }],
   }).items.find((i) => i.id === 'A1');
-  const byDep = card({ pr: 7, deps: ['B2'] });
+  const byDep = card({ prs: [{ number: 7 }], deps: ['B2'] });
   assert.deepEqual([byDep.lane, byDep.waitsOn, byDep.action, byDep.mergeBlocked, byDep.next], ['review', 'merge', null, 'Blocked by B2', 'Merges once unblocked']);
   const held = card({ branch: 'A1', merge_ready: { branch: 'A1', at: '2026-11-04T10:00:00Z' }, deps: ['B2'], blocked_until: 'the API ships' }, { autoMerge: true });
   assert.deepEqual([held.lane, held.action, held.mergeBlocked], ['review', null, 'Blocked by B2 and until the API ships']);
-  const free = card({ pr: 7 });
+  const free = card({ prs: [{ number: 7 }] });
   assert.deepEqual([free.action?.kind, free.mergeBlocked], ['merge', null]);
 });
 
@@ -1535,7 +1534,7 @@ test("a card's PRs across repos each carry their own state and link, and the lea
   assert.deepEqual([landed.lane, landed.storedLane, landed.pr.status, landed.prs.map((p) => p.status), landed.closedAt], ['done', null, 'merged', ['closed', 'merged'], '2026-11-03T10:00:00Z']);
   const closed = card({ 'o/r#6': { state: 'CLOSED' }, 'o/site#1': { state: 'CLOSED' } });
   assert.deepEqual([closed.lane, closed.pr.status], ['done', 'closed']);
-  const older = buildBoard({ fromWaves: false, events: [], owner: {}, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7 }] } }] }).items[0];
+  const older = buildBoard({ fromWaves: false, events: [], owner: {}, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }] }] } }] }).items[0];
   assert.deepEqual([older.prs.length, older.pr.number, older.pr.repo, older.waitsOn], [1, 7, 'o/r', 'ready']);
 });
 
@@ -1568,7 +1567,7 @@ test('a bumped card tops its lane, the earliest bump first, a held Todo card bum
     ['w/A3', 'todo', true, null],
   ]);
   assert.deepEqual(cards([bump('w/A1', at1), bump('w/A2', at2), bump('w/A1', '2026-10-23T11:30:00Z')]).slice(2, 4).map(([key]) => key), ['w/A2', 'w/A1'], 'a bump again goes behind the earlier bumps');
-  const draft = buildBoard({ fromWaves: false, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'D1', title: 'Draft', pr: 7 }] } }], events: [bump('w/D1', at1)] }).items[0];
+  const draft = buildBoard({ fromWaves: false, prs: { 'o/r#7': greenDraft }, files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'D1', title: 'Draft', prs: [{ number: 7 }] }] } }], events: [bump('w/D1', at1)] }).items[0];
   assert.deepEqual([draft.lane, draft.waitsOn, draft.bumpable, draft.bumpedAt], ['review', 'ready', true, at1]);
 });
 
@@ -1634,16 +1633,17 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
   const open = (d) => ({ state: 'OPEN', isDraft: false, checks: { state: 'pass' }, reviews: {}, updatedAt: at(d) });
   const merged = (d) => ({ state: 'MERGED', mergedAt: at(d), updatedAt: at(d) });
   const prs = { 'o/r#1': open(3), 'o/r#2': open(5), 'o/r#3': open(6), 'o/r#4': open(4), 'o/r#5': merged(2), 'o/r#6': merged(7) };
-  const sent = (d) => ({ Ann: String(Date.parse(at(d)) / 1000) });
+  const sent = (d) => ({ links: { Ann: { ts: String(Date.parse(at(d)) / 1000) } } });
+  const prSlack = { 'o/r#1': sent(9), 'o/r#2': sent(8), 'o/r#3': sent(2), 'o/r#4': sent(1) };
   const tapped = '2026-11-09T12:00:00Z';
   const items = [
-    { id: 'R1', title: 'r', pr: 1, review_sent: sent(9), created: made(1) }, { id: 'R2', title: 'r', pr: 2, review_sent: sent(8), created: made(2) },
-    { id: 'S1', title: 's', pr: 3, review_sent: sent(2), created: made(1) }, { id: 'S2', title: 's', pr: 4, review_sent: sent(1), created: made(2) },
+    { id: 'R1', title: 'r', prs: [{ number: 1 }], created: made(1) }, { id: 'R2', title: 'r', prs: [{ number: 2 }], created: made(2) },
+    { id: 'S1', title: 's', prs: [{ number: 3 }], created: made(1) }, { id: 'S2', title: 's', prs: [{ number: 4 }], created: made(2) },
     { id: 'P1', title: 'p', created: made(9) }, { id: 'P2', title: 'p', created: made(1) },
     { id: 'P3', title: 'p', lane: 'progress', lane_at: at(5), created: made(2) },
     { id: 'P4', title: 'p', lane: 'review', lane_at: at(7), closed_at: at(3), reopened_at: at(7), created: made(3) },
     { id: 'T1', title: 't', created: made(8) }, { id: 'T2', title: 't', created: made(4) },
-    { id: 'D1', title: 'd', pr: 5, created: made(9) }, { id: 'D2', title: 'd', pr: 6, created: made(1) }, { id: 'D3', title: 'd', lane: 'done', lane_at: at(8), closed_at: at(8), created: made(3) },
+    { id: 'D1', title: 'd', prs: [{ number: 5 }], created: made(9) }, { id: 'D2', title: 'd', prs: [{ number: 6 }], created: made(1) }, { id: 'D3', title: 'd', lane: 'done', lane_at: at(8), closed_at: at(8), created: made(3) },
     { id: 'D4', title: 'd', created: made(1) },
     { id: 'ENG-1', title: 'f', created: at(2), parent: 'T1' }, { id: 'ENG-2', title: 'f', created: at(6), parent: 'T1' },
     // Cards from asks: New ones, and answered ones closed at their answer.
@@ -1664,7 +1664,7 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
     { id: 'm1', ts: at(7), kind: 'item-message', data: { key: 'w/P4', text: 'One more thing' }, reply: null },
     { id: 'c1', ts: tapped, kind: 'card-done', data: { key: 'w/D4' }, reply: null },
   ];
-  const built = (more = []) => buildBoard({ now, fromWaves: false, prs, events: [...events, ...more], files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items } }] });
+  const built = (more = []) => buildBoard({ now, fromWaves: false, prs, prSlack, events: [...events, ...more], files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items } }] });
   const lanesOf = (b) => {
     const lanes = {};
     for (const i of b.items) (lanes[i.lane] ||= []).push(i.key.replace(/^w\//, ''));
@@ -1726,7 +1726,7 @@ test("each card's laneSince is when it came into its lane, which activity after 
   });
 });
 
-test("an S<n> card's ref reads INT-<n>, and each card lists when Claude or GitHub wrote in its thread, leaving out builder status lines and the owner's answers", () => {
+test("a card's ref is its id, and each card lists when Claude or GitHub wrote in its thread, leaving out builder status lines and the owner's answers", () => {
   const owner = { items: [{ id: 'q1', topic: 'item:site/S3', question: 'Keep it?' }, { id: 'q2', topic: 'item:site/S3', question: 'Ship it?', state: 'resolved' }] };
   const threads = { 'site/S3': [
     { ts: '2026-10-23T09:00:00Z', who: 'claude', text: 'Built.' },
@@ -1742,42 +1742,38 @@ test("an S<n> card's ref reads INT-<n>, and each card lists when Claude or GitHu
     fromWaves: false, owner, threads, events,
     files: [
       { slug: 'site', itemFile: { internal: true, items: [{ id: 'S3', title: 'Three' }, { id: 'INT-14', title: 'Fourteen' }] } },
-      { slug: 'w', itemFile: { items: [{ id: 'B5', title: 'Five', pr: 5 }] } },
+      { slug: 'w', itemFile: { items: [{ id: 'B5', title: 'Five', prs: [{ number: 5 }] }] } },
     ],
   });
   const byKey = Object.fromEntries(b.items.map((i) => [i.key, [i.ref, i.othersAt, i.repo, i.pr]]));
   assert.deepEqual(byKey, {
-    'site/S3': ['INT-3', ['2026-10-23T09:00:00Z', '2026-10-23T09:10:00Z', '2026-10-23T09:30:00Z'], null, null],
+    'site/S3': ['S3', ['2026-10-23T09:00:00Z', '2026-10-23T09:10:00Z', '2026-10-23T09:30:00Z'], null, null],
     'site/INT-14': ['INT-14', [], null, null],
     'w/B5': ['B5', [], null, null],
   });
-  assert.deepEqual(b.needs.map((n) => n.title), ['INT-3: Three']);
-  assert.equal(b.ownerTopics.find((t) => t.id === 'item:site/S3').title, 'INT-3: Three');
+  assert.deepEqual(b.needs.map((n) => n.title), ['S3: Three']);
+  assert.equal(b.ownerTopics.find((t) => t.id === 'item:site/S3').title, 'S3: Three');
 });
 
 test('a card badges only a ticket from its board source, keeps another source\'s id unlinked, and links Linear in its workspace', () => {
   const files = [
-    { slug: 'w', itemFile: { internal: true, items: [{ id: 'S3', title: 'Legacy' }, { id: 'INT-14', title: 'Hub task' }, { id: 'C4', title: 'Internal', ticket: 'INT-4' },
+    { slug: 'w', itemFile: { internal: true, items: [{ id: 'INT-14', title: 'Hub task' }, { id: 'C4', title: 'Internal', ticket: 'INT-4' },
       { id: 'C5', title: 'Issue', ticket: '#5' }, { id: 'C6', title: 'Linear', ticket: 'ENG-6' }, { id: 'F7', title: 'Follow', ticket: 'INT-7', parent: 'C4' }] } },
-    { slug: 'web', itemFile: { items: [{ id: 'P1', title: 'Audit', linear: ['WEB-9'] }] } },
+    { slug: 'web', itemFile: { items: [{ id: 'P1', title: 'Audit' }] } },
   ];
   const build = (tickets) => buildBoard({ tickets, github: 'owner/repo', files });
   const badges = (board) => Object.fromEntries(board.items.map((i) => [i.id, i.ticket && [i.ticket.id, i.ticket.url]]));
   const own = (id) => [id, null];
   // docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md: with no source, an INT-<n> reads as stored, unlinked.
-  assert.deepEqual(badges(build(undefined)), { S3: null, 'INT-14': null, C4: own('INT-4'), C5: own('#5'), C6: own('ENG-6'), F7: own('INT-7'), P1: null });
+  assert.deepEqual(badges(build(undefined)), { 'INT-14': null, C4: own('INT-4'), C5: own('#5'), C6: own('ENG-6'), F7: own('INT-7'), P1: null });
   const refs = (board) => Object.fromEntries(board.items.map((i) => [i.id, i.ref]));
-  const stored = { S3: 'INT-3', 'INT-14': 'INT-14', C4: 'C4', C5: 'C5', C6: 'C6', F7: 'F7', P1: 'P1' };
+  const stored = { 'INT-14': 'INT-14', C4: 'C4', C5: 'C5', C6: 'C6', F7: 'F7', P1: 'P1' };
   assert.deepEqual(refs(build(undefined)), stored);
   assert.deepEqual(refs(build({ source: 'github' })), { ...stored, C5: '#5' });
   assert.deepEqual(refs(build({ source: 'linear', workspace: 'acme', team: 'ENG', project: 'Audit' })), { ...stored, C6: 'ENG-6' });
-  assert.deepEqual(badges(build({ source: 'github' })), { S3: null, 'INT-14': null, C4: own('INT-4'), C5: ['#5', 'https://github.com/owner/repo/issues/5'], C6: own('ENG-6'), F7: own('INT-7'), P1: null });
+  assert.deepEqual(badges(build({ source: 'github' })), { 'INT-14': null, C4: own('INT-4'), C5: ['#5', 'https://github.com/owner/repo/issues/5'], C6: own('ENG-6'), F7: own('INT-7'), P1: null });
   const linear = build({ source: 'linear', workspace: 'new-workspace', team: 'ENG', project: 'Audit' });
-  assert.deepEqual(badges(linear), { S3: null, 'INT-14': null, C4: own('INT-4'), C5: own('#5'), C6: ['ENG-6', 'https://linear.app/new-workspace/issue/ENG-6'], F7: own('INT-7'), P1: null });
-  assert.deepEqual([build(undefined), build({ source: 'github' }), linear].map((b) => b.items.find((i) => i.id === 'P1').linear),
-    [[{ id: 'WEB-9', url: null }], [{ id: 'WEB-9', url: null }], [{ id: 'WEB-9', url: 'https://linear.app/new-workspace/issue/WEB-9' }]]);
-  const legacy = buildBoard({ tickets: { source: 'linear', workspace: 'new-workspace', team: 'ENG', project: 'Audit' }, files: [{ slug: 'w', itemFile: { items: [{ id: 'A1', title: 'Old', linear: ['ENG-9', 'ENG-10'] }] } }] });
-  assert.deepEqual(legacy.items[0].linear.map((l) => l.url), ['https://linear.app/new-workspace/issue/ENG-9', 'https://linear.app/new-workspace/issue/ENG-10']);
+  assert.deepEqual(badges(linear), { 'INT-14': null, C4: own('INT-4'), C5: own('#5'), C6: ['ENG-6', 'https://linear.app/new-workspace/issue/ENG-6'], F7: own('INT-7'), P1: null });
 });
 
 test('a card lists each unfinished dep it is blocked by, a Done one none; one only grilled, prototyped or with a message marked working sits in Todo, one built stays In Progress unless held', () => {
@@ -1809,13 +1805,13 @@ test('a card lists each unfinished dep it is blocked by, a Done one none; one on
   const agents = { ...runningBuilders('S11', 'INT-15'), 'INT-20': finished('prototype'), 'INT-27': finished('opus'), 'INT-28': finished('opus') };
   const b = buildBoard({ fromWaves: false, owner, events, working, prototypes, files: [{ slug: 'site', agents, itemFile: { internal: true, items } }] });
   const card = (id) => b.items.find((i) => i.id === id);
-  assert.deepEqual(card('INT-15').blockedBy, [{ key: 'site/S11', ref: 'INT-11', lane: 'progress' }, { key: 'site/INT-14', ref: 'INT-14', lane: 'todo' }]);
+  assert.deepEqual(card('INT-15').blockedBy, [{ key: 'site/INT-14', ref: 'INT-14', lane: 'todo' }, { key: 'site/S11', ref: 'S11', lane: 'progress' }]);
   assert.equal(card('INT-15').lane, 'progress');
   assert.deepEqual([card('INT-16').blockedBy, card('INT-16').lane], [[], 'todo']);
   assert.deepEqual([card('INT-17').blockedBy, card('S11').lane], [[], 'progress']);
-  assert.deepEqual([card('INT-18').blockedBy, card('INT-18').lane], [[{ key: 'site/S11', ref: 'INT-11', lane: 'progress' }], 'todo']);
+  assert.deepEqual([card('INT-18').blockedBy, card('INT-18').lane], [[{ key: 'site/S11', ref: 'S11', lane: 'progress' }], 'todo']);
   assert.deepEqual([card('INT-19').lane, card('INT-20').lane], ['todo', 'todo']);
-  assert.deepEqual([card('INT-27').blockedBy, card('INT-27').lane, card('INT-28').lane], [[{ key: 'site/S11', ref: 'INT-11', lane: 'progress' }], 'progress', 'todo']);
+  assert.deepEqual([card('INT-27').blockedBy, card('INT-27').lane, card('INT-28').lane], [[{ key: 'site/S11', ref: 'S11', lane: 'progress' }], 'progress', 'todo']);
   assert.deepEqual([card('INT-21').blockedBy, card('INT-21').lane], [[], 'done']);
   assert.deepEqual(['INT-22', 'INT-23', 'INT-24', 'INT-25', 'INT-26'].map((id) => card(id).lane), ['todo', 'todo', 'todo', 'todo', 'todo']);
   assert.deepEqual([card('INT-22').working, card('INT-23').buildable], [true, true]);
@@ -1831,12 +1827,12 @@ test("a checking card sits in In Progress waiting on Claude's check, with no bui
       { id: 'S1', title: 'One', lane: 'progress', next: 'Verify it' },
       { id: 'S2', title: 'Two', deps: ['S1'] },
     ] } },
-    { slug: 'w', agents: { A1: record, A2: record }, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'Draft', lane: 'progress', pr: 7 }, { id: 'A2', title: 'No PR', lane: 'progress' }] } },
+    { slug: 'w', agents: { A1: record, A2: record }, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'Draft', lane: 'progress', prs: [{ number: 7 }] }, { id: 'A2', title: 'No PR', lane: 'progress' }] } },
   ], prs: { 'o/r#7': greenDraft } });
   const card = (key) => b.items.find((i) => i.key === key);
   const one = card('site/S1');
   assert.deepEqual([one.lane, one.waitsOn, one.builder, one.next, one.bumpable], ['progress', 'checking', null, null, true]);
-  assert.deepEqual(card('site/S2').blockedBy, [{ key: 'site/S1', ref: 'INT-1', lane: 'progress' }]);
+  assert.deepEqual(card('site/S2').blockedBy, [{ key: 'site/S1', ref: 'S1', lane: 'progress' }]);
   assert.deepEqual([card('w/A1').lane, card('w/A1').waitsOn, card('w/A2').lane], ['progress', 'checking', 'progress']);
 });
 
@@ -1887,7 +1883,7 @@ test('Done holds every closed work card, however old, with no Older fold, and ca
   const at = (d) => new Date(now - d * 86400000).toISOString();
   const prs = { 'o/r#1': { state: 'MERGED', mergedAt: at(2) }, 'o/r#2': { state: 'MERGED', mergedAt: at(9) }, 'o/r#3': { state: 'MERGED', mergedAt: at(30) } };
   const asked = (id, ask, sent, closed) => ({ id, title: id, from_ask: ask, answered_at: at(closed), lane: 'done', closed_at: at(closed), created: at(sent) });
-  const items = [{ id: 'A1', title: 'a', pr: 1 }, { id: 'A2', title: 'b', pr: 2 }, { id: 'A3', title: 'c', pr: 3 }, { id: 'A4', title: 'd' },
+  const items = [{ id: 'A1', title: 'a', prs: [{ number: 1 }] }, { id: 'A2', title: 'b', prs: [{ number: 2 }] }, { id: 'A3', title: 'c', prs: [{ number: 3 }] }, { id: 'A4', title: 'd' },
     { id: 'ENG-1', title: 'f', lane: 'done', closed_at: at(12), parent: 'A4' }, { id: 'ENG-2', title: 'g', lane: 'done', closed_at: at(1), parent: 'A4' },
     asked('T-1', 'a1', 1, 0.5), asked('T-2', 'a2', 10, 0.2), asked('T-3', 'a3', 3, 2.5)];
   const events = [
@@ -1906,7 +1902,7 @@ test("an item file's Done cards, landed or not, stay in the one newest-first Don
   const at = (d) => new Date(now - d * 86400000).toISOString();
   const prs = { 'o/r#1': { state: 'MERGED', mergedAt: at(1) }, 'o/r#2': { state: 'CLOSED', updatedAt: at(3) }, 'o/r#3': { state: 'MERGED', mergedAt: at(20) } };
   const files = (open) => [
-    { slug: 'x', itemFile: { repo: 'o/r', items: [{ id: 'X1', title: 'a', pr: 1 }, { id: 'X2', title: 'b', pr: 2 }, { id: 'X3', title: 'c', lane: 'done' }, { id: 'X4', title: 'd', pr: 3 },
+    { slug: 'x', itemFile: { repo: 'o/r', items: [{ id: 'X1', title: 'a', prs: [{ number: 1 }] }, { id: 'X2', title: 'b', prs: [{ number: 2 }] }, { id: 'X3', title: 'c', lane: 'done' }, { id: 'X4', title: 'd', prs: [{ number: 3 }] },
       { id: 'ENG-1', title: 'f', lane: 'done', closed_at: at(2), parent: 'X1' }, { id: 'ENG-2', title: 'g', ...(open ? {} : { lane: 'done', closed_at: at(2) }), parent: 'X1' }] } },
     { slug: 'site', itemFile: { internal: true, items: [{ id: 'S1', title: 's', lane: 'done' }] } },
     { slug: 'open', agents: runningBuilders('O2'), itemFile: { items: [{ id: 'O1', title: 'o', lane: 'done' }, { id: 'O2', title: 'p', lane: 'progress' }] } },
@@ -1970,7 +1966,7 @@ test("the board dates Claude's newest write it can see: a reply, a Claude thread
 });
 
 test('try state maps web and app badges using current worktree heads, keeps lanes and installs, and omits Done', () => {
-  const files = [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'INT-41', pr: 7, install: { url: 'https://m/app.apk', sha: 'abcdef1' } }] } }];
+  const files = [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'INT-41', prs: [{ number: 7 }], install: { url: 'https://m/app.apk', sha: 'abcdef1' } }] } }];
   const snapshot = { route: 'orch', files, prs: { 'o/r#7': { ...greenDraft, headRefOid: 'abcdef123' } } };
   assert.equal(buildBoard(snapshot).kind, 'app');
   for (const kind of ['web', 'app']) {
@@ -2017,16 +2013,9 @@ test('main maps the recorded branch, commit time and short sha to its web or pub
   assert.equal(buildBoard({ files: [] }).main, null);
 });
 
-test('review records use one precedence order and date the card from the item record', () => {
-  const wave = { review_link_ts: { 7: { Ann: '2.0', Bob: '3.0' }, 'w/A1': { Cy: '4.0' } } };
-  const topicItems = { 'w/A1': { review_link_ts: { Ann: '1.0', Dee: '5.0' } } };
-  const item = { pr: 7, review_link_ts: { Ann: { ts: '1792800000.000100', channel: 'D1', reactions: ['git_merged'] } }, review_sent: { Ann: '6.0', Eve: '7.0' } };
-  assert.deepEqual({ ...reviewLinks(wave, item, 'w/A1', topicItems) }, {
-    Ann: { ts: '1792800000.000100', channel: 'D1' }, Eve: { ts: '7.0' }, Bob: { ts: '3.0' }, Cy: { ts: '4.0' }, Dee: { ts: '5.0' },
-  });
-  assert.deepEqual({ ...reviewLinks({}, { review_sent: ['Ann'] }, 'w/A1') }, { Ann: { ts: null } });
-  assert.deepEqual({ ...reviewLinks({}, { review_link_ts: { Ann: '8.0' } }, 'w/A1') }, { Ann: { ts: '8.0' } });
-  const card = board({ item: { review_link_ts: item.review_link_ts }, topicItems: { 'w/A1': { review_link_ts: { Ann: '1.0' } } }, pr: { ...greenDraft, isDraft: false }, now: Date.parse('2026-11-01T00:00:00Z') }).items[0];
+test("a card's review is dated from its PR's posted link", () => {
+  const prSlack = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100', channel: 'D1', reactions: [] } } } };
+  const card = board({ prSlack, pr: { ...greenDraft, isDraft: false }, now: Date.parse('2026-11-01T00:00:00Z') }).items[0];
   assert.deepEqual(card.review.Ann, { state: 'sent', since: '2026-10-24T00:00:00.000Z', github: 'ann' });
   assert.equal(card.inReviewSince, '2026-10-24T00:00:00.000Z');
   assert.deepEqual([card.lane, card.stale], ['review', true]);
@@ -2083,7 +2072,7 @@ test('a card links to its Parent, lists its Children and its Related to cards on
 test('an In Progress card with nothing building and no next step reads a gap as its Next, never nothing; a builder line, a check or its own Next fills the place', () => {
   const finished = { main: { label: 'Opus builder', kind: 'opus', started: '2026-10-23T10:00:00Z', done: '2026-10-23T10:30:00Z' } };
   const running = { main: { label: 'Opus builder', kind: 'opus', started: '2026-10-23T10:00:00Z' } };
-  const card = (item, agents = {}) => board({ pr: null, item: { pr: undefined, ...item }, agents: { A1: agents } }).items.find((i) => i.key === 'w/A1');
+  const card = (item, agents = {}) => board({ pr: null, item: { prs: undefined, ...item }, agents: { A1: agents } }).items.find((i) => i.key === 'w/A1');
   for (const built of [card({}, finished), card({ lane: 'progress' })]) {
     assert.deepEqual([built.lane, built.builder, built.next], ['progress', null, NO_NEXT]);
   }
@@ -2201,7 +2190,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
 
 test('a card-unbump after a card-bump unbumps the card, and a later bump bumps it again', () => {
   const bump = (kind, ts) => ({ id: `${kind}${ts}`, ts: `2026-11-03T10:0${ts}:00.000Z`, kind, data: { key: 'w/A1' } });
-  const bumpedAt = (events) => board({ pr: null, item: { pr: undefined }, events }).items.find((i) => i.key === 'w/A1').bumpedAt;
+  const bumpedAt = (events) => board({ pr: null, item: { prs: undefined }, events }).items.find((i) => i.key === 'w/A1').bumpedAt;
   assert.equal(bumpedAt([bump('card-bump', 1)]), '2026-11-03T10:01:00.000Z');
   assert.equal(bumpedAt([bump('card-bump', 1), bump('card-unbump', 2)]), null);
   assert.equal(bumpedAt([bump('card-bump', 1), bump('card-unbump', 2), bump('card-bump', 3)]), '2026-11-03T10:03:00.000Z');
@@ -2215,9 +2204,9 @@ test('a bump stays through In Review and ends when the card closes, merged or Do
   assert.deepEqual([open.lane, open.bumpable, open.bumpedAt], ['review', true, '2026-11-03T10:01:00.000Z']);
   const merged = card({ pr: { ...greenDraft, isDraft: false, state: 'MERGED', mergedAt: '2026-11-03T10:05:00.000Z' }, events: [bump(1)] });
   assert.deepEqual([merged.lane, merged.bumpable, merged.bumpedAt], ['done', false, null]);
-  const done = { pr: null, item: { pr: undefined, lane: 'done', lane_at: '2026-11-03T10:05:00.000Z', closed_at: '2026-11-03T10:05:00.000Z' } };
+  const done = { pr: null, item: { prs: undefined, lane: 'done', lane_at: '2026-11-03T10:05:00.000Z', closed_at: '2026-11-03T10:05:00.000Z' } };
   assert.equal(card({ ...done, events: [bump(1)] }).bumpedAt, null);
-  const back = { pr: null, item: { pr: undefined, lane: 'review', lane_at: '2026-11-03T10:06:00.000Z', closed_at: '2026-11-03T10:05:00.000Z', reopened_at: '2026-11-03T10:06:00.000Z' } };
+  const back = { pr: null, item: { prs: undefined, lane: 'review', lane_at: '2026-11-03T10:06:00.000Z', closed_at: '2026-11-03T10:05:00.000Z', reopened_at: '2026-11-03T10:06:00.000Z' } };
   const msg = { id: 'm1', ts: '2026-11-03T10:06:30.000Z', kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' }, reply: null };
   const reopened = card({ ...back, events: [bump(1), msg] });
   assert.deepEqual([reopened.lane, reopened.reopened, reopened.bumpedAt], ['review', true, null], 'a bump from before the close is over');
@@ -3411,9 +3400,9 @@ test("a run gone silent reads stale and waits on the orchestrator; one the orche
   assert.ok(stalled.needs.some((line) => line.key === 'w/A1' && line.text.endsWith('stalled: Crashed twice on the same test')));
 
   // A stalled review stays In Review; stalled wins over its stale age.
-  const sent = { 'w/A1': { review_link_ts: { Ann: '1792800000.000100' } } };
-  const review = buildBoard({ now: Date.parse('2026-11-06T00:00:00Z'), topicItems: sent, prs: { 'o/r#7': { ...greenDraft, isDraft: false } }, files: [{ slug: 'w', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
-    items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review', stalled: { reason: 'Ann left', at: '2026-11-05T00:00:00Z' } }] } }] });
+  const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
+  const review = buildBoard({ now: Date.parse('2026-11-06T00:00:00Z'), prSlack: sent, prs: { 'o/r#7': { ...greenDraft, isDraft: false } }, files: [{ slug: 'w', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
+    items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review', stalled: { reason: 'Ann left', at: '2026-11-05T00:00:00Z' } }] } }] });
   assert.deepEqual([card(review).lane, card(review).stalled, card(review).action.kind, card(review).waits], ['review', 'Ann left', 'stalled', []]);
 });
 
@@ -3457,7 +3446,7 @@ test("the board's status lines carry their kind's mark; only a fault is unread, 
     { ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'hub', line: 'host-busy', text: 'Host is busy, work will resume when the host recovers' },
     { ts: '2026-10-23T10:04:00Z', who: 'claude', kind: 'hub', line: 'relaunch-failed', text: "Couldn't relaunch the builder headless: spawn ENOENT" },
   ] };
-  const card = board({ pr: null, item: { pr: undefined, lane: 'progress' }, threads }).items.find((i) => i.key === 'w/A1');
+  const card = board({ pr: null, item: { prs: undefined, lane: 'progress' }, threads }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual(card.othersAt, ['2026-10-23T10:04:00Z']);
   assert.deepEqual(threadOf('w/A1', { lines: threads['w/A1'] }).map((m) => [m.kind, m.line, m.mark, m.fault]), [
     ['hub', 'pulled', 'Implementation requested', false], ['hub', 'host-busy', 'Held', false], ['hub', 'relaunch-failed', 'Fault', true]]);
@@ -3475,14 +3464,14 @@ test("a Done card the owner reopened reads In Review, its PR merged or not, stil
   const back = { lane: 'review', lane_at: '2026-10-23T12:00:00Z', closed_at: '2026-10-23T11:00:00Z', reopened_at: '2026-10-23T12:00:00Z' };
   const msg = { id: 'm1', ts: '2026-10-23T12:30:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Try the blue' }, reply: null };
   const card = (opts) => board(opts).items.find((i) => i.key === 'w/A1');
-  for (const opts of [{ pr: null, item: { pr: undefined, ...back } }, { pr: merged, item: back }]) {
+  for (const opts of [{ pr: null, item: { prs: undefined, ...back } }, { pr: merged, item: back }]) {
     const it = card(opts);
     assert.deepEqual([it.lane, it.reopened, it.closedAt, it.action?.kind], ['review', true, null, 'close']);
   }
-  assert.equal(card({ pr: null, item: { pr: undefined, ...back }, events: [msg] }).action, null, 'a message there waits on the orchestrator');
+  assert.equal(card({ pr: null, item: { prs: undefined, ...back }, events: [msg] }).action, null, 'a message there waits on the orchestrator');
   const deps = buildBoard({ fromWaves: false, files: [{ slug: 'w', agents: {}, itemFile: { items: [{ id: 'A1', title: 'One', ...back }, { id: 'A5', title: 'Five', deps: ['A1'] }] } }] });
   assert.deepEqual(deps.items.find((i) => i.id === 'A5').blockedBy, []);
-  const building = card({ pr: null, item: { pr: undefined, ...back }, agents: { A1: { main: { kind: 'claude', model: 'opus', started: '2026-10-23T12:40:00Z' } } } });
+  const building = card({ pr: null, item: { prs: undefined, ...back }, agents: { A1: { main: { kind: 'claude', model: 'opus', started: '2026-10-23T12:40:00Z' } } } });
   assert.equal(building.lane, 'progress');
 });
 
@@ -3907,7 +3896,7 @@ test("a merging card's Next names its newest wait only while that wait is on", a
 test("every Todo work card has the Questions button, and a card in another lane has it only once it has had a question", () => {
   const todo = board({ pr: null }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual([todo.lane, todo.questions ?? null], ['todo', null]);
-  const started = board({ pr: null, item: { pr: undefined, lane: 'progress' } }).items.find((i) => i.key === 'w/A1');
+  const started = board({ pr: null, item: { prs: undefined, lane: 'progress' } }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual([started.lane], ['progress']);
 });
 
@@ -4004,7 +3993,7 @@ test("a PR failing only checks excused on its head reads them as its blue Next, 
 test('a read-only helper never moves a card: Todo stays Todo, running or finished, and In Review stays In Review', () => {
   const at = '2026-11-23T10:00:00Z';
   const helper = (more = {}) => ({ kind: 'helper', writes: false, started: at, done: null, ...more });
-  const laneOfCard = (item, agent, pr = null) => board({ pr, item: { pr: pr ? 7 : undefined, ...item }, agents: { A1: { measure: agent } } }).items.find((i) => i.key === 'w/A1').lane;
+  const laneOfCard = (item, agent, pr = null) => board({ pr, item: { prs: pr ? [{ number: 7 }] : undefined, ...item }, agents: { A1: { measure: agent } } }).items.find((i) => i.key === 'w/A1').lane;
   const todo = { lane: 'todo', phase: 'discussing' };
   assert.equal(laneOfCard(todo, helper()), 'todo', 'running');
   assert.equal(laneOfCard(todo, helper({ done: '2026-11-23T10:05:00Z' })), 'todo', 'finished');

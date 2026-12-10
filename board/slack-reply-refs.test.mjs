@@ -102,12 +102,12 @@ test('a Done task posts nothing to Slack, so its reply is refused before its ref
 
 test("on a Linear board, another task's issue is refused by id or URL, and the task's own passes", async () => {
   boardWithTasks({
-    a1: { ticket: 'ENG-10', linear: ['OPS-2'] }, others: [{ id: 'A5', title: 'feat: five', ticket: 'ENG-50' }],
+    a1: { ticket: 'ENG-10' }, others: [{ id: 'A5', title: 'feat: five', ticket: 'ENG-50' }],
     config: { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'P' } },
   });
   assert.deepEqual(await say('s1', 'Like ENG-50.'), { code: 1, out: '', err: refused("ENG-50 is w/A5's", ['ENG-50']) });
   assert.match((await say('s1', 'Like https://linear.app/acme/issue/WEB-3/a-slug.')).err, /WEB-3 is not this task's/);
-  await ok('s1', 'ENG-10 and https://linear.app/acme/issue/OPS-2 in UTF-8.');
+  await ok('s1', 'ENG-10 and https://linear.app/acme/issue/ENG-10 in UTF-8.');
   await ok('s1', 'Like ENG-50.', '--allow-ref', 'ENG-50');
 });
 

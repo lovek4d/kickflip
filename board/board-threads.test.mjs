@@ -44,8 +44,8 @@ test('reply answers a known event in markdown, naming its card, and refuses an u
   assert.equal(run('board.mjs', ['reply', 'e1', '--site', 'orch', '--file', '-'], '- Again.').code, 0);
   assert.equal(fs.readFileSync(rep('e1~3.md'), 'utf8'), '- Again.');
   assert.equal(fs.readFileSync(rep('e1~2.md'), 'utf8'), '**Done.**', 'a third reply leaves the second');
-  write(at('waves', 'internal', 'wave.json'), { internal: true, items: [{ id: 'S80', title: 'Legacy' }] });
-  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'item-message', data: { key: 'internal/S80', text: 'Still on?' } }) + '\n');
+  write(at('waves', 'internal', 'wave.json'), { internal: true, items: [{ id: 'INT-80', title: 'Legacy' }] });
+  fs.appendFileSync(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'item-message', data: { key: 'internal/INT-80', text: 'Still on?' } }) + '\n');
   assert.deepEqual(await board('reply', 'e2', '--site', 'orch', '--text', 'Yes.'), { code: 0, err: '', out: 'reply written to INT-80\n' });
   const r = await board('reply', 'e9', '--site', 'orch', '--text', 'x');
   assert.equal(r.code, 1);

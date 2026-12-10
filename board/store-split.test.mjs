@@ -13,8 +13,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const SLACK = ['readPRSlack', 'postLink', 'recordReaction', 'reviewDue', 'reviewDigest', 'heardThreads', 'markHeard', 'boardPosts',
   'followedSlackThreads', 'markSlackThreadHeard', 'slackOutbox', 'markSlackPost', 'slackThread', 'slackSkip', 'slackAnswer',
   'slackSay', 'slackLink', 'recordQueuedLink', 'slackTask', 'dayThread', 'digestSends', 'recordDigestPost'];
-const MIGRATIONS = ['migrateFollowups', 'migrateStatuses', 'migrateGates', 'migrateCreated', 'migratePhases', 'clearBuildPhases', 'discussNewCards',
-  'stageImplementAsks', 'stripDeadFields', 'runMigrations', 'migrationsLeft'];
+const MIGRATIONS = ['requireMigrated', 'runMigrations', 'migrationsLeft'];
 
 const store = await import('./store.mjs');
 const slack = await import('./slack-store.mjs');

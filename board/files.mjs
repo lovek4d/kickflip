@@ -196,8 +196,8 @@ export const eventsLog = (site) => path.join(site, 'data', 'events.jsonl');
 export const waitsLog = (site) => path.join(site, 'data', 'waits-history.jsonl');
 export const WAITS_KINDS = ['orchestrator-waits', 'waits-history'];
 export const eventId = (at = new Date()) => 'e' + at.getTime().toString(36) + Array.from(crypto.randomBytes(5), (b) => (b % 36).toString(36)).join('');
-// The lines of a log kept by day, each file through readLog: the single file base, which a board's log is until its
-// server's start splits it by day (migrations.mjs splitEventDays), then base's day files, oldest first.
+// The lines of a log kept by day, each file through readLog: the single file base, the log as it was before it kept
+// days, then base's day files, oldest first.
 const readDays = async (base) => (await Promise.all([base, ...dayFiles(base, await fs.readdir(path.dirname(base)).catch(() => [])).map((f) => f.file)].map(readLog))).flat();
 // The board's events, every day kept, oldest first.
 export const readEvents = (site) => readDays(eventsLog(site));

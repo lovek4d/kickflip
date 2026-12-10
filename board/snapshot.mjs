@@ -9,7 +9,6 @@ import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
 import { askedCard, buildBoard, cardWords, outsideOf, providerOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
-import { topicItems } from './review.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
 import { BoardError } from './checks.mjs';
@@ -44,7 +43,7 @@ export async function outsideData(site) {
   const gate = readUsageGate({ dir: here });
   const { busy } = readMachineHold();
   const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: ['claude', 'codex'].filter((kind) => onlyBusyHolds(gate, kind)) } : null;
-  return { cfg: await boardConfig(here), github: self?.github, local: self?.local, hub: self?.hub, remote: self?.remote, branch: self?.branch, topicItems: topicItems(),
+  return { cfg: await boardConfig(here), github: self?.github, local: self?.local, hub: self?.hub, remote: self?.remote, branch: self?.branch,
     hostBusy: gate.machine.state === 'busy', hostHold, landHeld: { claude: launchHeldWords(gate, 'claude'), codex: launchHeldWords(gate, 'codex'),
       bumped: { claude: launchHeldWords(gate, 'claude', true), codex: launchHeldWords(gate, 'codex', true) } } };
 }
@@ -283,7 +282,7 @@ export async function readSnapshot(site, outside, { archived = [], items: itemsO
     ...items, moved, alive, loggedOut: await loggedOutCards(files, home), ...(subagents ? { subagents: subagentCounts(files, home) } : {}), try: tries, main: await readJSON(path.join(data, 'main.json'), null), prs, events: pageEvents, askLinks: await readAskLinks(here), archivedTags: await readArchivedTags(here),
     checked: await readJSON(path.join(data, 'checked.json'), null), watcher: await readJSON(path.join(data, 'watcher.json'), null), replyAt: await latestReply(here),
     owner: { ...owner, items: [...(owner.items || []), ...archived.flatMap((a) => a.questions || [])] }, offBoard: await offBoardRefs(here, items, pageEvents, owner),
-    topicItems: outside.topicItems, prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
+    prSlack: await readJSON(path.join(data, 'pr-slack.json'), {}), hostBusy: outside.hostBusy,
     // launch: what the launches due read beside the cards (runs.mjs launchState), which a held card's status line reads.
     hostHold: outside.hostHold, launch: await launchState(here, { home }),
     queuedPlanners: await queuedPlanners(here), landers, landHeld: outside.landHeld, landSkips, landUnpushed,

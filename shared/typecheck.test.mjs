@@ -77,7 +77,6 @@ const CEILINGS = {
   'board/domain.test.mjs': 80,
   'board/drafts.test.mjs': 7,
   'board/escape-top-sheet.test.mjs': 1,
-  'board/event-days.test.mjs': 1,
   'board/finish.mjs': 13,
   'board/gates.test.mjs': 4,
   'board/headless.mjs': 12,

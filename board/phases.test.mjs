@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { closeCard, at, site, write, read, lines, board, wave, launched } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
-import { migratePhases, clearBuildPhases } from './migrations.mjs';
 import { footerOf, buildBoard, movesOf, PHASES } from './domain.mjs';
 
 const auditItem = (id = 'A1') => read(site('audit', 'data', 'items.json')).items.find((i) => i.id === id);
@@ -79,27 +78,6 @@ test('a merge closes the card merged', async () => {
   const { setItem } = await import('./store.mjs');
   await setItem(site('audit'), 'audit/A3', { merged: [{ number: 5 }], force: true });
   assert.deepEqual([auditItem('A3').lane, auditItem('A3').phase], ['done', 'merged']);
-});
-
-test("the phase migration renames each card's state to phase and gives a Done card merged or closed, in the wave files and the archive", async () => {
-  write(site('audit', 'data', 'items.json'), { ...wave(), items: [
-    { id: 'T1', title: 'Todo', lane: 'todo', state: 'staging' },
-    { id: 'T2', title: 'New', lane: 'todo' },
-    { id: 'M1', title: 'Merged PR', lane: 'done', state: 'ready', prs: [{ number: 5, merged_at: '2026-11-01T09:00:00Z' }] },
-    { id: 'X1', title: 'Closed PR', lane: 'done', prs: [{ number: 6 }] },
-    { id: 'L1', title: 'Landed', lane: 'done' },
-    { id: 'D1', title: 'Dropped', lane: 'done' },
-  ] });
-  write(site('audit', 'data', 'agents', 'L1.json'), { kind: 'claude', started: '2026-11-04T09:00:00Z', done: '2026-11-04T10:00:00Z' });
-  write(site('audit', 'data', 'done-archive.json'), { cards: [{ key: 'audit/Z1', closed_at: '2026-10-01T00:00:00Z', item: { id: 'Z1', title: 'Old', lane: 'done', state: 'ready', prs: [{ number: 2, merged_at: '2026-10-01T00:00:00Z' }] } }] });
-  const said = await migratePhases(site('audit'));
-  assert.equal(said.length, 2);
-  const items = Object.fromEntries(read(site('audit', 'data', 'items.json')).items.map((i) => [i.id, i]));
-  assert.deepEqual(Object.fromEntries(Object.entries(items).map(([id, i]) => [id, [i.phase, 'state' in i]])), {
-    T1: ['staging', false], T2: [undefined, false], M1: ['merged', false], X1: ['closed', false], L1: ['merged', false], D1: ['closed', false],
-  });
-  assert.deepEqual(read(site('audit', 'data', 'done-archive.json')).cards[0].item.phase, 'merged');
-  assert.deepEqual(await migratePhases(site('audit')), []);
 });
 
 const built = (items, agents = {}, prs = {}, extra = {}) => buildBoard({ fromWaves: true, files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items } }], prs, owner: {}, events: [], ...extra });
@@ -247,16 +225,4 @@ test('a Done tap in the outbox leaves the card in its lane with its phase, sendi
   const items = [{ key: 'w/A1', lane: 'progress', phase: 'checking' }, { key: 'w/B1', lane: 'todo', phase: 'ready' }];
   const drawn = ui.tapped(items, [{ kind: 'card-done', key: 'w/A1' }, { kind: 'card-done', key: 'w/B1' }]);
   assert.deepEqual(drawn.map((i) => [i.lane, i.phase, [...i.sending]]), [['progress', 'checking', ['finish']], ['todo', 'ready', ['finish']]]);
-});
-
-test('the start-up clear takes a build step phase off a card stored outside In Progress, once', async () => {
-  write(site('audit', 'data', 'items.json'), { ...wave(), items: [
-    { id: 'T1', title: 'Done', lane: 'done', phase: 'checking' },
-    { id: 'T2', title: 'Todo', lane: 'todo', phase: 'building' },
-    { id: 'T3', title: 'Working', lane: 'progress', phase: 'checking' },
-    { id: 'T4', title: 'Ready', lane: 'todo', phase: 'ready' },
-  ] });
-  assert.equal((await clearBuildPhases(site('audit'))).length, 1);
-  assert.deepEqual(read(site('audit', 'data', 'items.json')).items.map((i) => i.phase ?? null), [null, null, 'checking', 'ready']);
-  assert.deepEqual(await clearBuildPhases(site('audit')), []);
 });

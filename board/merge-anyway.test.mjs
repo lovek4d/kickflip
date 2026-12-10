@@ -14,7 +14,7 @@ const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', merge
 const refusal = (ts, why, anyway) => ({ ts, who: 'claude', kind: 'hub', line: 'merge-refused', text: `Not merged: ${why}`, detail: why, ...(anyway ? { anyway } : {}) });
 const card = ({ pr = clean, item = {}, thread = [] } = {}) => buildBoard({
   fromWaves: false, prs: { 'o/r#7': pr }, threads: { 'w/A1': thread },
-  files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, ...item }] } }],
+  files: [{ slug: 'w', itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...item }] } }],
 }).items[0];
 
 test("a card whose newest Merge refusal was for the owner's judgment alone offers Merge anyway, its Next naming the reasons, while its PR's head is the one refused", () => {
@@ -47,9 +47,9 @@ test("a Merge tap refused only for commits after the approval or manual steps ma
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't' }));
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: [
-    { id: 'A1', title: 'One', pr: 7, lane: 'review' },
-    { id: 'A2', title: 'Two', pr: 8, lane: 'review', manual_steps: ['Run the backfill'] },
-    { id: 'A3', title: 'Three', pr: 9, lane: 'review' },
+    { id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review' },
+    { id: 'A2', title: 'Two', prs: [{ number: 8 }], lane: 'review', manual_steps: ['Run the backfill'] },
+    { id: 'A3', title: 'Three', prs: [{ number: 9 }], lane: 'review' },
   ] }));
   fs.writeFileSync(path.join(data, 'owner.json'), '{"items":[]}');
   const approval = (head) => [{ id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: '2026-12-10T09:00:00Z', commit_id: head }];
@@ -74,7 +74,7 @@ test("a Merge tap refused only for commits after the approval or manual steps ma
   assert.deepEqual(merges(), ['7', '8']);
 
   // A push after the refusal: a page not yet refreshed still sends anyway, and the tap refuses as a plain Merge.
-  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: [...JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items, { id: 'A4', title: 'Four', pr: 10, lane: 'review' }] }));
+  fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ repo: 'o/r', items: [...JSON.parse(fs.readFileSync(path.join(data, 'items.json'), 'utf8')).items, { id: 'A4', title: 'Four', prs: [{ number: 10 }], lane: 'review' }] }));
   writePR(home, 10, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', head: 'aaa1' })); writeReviews(home, 10, approval('aaa0'));
   assert.equal((await tap('t/A4')).status, 409);
   assert.deepEqual(lines('t/A4').at(-1).anyway, ['aaa1']);

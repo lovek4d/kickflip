@@ -24,7 +24,7 @@ test('open questions alone are open items, and each action a card owes shows ahe
 });
 
 test('a held Done yields to open questions and returns once they settle', () => {
-  const marked = { waits_on_owner: { on: 'close', at: at(2) } };
+  const marked = { waits_on_owner: { on: 'close', at: at(2), phase: 'discussing', lane: 'todo' } };
   const asking = built(marked);
   assert.deepEqual([asking.action.kind, asking.questions.open], ['questions', 1]);
   assert.notEqual(asking.ownerNext, 'Done');

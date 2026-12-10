@@ -6,7 +6,7 @@ import { DONE_KEPT } from './domain.mjs';
 // The entries holding every word, any case, in their title, key, id or ticket: the board search's match (public/ui-cards.js
 // cardMatches) over what an entry holds. No words keeps every entry.
 export const archiveMatching = (entries, words) => entries.filter((a) => {
-  const hay = [a.item?.title, a.key, a.item?.id, a.item?.ticket, ...(a.item?.linear || [])].filter(Boolean).join('\n').toLowerCase();
+  const hay = [a.item?.title, a.key, a.item?.id, a.item?.ticket].filter(Boolean).join('\n').toLowerCase();
   return words.every((w) => hay.includes(w));
 });
 

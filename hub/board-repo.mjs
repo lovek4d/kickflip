@@ -1,8 +1,7 @@
 import { readManifest, withManifestLock, writeManifest, isBoardSite, listBoards, appendEvent, buildsLocally } from './boards.mjs';
 import { routeRecord } from './routes.mjs';
-import { repoService, validateBranch, runRepo, githubFromOrigin, defaultBranch } from './repos.mjs';
+import { repoService, validateBranch } from './repos.mjs';
 import { storedPath } from '../bin/install.mjs';
-import { cloneRoot } from '../shared/repos.mjs';
 
 export { githubFromOrigin } from './repos.mjs';
 
@@ -39,39 +38,4 @@ export async function changeBoardRepo(route, input, { repos = repoService(), eve
     const id = await event(board, 'repo-changed', { ...now, previous });
     return { ...previous, branch, id };
   });
-}
-
-// The GitHub repo and branch of each board with none recorded, read from its folder's origin: one of the hub's
-// migrations (board/migrations.mjs MIGRATIONS), which changes the manifest it is given. → the routes changed
-export async function migrateBoardRepos({ manifest, run = runRepo }) {
-  const changed = [];
-  for (const [route, site] of Object.entries(manifest.sites || {})) {
-    if (!isBoardSite(site) || site.github) continue;
-    const cwd = site.owner?.repo || site.dir;
-    const origin = await run('git', ['-C', cwd, 'remote', 'get-url', 'origin']);
-    const github = origin.status === 0 ? githubFromOrigin(origin.stdout) : null;
-    if (!github) continue;
-    site.github = github;
-    const branch = site.branch || await defaultBranch(cwd, run);
-    if (branch) site.branch = branch;
-    changed.push(route);
-  }
-  return changed;
-}
-
-// The hub board once built on the running kickflip clone, with its GitHub repo read from the clone's origin. One of the
-// hub's migrations (board/migrations.mjs MIGRATIONS), which changes the manifest it is given: a hub board with no
-// `local` mark becomes a local board of its session's folder, else of the running clone, recording that folder's GitHub
-// origin and branch, as `kickflip join` records them
-// (docs/adr/2026-11-03-0313-boards-run-in-the-background-and-the-hub-board-in-tmux.md). → the route changed, or null
-export async function migrateHubBoard({ manifest, run = runRepo, clone = cloneRoot() }) {
-  const found = Object.entries(manifest.sites || {}).find(([, s]) => s?.hub === true && isBoardSite(s) && s.local !== true);
-  if (!found) return null;
-  const [route, site] = found;
-  const folder = site.owner?.repo || storedPath(clone);
-  const origin = await run('git', ['-C', folder, 'remote', 'get-url', 'origin']);
-  const github = site.github || (origin.status === 0 ? githubFromOrigin(origin.stdout) : null);
-  const head = await run('git', ['-C', folder, 'symbolic-ref', '--quiet', '--short', 'HEAD']);
-  Object.assign(site, { local: true, ...(github ? { github } : {}), ...(!site.branch && head.status === 0 && head.stdout.trim() ? { branch: head.stdout.trim() } : {}), owner: { ...site.owner, repo: folder } });
-  return route;
 }

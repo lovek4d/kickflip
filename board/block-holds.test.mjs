@@ -8,7 +8,6 @@ import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, 
 import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
 import { buildBoard, blockWordsOf, landSkipOf, orchestratorWaits } from './domain.mjs';
-import { stageBlockedReady } from './migrations.mjs';
 import { builtBoard } from './snapshot.mjs';
 
 // ---- The waits: stale is a fault only, and a block's end opens the unblocked wait ----
@@ -129,14 +128,14 @@ test('editing its blockers so none is open ends the block: a line, unblocked_at 
 
 test("the owner's Unblock, by tap or by its time running out, ends the block like any other", async (t) => {
   asHome(t);
-  items({ lane: 'review', pr: 7, held: true });
+  items({ lane: 'review', prs: [{ number: 7 }], held: true });
   write(site('orch', 'data', 'events.jsonl'), '');
   await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: false });
   assert.ok(itemOf().unblocked_at);
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1'));
 
   const until = new Date(Date.now() - 1000).toISOString();
-  items({ lane: 'review', pr: 7, held: true, pick_up_at: until });
+  items({ lane: 'review', prs: [{ number: 7 }], held: true, pick_up_at: until });
   await store.pickUp(site('orch'), 'w/A1', until);
   const ended = threadOf().find((l) => l.line === 'hold-ended');
   assert.deepEqual([itemOf().held, itemOf().unblocked_at, itemOf().unblock_timed], [undefined, ended.ts, true], 'a pick-up time\'s end is marked timed');
@@ -145,7 +144,7 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
   assert.equal(itemOf().unblock_timed, undefined, 'and an end another way clears the mark');
 
   // A card still blocked by a task stays blocked: nothing ends.
-  items({ lane: 'review', pr: 7, held: true, deps: ['B1'] });
+  items({ lane: 'review', prs: [{ number: 7 }], held: true, deps: ['B1'] });
   await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: false });
   assert.equal(itemOf().unblocked_at, undefined);
 });
@@ -159,7 +158,7 @@ test('a timed --blocked-until reads as words, not the owner\'s block, and its en
   assert.equal(blockWordsOf(card), `until ${card.blockedUntil}`);
   assert.equal(a1Of(builtOf({ blocked_until: 'the API ships' })).blockedUntilAt, null, 'a condition has no time');
 
-  items({ lane: 'review', pr: 7, blocked_until: until, block_reason: 'the window opens then' });
+  items({ lane: 'review', prs: [{ number: 7 }], blocked_until: until, block_reason: 'the window opens then' });
   write(site('orch', 'data', 'events.jsonl'), '');
   await store.pickUp(site('orch'), 'w/A1', until);
   const ended = threadOf().find((l) => l.line === 'hold-ended');
@@ -167,19 +166,19 @@ test('a timed --blocked-until reads as words, not the owner\'s block, and its en
   assert.ok(events().some((e) => e.kind === 'card-unblocked' && e.data.key === 'w/A1' && e.data.until === until));
 
   // The owner's block still standing holds the card: the time's own block goes, the owner's stays.
-  items({ lane: 'review', pr: 7, held: true, blocked_until: until });
+  items({ lane: 'review', prs: [{ number: 7 }], held: true, blocked_until: until });
   await store.pickUp(site('orch'), 'w/A1', until);
   assert.deepEqual([itemOf().blocked_until, itemOf().held, itemOf().unblocked_at], [undefined, true, undefined]);
 });
 
 test('a blocker that closed without landing unblocks its waiters with a check; one that landed does not ask it', async (t) => {
   asHome(t);
-  items({ lane: 'review', pr: 7, deps: ['B1'] });
+  items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'] });
   assert.equal((await closeCard('orch', 'w/B1', { text: 'Dropped: not needed.' })).code, 0);
   assert.equal(threadOf().find((l) => l.line === 'unblocked-closed')?.text, 'Unblocked: B1 closed without landing');
   assert.deepEqual([Boolean(itemOf().unblocked_at), itemOf().unblock_check], [true, 'B1']);
 
-  items({ lane: 'review', pr: 7, deps: ['B1'], unblock_check: 'old' });
+  items({ lane: 'review', prs: [{ number: 7 }], deps: ['B1'], unblock_check: 'old' });
   await store.setItem(site('orch'), 'w/B1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.ok(threadOf().some((l) => l.line === 'unblocked-done'));
   assert.equal(itemOf().unblock_check, undefined);
@@ -191,18 +190,4 @@ test("a block holds a build's restart and resume on a card already In Progress",
   write(at('waves', 'w', 'agents', 'A1.json'), { label: 'Builder', kind: 'claude', started: '2026-11-22T10:00:00Z', done: '2026-11-22T10:30:00Z', handed_back: '2026-11-22T10:30:00Z', session: { id: 's1' } });
   await assert.rejects(store.startBuilder(site('orch'), 'w/A1', { kind: 'build', dispatch: 'session' }), { message: /w\/A1 is blocked by B1; its build starts again once nothing blocks it/ });
   await assert.rejects(store.builderResume(site('orch'), 'w/A1', 'Carry on.'), { message: 'A1 is blocked by B1; resume its build once nothing blocks it' });
-});
-
-test('the migration moves every ready card a block holds to staging, and leaves the rest', async (t) => {
-  asHome(t);
-  write(waveFile(), { ...wave(), items: [
-    { id: 'A1', title: 'feat: one', phase: 'ready', ready_at: '2026-11-20T10:00:00Z', deps: ['B1'] },
-    { id: 'A2', title: 'feat: two', phase: 'ready', held: true },
-    { id: 'A3', title: 'feat: three', phase: 'ready' },
-    { id: 'B1', title: 'feat: blocker', lane: 'progress' }] });
-  assert.deepEqual(await stageBlockedReady(site('orch')), ['w: 2 blocked ready tasks moved to staging']);
-  const file = read(waveFile());
-  assert.deepEqual(file.items.map((i) => i.phase), ['staging', 'staging', 'ready', undefined]);
-  assert.equal(file.items[0].ready_at, undefined);
-  assert.deepEqual(await stageBlockedReady(site('orch')), []);
 });

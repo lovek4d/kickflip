@@ -19,7 +19,7 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   const thread = () => (fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? lines(site('orch', 'data', 'threads', 'w__A1.jsonl')).map((m) => fillRefs(m.text, m.refs)) : []);
   const merges = () => calls(dir).filter((a) => a[1] === 'merge');
   const approved = (commit) => writeReviews(dir, 7, [{ id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: '2026-11-01T10:00:00Z', commit_id: commit }]);
-  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, lane: 'progress', manual_steps: ['Run the backfill'] }, { id: 'A2', title: 'Two', pr: 8 }, { id: 'A3', title: 'Three' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'progress', manual_steps: ['Run the backfill'] }, { id: 'A2', title: 'Two', prs: [{ number: 8 }] }, { id: 'A3', title: 'Three' }] });
   writePR(dir, 7, prView({ failing: ['build'], pending: 1 }));
   assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: review: review required; failing: build; merge state: blocked; manual steps: merge only on the owner's word, with --confirmed \"<their words>\".\n" });
   assert.deepEqual(thread(), []);
@@ -64,7 +64,7 @@ test("with the board's auto-merge off, merge refuses a PR naming the setting and
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
   heldBoard();
-  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review' }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
   assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: auto-merge is off on this board, so merging w/A1 is the owner's, from its Merge button.\n" });
   assert.deepEqual(calls(dir), []);
@@ -81,7 +81,7 @@ test("while GitHub's limit holds, merge refuses at once with the reset time and 
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
-  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review' }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
   const reset = new Date(Math.floor(Date.now() / 1000 + 3600) * 1000);
   writeLimit(dir, { graphql: reset.toISOString() });
@@ -100,7 +100,7 @@ test("merge counts commits after the approval as trivial when the board's rebase
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
-  const rebased = (...steps) => write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7,
+  const rebased = (...steps) => write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }],
     rebased: steps.map(([from, to, replayed = true]) => ({ from, to, base: 'main', replayed, at: '2026-11-05T10:00:00Z' })) }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', head: 'ccc' }));
   writeReviews(dir, 7, [{ id: 1, user: { login: 'ann' }, state: 'APPROVED', submitted_at: '2026-11-01T10:00:00Z', commit_id: 'aaa' }]);

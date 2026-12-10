@@ -268,11 +268,10 @@ export function boardsManifest() {
 export const addEvents = (...events) => fs.appendFileSync(site('orch', 'data', 'events.jsonl'), events.map((e) => JSON.stringify(e) + '\n').join(''));
 
 function reviewProbe(source) {
-  const urls = Object.fromEntries(['store', 'slack-store', 'domain', 'review', 'snapshot'].map((name) => [name, new URL(`./${name}.mjs`, import.meta.url).href]));
+  const urls = Object.fromEntries(['store', 'slack-store', 'domain', 'snapshot'].map((name) => [name, new URL(`./${name}.mjs`, import.meta.url).href]));
   const script = `import * as store from ${JSON.stringify(urls.store)};
     import { readPRSlack } from ${JSON.stringify(urls['slack-store'])};
     import { buildBoard } from ${JSON.stringify(urls.domain)};
-    import { topicItems } from ${JSON.stringify(urls.review)};
     import { outsideData, readSnapshot } from ${JSON.stringify(urls.snapshot)};
     import { linksOf } from ${JSON.stringify(new URL('../hub/boards.mjs', import.meta.url).href)};
     const site = ${JSON.stringify(site('orch'))};

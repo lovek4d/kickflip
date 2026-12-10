@@ -14,8 +14,8 @@ import { isHoldReason } from '../shared/usage-gate.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import fs from 'node:fs';
-import { linkedTickets, ticketBadge, ticketIn } from '../tickets/tickets.mjs';
-import { prLinks, reviewLinks, reviewTime, reviewersOf } from './review.mjs';
+import { ticketBadge, ticketIn } from '../tickets/tickets.mjs';
+import { prLinks, reviewTime, reviewersOf } from './review.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
@@ -83,16 +83,14 @@ export const BUILDER_ASK = Object.freeze({ ask: 'builder-ask', answer: 'builder-
 const closedLane = (i) => i.lane === 'done';
 // A finished item file's Done cards fold under a row of their own, which board/public/app-lanes.js reads back by this id.
 
-// An old card's S<n> id reads INT-<n>; its stored id keys threads, builder records and events.
-const internalRef = (id) => String(id).replace(/^S(\d+)$/, 'INT-$1');
 // A card reads as its ticket when the ticket is from the board's source (#n or TEAM-n), else by its id, T-<n> for a
 // task; its key keeps the stored id (docs/adr/2026-11-02-2100-a-card-is-named-by-its-boards-ticket-source.md).
 export const refOf = (itemFile, item, tickets) => (ticketIn(tickets, item.ticket) ? item.ticket
-  : internalRef(item.id));
+  : String(item.id));
 // docs/adr/2026-11-25-1616-a-key-reads-by-its-ref-live-or-archived.md
 // A card's ref by its key from cards ({key: {ref}}, the live cards' and the archived ones a text names, cards.mjs
 // refsOf), else its stored id, read as refOf reads it: a text that names a card never shows its <file>/<id> key.
-export const keyRef = (key, cards) => cards.get(key)?.ref ?? internalRef(key.slice(key.indexOf('/') + 1));
+export const keyRef = (key, cards) => cards.get(key)?.ref ?? key.slice(key.indexOf('/') + 1);
 // A text's words that name a card: a <file>/<id> key, or a bare id (letters, then a number: T-12, A1, ENG-3) of a
 // card in file, the board file the text belongs to. → [{at, word, key}], each word with the key it names, for refsIn
 // and for the keys whose refs a text needs.
@@ -266,7 +264,7 @@ export const nextLeft = (item) => (item.lane === 'done' && item.next && item.nex
 // decides the lane, what it waits on and its Next (docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md).
 // The board's lines while a land waits its turn or a lander takes it over, which leave the card merging.
 const STILL_MERGING = ['lander-handoff', 'land-waiting', 'test-waiting'];
-function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, topicItems, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
+function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder, reachedPhase, agents, worktree, landing, eta, thread, events, scriptEvents, working, said, slackWords, askedAt, prSlack, boardReviewers, now, bumpedAt, holdAsk, closedAt, mergeAt, autoMerge, skipDraft, tickets, landers, landHeld, landSkips, landUnpushed, plannerQueued }) {
   // A wait line whose wait is over no longer shows in the merging Next (hub-lines.mjs waitsOver).
   const waitsEnded = waitsOver(thread);
   // An archived PR the board no longer reads the hub's check for draws what it kept (cards.mjs keptPRs). A hub record
@@ -313,7 +311,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const ownerPending = Boolean(replyAt);
   const key = `${slug}/${it.id}`;
   const reviewers = reviewersOf(itemFile, boardReviewers);
-  const sentAt = Object.fromEntries(Object.entries(reviewLinks(itemFile, it, key, topicItems, prLinks(prSlack, prs))).map(([name, link]) => [name, reviewTime(link.ts)]));
+  const sentAt = Object.fromEntries(Object.entries(prLinks(prSlack, prs)).map(([name, link]) => [name, reviewTime(link.ts)]));
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
   // A builder status line is progress, not a message: it is never unread and answers no owner message.
@@ -449,7 +447,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
       ? { words: stoppedWords('land'), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
     ticketSource: tickets?.source || null,
-    linear: linkedTickets(tickets, it),
     pr: views[least] || null, prs: views,
     reviewers: reviewers.map((r) => r.name), review: reviewOf(reviewers, pr || prs[least]?.kept, sentAt),
     otherReviews: otherReviewsOf(reviewers, pr || prs[least]?.kept), inReviewSince,
@@ -584,14 +581,14 @@ function installOf(install, pr) {
 export const OWES_IMPLEMENT = ['new', 'discussing'];
 // The orchestrator's mark on raw item it (implement or close), or null: a mark holds the phase and lane it was set in
 // (questions.mjs ownerMark) and stands only while the card keeps both, so no stored mark owes what the card's state
-// contradicts. A mark from before marks held them stands as it was. An item with no phase or lane yet reads new in
+// contradicts. An item with no phase or lane yet reads new in
 // Todo, as the board's settle pass writes it.
 export const markedState = (item) => ({ phase: item.phase || 'new', lane: item.lane || 'todo' });
 function ownerWaitOf(it) {
   const mark = it.waits_on_owner;
   if (!mark) return null;
   const now = markedState(it);
-  if (mark.phase !== undefined && (mark.phase !== now.phase || mark.lane !== now.lane)) return null;
+  if (mark.phase !== now.phase || mark.lane !== now.lane) return null;
   return mark.on;
 }
 
@@ -1601,12 +1598,12 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   autoBuild: board.json's auto_build (true leaves card runs to the hub: only a killed serve gets the owner's Serve),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link
 //   on another host, and branch: the board's branch;
-//   topicItems: merged topic items, prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
+//   prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
 //   threadOf: a thread-cache.mjs cache}
 // moved maps ask:<event id> to the work item whose thread holds that ask.
 // An event marked working needs its reply loaded, or it counts as still working.
 export function buildBoard(snapshot) {
-  const { owner = {}, topicItems = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {}, cardWorking = {}, threadOf: threadView = threadOf } = snapshot;
+  const { owner = {}, events = [], threads = {}, prs = {}, working = {}, delivered = {}, actedOn = {}, cardWorking = {}, threadOf: threadView = threadOf } = snapshot;
   const now = snapshot.now ?? Date.now();
   const turn = turnOf(snapshot.watcher);
   // docs/adr/2026-11-22-1200-an-archived-tag-greys-out-and-leaves-the-picker.md
@@ -1677,7 +1674,7 @@ export function buildBoard(snapshot) {
         said: msgs.filter((m) => m.who === 'love' && !(m.via === 'slack' && m.by) && (m.kind === 'item-message' || m.kind === 'owner-answer')),
         slackWords: slackOwed(msgs),
         askedAt: (index.questions.get(`item:${key}`) || []).filter((q) => q.asked_at).map((q) => q.asked_at),
-        topicItems, prSlack: snapshot.prSlack || {}, boardReviewers: snapshot.reviewers || [], now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
+        prSlack: snapshot.prSlack || {}, boardReviewers: snapshot.reviewers || [], now, bumpedAt: cardBumps.get(key), holdAsk: cardHolds.get(key), closedAt: cardDones.get(key),
         mergeAt: cardMerges.get(key), autoMerge, skipDraft: snapshot.skipDraft === true, tickets, landers: snapshot.landers || {}, landHeld: snapshot.landHeld || {}, landSkips: snapshot.landSkips || {}, landUnpushed: snapshot.landUnpushed || {}, plannerQueued: Object.keys(snapshot.queuedPlanners || {}).some((queued) => queuedPlannerCard(queued) === key),
       }));
       const card = items[items.length - 1];
@@ -1904,7 +1901,7 @@ export function buildBoard(snapshot) {
     if (it.kind === 'work' && it.lane === 'progress' && !it.builder && !it.next && it.waitsOn !== 'checking') it.next = NO_NEXT;
     // docs/adr/2026-12-03-2348-open-lanes-list-oldest-made-first.md
     // sortAt, the time its lane sorts by. Done: when the card closed, else its latest activity. Every other lane: when it
-    // was made, which the start-up backfill (migrations.mjs migrateCreated) sets; a card without it has no sortAt there.
+    // was made; a card without it has no sortAt there.
     it.sortAt = (it.lane === 'done' ? it.closedAt || it.updatedAt : it.created) || null;
     it.laneSince = laneSinceOf(it);
   }
@@ -2423,7 +2420,7 @@ export const DONE_KEPT = 100;
 // app-cards.js) with its landed commit, unread counts (othersAt), the Notes, Questions and Prototypes buttons,
 // ui-snapshot.js updateSign, and the pane glance's Landed rows (app-pane.js), which read commit and sortAt.
 // No page file reads `agents`, and the rest are set on a Done card only to be sent.
-export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'linear', 'pr', 'prs', 'commit',
+export const DONE_FIELDS = ['key', 'kind', 'id', 'ref', 'title', 'lane', 'phase', 'file', 'fold','ticket', 'ticketSource', 'pr', 'prs', 'commit',
   'review', 'reviewers', 'risk', 'tags', 'archivedTags', 'sortAt', 'laneSince', 'threadCount', 'othersAt', 'hasNotes', 'questions', 'prototypes', 'next', 'ownerNext', 'ask', 'action', 'builder', 'working', 'waitsOn',
   'reachedPhase', 'grilling', 'refusal', 'install', 'parent', 'children', 'related', 'blocks', 'blockers', 'blockedBy', 'condition', 'ready', 'finishable', 'reopened', 'manualSteps', 'branch', 'worktree'];
 export const slimDone = (it) => Object.fromEntries(DONE_FIELDS.filter((f) => f in it).map((f) => [f, it[f]]));
@@ -2908,17 +2905,13 @@ export function eventWaits(events, { items = [], incoming = null, reviews = {} }
 
 // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
 // The questions other boards asked this one (asks.mjs askBoard), each from its board-ask event {text, from {route,
-// title, key?, ref?, hub?, host?}}, hub and host naming another of the owner's hubs on a question from before hubs
-// stopped talking, with the answer its board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
+// title, key?, ref?}}, with the answer its board-ask-answered event {id, text} holds (asks.mjs answerBoardAsk).
 // → [{id, at, text, from, answer: {text, at} | null}], in asked order.
 export function boardAsksOf(events) {
   const answers = new Map(events.filter((e) => e.kind === 'board-ask-answered').map((e) => [e.data?.id, { text: String(e.data?.text || ''), at: String(e.ts) }]));
   return events.filter((e) => e.kind === 'board-ask').map((e) => ({ id: e.id, at: String(e.ts), text: String(e.data?.text || ''), from: e.data?.from || {}, answer: answers.get(e.id) || null }));
 }
-// docs/adr/2026-12-05-0202-hubs-stop-talking-over-the-tailnet.md: a question from another of the owner's hubs, asked
-// before hubs stopped talking, still names its board <hub>/<route>, and links it at that hub's tailnet address
-// (from.host).
-const askingBoard = (from) => (from.hub ? `${from.hub}/${from.route}` : `/${from.route}`);
+const askingBoard = (from) => `/${from.route}`;
 const askedFrom = (from) => `${askingBoard(from)}${from.ref ? ` · ${from.ref}` : ''}`;
 // Each unanswered question as an orchestrator wait, as an overnight triage is one: not tied to a card, key the event id
 // answer names, picked when the watcher marked the event working (working, data/working.json's events).
@@ -2932,7 +2925,7 @@ export const boardAskWaits = (events, working = {}) => boardAsksOf(events).filte
 function newBoardAsks(events, working, turn = '') {
   return boardAsksOf(events).filter((a) => !a.answer).map((a) => {
     const since = inTurn(turn, routeRecord(working, a.id)) && routeRecord(working, a.id);
-    const link = `${a.from.hub ? `https://${a.from.host}` : ''}/${a.from.route}/${a.from.key ? `#selectedCard=${encodeURIComponent(a.from.key)}` : ''}`;
+    const link = `/${a.from.route}/${a.from.key ? `#selectedCard=${encodeURIComponent(a.from.key)}` : ''}`;
     return { id: a.id, sent: a.at, text: a.text, from: { words: askedFrom(a.from), link }, ...(since ? { state: 'working', since } : { state: 'waiting' }) };
   });
 }
@@ -3004,7 +2997,7 @@ export function waitTone(wait, now) {
 // One check of the cards idle on the orchestrator, for the stored list (data/orchestrator-waits.json) and the current
 // waits (orchestratorWaits) at now: each entry carries bumped, its last wake. A wait joins the list when
 // its key, kind and since are new, and wakes the session then unless it is already picked up. After that it wakes again
-// once REWAKE_AFTER passes since its last wake (or its since, for an entry stored before bumped), and once picked up,
+// once REWAKE_AFTER passes since its last wake, and once picked up,
 // once PICKED_REWAKE_AFTER (DAILY_REWAKE_AFTER for a daily wait) passes since the later of its pickup and its last wake.
 // A wait in another's hands (owedSince null) wakes nothing again, and once owed counts from no earlier than then.
 // Each entry carries tone, restamped on every check, so the stored list changes when a wait crosses a threshold.
@@ -3035,13 +3028,13 @@ export function waitsStep(previous, current, now, lastAgain = null) {
       return { ...w, tone: waitTone(w, now), bumped: at };
     }
     const owed = owedSince(w);
-    const last = [...(w.picked ? [w.picked, was.bumped] : [was.bumped || w.since]), owed].filter(Boolean).map(String).sort().pop();
+    const last = [...(w.picked ? [w.picked] : []), was.bumped, owed].filter(Boolean).map(String).sort().pop();
     const unread = !w.picked && REQUEST_KINDS.includes(w.kind);
     const due = owed !== null && now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : w.daily ? DAILY_REWAKE_AFTER : PICKED_REWAKE_AFTER);
     const wakes = due && (unread || clockOpen);
     if (wakes) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, owed, next: w.next });
     if (wakes && !unread) sharedWoke = true;
-    return { ...w, tone: waitTone(w, now), bumped: wakes ? at : was.bumped || w.since };
+    return { ...w, tone: waitTone(w, now), bumped: wakes ? at : was.bumped };
   });
   return { waits, added, opened, cleared, again, againAt: sharedWoke ? at : lastAgain };
 }

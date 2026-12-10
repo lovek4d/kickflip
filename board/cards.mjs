@@ -148,7 +148,7 @@ export function refuseLocalPaths(texts, key) {
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
 // The board's cards, open and archived, as cites.mjs reads them: {tasks: [{key, id, ticket, cited, prs, landed}]},
 // ticket as stored and cited its long form, as text that leaves the board names it (owner/repo#n on GitHub, TEAM-n on
-// Linear; as stored on a GitHub board with no repo), with linear, its legacy Linear ids, and repo, the repo its #n names.
+// Linear; as stored on a GitHub board with no repo), and repo, the repo its #n names.
 export async function boardTasks(site) {
   const { tickets } = settingsOf(await boardConfig(site));
   const repo = boardRepoOf(site, {}) || null;
@@ -158,7 +158,7 @@ export async function boardTasks(site) {
   };
   const taskOf = (key, item, itemRepo) => {
     const ticket = ticketIn(tickets, item.ticket) ? item.ticket : null;
-    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), linear: item.linear || [], repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
+    return { key, id: refOf(null, item, null), ticket, cited: citedOf(ticket, itemRepo), repo: itemRepo, prs: cardPRs(item, itemRepo), landed: item.landed_sha || null, related: (item.related || []).map((r) => depKey(parseKey(key).file, r)), upstream: item.upstream_merge ? { tag: item.upstream_merge, title: item.title } : null };
   };
   const tasks = [];
   for (const s of await itemSources(site)) {
@@ -832,13 +832,12 @@ const NOT_STAGED = "a task goes ready only from staging, which the board sets on
 // A Next asking the owner to mark the card ready ("Mark ready", "mark it ready").
 const ASKS_READY = /^mark (?:it |this |the (?:task|card) )?ready\b/i;
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md: each --pr adds a PR, owner/repo#n or a bare number in the
-// board's repo (repo), to the card's list; one it already holds stays as it is. An older pr: <n> moves into the list.
+// board's repo (repo), to the card's list; one it already holds stays as it is.
 function addPRs(item, refs, repo) {
   const added = [].concat(refs).map((ref) => parsePRRef(ref) || fail(`--pr takes a PR number or owner/repo#<n>, not "${ref}"`));
   const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
   const list = storedPRs(item);
   for (const p of added) if (!list.some((q) => same(q, p))) list.push(p);
-  delete item.pr;
   item.prs = list;
 }
 export const depKey =(slug, dep) => (String(dep).includes('/') ? String(dep) : `${slug}/${dep}`);
@@ -972,7 +971,6 @@ function markMerged(item, merged, repo) {
     const m = merged.find((q) => same(p, q));
     return m && !p.merged_at ? { ...p, merged_at: m.at || now } : p;
   });
-  delete item.pr;
 }
 
 const RISKS = ['low', 'medium', 'high'];
@@ -2387,13 +2385,12 @@ export const setItem = (site, key, changes, options) => (changes.ticket !== unde
 export const addItem = (site, key, details, options) => ticketWrite(site, () => createItem(site, key, details, options));
 
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
-// The tickets a task on the board names, in any lane, its Done archive included: each stored ticket, each legacy Linear
-// link, and #n for a GH-<n> id. → a Set
+// The tickets a task on the board names, in any lane, its Done archive included: each stored ticket and #n for a
+// GH-<n> id. → a Set
 export async function namedTickets(site) {
   const named = new Set();
   const add = (item) => {
     if (item?.ticket) named.add(String(item.ticket));
-    for (const id of item?.linear || []) named.add(String(id));
     const n = /^GH-([1-9]\d*)$/.exec(String(item?.id ?? ''))?.[1];
     if (n) named.add(`#${n}`);
   };

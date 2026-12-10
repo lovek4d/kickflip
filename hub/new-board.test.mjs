@@ -21,9 +21,6 @@ const { requestBoard, retryBoard, dismissBoard, clonePercent, settleStarts } = a
 const { repoService, repoPath, validateBranch, runRepo, githubGitArgv } = await import('./repos.mjs');
 const { boardRepo, changeBoardRepo, githubFromOrigin } = await import('./board-repo.mjs');
 const { reposDir } = await import('../shared/repos.mjs');
-const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
-// The hub's board-github migration through the runner, as a starting hub runs it. → the lines it logged
-const migrateBoardRepos = async ({ run }) => { const lines = []; await runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'board-github'), run, log: (l) => lines.push(l) }); return lines; };
 const { startingBoards, startOrchestrator, startArgv, STARTING_WAIT, BG_SETTINGS } = await import('./sessions.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 const { routeFromName, ROUTE_RE } = await import('./routes.mjs');
@@ -453,7 +450,7 @@ test('branches come from paginated gh api with the actual default and reject bad
 });
 
 test('PR polling takes github ahead of a wave repo or the legacy default', () => {
-  const waves = [{ slug: 'w', itemFile: { items: [{ id: 'A1', pr: 1 }] } }, { slug: 'x', itemFile: { repo: 'old/repo', items: [{ id: 'A2', pr: 2 }] } }];
+  const waves = [{ slug: 'w', itemFile: { items: [{ id: 'A1', prs: [{ number: 1 }] }] } }, { slug: 'x', itemFile: { repo: 'old/repo', items: [{ id: 'A2', prs: [{ number: 2 }] }] } }];
   assert.deepEqual(prsOf(waves, 'new/project').map((p) => p.repo), ['new/project', 'new/project']);
   fs.mkdirSync(dir, { recursive: true });
   saveJSON(path.join(dir, 'board.json'), { items: 'items.json' });
@@ -462,25 +459,7 @@ test('PR polling takes github ahead of a wave repo or the legacy default', () =>
   assert.deepEqual([registry[0].github, registry[0].branch, registry[0].prs[0].repo], ['new/project', 'develop', 'new/project']);
 });
 
-test("origin migration runs once, the hub board's included, preserves configured repos, ignores non-GitHub origins and records the default branch", async () => {
-  saveJSON(manifestFile, { sites: { one: { ...board, owner: { repo: '/project' } }, local: { ...board, owner: { repo: '/local' } }, two: { ...board, github: 'kept/repo' },
-    other: { ...board, dir: '/other' }, hub: { ...board, hub: true, owner: { repo: '/project' } } } });
-  const calls = [];
-  const run = async (command, argv) => {
-    calls.push([command, argv]);
-    if (argv[1] === '/other') return { status: 0, stdout: 'https://example.com/o/r.git' };
-    if (argv.includes('refs/remotes/origin/HEAD')) return argv[1] === '/local' ? { status: 1, stdout: '' } : { status: 0, stdout: 'origin/trunk\n' };
-    return { status: 0, stdout: argv.includes('symbolic-ref') ? 'develop\n' : 'git@github.com:Owner/Project.git\n' };
-  };
-  assert.deepEqual(await migrateBoardRepos({ run }), ['manifest: recorded GitHub repos for /one, /local, /hub']);
-  assert.deepEqual(boardRepo('one'), { github: 'Owner/Project', branch: 'trunk', repo: '/project' });
-  assert.deepEqual(boardRepo('local'), { github: 'Owner/Project', branch: 'develop', repo: '/local' });
-  assert.deepEqual(boardRepo('hub'), { github: 'Owner/Project', branch: 'trunk', repo: '/project', hub: true });
-  assert.equal(readManifest().sites.two.github, 'kept/repo');
-  assert.equal(readManifest().sites.other.github, undefined);
-  const count = calls.length;
-  assert.deepEqual(await migrateBoardRepos({ run }), []);
-  assert.equal(calls.length, count);
+test('an origin URL names its GitHub repo only on github.com', () => {
   assert.equal(githubFromOrigin('https://github.com/o/r.git'), 'o/r');
   assert.equal(githubFromOrigin('ssh://git@github.com/o/r.git'), 'o/r');
   assert.equal(githubFromOrigin('https://evilgithub.com/o/r.git'), null);

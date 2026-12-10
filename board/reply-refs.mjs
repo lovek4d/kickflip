@@ -14,9 +14,9 @@ export async function refuseOtherRefs(site, key, md, allowRefs, where) {
   const own = tasks.find((t) => t.key === key);
   const { tickets } = settingsOf(await boardConfig(site));
   const teams = [...new Set([tickets?.source === 'linear' ? tickets.team : null,
-    ...tasks.flatMap((t) => [t.ticket, ...t.linear].map((id) => /^([A-Z][A-Z\d]*)-\d+$/.exec(id || '')?.[1]))].filter(Boolean))];
+    ...tasks.map((t) => /^([A-Z][A-Z\d]*)-\d+$/.exec(t.ticket || '')?.[1])].filter(Boolean))];
   const read = (words, repo = own.repo) => refsIn(words, { repo, teams });
-  const refsOfTask = (t) => [...read([t.ticket, ...t.linear].filter(Boolean).join(' '), t.repo).map((r) => r.id), ...t.prs.map((p) => prKeyOf(p).toLowerCase())];
+  const refsOfTask = (t) => [...read(t.ticket || '', t.repo).map((r) => r.id), ...t.prs.map((p) => prKeyOf(p).toLowerCase())];
   const allowed = allowRefs.map((value) => {
     const said = /^\d+$/.test(value.trim()) ? `#${value.trim()}` : value.trim();
     const [ref, ...more] = read(said);

@@ -83,7 +83,7 @@ test('the hub runs one detached caffeinate -s while Keep awake is on, leaves it 
   await startHub();
   assert.equal(host.runs.length, 2);
   assert.deepEqual(host.kills.at(-1), [1001, 'SIGTERM']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), { boardDefaults: {} }, 'only the Board defaults migration mark stays');
+  assert.deepEqual(JSON.parse(fs.readFileSync(settings, 'utf8')), {}, 'the time is dropped, leaving no keep-awake setting');
 });
 
 test('apply starts another caffeinate once the one it took over is dead or its pid is another process', async () => {

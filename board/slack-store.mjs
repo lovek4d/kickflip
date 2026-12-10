@@ -9,7 +9,7 @@ import { ticketBadge } from '../tickets/tickets.mjs';
 import { boardConfig, editJSON, itemSources, readEvents, readJSON } from './files.mjs';
 import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
-import { reviewLinks, reviewTime, topicItems, reviewersOf } from './review.mjs';
+import { reviewTime, reviewersOf } from './review.mjs';
 import { readiness } from '../hub/readiness.mjs';
 import { readSlack, slackDay, slackMrkdwn } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
@@ -31,7 +31,7 @@ const fail = (msg) => { throw new BoardError(msg); };
 // when the link hadn't gone. replies are the PR's other messages already posted, which get the link's reactions: a
 // later day's digest reply (id digest-<date>), and the bumps sent before they stopped; one never posted is never sent. A message carries ts once posted, and posting_at while its post is out
 // or after its ts couldn't be recorded; either way it is never posted again. reactions are the ones the hub added,
-// [{kind, name}], the PR state and the emoji; a name alone is an earlier build's, its kind read from LEGACY_REACTIONS.
+// [{kind, name}], the PR state and the emoji.
 // state is the words of the state line an earlier build put in the message, until an edit takes it out.
 const prSlackFile = (site) => path.join(needSite(site), 'data', 'pr-slack.json');
 export const readPRSlack = (site) => readJSON(prSlackFile(site), {});
@@ -97,10 +97,8 @@ function prKind(gh, github) {
   if (gh.state === 'CLOSED') return 'closed';
   return approved(gh) || (github && gh.reviews?.[github] === 'APPROVED') ? 'approved' : null;
 }
-// The reactions the hub added to a recorded message, [{kind, name}]. An earlier build recorded each by its name alone:
-// these three, whose kind is known.
-const LEGACY_REACTIONS = { git_approved: 'approved', git_merged: 'merged', x: 'closed' };
-const reactionsOf = (message) => (message.reactions || []).map((r) => (typeof r === 'string' ? { kind: LEGACY_REACTIONS[r], name: r } : r)).filter((r) => r.kind);
+// The reactions the hub added to a recorded message, [{kind, name}].
+const reactionsOf = (message) => message.reactions || [];
 // A card's ticket for its PR's message, null without one.
 const ticketOfCard = (cfg, item, repo) => (cfg.tickets ? ticketBadge(storedTickets(cfg.tickets), item.ticket, { repo }) : null);
 // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md: a PR is approved on
@@ -191,7 +189,6 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
   const cfg = await boardConfig(site);
   const cache = await readJSON(githubStateFile(), {});
   const record = await readPRSlack(site);
-  const topics = topicItems();
   const reviewers = new Map();
   for (const source of await itemSources(site)) {
     const itemFile = await readJSON(source.file, {});
@@ -200,10 +197,9 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
     for (const item of itemFile.items || []) {
       if (item.lane === 'done') continue;
       const key = `${source.slug}/${item.id}`;
-      const legacy = reviewLinks(itemFile, item, key, topics);
       const prs = cardPRs(item, boardRepoOf(site, itemFile));
       // When the card went into review, as the In review lane's time line reads it (domain.mjs reviewSince): its first link sent to any reviewer.
-      const sentAt = [...prs.flatMap((p) => Object.values(record[prKeyOf(p)]?.links || {})), ...Object.values(legacy)].map((l) => reviewTime(l.ts)).filter(Boolean).sort()[0];
+      const sentAt = prs.flatMap((p) => Object.values(record[prKeyOf(p)]?.links || {})).map((l) => reviewTime(l.ts)).filter(Boolean).sort()[0];
       const since = item.review_since || sentAt || item.merge_ready?.at || item.pushed?.at || item.created || '';
       for (const p of prs) {
         const pr = prKeyOf(p);
@@ -212,7 +208,7 @@ export async function reviewDigest(site, { now = new Date() } = {}) {
         if (gh?.state !== 'OPEN' || gh.isDraft) continue;
         for (const r of people) {
           if (!waitsOn(gh, r.github)) continue;
-          const ts = record[pr]?.links?.[r.name]?.ts || routeRecord(legacy, r.name)?.ts || null;
+          const ts = record[pr]?.links?.[r.name]?.ts || null;
           const age = ts ? (now.getTime() - Number(ts) * 1000) / 86400000 : null;
           const old = age > 2 ? Math.floor(age) : null;
           reviewers.get(r.name).items.push({ since, key, pr, title: item.title, url: prURL(p), sent_ts: ts, ...(old ? { days_old: old } : {}),

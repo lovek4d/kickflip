@@ -23,7 +23,7 @@ import { withFileLock } from './locks.mjs';
 import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
-import { prLinks, reviewLinks, topicItems } from '../board/review.mjs';
+import { prLinks } from '../board/review.mjs';
 import { cardPRs } from '../shared/card-prs.mjs';
 import { parseDep } from '../board/deps.mjs';
 import { boardDefaultValue, readBoardDefaults } from '../shared/hub-settings.mjs';
@@ -510,7 +510,7 @@ function wakesLink(board, settings, wakeState, wakeOn) {
   return { link: 'wakes', ok: true, detail: `Daily at ${settings.nightly}, the nightly time.` };
 }
 
-function slackLink(board, state, topics) {
+function slackLink(board, state) {
   const record = readJSON(path.join(board.dir, 'data', 'pr-slack.json'), {});
   const missing = [];
   let inReview = 0;
@@ -519,8 +519,7 @@ function slackLink(board, state, topics) {
     if (s?.state !== 'OPEN' || s.isDraft) continue;
     inReview++;
     const { itemFile } = board.files.find((w) => w.slug === p.file);
-    const item = itemFile.items.find((it) => it.id === p.id);
-    const links = reviewLinks(itemFile, item, `${p.file}/${p.id}`, topics, prLinks(record, [{ repo: p.repo, number: p.pr }]));
+    const links = prLinks(record, [{ repo: p.repo, number: p.pr }]);
     const lacking = [...new Set([...board.reviewers, ...names(itemFile.reviewers)])].filter((n) => !Object.hasOwn(links, n));
     if (lacking.length) missing.push(`#${p.pr} has no link for ${lacking.join(', ')}`);
   }
@@ -608,7 +607,7 @@ function settle(route, links, { now, faults }) {
 //   wakes       the last daily wake, at the nightly time, reached the board; off when Daily wake is off
 //   slack       every open, non-draft PR has a Slack link for each of the board's and its item file's reviewers
 // ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (push.mjs readSettings, for the nightly time),
-// wakes (wake-state.json), wakeOn (Daily wake in Overnight work), listen (listenState), topics (slack-bridge topic items),
+// wakes (wake-state.json), wakeOn (Daily wake in Overnight work), listen (listenState),
 // faults (as settle takes them; given, nothing is written) and now (ms).
 export function linksOf(board, ctx = {}) {
   const state = ctx.github ?? readJSON(githubStateFile(), {});
@@ -618,7 +617,7 @@ export function linksOf(board, ctx = {}) {
     repoFetchLink(routeRecord(ctx.fetches ?? readJSON(repoFetchFile(), {}), board.route)),
     eventsLink(ctx.listen ?? listenState(board)),
     wakesLink(board, settings, ctx.wakes ?? readJSON(wakeStateFile(), {}), ctx.wakeOn ?? overnightOn('wake')),
-    slackLink(board, state, ctx.topics ?? topicItems()),
+    slackLink(board, state),
   ].filter(Boolean);
   return settle(board.route, links, { now: ctx.now ?? Date.now(), faults: ctx.faults });
 }

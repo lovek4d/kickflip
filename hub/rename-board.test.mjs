@@ -32,7 +32,7 @@ function reset() {
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
   fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
 }
-const save = (sites, extra = {}) => write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites, ...extra });
+const save = (sites, extra = {}) => write(path.join(web, 'manifest.json'), { version: 1, sites, ...extra });
 // The hub's hooks, for a board that runs no server or tries.
 const hooks = { live: () => new Map(), stopTries: async () => {}, whileStopped: async (route, fn) => fn(), serverUp: async () => true };
 

@@ -246,7 +246,7 @@
 //   kickflip migrations
 //               prints each data migration (../board/migrations.mjs MIGRATIONS) as "<id> (hub|board): ..." with the
 //               ledgers that don't list it yet, "the hub" for the manifest or each board's data/migrated.json by route, or
-//               "every ledger lists it" once its entry and code can go
+//               "every ledger lists it" once its entry and code can go; nothing while the list is empty
 //   kickflip poll-now [--keep-queue]
 //               asks the hub for one poll now (GitHub check, github-change events,
 //               checked.json, then the queue unless --keep-queue) and prints its result

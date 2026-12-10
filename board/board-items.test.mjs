@@ -57,7 +57,7 @@ test('on a board whose repo is a plain git remote, item set --pushed records the
 
 test("item set --pr adds each PR, repeatable, in the board's repo or owner/repo#n, and never replaces one", async () => {
   const file = at('waves', 'w', 'wave.json');
-  write(file, { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 6, lane: 'progress' }] });
+  write(file, { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 6 }], lane: 'progress' }] });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--pr', 'lovek4d/lovek4d.github.io#1')).code, 0);
   assert.deepEqual(read(file).items[0].prs, [{ number: 6 }, { repo: 'lovek4d/lovek4d.github.io', number: 1 }]);
   assert.equal('pr' in read(file).items[0], false);
@@ -171,32 +171,32 @@ test('ready refuses a card without a size, without a notes file, and resolves an
 test('item set --next requires unfinished card ids and refs to be deps, and allows finished cards', async () => {
   write(site('audit', 'data', 'items.json'), { internal: true, items: [
     { id: 'A1', title: 'One', next: 'Old' },
-    { id: 'S133', title: 'Blocker', lane: 'progress' },
+    { id: 'INT-133', title: 'Blocker', lane: 'progress' },
     { id: 'INT-134', title: 'Other blocker', lane: 'todo' },
-    { id: 'S140', title: 'Finished', lane: 'done' },
-    { id: 'S141', title: 'Finished', lane: 'done', prs: [{ number: 5, merged_at: '2026-10-23T10:00:00Z' }] },
-    { id: 'S142', title: 'Finished', lane: 'progress', reopened_at: '2026-10-23T10:00:00Z' },
+    { id: 'INT-140', title: 'Finished', lane: 'done' },
+    { id: 'INT-141', title: 'Finished', lane: 'done', prs: [{ number: 5, merged_at: '2026-10-23T10:00:00Z' }] },
+    { id: 'INT-142', title: 'Finished', lane: 'progress', reopened_at: '2026-10-23T10:00:00Z' },
   ] });
   const items = () => read(site('audit', 'data', 'items.json')).items;
-  for (const name of ['S133', 'INT-133', 'audit/S133', 'audit/INT-133', 'INT-134', 'audit/INT-134']) {
+  for (const name of ['INT-133', 'audit/INT-133', 'INT-134', 'audit/INT-134']) {
     const r = await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', `Wait for (${name}).`, '--title', 'feat: changed');
     assert.equal(r.code, 1, name);
-    assert.match(r.err, /audit\/(S133|INT-134).*--blocked-by/);
+    assert.match(r.err, /audit\/INT-13[34].*--blocked-by/);
     assert.equal(r.err.trim().split('\n').length, 1);
     assert.deepEqual(items()[0], { id: 'A1', title: 'One', next: 'Old' });
   }
-  for (const next of ['Follow INT-140, audit/S141 and INT-142.', 'Check INT-1330, other/INT-133 and A1.']) {
+  for (const next of ['Follow INT-140, audit/INT-141 and INT-142.', 'Check INT-1330, other/INT-133 and A1.']) {
     assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', next)).code, 0);
     assert.equal(items()[0].next, next);
   }
-  assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', 'After INT-133', '--blocked-by', 'S133')).code, 0);
+  assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', 'After INT-133', '--blocked-by', 'INT-133')).code, 0);
   assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', 'After audit/INT-133')).code, 0);
-  assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', 'After S133', '--blocked-by', '')).code, 1);
-  assert.deepEqual(items()[0].deps, ['S133']);
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'After audit/S133')).code, 0);
-  write(at('waves', 'x', 'wave.json'), { internal: true, items: [{ id: 'S133', title: 'Blocker' }] });
+  assert.equal((await board('item', 'set', 'audit/A1', '--site', 'audit', '--next', 'After INT-133', '--blocked-by', '')).code, 1);
+  assert.deepEqual(items()[0].deps, ['INT-133']);
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'After audit/INT-133')).code, 0);
+  write(at('waves', 'x', 'wave.json'), { internal: true, items: [{ id: 'INT-133', title: 'Blocker' }] });
   assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'After x/INT-133')).code, 1);
-  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'After x/INT-133', '--blocked-by', 'x/S133')).code, 0);
+  assert.equal((await board('item', 'set', 'w/A1', '--site', 'orch', '--next', 'After x/INT-133', '--blocked-by', 'x/INT-133')).code, 0);
 });
 
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md
@@ -485,23 +485,6 @@ test("item add on a board refuses a card with no --phase, naming grilling and pr
   assert.deepEqual([bad.code, /^--phase takes ready, discussing, grilling, prototyping or researching/.test(bad.err), item('F3')], [1, true, undefined]);
 });
 
-// docs/adr/2026-11-15-1000-every-new-ticket-starts-discussing.md
-test('discussNewCards moves a New Todo card no ask made to discussing once, silently, and leaves asks and sorted cards', async () => {
-  const { discussNewCards } = await import('./migrations.mjs');
-  const file = site('audit', 'data', 'items.json');
-  const data = read(file);
-  data.items.push({ id: 'N1', title: 'New one', lane: 'todo', filed_held: true, held: true, parent: 'audit/A1' }, { id: 'N2', title: 'From an ask', lane: 'todo', from_ask: 'e1' }, { id: 'N3', title: 'Sorted', lane: 'todo', phase: 'grilling' });
-  write(file, data);
-  const first = await discussNewCards(site('audit'));
-  assert.equal(first.length, 1);
-  const cards = read(file).items;
-  const phase = (id) => cards.find((i) => i.id === id).phase;
-  assert.deepEqual(['N1', 'N2', 'N3'].map(phase), ['discussing', undefined, 'grilling']);
-  assert.equal(cards.find((i) => i.id === 'N1').filed_held, undefined);
-  assert.equal(fs.existsSync(site('audit', 'data', 'threads', 'audit__N1.jsonl')), false, 'no line is written');
-  assert.deepEqual(await discussNewCards(site('audit')), [], 'a second pass changes nothing');
-});
-
 test('--parent works when an ancestor of the new Parent no longer exists', async () => {
   const file = site('audit', 'data', 'items.json');
   const data = read(file);
@@ -511,38 +494,6 @@ test('--parent works when an ancestor of the new Parent no longer exists', async
   assert.deepEqual([set.code, set.err, set.out], [0, '', 'NEW: parent audit/KID\n']);
   const cycle = await board('item', 'set', 'audit/ORPHAN', '--site', 'audit', '--parent', 'audit/KID');
   assert.match(cycle.err, /^--parent: audit\/KID is a child of audit\/ORPHAN/);
-});
-
-// docs/adr/2026-11-03-0526-a-follow-up-is-a-work-card-with-a-parent.md
-test("a wave file's follow-ups move into its items once: ids, titles, tickets and notes kept, done ones done, Filed from as the Parent", async (t) => {
-  const { migrateFollowups } = await import('./migrations.mjs');
-  const oldHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
-  const file = site('audit', 'data', 'items.json');
-  write(file, { title: 'W', items: [{ id: 'A1', title: 'One' }], followups: [
-    { id: 'open-one', title: 'Open', from: 'A1', filed: '2026-11-03', ticket: '#51', ticket_created: true, notes: 'Why' },
-    { id: 'closed-one', title: 'Closed', from: 'A1', filed: '2026-11-02', ticket: '#65', done: true },
-    { id: 'no-from', title: 'Orphan', filed: '2026-11-01' },
-  ] });
-  write(site('audit', 'data', 'threads', 'audit__closed-one.jsonl'), [{ ts: '2026-11-03T10:00:00.000Z', who: 'claude', text: 'Filed.' }, { ts: '2026-11-03T12:00:00.000Z', who: 'claude', text: 'Done.' }].map((l) => JSON.stringify(l)).join('\n') + '\n');
-  assert.deepEqual(await migrateFollowups(site('audit')), ['audit: 3 follow-ups moved to tasks (1 done)']);
-  const after = read(file);
-  assert.equal('followups' in after, false);
-  assert.deepEqual(after.items, [
-    { id: 'A1', title: 'One' },
-    { id: 'open-one', title: 'Open', created: '2026-11-03', parent: 'audit/A1', ticket: '#51', ticket_created: true, notes: 'Why' },
-    { id: 'closed-one', title: 'Closed', created: '2026-11-02', parent: 'audit/A1', lane: 'done', lane_at: '2026-11-03T12:00:00.000Z', closed_at: '2026-11-03T12:00:00.000Z', ticket: '#65' },
-    { id: 'no-from', title: 'Orphan', created: '2026-11-01' },
-  ]);
-  const text = fs.readFileSync(file, 'utf8');
-  assert.deepEqual(await migrateFollowups(site('audit')), []);
-  assert.equal(fs.readFileSync(file, 'utf8'), text);
-  // A follow-up whose id a card already has leaves the file as it is and names the clash.
-  write(file, { items: [{ id: 'A1', title: 'One' }], followups: [{ id: 'A1', title: 'Clash', filed: '2026-11-01' }] });
-  const clash = fs.readFileSync(file, 'utf8');
-  await assert.rejects(migrateFollowups(site('audit')), /audit: follow-up A1 has the id of a task; rename one, then restart the board/);
-  assert.equal(fs.readFileSync(file, 'utf8'), clash);
 });
 
 test("closing a card resolves its answered questions, refuses while one has no answer, changing nothing, and force closes it anyway", async () => {

@@ -41,7 +41,7 @@ async function startHub(t, { node, board }) {
     write(path.join(dir, 'board.json'), board);
     sites.orch = { port: await standIn(t, 'orch'), title: 'Orch', dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] };
   }
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites });
+  write(path.join(web, 'manifest.json'), { version: 1, sites });
   // These tests are the tailnet's devices reaching the hub through its proxy, so the tailnet is on.
   write(path.join(web, 'settings.json'), { tailnet: true });
   const clock = { ms: 0 };

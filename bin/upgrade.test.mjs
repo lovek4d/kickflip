@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { freePorts, boardListening } from '../shared/test-helpers.mjs';
-import { MIGRATIONS } from '../board/migrations.mjs';
+import { MIGRATIONS, RETIRED } from '../board/migrations.mjs';
 
 // docs/adr/2026-12-09-1430-an-upgrade-test-installs-the-last-npm-release-and-reads-its-board.md
 // A board the last npm release made reads the same once this checkout runs it: the release is installed from npm into a
@@ -76,6 +76,7 @@ test("a board the last npm release made reads the same under this checkout's ser
   try {
     const upgraded = ledger();
     assert.deepEqual(upgraded.filter((id) => ranBefore.includes(id)), ranBefore, 'the release\'s migrations stay recorded');
+    assert.deepEqual(RETIRED.board.filter((id) => !ranBefore.includes(id)), [], 'the release ran every retired migration, so this checkout takes its board');
     const boardIds = MIGRATIONS.filter((m) => m.scope === 'board').map((m) => m.id);
     assert.deepEqual(boardIds.filter((id) => !upgraded.includes(id)), [], `this checkout's board migrations all ran; its log: ${after.log()}`);
     assert.doesNotMatch(after.log(), /migration failed/);

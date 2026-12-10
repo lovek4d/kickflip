@@ -15,13 +15,12 @@
 // github}] (board.mjs reviewers), which the settings page lists and new item files copy. items is "waves" (every
 // ~/.claude/waves/*/wave.json, the default) or an item file (data/items.json format) relative to the site dir; slug names a file's items
 // (its keys are <slug>/<id>), defaulting to the file's basename. Reviewer links live per PR in
-// data/pr-slack.json (slack-store.mjs); review.mjs also reads an item's older review_link_ts. from_ask names the ask event that created the item,
+// data/pr-slack.json (slack-store.mjs). from_ask names the ask event that created the item,
 // and next is Claude's next step for it. install {url, label?, built_at, sha?} is a device build the card's Install
 // button opens (board.mjs item set --install); public/installs/ holds its files, served without a login like all of
 // public/, since iOS's installer fetches the manifest and .ipa with no cookies. A builder working on an item has a record in
 // agents/<id>.json (or agents/<id>@<agent>.json for each further agent) beside the item file. An item's parent is the key of the card it was spun out of, which makes it a follow-up, and
-// its related the keys of cards it is Related to; an item file's older followups list moves into its items as the server
-// starts (migrations.mjs MIGRATIONS 'followups'). Item files are storage only: deps order the cards, and parent and related group
+// its related the keys of cards it is Related to. Item files are storage only: deps order the cards, and parent and related group
 // them (docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md). domain.mjs decides lanes and card state from what snapshot.mjs reads, for this server and the CLI alike.
 // Every request needs the owner's sign-in cookie (../shared/owner-sign-in.mjs), but a process on this host's AGENT_PATHS,
 // whose events may be any kind but the owner's (ownerKind), and a read of a file that isn't a page; without it, the
@@ -45,8 +44,7 @@
 //   GET  /api/board              the board's title (board.json's, as the page shows it), its reviewers' names, the Block sheet's
 //                                holdChoices [{value, label, ms}] (../hub/duration.mjs CHOICES, ms each one's length, null for Forever;
 //                                the page words when it ends), and lanes of those items, with
-//                                data/pr-slack.json's PR links, with per-item review_link_ts and legacy
-//                                ~/.claude/slack-bridge/topics/*.json fallbacks,
+//                                data/pr-slack.json's PR links,
 //                                data/owner.json and each PR as the hub's GitHub check last read it (github-state.json).
 //                                owner.json: {topics: [{id, title, summary}], items: [{id, topic,
 //                                question, context, url, options, urgent, asked_at, resolved, resolved_at, round, round_of, confirm_of}]};
@@ -418,7 +416,7 @@ import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgai
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
 import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
-import { runMigrations } from './migrations.mjs';
+import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, remove, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
@@ -1820,8 +1818,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md).
   const PULL = { file: 'pulled.json' };
   // The marker {keys, at}: keys are the cards started that still wait for their agent, at when the marker last changed.
-  // A marker from before the cap holds one key instead. → the keys started.
-  const markedOf = (marker) => marker.keys || (marker.key ? [marker.key] : []);
+  // → the keys started.
+  const markedOf = (marker) => marker.keys || [];
   const sentOf = async ({ file }) => markedOf(await readJSON(path.join(data, file), {}));
   // Starts each of go (its start moves the card and writes the pull's thread line) and marks keep and go as started,
   // but one whose start answers false. The marker is written only when its keys move, since each write is itself a board
@@ -1908,12 +1906,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   async function pushActions() {
     const built = await sharedBoard();
     await pushReminders(built.items, ownerActions(built));
-    // The live row's file from before needs-you pushes went: its notification closes once, and the file goes.
-    const file = path.join(data, 'action-pushes.json');
-    const previous = await readJSON(file, null);
-    if (!previous) return;
-    if (previous.row) await withdraw([`board-${route}`], route);
-    await remove(file, { told: false });
   }
 
   // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
@@ -2107,6 +2099,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The server holds its port before any startup side effect: a process that loses the port to another one on the
   // same board rejects here having written and launched nothing
   // (docs/adr/2026-11-14-0730-a-board-server-holds-its-port-before-it-launches-anything.md).
+  await requireMigrated('board', { site: here });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });

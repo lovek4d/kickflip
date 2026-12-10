@@ -48,7 +48,7 @@ server.listen(Number(process.env.PORT), '127.0.0.1', () => fetch('http://127.0.0
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
   write(path.join(dir, 'data', 'cards.json'), { items: [{ id: 'A1', title: 'One' }] });
   const [shopPort] = await freePorts(1);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {
     shop: { title: 'Shop', dir, port: shopPort, env: { SIGNALS: String(signalPort) }, cmd: [process.execPath, path.join(pkg, 'board', 'server.mjs'), dir] },
   } });
   return { pkg, dir, shopPort };

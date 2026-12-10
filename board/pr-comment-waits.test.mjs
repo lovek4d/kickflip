@@ -85,7 +85,7 @@ function cqBoard() {
   writeAccounts(dir, { owner: 'token-owner' });
   write(at('kickflip', 'manifest.json'), { sites: { cq: { dir: site('cq'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('cq')] } } });
   write(site('cq', 'board.json'), { title: 'CQ', items: 'data/items.json', slug: 'cq' });
-  write(site('cq', 'data', 'items.json'), { repo: 'o/r', items: [{ ...card(), gh_since: t(1) }, { id: 'A2', title: 'Other', lane: 'review', pr: 54 }] });
+  write(site('cq', 'data', 'items.json'), { repo: 'o/r', items: [{ ...card(), gh_since: t(1) }, { id: 'A2', title: 'Other', lane: 'review', prs: [{ number: 54 }] }] });
   const cli = (...args) => boardWith(['--site', 'cq', ...args], env);
   const posts = () => tokens(dir).filter((c) => c.args[0] === 'api').map(({ args }) => args[1]);
   const waiting = () => (read(site('cq', 'data', 'items.json')).items[0].pr_comments || []).map((c) => c.id);

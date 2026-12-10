@@ -1,19 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cardPRs, storedPRs, hasPR, parsePRRef, leastReady, allLanded, prKeyOf } from './card-prs.mjs';
+import { cardPRs, hasPR, parsePRRef, leastReady, allLanded, prKeyOf } from './card-prs.mjs';
 
-test("cardPRs reads the list, a PR stored without a repo and an older pr: <n> as in the board's repo", () => {
+test("cardPRs reads the list, a PR stored without a repo as in the board's repo", () => {
   const prs = [{ repo: 'o/r', number: 6 }, { repo: 'o/site', number: 1 }];
   assert.deepEqual(cardPRs({ prs }, 'o/r'), prs);
   assert.deepEqual(cardPRs({ prs }, null), prs);
   assert.deepEqual(cardPRs({ prs: [{ number: 6 }, prs[1]] }, 'o/r'), prs);
   assert.deepEqual(cardPRs({ prs: [{ number: 6 }, prs[1]] }, null), [prs[1]]);
-  assert.deepEqual(cardPRs({ pr: 6 }, 'o/r'), [{ repo: 'o/r', number: 6 }]);
-  assert.deepEqual(cardPRs({ pr: 6 }, null), []);
   assert.deepEqual(cardPRs({}, 'o/r'), []);
-  assert.deepEqual(storedPRs({ pr: 6 }), [{ number: 6 }]);
   assert.equal(prKeyOf(prs[1]), 'o/site#1');
-  assert.deepEqual([hasPR({ prs }), hasPR({ pr: 6 }), hasPR({}), hasPR({ prs: [] })], [true, true, false, false]);
+  assert.deepEqual([hasPR({ prs }), hasPR({}), hasPR({ prs: [] })], [true, false, false]);
 });
 
 test("parsePRRef takes owner/repo#n, or a bare number, stored without a repo as the board's", () => {

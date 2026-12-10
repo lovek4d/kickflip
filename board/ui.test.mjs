@@ -756,7 +756,7 @@ test('a thread message shows its text as written, never as markup', () => {
 
 // docs/adr/2026-11-09-1453-orchestrator-messages-replies-and-transcript-text-are-markdown.md
 test("the orchestrator's thread message draws as compact markdown, linking refs", () => {
-  const items = [{ key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, linear: [], repo: null }];
+  const items = [{ key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, repo: null }];
   const html = ui.threadMessages([{ ts: ago(3), who: 'claude', text: 'Landed:\n\n- **INT-54** done\n- `node --test` green' }], ui.linkContext(items, 'site/S54'));
   assert.match(html, /<div class="body md"><p>Landed:<\/p>\s*<ul><li><strong><a href="#selectedCard=site%2FS54"[^>]*>INT-54<\/a><\/strong> done<\/li><li><code>node --test<\/code> green<\/li><\/ul><\/div>/);
 });
@@ -817,7 +817,7 @@ test("a New strip row draws its text as markdown, sent, unsent, another board's 
 });
 
 test("a markdown reply draws as compact markdown in the thread and under an answered question, and an older HTML reply as written", () => {
-  const items = [{ key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, linear: [], repo: null }];
+  const items = [{ key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, repo: null }];
   const links = ui.linkContext(items, 'site/S54');
   const html = ui.threadMessages([
     { ts: ago(3), who: 'love', text: 'Why?', eventId: 'e1', state: 'replied', reply: { md: '**Because** of INT-54\n\n- one', at: ago(2) } },
@@ -1285,9 +1285,9 @@ test("the open card's details list shows Parent, Children, Related to, Blocked b
   const doneBlocker = { ...bare, blockers: [{ ...link('#80'), lane: 'done' }] };
   assert.deepEqual(rows(doneBlocker), [['Tags', '+ Add tag'], ['Related to', '+ Add link'], ['Blocked by', '#80 × + Add blocker']]);
   assert.match(B.detail(doneBlocker), /<dt>Blocked by<\/dt><dd><span class="add-chip"><a class="card-link" href="#selectedCard=w%2FGH-80">#80<span class="status link-lane done"><\/span><\/a><button type="button" data-chip-remove="w\/GH-80"/);
-  assert.doesNotMatch(app.BoardUI.workLines({ ...doneBlocker, footer: footerOf(doneBlocker), linear: [], ticket: null }), /blocked by/);
+  assert.doesNotMatch(app.BoardUI.workLines({ ...doneBlocker, footer: footerOf(doneBlocker), ticket: null }), /blocked by/);
   assert.doesNotMatch(B.detail(card), /data-confirm="build"|Filed from|Waits on/);
-  assert.deepEqual(lines(app.BoardUI.workLines({ ...card, footer: footerOf(card), linear: [], ticket: null })).slice(0, 2), ['#93 Five', 'blocked by #80']);
+  assert.deepEqual(lines(app.BoardUI.workLines({ ...card, footer: footerOf(card), ticket: null })).slice(0, 2), ['#93 Five', 'blocked by #80']);
   assert.doesNotMatch(app.BoardUI.workLines(card), /follow-up/);
 });
 
@@ -1489,7 +1489,7 @@ test("an open card's action row has no Implement, which lives in a Todo card's t
 });
 
 test('the working line reads thinking, in one shared class on the card and in the thread', () => {
-  const ask = { kind: 'ask', key: 'ask:a1', id: 'a1', ref: '10:00', title: 'Fix it', linear: [], pr: null, prs: [], deps: [], blockedBy: [], working: true, ask: { askedAt: ago(1) } };
+  const ask = { kind: 'ask', key: 'ask:a1', id: 'a1', ref: '10:00', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true, ask: { askedAt: ago(1) } };
   assert.match(workLines(ask), /<div class="line3 sub agent"><span class="thinking">/);
   assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working' }]), /<div class="reply muted small msg-foot"><span>[^<]+<\/span><span>·<\/span><span class="thinking">/);
 });
@@ -2023,7 +2023,7 @@ test("the hub's New strip draws an incoming ask: who asked whom, queued or answe
 
 const lines = (html) => html.split('<div class="line').slice(1).map((l) => text('<div class="line' + l));
 const workCard = { kind: 'work', key: 'w/B5', id: 'B5', ref: 'B5', title: 'Five', internal: false, ownerBlock: null, threadCount: 4,
-  linear: [{ id: 'ENG-1', url: 'https://linear.app/x/ENG-1' }], pr: { ...openPR, isDraft: true, status: 'draft' }, prs: [{ ...openPR, isDraft: true, status: 'draft' }], reviewers: ['Jamie'], review: { Jamie: { state: 'unsent' } },
+  ticket: { id: 'ENG-1', url: 'https://linear.app/x/ENG-1', source: 'linear' }, pr: { ...openPR, isDraft: true, status: 'draft' }, prs: [{ ...openPR, isDraft: true, status: 'draft' }], reviewers: ['Jamie'], review: { Jamie: { state: 'unsent' } },
   questions: null, builder: null, working: false, next: 'Waiting for PR reviewers' };
 
 test('ticket badges use the board source and link out', () => {
@@ -2035,7 +2035,6 @@ test('ticket badges use the board source and link out', () => {
     assert.ok(html.indexOf('target="_blank"') >= 0 && html.indexOf('target="_blank"') < html.indexOf('</a>'));
     assert.doesNotMatch(html, /ENG-1/);
   }
-  assert.match(workLines({ ...workCard, linear: [...workCard.linear, { id: 'ENG-2', url: 'https://linear.app/another/issue/ENG-2' }] }), /ENG-1.*ENG-2/);
   const foreign = workLines({ ...workCard, ticket: { id: 'INT-4', url: null, source: null } });
   assert.match(foreign, /<span class="chip tone-quiet"[^>]*>INT-4<\/span>/);
   assert.doesNotMatch(foreign, /ENG-1|#4/);
@@ -2059,7 +2058,7 @@ test('a work card reads its title, then its next step or builder, its chips, and
     assert.deepEqual(lines(workLines({ ...workCard, risk })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●']);
     assert.doesNotMatch(workLines({ ...workCard, risk }), /risk/);
   }
-  const internal = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], linear: [], next: null };
+  const internal = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', ticket: null, pr: null, prs: [], next: null };
   assert.deepEqual(lines(workLines(internal)), ['INT-3 Five']);
   assert.deepEqual(lines(workLines({ ...workCard, questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
     ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', '1 open item']);
@@ -2091,7 +2090,7 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.doesNotMatch(workLines(waiting), /disabled|data-confirm="bump"|data-card-bump/);
   assert.match(workLines({ ...waiting, bumpedAt: null }), /<button type="button" class="ghost icon card-more" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">/);
   // The card an ask became, once sorted, reads as any task: Task where its ticket would be, and no asked line.
-  const fromAsk = { kind: 'work', key: 'w/T-3', id: 'T-3', ref: 'T-3', title: 'Fix it', linear: [], pr: null, prs: [], deps: [], blockedBy: [], working: true };
+  const fromAsk = { kind: 'work', key: 'w/T-3', id: 'T-3', ref: 'T-3', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true };
   assert.deepEqual(lines(workLines(fromAsk)), ['T-3 Fix it', 'thinking…']);
   assert.deepEqual(lines(workLines(fromAsk, { unread: 2 })), ['T-3 Fix it', 'thinking…', '2 new messages']);
   // A checked card with no wait (stalled, or its call put to the owner) says no orchestrator is on it, unless the turn holds it.
@@ -2104,14 +2103,14 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.match(landing('held', 'Landing held: host busy'), /class="line3 sub agent waiting-gray">Landing held/);
   assert.match(landing('fault', 'Lander exited twice without landing'), /class="line3 sub refused">Lander exited twice/);
   assert.match(landing('running', 'Lander running'), /class="line3 sub agent in-progress"><span class="it it-current"><span class="it-i it-pulse"[^>]*><\/span><\/span>Lander running/);
-  const followup = { ...workCard, key: 'w/ENG-7', id: 'ENG-7', ref: 'ENG-7', linear: [{ id: 'ENG-7', url: 'u' }], pr: null, prs: [], reviewers: [], next: null, lane: 'todo', deps: [], blockedBy: [] };
+  const followup = { ...workCard, key: 'w/ENG-7', id: 'ENG-7', ref: 'ENG-7', ticket: { id: 'ENG-7', url: 'u', source: 'linear' }, pr: null, prs: [], reviewers: [], next: null, lane: 'todo', deps: [], blockedBy: [] };
   assert.deepEqual(lines(workLines(followup)), ['ENG-7 Five']);
   assert.doesNotMatch(workLines(followup), /follow-up/);
 });
 
 test('a card blocked by many tasks names the first 5 and +N more, whose tap opens the card, and grows to fit its footer', () => {
   const blockedBy = Array.from({ length: 30 }, (_, i) => ({ key: `site/S${i + 10}`, ref: `INT-${i + 10}`, lane: 'todo' }));
-  const card = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], linear: [], next: null, lane: 'todo', blockedBy, blockReason: 'ships after them' };
+  const card = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], next: null, lane: 'todo', blockedBy, blockReason: 'ships after them' };
   const html = workLines(card);
   assert.equal(lines(html).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14 , +25 more , ships after them');
   assert.match(html, /<span class="sep">, <\/span><span class="card-blocked">\+25 more<\/span>/);
@@ -2692,13 +2691,13 @@ test("a markdown link to a page on this hub, a visual, a prototype round, a log 
 const shown = (html) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]);
 const anchors = (html) => [...html.matchAll(/<a href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[3]), /target="_blank" rel="noopener"/.test(m[2])]);
 const boardItems = [
-  { key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, linear: [], repo: null },
-  { key: 'site/INT-56', file: 'site', kind: 'work', ref: 'INT-56', internal: true, linear: [{ id: 'INT-56' }], repo: null },
-  { key: 'att/A1', file: 'att', kind: 'work', ref: 'A1', internal: false, linear: [{ id: 'ENG-2310', url: 'https://linear.app/acme/issue/ENG-2310' }], repo: 'acme/app' },
-  { key: 'att/A2', file: 'att', kind: 'work', ref: 'A2', internal: false, linear: [], repo: 'acme/app' },
-  { key: 'att/ENG-2467', file: 'att', kind: 'work', ref: 'ENG-2467', internal: false, linear: [{ id: 'ENG-2467', url: 'https://linear.app/acme/issue/ENG-2467' }], repo: 'acme/app' },
-  { key: 'elig/A1', file: 'elig', kind: 'work', ref: 'A1', internal: false, linear: [{ id: 'OPS-7', url: 'https://linear.app/acme/issue/OPS-7' }], repo: 'o/r' },
-  { key: 'ask:e9', kind: 'ask', ref: 'Ask', internal: false, linear: [], repo: null },
+  { key: 'site/S54', file: 'site', kind: 'work', ref: 'INT-54', internal: true, repo: null },
+  { key: 'site/INT-56', file: 'site', kind: 'work', ref: 'INT-56', internal: true, repo: null },
+  { key: 'att/A1', file: 'att', kind: 'work', ref: 'A1', internal: false, ticket: { id: 'ENG-2310', url: 'https://linear.app/acme/issue/ENG-2310', source: 'linear' }, repo: 'acme/app' },
+  { key: 'att/A2', file: 'att', kind: 'work', ref: 'A2', internal: false, repo: 'acme/app' },
+  { key: 'att/ENG-2467', file: 'att', kind: 'work', ref: 'ENG-2467', internal: false, ticket: { id: 'ENG-2467', url: 'https://linear.app/acme/issue/ENG-2467', source: 'linear' }, repo: 'acme/app' },
+  { key: 'elig/A1', file: 'elig', kind: 'work', ref: 'A1', internal: false, ticket: { id: 'OPS-7', url: 'https://linear.app/acme/issue/OPS-7', source: 'linear' }, repo: 'o/r' },
+  { key: 'ask:e9', kind: 'ask', ref: 'Ask', internal: false, repo: null },
 ];
 const refLine = 'INT-54 shipped, INT-99 did not. ENG-2310, OPS-7 and ENG-2467 next, then A1. See acme/app#3116, app#3050, foo#4 and #2988, not #ffffff, #000000 or UTF-8. https://github.com/o/r/pull/1#issuecomment-2 and (https://x.test/a_(b)).';
 
@@ -2721,14 +2720,13 @@ test('a thread line links each ref the board knows to its card, Linear ids and P
 
 test("a Linear id links in its board's own workspace, and a board without a workspace shows it unlinked", () => {
   const line = [{ ts: ago(1), who: 'claude', text: 'ENG-2310 and ENG-12 next' }];
-  const items = (url) => [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', internal: false, linear: [{ id: 'ENG-2310', url }], repo: null }];
+  const items = (url) => [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', internal: false, ticket: { id: 'ENG-2310', url, source: 'linear' }, repo: null }];
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(items('https://linear.app/other-co/issue/ENG-2310'), 'w/A1'))), [
     ['https://linear.app/other-co/issue/ENG-2310', 'ENG-2310', true], ['https://linear.app/other-co/issue/ENG-12', 'ENG-12', true],
   ]);
   const bare = ui.threadMessages(line, ui.linkContext(items(null), 'w/A1'));
   assert.deepEqual(anchors(bare), []);
   assert.ok(shown(bare).includes('ENG-2310 and ENG-12 next'));
-  assert.match(ui.linearChips({ linear: [{ id: 'ENG-2310', url: null }] }), /^<span class="chip tone-quiet"[^>]*>ENG-2310<\/span>$/);
 });
 
 test("a bare #n opens the card it is the ticket of from any thread, else links only in a thread whose item has a repo, and an item file's short id links only from that file's cards", () => {
@@ -2738,7 +2736,7 @@ test("a bare #n opens the card it is the ticket of from any thread, else links o
   ]);
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(boardItems, 'site/S54'))), []);
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(boardItems, 'ask:e9'))), []);
-  const hub = [...boardItems, { key: 'hub/INT-269', file: 'hub', kind: 'work', id: 'INT-269', ref: '#27', internal: true, linear: [], repo: null }];
+  const hub = [...boardItems, { key: 'hub/INT-269', file: 'hub', kind: 'work', id: 'INT-269', ref: '#27', internal: true, repo: null }];
   const ticketed = [{ ts: ago(1), who: 'claude', text: '#27 was INT-269; #2988 is a PR' }];
   for (const key of ['ask:e9', 'elig/A1']) {
     assert.deepEqual(anchors(ui.threadMessages(ticketed, ui.linkContext(hub, key))).slice(0, 2), [['#selectedCard=hub%2FINT-269', '#27', false], ['#selectedCard=hub%2FINT-269', '#27', false]]);
@@ -2748,8 +2746,8 @@ test("a bare #n opens the card it is the ticket of from any thread, else links o
 
 // docs/adr/2026-12-08-0741-the-page-draws-stored-refs-short-on-the-boards-repo.md: a line's stored refs, drawn.
 const homeItems = [
-  { key: 'hub/A1', file: 'hub', kind: 'work', id: 'A1', ref: '#27', lane: 'progress', linear: [{ id: 'ENG-5', url: 'https://linear.app/acme/issue/ENG-5' }], repo: 'lovek4d/kickflip' },
-  { key: 'hub/A2', file: 'hub', kind: 'work', id: 'A2', ref: 'A2', lane: 'todo', linear: [], repo: 'lovek4d/kickflip' },
+  { key: 'hub/A1', file: 'hub', kind: 'work', id: 'A1', ref: '#27', lane: 'progress', ticket: { id: 'ENG-5', url: 'https://linear.app/acme/issue/ENG-5', source: 'linear' }, repo: 'lovek4d/kickflip' },
+  { key: 'hub/A2', file: 'hub', kind: 'work', id: 'A2', ref: 'A2', lane: 'todo', repo: 'lovek4d/kickflip' },
 ];
 const kickflip = (type, id) => ({ type, project: 'lovek4d/kickflip', id });
 
@@ -2772,7 +2770,7 @@ test("a line's stored refs show short on the board's own repo and in full elsewh
 
 test("on a card's own thread its own ticket links to the issue on GitHub, and another card's ticket still opens that card", () => {
   const msgs = [{ ts: ago(1), who: 'claude', text: 'Pulled in from GitHub issue {ref1}; see {ref2}.', refs: [kickflip('issue', 27), kickflip('issue', 28)] }];
-  const items = [...homeItems, { key: 'hub/A3', file: 'hub', kind: 'work', id: 'A3', ref: '#28', lane: 'todo', linear: [], repo: 'lovek4d/kickflip' }];
+  const items = [...homeItems, { key: 'hub/A3', file: 'hub', kind: 'work', id: 'A3', ref: '#28', lane: 'todo', repo: 'lovek4d/kickflip' }];
   assert.deepEqual(anchors(ui.threadMessages(msgs, ui.linkContext(items, 'hub/A1'))), [
     ['https://github.com/lovek4d/kickflip/issues/27', '#27', true],
     ['#selectedCard=hub%2FA3', '#28', false],
@@ -2787,11 +2785,11 @@ test("a stored ref on another repo shows in full even where the board has a card
 test("the owner's typed #n links to the board's repo from a thread with no repo of its own, and a board of several repos leaves it unlinked", () => {
   const line = [{ ts: ago(1), who: 'love', text: 'Merge #12 first' }];
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(homeItems, 'ask:e1'))), [['https://github.com/lovek4d/kickflip/pull/12', '#12', true]]);
-  assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext([...homeItems, { key: 'w/B1', file: 'w', kind: 'work', id: 'B1', ref: 'B1', linear: [], repo: 'o/other' }], 'ask:e1'))), []);
+  assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext([...homeItems, { key: 'w/B1', file: 'w', kind: 'work', id: 'B1', ref: 'B1', repo: 'o/other' }], 'ask:e1'))), []);
 });
 
 test("a bare #n on a card's own cross-repo PR links to that PR's repo, and one not on the card links to the card's repo", () => {
-  const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', linear: [], repo: 'o/r', prs: [{ repo: 'Ever-Cars/evercars-backend', number: 4750 }, { repo: 'o/r', number: 12 }] }];
+  const items = [{ key: 'w/A1', file: 'w', kind: 'work', ref: 'A1', repo: 'o/r', prs: [{ repo: 'Ever-Cars/evercars-backend', number: 4750 }, { repo: 'o/r', number: 12 }] }];
   const line = [{ ts: ago(1), who: 'claude', text: 'PR #4750, #12 and #99' }];
   assert.deepEqual(anchors(ui.threadMessages(line, ui.linkContext(items, 'w/A1'))), [
     ['https://github.com/Ever-Cars/evercars-backend/pull/4750', '#4750', true], ['https://github.com/o/r/pull/12', '#12', true], ['https://github.com/o/r/pull/99', '#99', true],
@@ -3946,7 +3944,7 @@ test('every status line kind line() draws carries its time, a folded run its new
 // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket wears a quiet badge
 // of its T-<n> in the ticket slot; a ticket replaces it.
 test('a task wears its T-number where a ticket would be, and a ticketed card its ticket', () => {
-  const task = { ...workCard, key: 'w/T-8', id: 'T-8', ref: 'T-8', linear: [], ticket: null, pr: null, prs: [] };
+  const task = { ...workCard, key: 'w/T-8', id: 'T-8', ref: 'T-8', ticket: null, pr: null, prs: [] };
   assert.match(workLines(task), /<span class="chip tone-quiet" title="T-8 · a task, no ticket">T-8<\/span>/);
   const ticketed = { ...task, ref: '#451', ticket: { id: '#451', url: 'https://github.com/o/r/issues/451', source: 'github' } };
   assert.doesNotMatch(workLines(ticketed), />Task</);
@@ -3971,7 +3969,7 @@ test('the header time stays plain while usage is paused, and the hub pause banne
 });
 
 test("a link to a card on the board ends with that card's lane ring; an id with no card stays plain", () => {
-  const items = [{ key: 'w/A1', file: 'w', id: 'A1', ref: '#186', lane: 'review' }, { key: 'w/A2', file: 'w', id: 'A2', ref: 'INT-5', lane: 'progress', internal: true, linear: [] }];
+  const items = [{ key: 'w/A1', file: 'w', id: 'A1', ref: '#186', lane: 'review' }, { key: 'w/A2', file: 'w', id: 'A2', ref: 'INT-5', lane: 'progress', internal: true }];
   const html = ui.linkText('#186 and INT-5 and #999 and ENG-1', ui.linkContext(items, 'w/A1'));
   assert.match(html, /<a href="#selectedCard=w%2FA1">#186<span class="status link-lane review"><\/span><\/a>/);
   assert.match(html, /<a href="#selectedCard=w%2FA2">INT-5<span class="status link-lane progress"><\/span><\/a>/);

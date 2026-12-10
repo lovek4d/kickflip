@@ -528,9 +528,9 @@ test("the server starts a rebase run on each card whose open PR conflicts, in it
   fs.mkdirSync(path.join(data, 'agents'));
   fs.writeFileSync(path.join(data, 'agents', 'R1.json'), JSON.stringify({ label: 'Builder', kind: 'claude', model: 'opus', started: '2026-11-05T01:00:00.000Z', done: '2026-11-05T02:00:00.000Z', worktree: { path: built, branch: 'R1', repo: clone } }));
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
-    { id: 'R1', title: 'feat: built here', pr: 5 },
-    { id: 'R2', title: 'feat: linked by hand', pr: 6 },
-    { id: 'R3', title: 'Clean', pr: 7 },
+    { id: 'R1', title: 'feat: built here', prs: [{ number: 5 }] },
+    { id: 'R2', title: 'feat: linked by hand', prs: [{ number: 6 }] },
+    { id: 'R3', title: 'Clean', prs: [{ number: 7 }] },
   ] }));
   // The hub's check of each PR, which the board reads (server.mjs prViewOf).
   const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 0, fail: 0, pending: 0, state: 'none' }, reviews: {}, headRefName: n === 6 ? 'by-hand' : `R${n - 4}`, ...over });
@@ -614,9 +614,9 @@ test("the server launches a card's builder on the PR's branch when its ready PR'
   fs.mkdirSync(path.join(data, 'agents'));
   fs.writeFileSync(path.join(data, 'agents', 'F1.json'), JSON.stringify({ label: 'Builder', kind: 'claude', model: 'opus', started: '2026-11-05T01:00:00.000Z', done: '2026-11-05T02:00:00.000Z', worktree: { path: built, branch: 'F1', repo: clone } }));
   fs.writeFileSync(path.join(data, 'items.json'), JSON.stringify({ items: [
-    { id: 'F1', title: 'feat: red', pr: 5 },
-    { id: 'F2', title: 'feat: green', pr: 6 },
-    { id: 'F3', title: 'feat: red draft', pr: 7 },
+    { id: 'F1', title: 'feat: red', prs: [{ number: 5 }] },
+    { id: 'F2', title: 'feat: green', prs: [{ number: 6 }] },
+    { id: 'F3', title: 'feat: red draft', prs: [{ number: 7 }] },
   ] }));
   const view = (n, over) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', checks: { total: 1, fail: 0, pending: 0, state: 'pass' }, failing: [], reviews: {}, headRefName: `F${n - 4}`, headRefOid: String(n).repeat(40), ...over });
   const write = (over) => fs.writeFileSync(path.join(home, '.claude', 'kickflip', 'github-state.json'), JSON.stringify({ prs: {

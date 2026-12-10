@@ -17,7 +17,7 @@ server.listen(Number(process.env.PORT), '127.0.0.1', () => { if (${quits}) proce
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
   write(path.join(dir, 'data', 'cards.json'), { items: [{ id: 'A1', title: 'One' }] });
   const [port] = await freePorts(1);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: { shop: { title: 'Shop', dir, port, cmd: [process.execPath, script] } } });
+  write(path.join(web, 'manifest.json'), { version: 1, sites: { shop: { title: 'Shop', dir, port, cmd: [process.execPath, script] } } });
   return { port };
 }
 

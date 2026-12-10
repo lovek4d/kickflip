@@ -20,8 +20,6 @@ const HUB_DIR = path.dirname(fileURLToPath(import.meta.url));
 // The board servers the hub starts are their own processes, which check the owner's sign-in.
 const signedInCookie = await signInFetches(home);
 const SKILL = path.join(HUB_DIR, '..');
-// The bin on PATH holds a git stand-in once the hub starts; the test's own git is the host's.
-const GIT = '/usr/bin/git';
 // Until the hub listens, a push's needs lookup goes to port 1, which refuses at once, never to the host's hub.
 process.env.KICKFLIP_HUB_PORT = '1';
 // ps is the stand-in for the whole file, here and in the hub and board servers it spawns: each live record's process
@@ -92,14 +90,14 @@ const boardCmd = (route) => [process.execPath, path.join(SKILL, 'board', 'server
 const NOW_SINCE = ago(60);
 
 write(claude('waves', 'w1', 'wave.json'), { repo: 'o/r', reviewers: [{ name: 'Bea' }], items: [
-  { id: 'A1', pr: 11, gh_since: '2026-10-20T00:00:00Z' }, { id: 'A2', lane: 'review', prs: [{ number: 12, merged_at: '2026-10-21T00:00:00Z' }] }, { id: 'A3' }, { id: 'A4', lane: 'done', pr: 13 },
+  { id: 'A1', prs: [{ number: 11 }], gh_since: '2026-10-20T00:00:00Z' }, { id: 'A2', lane: 'review', prs: [{ number: 12, merged_at: '2026-10-21T00:00:00Z' }] }, { id: 'A3' }, { id: 'A4', lane: 'done', prs: [{ number: 13 }] },
 ] });
 fs.mkdirSync(claude('waves', 'notes'), { recursive: true });
 write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', reviewers: [{ name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }] });
 write(site('shop', 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
-write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', pr: 722 }, { id: 'S2', pr: 11 }] });
+write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] }, { id: 'S2', prs: [{ number: 11 }] }] });
 write(site('bare', 'board.json'), { items: 'data/items.json' });
-write(site('bare', 'data', 'items.json'), { items: [{ id: 'B1', pr: 5 }] });
+write(site('bare', 'data', 'items.json'), { items: [{ id: 'B1', prs: [{ number: 5 }] }] });
 await writeManifestFile({ version: 1, sites: {
   orch: { dir: site('orch'), port: orchPort, cmd: boardCmd('orch'), watch: ['data/events.jsonl'], owner: { session: 's-orch', since: NOW_SINCE } },
   shop: { dir: site('shop'), port: shopPort, cmd: boardCmd('shop'), watch: ['data/events.jsonl'], owner: { session: 's-shop', since: NOW_SINCE } },
@@ -167,7 +165,9 @@ test("an event for a board that is down is appended directly, and one a board to
 test('linksOf names each hub link that reaches a board and each that does not', () => {
   const orch = listBoards().find((b) => b.route === 'orch');
   const github = { lastCheck: { at: 'T', boards: ['orch'] }, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: false } } };
-  const ok = { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', topics: { 'w1/A1': { review_link_ts: { Ann: '1.1', Bea: '1.2' } } }, faults: {} };
+  const ok = { github, settings: { nightly: '02:00' }, wakes: {}, listen: 'listening', faults: {} };
+  const posted = (links) => write(path.join(orch.dir, 'data', 'pr-slack.json'), { 'o/r#11': { links } });
+  posted({ Ann: { ts: '1.1', channel: 'D1' }, Bea: { ts: '1.2', channel: 'D2' } });
   const state = (ctx) => Object.fromEntries(linksOf(orch, ctx).map((l) => [l.link, l.ok]));
   assert.deepEqual(linksOf(orch, ok).map((l) => l.link), ['github', 'events', 'wakes', 'slack']);
   assert.deepEqual(state(ok), { github: true, events: true, wakes: true, slack: true });
@@ -184,12 +184,11 @@ test('linksOf names each hub link that reaches a board and each that does not', 
   assert.deepEqual(broken({ wakeOn: false, wakes: { last: { due: ['08:00'], failed: ['orch'] } } }), []);
   assert.deepEqual(linksOf(orch, { ...ok, fetches: { orch: { at: 'T', ok: true } } }).map((l) => l.link), ['github', 'repo-fetch', 'events', 'wakes', 'slack']);
   assert.deepEqual(broken({ fetches: { orch: { at: 'T', ok: false, error: 'fatal: unable to access origin', hint: 'run git fetch' } } }), ['repo-fetch']);
-  const recorded = structuredClone(orch);
-  recorded.files[0].itemFile.items[0].review_link_ts = { Ann: { ts: '1.1', channel: 'D1' }, Bea: '1.2' };
-  assert.equal(linksOf(recorded, { ...ok, topics: {} })[3].ok, true);
-  const slack = linksOf(orch, { ...ok, topics: { 'w1/A1': { review_link_ts: { Ann: '1.1' } } } })[3];
+  posted({ Ann: { ts: '1.1', channel: 'D1' } });
+  const slack = linksOf(orch, ok)[3];
   assert.deepEqual([slack.ok, slack.detail], [false, '#11 has no link for Bea.']);
-  assert.equal(linksOf(orch, { ...ok, topics: {}, github: { ...github, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: true } } } })[3].ok, true);
+  assert.equal(linksOf(orch, { ...ok, github: { ...github, prs: { 'o/r#11': { at: 'T', state: 'OPEN', isDraft: true } } } })[3].ok, true);
+  fs.rmSync(path.join(orch.dir, 'data', 'pr-slack.json'));
 });
 
 test('a broken link reads settling until it has stayed broken past its grace period, then broken', () => {
@@ -336,7 +335,7 @@ test('closing a board through the hub requires JSON, same-origin access and its 
   const route = 'close-me';
   const dir = site(route);
   write(site(route, 'board.json'), { title: 'Close Me', items: 'data/items.json', slug: route });
-  write(site(route, 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'C1', pr: 99 }] });
+  write(site(route, 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'C1', prs: [{ number: 99 }] }] });
   write(site(route, 'data', 'agents', 'C1.json'), { label: 'Builder', started: new Date().toISOString() });
   const entry = { dir, port: closePort, cmd: boardCmd(route), owner: { session: 's-close', repo: home } };
   await writeManifestFile({ ...original, sites: { ...original.sites, [route]: entry } });
@@ -478,7 +477,7 @@ test("a GitHub change goes to every board showing that PR, and pushes alone neve
   assert.deepEqual(r.deaf.pushed, [], 'one push per outage');
   assert.equal(device.received.length, 1);
 
-  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', pr: 722 }, { id: 'S2', pr: 11, install: { url: 'itms-services://x', sha: 'ABC' } }] });
+  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] }, { id: 'S2', prs: [{ number: 11 }], install: { url: 'itms-services://x', sha: 'ABC' } }] });
   writePR(home, 11, prView({ reviewDecision: 'APPROVED', head: 'def', pending: 2 }));
   writePR(home, 722, prView({ failing: ['build'], head: 'fed', pending: 2 }));
   const pushed = await poll();
@@ -488,9 +487,9 @@ test("a GitHub change goes to every board showing that PR, and pushes alone neve
   assert.equal(read(claude('kickflip', 'github-state.json')).prs['o/r#722'].head, 'fed');
   assert.deepEqual((await poll()).changes, [], 'a quiet poll does not repeat the head event');
 
-  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', pr: 722 },
-    { id: 'S2', pr: 11, install: { url: 'itms-services://x', sha: 'new' } }, { id: 'S3', pr: 11 },
-    { id: 'S4', pr: 11, install: { url: 'https://m/app.apk' } },
+  write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] },
+    { id: 'S2', prs: [{ number: 11 }], install: { url: 'itms-services://x', sha: 'new' } }, { id: 'S3', prs: [{ number: 11 }] },
+    { id: 'S4', prs: [{ number: 11 }], install: { url: 'https://m/app.apk' } },
   ] });
   writePR(home, 11, prView({ reviewDecision: 'APPROVED', head: 'new', pending: 2 }));
   await poll();
@@ -535,8 +534,7 @@ test("each board serves its hub links, and the slack link passes once every revi
   const sub = Object.fromEntries((await (await fetch(`${base}/_hub/sidebar.json`)).json()).sites.map((x) => [x.route, x.sub]));
   assert.deepEqual(sub.shop.status, { shape: 'dot', colour: 'red', word: 'not listening' });
   assert.notEqual(sub.orch?.status?.word, 'not listening');
-  const wave = read(claude('waves', 'w1', 'wave.json'));
-  write(claude('waves', 'w1', 'wave.json'), { ...wave, review_link_ts: { 11: { Ann: '1.1', Bea: '1.2' } } });
+  write(site('orch', 'data', 'pr-slack.json'), { 'o/r#11': { links: { Ann: { ts: '1.1', channel: 'D1' }, Bea: { ts: '1.2', channel: 'D2' } } } });
   assert.equal(linkState((await api('orch')).links).slack, true);
 });
 
@@ -1109,44 +1107,6 @@ test("a board page's beat names its board, which the hub then reads as seen, and
 test("a board page can't ask the hub to wake its orchestrator: only a wait starts one", async () => {
   const r = await fetch(`${base}/_hub/wake`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: 'shop' }) });
   assert.notEqual(r.status, 200);
-});
-
-// The hub runs this migration as it starts (hub.mjs startHub), on the file's one manifest, set aside meanwhile.
-test('a starting hub makes the hub board a local board of its own folder once, recording its origin and branch, and flags no board by its route', async () => {
-  const { MIGRATIONS, runMigrations } = await import('../board/migrations.mjs');
-  // The hub-local migration through the runner, as a starting hub runs it. → the lines it logged
-  const migrateHubBoard = async ({ run }) => { const lines = []; await runMigrations('hub', { list: MIGRATIONS.filter((m) => m.id === 'hub-local'), run, log: (l) => lines.push(l) }); return lines; };
-  const { runRepo } = await import('./repos.mjs');
-  const git = (command, argv) => runRepo(GIT, argv);
-  const file = claude('kickflip', 'manifest.json');
-  const original = read(file);
-  const other = fs.mkdtempSync(path.join(home, 'migrate-'));
-  const board = (name) => ({ dir: path.join(other, name), port: 1, cmd: [process.execPath, path.join(SKILL, 'board', 'server.mjs'), path.join(other, name)] });
-  const flagged = () => Object.entries(read(file).sites).filter(([, s]) => s.hub).map(([route]) => route);
-  const folder = path.join(other, 'kickflip-clone');
-  fs.mkdirSync(folder, { recursive: true });
-  execFileSync(GIT, ['-C', folder, 'init', '--quiet', '-b', 'main']);
-  execFileSync(GIT, ['-C', folder, 'remote', 'add', 'origin', 'git@github.com:owner/kickflip.git']);
-  // A pass a page asked for may still read the manifest.
-  await hub.settled();
-  fs.rmSync(file);
-  try {
-    assert.deepEqual(await migrateHubBoard({ run: git }), []);
-    assert.equal(fs.existsSync(file), false);
-    await writeManifestFile({ sites: { 'hub-orchestrator': board('hub'), dev: { ...board('dev'), hub: true, owner: { session: 's-dev', repo: folder } } } });
-    assert.deepEqual(await migrateHubBoard({ run: git }), ["manifest: /dev, the hub board, builds from its own folder's local main"]);
-    const dev = read(file).sites.dev;
-    assert.deepEqual([flagged(), dev.local, dev.github, dev.branch, dev.owner, read(file).migrated], [['dev'], true, 'owner/kickflip', 'main', { session: 's-dev', repo: folder }, ['hub-local']]);
-    const cleared = read(file);
-    delete cleared.sites.dev.local;
-    delete cleared.sites.dev.hub;
-    await writeManifestFile(cleared);
-    assert.deepEqual(await migrateHubBoard({ run: git }), []);
-    assert.deepEqual([flagged(), read(file).sites.dev.local], [[], undefined]);
-  } finally {
-    await writeManifestFile(original);
-    fs.rmSync(other, { recursive: true, force: true });
-  }
 });
 
 test('stopping the hub stops every site it started, one that ignores SIGTERM and one that joined just before, and starts none', async () => {

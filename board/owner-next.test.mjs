@@ -20,9 +20,9 @@ const SCRIPT = { ts: at(5), who: 'claude', text: 'Stops it.', script: { id: 's1'
 
 const build = ({ item = {}, pr = PR, questions = [], thread = [], autoMerge = false, now = Date.parse(at(59)) } = {}) => buildBoard({
   now, fromWaves: false, autoMerge, events: [], working: {}, owner: { items: questions }, threads: { 'w/A1': thread },
-  prs: pr ? { 'o/r#7': pr } : {},
+  prs: pr ? { 'o/r#7': pr } : {}, prSlack: { 'o/r#7': { links: { Ann: { ts: `${Date.parse(at(0)) / 1000}.000100` } } } },
   files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
-    items: [{ id: 'A1', title: 'One', created: at(0), review_sent: { Ann: `${Date.parse(at(0)) / 1000}.000100` }, ...(pr ? { pr: 7 } : {}), ...item }] } }],
+    items: [{ id: 'A1', title: 'One', created: at(0), ...(pr ? { prs: [{ number: 7 }] } : {}), ...item }] } }],
 });
 const built = (opts) => build(opts).items.find((i) => i.key === 'w/A1');
 
@@ -63,7 +63,7 @@ test("the owner's Merge reads Merge in Next, and manual steps Run the steps", ()
 });
 
 test("the owner's Done reads Done in Next, and an owner step its own words", () => {
-  const mark = { waits_on_owner: { on: 'close', at: at(1) } };
+  const mark = { waits_on_owner: { on: 'close', at: at(1), phase: 'new', lane: 'review' } };
   assert.deepEqual(look({ pr: null, item: { lane: 'review', ...mark } }), ['', 'Action needed', 'Next: Done']);
   assert.deepEqual(look({ pr: null, item: { lane: 'done', owner_step: 'Publish the package' } }), ['', 'Action needed', 'Next: Publish the package']);
 });
@@ -76,7 +76,7 @@ test('several things of the owner’s read the first in order, then how many mor
 });
 
 test("Next's first thing is the card's action: an owed Done leads open questions, and a Done they hold back drops out of both", () => {
-  const mark = { waits_on_owner: { on: 'close', at: at(1) } };
+  const mark = { waits_on_owner: { on: 'close', at: at(1), phase: 'new', lane: 'review' } };
   const asking = built({ pr: null, item: { lane: 'review', ...mark }, questions: QUESTIONS });
   assert.deepEqual([asking.action.kind, asking.ownerNext], ['questions', '2 open items']);
   const owed = built({ pr: null, item: { lane: 'review', ...mark } });

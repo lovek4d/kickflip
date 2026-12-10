@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { at, site, write, read, lines, board, wave, launched, closeCard } from './board-fixture.mjs';
 import { moveCard } from './store.mjs';
-import { migrateStatuses } from './migrations.mjs';
 import { buildBoard, movesOf } from './domain.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { lockWaited } from '../shared/test-helpers.mjs';
@@ -62,43 +61,15 @@ test("moveCard places a card silently the first time, writes a move line after, 
   await assert.rejects(moveCard(dir, 'audit/A1', 'stale', 'x'), /no lane "stale"/);
 });
 
-test("the status migration turns each card's status into its lane and facts, in the wave files and the archive", async () => {
-  write(site('audit', 'data', 'items.json'), { ...wave(), items: [
-    { id: 'M1', title: 'Merged', status: 'merged', status_at: '2026-11-01T10:00:00Z', merged_at: '2026-11-01T09:00:00Z', pr: 5 },
-    { id: 'D1', title: 'Done', status: 'done', status_at: '2026-11-02T10:00:00Z' },
-    { id: 'X1', title: 'Dropped', status: 'dropped', status_at: '2026-11-03T10:00:00Z', prs: [{ number: 6 }] },
-    { id: 'H1', title: 'Held', status: 'held' },
-    { id: 'C1', title: 'Checking', status: 'checking', status_at: '2026-11-04T10:00:00Z' },
-    { id: 'B1', title: 'Building', status: 'building', status_at: '2026-11-04T11:00:00Z' },
-    { id: 'T1', title: 'Untouched' },
-  ] });
-  write(site('audit', 'data', 'agents', 'C1.json'), { kind: 'claude', started: '2026-11-04T09:00:00Z', done: '2026-11-04T10:00:00Z' });
-  write(site('audit', 'data', 'done-archive.json'), { cards: [{ key: 'audit/Z1', closed_at: '2026-10-01T00:00:00Z', item: { id: 'Z1', title: 'Old', status: 'merged', status_at: '2026-10-01T00:00:00Z', prs: [{ number: 2 }] } }] });
-  const said = await migrateStatuses(site('audit'));
-  assert.equal(said.length, 2);
-  const items = Object.fromEntries(read(site('audit', 'data', 'items.json')).items.map((i) => [i.id, i]));
-  assert.deepEqual(items.M1, { id: 'M1', title: 'Merged', lane: 'done', lane_at: '2026-11-01T09:00:00Z', closed_at: '2026-11-01T09:00:00Z', prs: [{ number: 5, merged_at: '2026-11-01T09:00:00Z' }] });
-  assert.deepEqual(items.D1, { id: 'D1', title: 'Done', lane: 'done', lane_at: '2026-11-02T10:00:00Z', closed_at: '2026-11-02T10:00:00Z' });
-  assert.deepEqual(items.X1, { id: 'X1', title: 'Dropped', lane: 'done', lane_at: '2026-11-03T10:00:00Z', closed_at: '2026-11-03T10:00:00Z', prs: [{ number: 6 }] });
-  assert.deepEqual(items.H1, { id: 'H1', title: 'Held', held: true });
-  assert.deepEqual(items.C1, { id: 'C1', title: 'Checking' });
-  assert.deepEqual(items.B1, { id: 'B1', title: 'Building' });
-  assert.deepEqual(items.T1, { id: 'T1', title: 'Untouched' });
-  assert.equal(read(site('audit', 'data', 'agents', 'C1.json')).handed_back, '2026-11-04T10:00:00Z');
-  const archived = read(site('audit', 'data', 'done-archive.json')).cards[0].item;
-  assert.deepEqual([archived.lane, archived.status, archived.prs], ['done', undefined, [{ number: 2, merged_at: '2026-10-01T00:00:00Z' }]]);
-  assert.deepEqual(await migrateStatuses(site('audit')), []);
-});
-
 const built = (items, agents = {}, prs = {}) => buildBoard({ fromWaves: true, files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items } }], prs, owner: {}, events: [] });
 
 test('the settle pass moves a card to where the board places it, never to Done, and leaves a stored Done card alone unless it reopened', async () => {
   const open = { started: '2026-11-04T09:00:00Z', kind: 'claude' };
   const board = built([
     { id: 'P1', title: 'Building', lane: 'todo' },
-    { id: 'R1', title: 'PR open', lane: 'progress', pr: 7 },
+    { id: 'R1', title: 'PR open', lane: 'progress', prs: [{ number: 7 }] },
     { id: 'H1', title: 'Held', lane: 'progress', held: true },
-    { id: 'M1', title: 'Merged', lane: 'review', pr: 8 },
+    { id: 'M1', title: 'Merged', lane: 'review', prs: [{ number: 8 }] },
     { id: 'D1', title: 'Done', lane: 'done', closed_at: '2026-11-04T08:00:00Z' },
     { id: 'S1', title: 'Settled', lane: 'todo' },
   ], { P1: { main: open } }, { 'o/r#7': { state: 'OPEN', isDraft: false, checks: { state: 'pass' }, reviews: {} }, 'o/r#8': { state: 'MERGED' } });
@@ -115,7 +86,7 @@ test('the settle pass leaves a Done card a message was left on in Done, and move
   const board = buildBoard({ fromWaves: true, owner: {}, events: [msg], prs: { 'o/r#7': { state: 'OPEN', isDraft: false, checks: { state: 'fail' }, reviews: {} } },
     files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [
       { id: 'D1', title: 'Done', lane: 'done', closed_at: '2026-11-04T08:00:00Z' },
-      { id: 'R1', title: 'Red', lane: 'progress', phase: 'reading', pr: 7 },
+      { id: 'R1', title: 'Red', lane: 'progress', phase: 'reading', prs: [{ number: 7 }] },
     ] } }] });
   assert.deepEqual(movesOf(board).map((m) => [m.key, m.to, m.why]).sort(), [
     ['w/R1', 'review', 'Fix the failing CI'],

@@ -401,19 +401,10 @@ test("settings prints the board's settings as JSON, off when absent, and setting
     }
   }
 
-  // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: Maximum tasks in progress is the hub's alone;
-  // a board's old max_implementers is dropped by its next save.
+  // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: Maximum tasks in progress is the hub's alone.
   assert.match((await board('settings', 'set', 'max-implementers', '4', '--site', 'orch')).err, /no board setting "max-implementers"/);
-  write(site('orch', 'board.json'), { ...cfg(), max_implementers: 4 });
-  assert.equal((await board('settings', '--site', 'orch')).out.includes('max_implementers'), false);
-  assert.equal((await board('settings', 'set', 'auto-merge', 'off', '--site', 'orch')).code, 0);
-  assert.equal('max_implementers' in cfg(), false);
-  // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md: so is Maximum parallel serves, and max_serves.
+  // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md: so is Maximum parallel serves.
   assert.match((await board('settings', 'set', 'max-serves', '4', '--site', 'orch')).err, /no board setting "max-serves"/);
-  write(site('orch', 'board.json'), { ...cfg(), max_serves: 4 });
-  assert.equal((await board('settings', '--site', 'orch')).out.includes('max_serves'), false);
-  assert.equal((await board('settings', 'set', 'auto-merge', 'off', '--site', 'orch')).code, 0);
-  assert.equal('max_serves' in cfg(), false);
   // docs/adr/2026-11-15-1100-the-planner-limit-is-dropped.md
   assert.notEqual((await board('settings', 'set', 'max-planners', '5', '--site', 'orch')).code, 0, 'the Planner limit is gone');
   assert.equal('max_planners' in cfg(), false);
@@ -446,10 +437,6 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   const noToolUse = await board('settings', 'set', 'tool-use', 'high', '--site', 'orch');
   assert.equal(noToolUse.code, 1);
   assert.match(noToolUse.err, /no board setting "tool-use"; settings are .*build-target$/m);
-  write(site('orch', 'board.json'), { ...cfg(), tool_use: 'high' });
-  assert.ok(!('tool_use' in JSON.parse((await board('settings', '--site', 'orch')).out)));
-  assert.equal((await board('settings', 'set', 'auto-merge', 'off', '--site', 'orch')).code, 0);
-  assert.ok(!('tool_use' in cfg()));
 
   const bad = [
     [['settings'], 1, /needs --site/],
@@ -687,7 +674,7 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
   const pr = () => boardWith(['--site', 'orch', 'pr', 'w/A1'], env);
   assert.match((await pr()).err, /has no PR/);
   const w = read(at('waves', 'w', 'wave.json'));
-  w.items[0].pr = 7;
+  w.items[0].prs = [{ number: 7 }];
   write(at('waves', 'w', 'wave.json'), w);
   assert.match((await pr()).err, /has no repo/);
   w.repo = 'wave/repo';
@@ -716,17 +703,11 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
   assert.deepEqual(both.out.trim().split('\n').map((l) => JSON.parse(l)).map((r) => [r.repo, r.pr, r.isDraft]), [['wave/repo', 7, false], ['o/site', 1, true]]);
 });
 
-test("a PR's posted links and the topic fallback drive the same card age, stale In Review and hub Slack link", async () => {
+test("a PR's posted links drive the card age, stale In Review and hub Slack link", async () => {
   const sent = String(Math.floor((Date.now() - 8 * 86400000) / 1000)) + '.000100';
   const w = { ...wave(), repo: 'o/r', reviewers: [annReviewer, bobReviewer] };
-  w.items[0].pr = 7;
+  w.items[0].prs = [{ number: 7 }];
   write(at('waves', 'w', 'wave.json'), w);
-  write(at('slack-bridge', 'topics', 'one.json'), { items: { 'w/A1': { review_link_ts: { Ann: sent, Bob: sent } } } });
-  const fallback = reviewState();
-  assert.equal(fallback.card.review.Ann.state, 'sent');
-  assert.equal(fallback.slack.ok, true);
-  assert.deepEqual([fallback.card.lane, fallback.card.stale], ['review', true]);
-  fs.rmSync(at('slack-bridge'), { recursive: true });
   const link = (channel) => ({ channel, ts: sent, reactions: [] });
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#7': { head: 'abc', links: { Ann: link('D1'), Bob: { channel: 'D2', posting_at: '2026-11-02T00:00:00Z', reactions: [] } }, replies: [] } });
   const posting = reviewState();
@@ -734,8 +715,8 @@ test("a PR's posted links and the topic fallback drive the same card age, stale 
   assert.equal(posting.slack.ok, false);
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#7': { head: 'abc', links: { Ann: link('D1'), Bob: link('D2') }, replies: [] } });
   const recorded = reviewState();
-  assert.deepEqual(recorded.card.review, fallback.card.review);
-  assert.equal(recorded.card.inReviewSince, fallback.card.inReviewSince);
+  assert.deepEqual([recorded.card.review.Ann.state, recorded.card.review.Bob.state], ['sent', 'sent']);
+  assert.equal(recorded.card.inReviewSince, new Date(Number(sent) * 1000).toISOString());
   assert.deepEqual([recorded.card.lane, recorded.card.stale], ['review', true]);
   assert.equal(recorded.slack.ok, true);
 });
@@ -767,14 +748,15 @@ test('reviewDigest lists one item per hub-checked PR awaiting review, dates old 
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   const ts = (hours) => String((Date.parse(now) - hours * 3600000) / 1000);
   write(site('orch', 'board.json'), { items: 'waves', reviewers: [bobReviewer] });
-  const item = (id, pr, extra = {}) => ({ id, title: id, pr, ...extra });
+  const item = (id, pr, extra = {}) => ({ id, title: id, prs: [{ number: pr }], ...extra });
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [
     item('old', 1),
-    item('edge', 2, { review_link_ts: { Ann: ts(48) } }),
-    item('recent', 3, { review_sent: { Ann: ts(47) } }),
+    item('edge', 2),
+    item('recent', 3),
     item('approved', 4), item('draft', 5), item('closed', 6), item('unknown', 7), item('done', 10, { lane: 'done', closed_at: '2026-11-01T10:00:00Z' }), item('ci', 13), item('liked', 14),
   ] });
-  write(site('orch', 'data', 'pr-slack.json'), { 'o/r#1': { head: 'a', links: { Ann: { channel: 'D1', ts: ts(73), reactions: [] } }, replies: [] } });
+  const posted = (hours) => ({ head: 'a', links: { Ann: { channel: 'D1', ts: ts(hours), reactions: [] } }, replies: [] });
+  write(site('orch', 'data', 'pr-slack.json'), { 'o/r#1': posted(73), 'o/r#2': posted(48), 'o/r#3': posted(47) });
   write(at('waves', 'empty', 'wave.json'), { reviewers: [{ name: 'Cy', slack_user: 'U3', dm: 'D3' }], items: [] });
   write(at('kickflip', 'github-state.json'), { prs: Object.fromEntries([1, 2, 3, 4, 5, 6, 10, 13, 14].map((pr) => [`o/r#${pr}`, { state: pr === 6 ? 'CLOSED' : 'OPEN', isDraft: pr === 5, reviewDecision: pr === 4 ? 'APPROVED' : 'REVIEW_REQUIRED', reviews: pr === 14 ? { ann: 'APPROVED', 'github-actions[bot]': 'APPROVED' } : {}, ...(pr === 13 ? { failing: ['lint'] } : {}) }])) });
   const digest = slackOwed('reviewDigest', now);
@@ -804,15 +786,15 @@ test("reviewDue lists each PR's owed links, thread replies and reactions, and th
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [
-    { id: 'A1', title: 'Open', pr: 1 },
-    { id: 'A2', title: 'Draft', pr: 2 },
+    { id: 'A1', title: 'Open', prs: [{ number: 1 }] },
+    { id: 'A2', title: 'Draft', prs: [{ number: 2 }] },
     { id: 'A3', title: 'Merged', prs: [{ number: 3, merged_at: '2026-11-01T10:00:00Z' }], lane: 'done', closed_at: '2026-11-01T10:00:00Z' },
-    { id: 'A4', title: 'Done', pr: 4, lane: 'done', closed_at: '2026-11-01T10:00:00Z' },
+    { id: 'A4', title: 'Done', prs: [{ number: 4 }], lane: 'done', closed_at: '2026-11-01T10:00:00Z' },
   ] });
   const link = (channel, ts, reactions = []) => ({ channel, ts, reactions });
   write(site('orch', 'data', 'pr-slack.json'), {
     'o/r#1': { links: { Ann: link('D1', '1.1') }, replies: [{ id: 'comment-1', text: 'comment: fixed', to: { Ann: {} } }] },
-    'o/r#3': { head: 'h3', links: { Ann: link('D1', '3.1', ['git_merged']), Bob: link('D2', '3.2') }, replies: [] },
+    'o/r#3': { head: 'h3', links: { Ann: link('D1', '3.1', [{ kind: 'merged', name: 'git_merged' }]), Bob: link('D2', '3.2') }, replies: [] },
     'o/r#4': { head: 'h4', links: { Bob: link('D2', '4.2') }, replies: [] },
   });
   write(at('kickflip', 'github-state.json'), { prs: { 'o/r#1': { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', head: 'h1', title: 'Open PR', additions: 1, deletions: 2, files: 3 }, 'o/r#2': { state: 'OPEN', isDraft: true }, 'o/r#3': { state: 'MERGED' } } });
@@ -833,7 +815,7 @@ test("reviewDue reacts approved once GitHub's review decision is APPROVED, or on
   const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2, 3, 4].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] } }, replies: [] }])));
   const open = { state: 'OPEN', isDraft: false };
   write(at('kickflip', 'github-state.json'), { prs: {
@@ -850,7 +832,7 @@ test("reviewDue reacts approved on a reviewer's messages once that reviewer appr
   const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, pr })) });
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] }, Bob: { channel: 'D2', ts: `${pr}.2`, reactions: [] } }, replies: [] }])));
   const open = { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED' };
   write(at('kickflip', 'github-state.json'), { prs: {
@@ -1048,23 +1030,4 @@ test("Pull in issues is a three-way Board default a board can override, wakes no
   await assert.rejects(saveBoardSettings(site('audit'), { pull_issues: true }), /pull_issues takes off, assigned or all, or null/);
   await assert.rejects(saveBoardSettings(site('audit'), { pull_issues_since: 'yesterday' }), /pull_issues_since takes now or null/);
   await saveBoardDefault('pull_issues', 'off');
-});
-
-// docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-test("the Board defaults migration keeps each board's Auto values that differ from the built-ins as overrides, drops the rest, and runs once", async (t) => {
-  const { migrateBoardDefaults } = await import('./store.mjs');
-  const { read: readHub } = await import('../shared/hub-settings.mjs');
-  const oldHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
-  boardsManifest();
-  write(site('orch', 'board.json'), { title: 'Orch', auto_merge: true, auto_review: false, stage_splits: false, skip_draft: false });
-  write(site('audit', 'board.json'), { title: 'Audit' });
-  assert.deepEqual(await migrateBoardDefaults(), ['/orch: auto-review follows the hub default']);
-  assert.deepEqual(read(site('orch', 'board.json')), { title: 'Orch', auto_merge: true, stage_splits: false, skip_draft: false }, 'an Off differing from an On built-in stays an override');
-  assert.deepEqual(read(site('audit', 'board.json')), { title: 'Audit' });
-  assert.deepEqual(readHub(home).boardDefaults, {});
-  write(site('orch', 'board.json'), { title: 'Orch', auto_review: false });
-  assert.deepEqual(await migrateBoardDefaults(), [], 'a second run leaves an Off override alone');
-  assert.deepEqual(read(site('orch', 'board.json')), { title: 'Orch', auto_review: false });
 });

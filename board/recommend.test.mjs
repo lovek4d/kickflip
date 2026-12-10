@@ -20,7 +20,7 @@ const comments = [
   { id: 31, kind: 'review_comment', repo: 'o/r', pr: 53, at: t(5), who: 'bea', words: 'Agreed?', url: prUrl('discussion_r31'), in_reply_to: 30 },
 ];
 function recommendBoard() {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', ticket: 'ENG-10', lane: 'review', phase: 'ready', pr: 53, pr_comments: comments }, { id: 'T-3', title: 'feat: three' }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', ticket: 'ENG-10', lane: 'review', phase: 'ready', prs: [{ number: 53 }], pr_comments: comments }, { id: 'T-3', title: 'feat: three' }] });
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves' });
   write(site('orch', 'data', 'events.jsonl'), events.map((e) => `${JSON.stringify(e)}\n`).join(''));
 }

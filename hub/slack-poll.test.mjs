@@ -58,7 +58,7 @@ const SIGN = '\n- :skateboard:';
 
 test("a reviewer's day thread opens with the digest, its PR's link as its reply, in one call; the digest has no count and nothing goes twice", async () => {
   const p = poller();
-  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1, risk: 'low' }] });
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }], risk: 'low' }] });
   setPRs({ 'o/r#1': pr() });
   // The first call reads the connector; review sends wait until it has answered once.
   await p.poll.run();
@@ -88,7 +88,7 @@ test("a reviewer's day thread opens with the digest, its PR's link as its reply,
 
 test("a reviewer's message in the day thread wakes the board with its words; slack thread shows them and slack answer queues the reply the hub posts", async () => {
   const p = poller();
-  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1 }] });
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }] }] });
   setPRs({ 'o/r#1': pr() });
   await p.poll.run();
   await p.tick();
@@ -127,7 +127,7 @@ test("slack say queues the words, signed off, for the reviewer's day thread once
   assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.channel, s.thread_ts, s.text]), [['U1', undefined, `Batching is *filed*.${SIGN}`]]);
   assert.deepEqual([p.world.messages.at(-1).text, await queuedSlack()], [`Batching is *filed*.${SIGN}`, []]);
 
-  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1 }] });
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }] }] });
   setPRs({ 'o/r#1': pr() });
   await p.tick();
   const opener = p.world.messages.find((m) => m.text === `Orch Digest${SIGN}`);
@@ -142,7 +142,7 @@ test("slack say queues the words, signed off, for the reviewer's day thread once
 
 test("slack link queues a PR's message in the one layout; the next call posts it verbatim and records it, so the board sends no second", async () => {
   const p = poller();
-  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', pr: 1, risk: 'low' }] });
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }], risk: 'low' }] });
   await p.poll.run();
   const now = new Date(START);
   // A PR on no card, its size from GitHub.

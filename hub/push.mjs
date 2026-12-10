@@ -148,12 +148,10 @@ export const sendAll = (message) => sendTo(readSubs(os.homedir()), message, unde
 
 // docs/adr/2026-11-15-2230-a-push-closes-the-older-notifications-under-its-tag.md (the declarative push spike)
 // Apple's push service (iOS and macOS Safari) gets a declarative push (Safari 18.4): the browser shows the notification
-// itself, under its tag, without the service worker, which only sees it where declarative push isn't supported. A
-// subscription from before the hub recorded its origin has no absolute URL to navigate to and keeps the worker's payload.
+// itself, under its tag, without the service worker, which only sees it where declarative push isn't supported.
 const isApple = (sub) => new URL(sub.endpoint).host === 'web.push.apple.com';
-const declarative = (sub) => isApple(sub) && Boolean(sub.origin);
 function payloadFor(sub, message, badge, id) {
-  if (!declarative(sub)) return { ...message, badge, id };
+  if (!isApple(sub)) return { ...message, badge, id };
   const notification = { title: message.title, body: message.body || '', navigate: new URL(message.url || '/', sub.origin).href, tag: message.tag };
   if (Number.isInteger(badge)) notification.app_badge = badge;
   return { web_push: 8030, notification, id };
@@ -182,7 +180,7 @@ async function sendTo(allSubs, message, needs, { home, fetch }) {
   const ts = new Date().toISOString();
   appendLog(home, results.map((r) => ({
     ts, id, tag: message.tag || message.close, title: message.title, close: message.close ? true : undefined,
-    host: new URL(r.sub.endpoint).host, device: deviceId(r.sub.endpoint), declarative: !message.close && declarative(r.sub) ? true : undefined, status: r.status, error: r.error,
+    host: new URL(r.sub.endpoint).host, device: deviceId(r.sub.endpoint), declarative: !message.close && isApple(r.sub) ? true : undefined, status: r.status, error: r.error,
   })));
   return results.map((r) => ({ host: new URL(r.sub.endpoint).host, agent: r.sub.agent, status: r.status, error: r.error, dropped: gone.has(r.sub.endpoint) || undefined }));
 }

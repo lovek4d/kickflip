@@ -73,10 +73,6 @@ export function ticketSlug(source, id) {
   return keyOf(source) ? `${keyOf(source)}-${n}` : String(n);
 }
 
-// A card's legacy Linear links (item.linear), on any board, as badges {id, url}: linked while the board's source names
-// a Linear workspace. board/public/ui-links.js links Linear ids in text from these urls.
-export const linkedTickets = (source, item) => (item.linear || []).map((id) => ({ id, url: source?.workspace ? `https://linear.app/${source.workspace}/issue/${id}` : null }));
-
 // A GitHub source's issue calls run as its account, with GH_TOKEN from gh's own store, read each time because the
 // token can be rotated underneath. Without an account they run as gh's active account
 // (docs/adr/2026-11-02-1611-the-hub-board-files-its-cards-as-github-issues.md). → a runner for gh
@@ -186,9 +182,6 @@ const PROVIDERS = {
   },
 };
 
-// A card's legacy Linear links are read on any board, their source from the id's team.
-const linkedSource = (id) => ({ source: 'linear', team: String(id).split('-')[0] });
-
 // → {ticket, created}: links ticket, or makes one when it is undefined, assigned to the owner (board/cards.mjs keeps created
 // as ticket_created, which moveTicket counts as the owner's). A source that can't be reached is refused, so a card
 // never goes with a ticket it couldn't make
@@ -288,7 +281,7 @@ const POLL_REASONS = { done: 'Every task on it has merged.', review: 'Every task
 // arbitrate's policy. cards: [{source, item, key, card, thread, scoped, failed, merged, ready, hasPR}], one per card on
 // each board showing it, key naming the card once across those boards, card naming it in a move's record, thread
 // {site, key} its thread on that board, and the rest its PRs as the poll read them: scoped when any was read, failed
-// when any wasn't. A ticket is weighed across every card carrying it, its board's ticket and its legacy Linear links,
+// when any wasn't. A ticket is weighed across every card carrying it, its board's ticket,
 // and skipped unless one of its cards' PRs was read and none failed: a PR starts it, every card merged or ready for
 // review puts it in review, every card merged closes it. A source the hub can't reach moves none. Each move and failure
 // is a record on the thread of every card carrying the ticket
@@ -300,8 +293,7 @@ export async function followPRs(cards, ctx = {}) {
   const result = { moved: [], failed: [] };
   const tickets = new Map();
   for (const { source, item, key, card, thread, ...carrying } of cards) {
-    const ids = (item.linear || []).map((id) => [id, linkedSource(id)]);
-    if (ticketIn(source, item.ticket)) ids.push([item.ticket, source]);
+    const ids = ticketIn(source, item.ticket) ? [[item.ticket, source]] : [];
     for (const [id, from] of ids) {
       if (!PROVIDERS[from.source].followsPRs) continue;
       if (!tickets.has(id)) tickets.set(id, { source: from, items: new Map(), created: false, cards: [], threads: [] });

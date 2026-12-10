@@ -1,13 +1,11 @@
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md
 // A board whose board.json `home` names another HOME than the one it runs under is a copy: its commands that build,
-// land or call the hub refuse, saying so. The stamp is written when a board is made or joined, and by a hub migration
-// for the boards made before it.
+// land or call the hub refuse, saying so. The stamp is written when a board is made or joined.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { home, site, write, read, onOrch, launched, scratchRepo, branches } from './board-fixture.mjs';
 import { builderBrief } from './headless.mjs';
-import { MIGRATIONS } from './migrations.mjs';
 import { boardFiles } from '../hub/board-site.mjs';
 
 const ELSEWHERE = '/Users/someone-else';
@@ -34,15 +32,6 @@ test("a board stamped with another HOME refuses Build, Land and the hub's build 
   launched('orch', 'w/A1');
   const started = await onOrch('builder', 'start', 'w/A1', '--worktree', '--repo', repo);
   assert.equal(started.code, 0, started.err);
-});
-
-test("the hub's home-stamp migration stamps each board without a home with this HOME and leaves a stamped one as it is", async () => {
-  stamp('audit', ELSEWHERE);
-  const manifest = { sites: { orch: { dir: site('orch'), port: 1, cmd: ['node', '/x/board/server.mjs'] }, audit: { dir: site('audit'), port: 2, cmd: ['node', '/x/board/server.mjs'] } } };
-  const lines = await underHome(() => MIGRATIONS.find((m) => m.id === 'home-stamp').run({ manifest }));
-  assert.deepEqual(lines, ['boards: stamped with this HOME: /orch']);
-  assert.equal(read(site('orch', 'board.json')).home, fs.realpathSync(home));
-  assert.equal(read(site('audit', 'board.json')).home, ELSEWHERE);
 });
 
 test("a board made or joined is stamped with this HOME, and a join of a board stamped elsewhere keeps its stamp, so joining a copy doesn't wake it", async () => {

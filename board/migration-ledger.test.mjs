@@ -9,7 +9,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 // docs/adr/2026-11-17-0601-migrations-run-once-per-ledger-from-one-list.md
 const home = fs.realpathSync(tempDir('migration-ledger-'));
 process.env.HOME = home;
-const { MIGRATIONS, runMigrations, migrationsLeft } = await import('./migrations.mjs');
+const { MIGRATIONS, RETIRED, requireMigrated, runMigrations, migrationsLeft } = await import('./migrations.mjs');
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const sites = path.join(home, '.claude', 'kickflip', 'sites');
@@ -98,53 +98,78 @@ test('migrationsLeft names, for each migration, the boards whose ledger lacks it
   ]);
 });
 
-test("the migration list has one entry per id, each a hub or board one, and a fresh board runs every board one once", async () => {
+test('the migration list has one entry per id, each a hub or board one', () => {
   assert.equal(new Set(MIGRATIONS.map((m) => m.id)).size, MIGRATIONS.length);
   assert.deepEqual(MIGRATIONS.filter((m) => !['hub', 'board'].includes(m.scope) || typeof m.run !== 'function'), []);
-  const site = path.join(sites, 'fresh');
-  write(path.join(site, 'board.json'), { title: 'Fresh', items: 'data/items.json', slug: 'fresh' });
-  write(path.join(site, 'data', 'items.json'), { items: [] });
-  const out = quiet();
-  const boardIds = MIGRATIONS.filter((m) => m.scope === 'board').map((m) => m.id);
-  assert.deepEqual(await runMigrations('board', { site, ...out }), boardIds);
-  assert.deepEqual([out.errors, read(ledger('fresh')).migrated], [[], boardIds]);
 });
 
-// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-test("the idle notification migrations drop a board's stored value and the hub's old Board default, keeping the rest", async () => {
-  const site = path.join(sites, 'idle');
-  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
-  write(path.join(site, 'board.json'), { title: 'Idle', items: 'data/items.json', slug: 'idle', idle_notification: false, auto_review: true });
-  write(manifestFile, { sites: { idle: board('idle') } });
-  write(settings, { pauseAt: 80, boardDefaults: { auto_merge: true, idle_notification: false } });
-  const only = (id) => MIGRATIONS.filter((m) => m.id === id);
-  const out = quiet();
-  assert.deepEqual(await runMigrations('board', { site, list: only('drop-board-idle-notification'), ...out }), ['drop-board-idle-notification']);
-  assert.deepEqual(await runMigrations('hub', { list: only('drop-idle-default'), ...out }), ['drop-idle-default']);
-  assert.deepEqual(out.errors, []);
-  assert.deepEqual(read(path.join(site, 'board.json')), { title: 'Idle', items: 'data/items.json', slug: 'idle', auto_review: true });
-  assert.deepEqual(read(settings), { pauseAt: 80, boardDefaults: { auto_merge: true } });
+// docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md
+const BOARD_RETIRED = ['followups', 'statuses', 'phases', 'clear-build-phases', 'created', 'gates', 'discussing', 'staging', 'recheck-staging',
+  'blocked-ready-staging', 'split-notes', 'no-next-gate', 'return-helper-cards', 'dead-fields', 'grill-briefs', 'final-visual-briefs',
+  'drop-board-idle-notification', 'event-days', 'publish-staged'];
+const HUB_RETIRED = ['board-github', 'hub-local', 'wave-names', 'drop-waves', 'drop-idle-default', 'home-stamp'];
+
+test('the retired migrations are the ones 0.29.2, the last release to run them, records', () => {
+  assert.deepEqual(RETIRED, { release: '0.29.2', hub: HUB_RETIRED, board: BOARD_RETIRED });
+  assert.deepEqual(MIGRATIONS.filter((m) => RETIRED[m.scope].includes(m.id)), []);
 });
 
-test('the board server and the hub run their migrations only through runMigrations', () => {
+test("a new board, one with no ledger, starts with every retired board migration on its ledger, and starts again as it is", async () => {
+  const site = path.join(sites, 'new');
+  write(path.join(site, 'board.json'), { title: 'New', items: 'data/items.json', slug: 'new' });
+  await requireMigrated('board', { site });
+  assert.deepEqual(read(ledger('new')), { migrated: BOARD_RETIRED });
+  write(ledger('new'), { migrated: [...BOARD_RETIRED, 'later'] });
+  await requireMigrated('board', { site });
+  assert.deepEqual(read(ledger('new')), { migrated: [...BOARD_RETIRED, 'later'] });
+});
+
+test('a board whose ledger lacks a retired migration is refused, naming the release that still runs it, and its ledger is left as it was', async () => {
+  const site = path.join(sites, 'behind');
+  write(ledger('behind'), { migrated: BOARD_RETIRED.filter((id) => id !== 'event-days' && id !== 'publish-staged') });
+  await assert.rejects(requireMigrated('board', { site }), (e) => {
+    assert.equal(e.message, `${site}: this board's data is older than this kickflip can read: its ledger, data/migrated.json, lacks the migrations event-days, publish-staged. `
+      + 'Install the last release that runs them, npm i -g @lovek4d/kickflip@0.29.2, start the board once under it, then update kickflip again.');
+    return true;
+  });
+  assert.equal(read(ledger('behind')).migrated.length, BOARD_RETIRED.length - 2);
+});
+
+test("a hub whose manifest has boards and no migrated list starts with every retired hub migration on it, as does an older list with no boards; no boards and no list writes nothing", async () => {
+  fs.rmSync(manifestFile, { force: true });
+  await requireMigrated('hub');
+  assert.equal(fs.existsSync(manifestFile), false);
+  write(manifestFile, { sites: {}, migrated: ['hub-flag'] });
+  await requireMigrated('hub');
+  assert.deepEqual(read(manifestFile).migrated, ['hub-flag', ...HUB_RETIRED]);
+  write(manifestFile, { sites: { a: board('a') } });
+  await requireMigrated('hub');
+  assert.deepEqual(read(manifestFile), { sites: { a: board('a') }, migrated: HUB_RETIRED });
+  await requireMigrated('hub');
+  assert.deepEqual(read(manifestFile).migrated, HUB_RETIRED);
+});
+
+test("a hub whose manifest's migrated list lacks a retired hub migration is refused, naming the release that still runs it", async () => {
+  write(manifestFile, { sites: { a: board('a') }, migrated: ['hub-flag', 'board-github'] });
+  await assert.rejects(requireMigrated('hub'), {
+    message: "this hub's data is older than this kickflip can read: its manifest's migrated list lacks the migrations hub-local, wave-names, drop-waves, drop-idle-default, home-stamp. "
+      + 'Install the last release that runs them, npm i -g @lovek4d/kickflip@0.29.2, start the hub once under it, then update kickflip again.',
+  });
+  assert.deepEqual(read(manifestFile).migrated, ['hub-flag', 'board-github']);
+});
+
+test('the board server and the hub check their ledger, then run their migrations only through runMigrations; the server checks before it takes its port', () => {
   const server = fs.readFileSync(path.join(root, 'board', 'server.mjs'), 'utf8');
   const hub = fs.readFileSync(path.join(root, 'hub', 'hub.mjs'), 'utf8');
-  assert.match(server, /runMigrations\('board'/);
-  assert.match(hub, /runMigrations\('hub'/);
-  for (const name of ['migrateFollowups', 'migrateStatuses', 'migratePhases', 'clearBuildPhases', 'migrateCreated', 'migrateGates', 'discussNewCards',
-    'stageImplementAsks', 'splitSharedNotes', 'stripDeadFields']) assert.doesNotMatch(server, new RegExp(`\\b${name}\\b`), name);
-  for (const name of ['migrateBoardRepos', 'migrateHubBoard', 'migrateWaveNames', 'migrateDropWaves']) assert.doesNotMatch(hub, new RegExp(`\\b${name}\\b`), name);
+  assert.ok(server.indexOf("requireMigrated('board'") > 0 && server.indexOf("requireMigrated('board'") < server.indexOf('server.listen(port'), 'server checks before it listens');
+  assert.ok(server.indexOf("requireMigrated('board'") < server.indexOf("runMigrations('board'"));
+  assert.ok(hub.indexOf("requireMigrated('hub'") > 0 && hub.indexOf("requireMigrated('hub'") < hub.indexOf("runMigrations('hub'"));
 });
 
-test('kickflip migrations prints each migration with the ledgers that lack it, the evidence its code can go', async () => {
-  write(manifestFile, { sites: { a: board('a'), b: board('b') }, migrated: MIGRATIONS.filter((m) => m.scope === 'hub').map((m) => m.id) });
-  const boardIds = MIGRATIONS.filter((m) => m.scope === 'board').map((m) => m.id);
-  write(ledger('a'), { migrated: boardIds });
-  write(ledger('b'), { migrated: boardIds.slice(1) });
+test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {
+  write(manifestFile, { sites: { a: board('a') }, migrated: HUB_RETIRED });
+  write(ledger('a'), { migrated: BOARD_RETIRED });
   const r = spawnSync(process.execPath, [path.join(root, 'bin', 'kickflip.mjs'), 'migrations'], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  const lines = r.stdout.trim().split('\n');
-  assert.equal(lines.length, MIGRATIONS.length);
-  assert.equal(lines.find((l) => l.startsWith(`${boardIds[0]} `)), `${boardIds[0]} (board): not yet on /b`);
-  assert.equal(lines.find((l) => l.startsWith('wave-names ')), 'wave-names (hub): every ledger lists it');
+  assert.equal(r.stdout.trim(), MIGRATIONS.length ? MIGRATIONS.map((m) => `${m.id} (${m.scope}): not yet on ${m.scope === 'hub' ? 'the hub' : '/a'}`).join('\n') : '');
 });

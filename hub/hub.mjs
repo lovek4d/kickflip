@@ -226,7 +226,7 @@
 // records the hash of its own code (boards.mjs recordHubCode), so the hub can tell when the
 // files changed under it (docs/adr/2026-10-29-1639-hub-links-turn-red-only-after-a-grace-period.md), and
 // runs, before any board starts, each hub migration its manifest's `migrated` list doesn't name (board/migrations.mjs
-// runMigrations), such as making a hub board that built on the kickflip clone a local board of its folder.
+// runMigrations), unless requireMigrated refuses it.
 // Every 15 seconds it runs the one start flow (sessions.mjs checkSessions;
 // docs/adr/2026-12-09-0300-one-flow-starts-an-orchestrator-when-a-wait-needs-one.md): a board none listens on gets an
 // orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
@@ -314,9 +314,9 @@ import { saveUpload, sendUpload } from '../board/cards.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { REQUESTS } from '../board/requests.mjs';
-import { fallBackFromLinear, migrateBoardDefaults, saveBoardDefault } from '../board/settings.mjs';
+import { fallBackFromLinear, saveBoardDefault } from '../board/settings.mjs';
 import { defaultBacklog } from '../tickets/issue-pull.mjs';
-import { runMigrations } from '../board/migrations.mjs';
+import { requireMigrated, runMigrations } from '../board/migrations.mjs';
 import { recordRefusal } from '../board/permissions.mjs';
 import { noteDenial } from '../board/denials.mjs';
 import { clientIdentity, hubGate } from '../board/on-host.mjs';
@@ -471,6 +471,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   async function settled() { while (passes.size) await Promise.allSettled([...passes]); }
 
   try { const code = recordHubCode(); log(`hub code ${code.hash} (${code.files.length} files)`); } catch (e) { log('could not record the hub code hash:', e.message); }
+  await requireMigrated('hub');
   await runMigrations('hub', { log, error: log });
   try { const { routes, loginItem } = await migrateCellarNode(); if (routes.length) log(`manifest: ${routes.map((r) => `/${r}`).join(', ')} spawn node by Homebrew's link`); if (loginItem) log("hub login item file: spawns node by Homebrew's link"); } catch (e) { log('Cellar node migration failed:', e.message); }
   try { const moved = await migrateTriage(); if (moved) log(`boards: auto_triage moved to the hub's Triage overnight switch, ${moved.on ? 'on' : 'off'}`); } catch (e) { log('triage migration failed:', e.message); }
@@ -810,7 +811,6 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
   // A board on Linear falls back to internal tickets while Hub has no Linear key (board/settings.mjs fallBackFromLinear).
   const linearFallback = async () => { try { for (const line of await fallBackFromLinear()) log(`linear: ${line}`); } catch (e) { log('linear fallback failed:', e.message); } };
   await linearFallback();
-  try { for (const line of await migrateBoardDefaults()) log(`board defaults: ${line}`); } catch (e) { log('board defaults migration failed:', e.message); }
 
   const FIRST_POLL_MS = 60_000;
   const ERROR_LOG_MS = 60 * 60_000;

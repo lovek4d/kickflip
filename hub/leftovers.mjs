@@ -85,8 +85,8 @@ async function expireLogs(logs, now, manifest) {
 
 // The line logs kept one file per day (shared/retention.mjs): the hub's audit and auto-restarts, and each board's audit,
 // limbo-waits, event log and waits records, their days past the table's deleted; then hub.log trimmed to its days. A
-// board's event log of one file is left whole for its server's start to split by day (board/migrations.mjs
-// splitEventDays). → the day files' names deleted
+// board's event log or waits records of one file, from before they kept days, are left whole. → the day files' names
+// deleted
 async function expireDays(home, now, manifest) {
   const at = new Date(now);
   const logs = [[hubAudit(home), RETENTION.audit], [autoRestartsFile(), RETENTION['auto-restarts']]];

@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
-import { execFileSync, spawn } from 'node:child_process';
-import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, listing, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
+import { execFileSync } from 'node:child_process';
+import { advance, calls, clock, commit, fakeRelays, freePort, git, kill, manager, manifest, prober, read, relayOf, repo, script, setManager, setScript, site, start, state, tailnet, tick, tryManager, until, visit, worktree, write } from './try-fixture.mjs';
 
 const mainDir = (side) => path.join(home, '.claude/kickflip/try', `orch-main-${side}`);
 const mainPortScript = (port) => setScript(`console.log('port ${port}'); setInterval(() => {}, 1000);`, repo);
@@ -20,14 +20,11 @@ test('a main re-serve keeps the old server on its port until the new one answers
   const answering = new Set([32123]);
   const { answers, asked } = prober((port) => answering.has(port));
   setManager(tryManager({ now: () => clock, answers, log() {} }));
-  // A hub from before the alternating worktrees left one Main worktree; the next build removes it.
-  git(repo, 'worktree', 'add', '--quiet', '--detach', path.join(home, '.claude/kickflip/try/orch-main'), 'HEAD');
   mainPortScript(32123);
   const first = mainCommit('first');
   await tick();
   await manager.settled();
   assert.equal(state().main.state, 'ready');
-  assert.equal(fs.existsSync(path.join(home, '.claude/kickflip/try/orch-main')), false);
   assert.equal(git(mainDir('a'), 'rev-parse', 'HEAD'), first);
   const at = state().main.at;
   mainPortScript(32124);
@@ -160,56 +157,6 @@ test('a main serve that is refused beside the old one stops the old serve and se
   assert.deepEqual([state().main.state, state().main.sha], ['failed', broken]);
   assert.equal(state().main.serving.sha, second);
   assert.equal(logs.filter((line) => line.includes('refused to run beside the old one')).length, 1);
-});
-
-test('the single main worktree of a hub from before the pair has its servers stopped and is removed, even where git refuses to remove it', async (t) => {
-  fakeRelays(t);
-  const logs = [];
-  // Not a worktree git knows, so git worktree remove refuses it; an old Main server still runs inside it, and another
-  // runs elsewhere with a file inside it on its command line.
-  const legacy = path.join(home, '.claude/kickflip/try/orch-main');
-  write(path.join(legacy, 'server.js'), 'setInterval(() => {}, 1000);');
-  const inside = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: legacy, detached: true, stdio: 'ignore' });
-  const named = spawn(process.execPath, [path.join(legacy, 'server.js')], { cwd: home, detached: true, stdio: 'ignore' });
-  t.after(() => { for (const child of [inside, named]) try { process.kill(-child.pid, 'SIGKILL'); } catch {} });
-  setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => logs.push(line), run: listing([
-    { pid: inside.pid, pgid: inside.pid, command: `${process.execPath} -e setInterval(() => {}, 1000)`, cwd: legacy },
-    { pid: named.pid, pgid: named.pid, command: `${process.execPath} ${path.join(legacy, 'server.js')}`, cwd: home },
-    { pid: process.pid, pgid: process.pid, command: process.execPath, cwd: home }]) }));
-  const ended = (child) => new Promise((resolve) => child.once('exit', resolve));
-  const gone = Promise.all([ended(inside), ended(named)]);
-  mainPortScript(32123);
-  mainCommit('first');
-  await tick();
-  await manager.settled();
-  assert.equal(state().main.state, 'ready');
-  await gone;
-  assert.equal(fs.existsSync(legacy), false);
-  for (const child of [inside, named]) assert.ok(logs.includes(`try /orch main: stopped pid ${child.pid} (pgid ${child.pid}) in the old main worktree ${legacy}`));
-  assert.ok(logs.some((line) => line.startsWith(`try /orch main: git could not remove the old main worktree ${legacy}; removed the folder: `)));
-});
-
-test('a server left in the old single main worktree is stopped even after the folder was removed under it', async (t) => {
-  fakeRelays(t);
-  const logs = [];
-  const legacy = path.join(home, '.claude/kickflip/try/orch-main');
-  fs.mkdirSync(legacy, { recursive: true });
-  const inside = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: legacy, detached: true, stdio: 'ignore' });
-  t.after(() => { try { process.kill(-inside.pid, 'SIGKILL'); } catch {} });
-  const exited = new Promise((resolve) => inside.once('exit', resolve));
-  await new Promise((resolve) => inside.once('spawn', resolve));
-  fs.rmSync(legacy, { recursive: true, force: true });
-  // lsof names a removed cwd by its old path.
-  setManager(tryManager({ now: () => clock, answers: async () => true, log: (line) => logs.push(line), run: listing([
-    { pid: inside.pid, pgid: inside.pid, command: `${process.execPath} -e setInterval(() => {}, 1000)`, cwd: legacy }]) }));
-  mainPortScript(32123);
-  mainCommit('first');
-  await tick();
-  await manager.settled();
-  assert.equal(state().main.state, 'ready');
-  await exited;
-  assert.ok(logs.includes(`try /orch main: stopped pid ${inside.pid} (pgid ${inside.pid}) in the old main worktree ${legacy}`));
-  assert.ok(!logs.some((line) => line.includes('could not remove the old main worktree')));
 });
 
 test("a local board's main builds the tip of its recorded branch in its folder, not a branch called main", async () => {

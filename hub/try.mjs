@@ -150,14 +150,6 @@ async function readCwds(processes, args, run) {
     p.cwd = p.cwd.replace(/ \(deleted\)$/, '');
   }
 }
-// Every process whose working directory or command line is inside dir, each with its process group.
-async function processesIn(dir, run) {
-  const { stdout } = await run('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8', timeout: 5000, maxBuffer: 64 * 1024 * 1024 });
-  const all = stdout.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter(Boolean)
-    .map((m) => ({ pid: m[1], pgid: Number(m[2]), command: m[3], cwd: '' }));
-  await readCwds(all, ['-d', 'cwd', '-Fpn'], run);
-  return all.filter((p) => inWorktree(p, dir));
-}
 const insideDir = (value, dir) => value === dir || value.startsWith(dir + path.sep);
 const inWorktree = (member, worktree) => insideDir(member.cwd, worktree) || member.command.includes(worktree + path.sep) || member.command.endsWith(worktree);
 
@@ -207,8 +199,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   // Main's old run, still serving its port while its successor builds: board.dir → run
   // (docs/adr/2026-11-09-1815-a-main-re-serve-keeps-the-old-server-up-until-the-new-one-answers.md).
   const serving = new Map();
-  // The boards whose old single Main worktree this hub has swept for leftover servers.
-  const sweptLegacy = new Set();
   const live = () => [...runs.values(), ...serving.values()];
   const starting = new Set();
   const interrupted = new Set();
@@ -713,32 +703,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     failureLog(board, 'main', error);
     persist(board);
   }
-  // The single Main worktree of a hub from before the alternating pair. Once per board per hub, every process in it stops,
-  // as a sweep stops a leftover group, even when the folder is gone: a server keeps a deleted cwd, and lsof still names
-  // it by its old path. Then the folder, when there, is removed by git or else by hand. Nothing here fails the launch;
-  // each step logs.
-  async function removeLegacyMain(board, repo, dir) {
-    const prefix = `try /${board.route} main:`;
-    if (!sweptLegacy.has(board.dir)) {
-      sweptLegacy.add(board.dir);
-      try {
-        const found = await processesIn(dir, exec);
-        for (const pgid of new Set(found.map((p) => p.pgid))) {
-          await endGroup(pgid, grace);
-          for (const p of found.filter((p) => p.pgid === pgid)) log(`${prefix} stopped pid ${p.pid} (pgid ${pgid}) in the old main worktree ${dir}`);
-        }
-      } catch (e) { log(`${prefix} could not stop the processes in the old main worktree ${dir}: ${e.message}`); }
-    }
-    if (!exists(dir)) return;
-    try { await git(repo, 'worktree', 'remove', '--force', dir); return; }
-    catch (e) {
-      try {
-        fs.rmSync(dir, { recursive: true, force: true });
-        log(`${prefix} git could not remove the old main worktree ${dir}; removed the folder: ${(e.stderr || e.message).trim().split('\n').at(-1)}`);
-        await git(repo, 'worktree', 'prune');
-      } catch (e2) { log(`${prefix} could not remove the old main worktree ${dir}: ${e2.message}`); }
-    }
-  }
   // Main builds each new tip in the other of two worktrees, <route>-main-a and -b, so a serving Main keeps its own
   // worktree while its successor builds; its old run moves to `serving` until the successor answers.
   async function launchMain(board, repo, metadata) {
@@ -756,7 +720,6 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       const worktreeOf = (side) => path.join(os.homedir(), '.claude', 'kickflip', 'try', `${board.route}-main${side}`);
       const dir = worktreeOf(old?.worktree === worktreeOf('-a') ? '-b' : '-a');
       fs.mkdirSync(path.dirname(dir), { recursive: true });
-      await removeLegacyMain(board, repo, worktreeOf(''));
       if (exists(dir)) await git(dir, 'checkout', '--detach', '--force', metadata.sha);
       else {
         await git(repo, 'worktree', 'prune');

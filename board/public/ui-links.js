@@ -11,8 +11,8 @@
   const prUrl = (repo, n) => `https://github.com/${repo}/pull/${n}`;
 
   // What a renderer needs to link text shown on item `key` (null for none): each ref, and each card id that differs
-  // from its ref, to its card's key, the issue url prefix of each Linear team the board's cards link to (none on a
-  // board without a workspace), each card's ticket in long form to its card's key, the board's repo (`repo`: that
+  // from its ref, to its card's key, the issue url prefix of each Linear team the board's cards' tickets link to
+  // (none on a board without a workspace), each card's ticket in long form to its card's key, the board's repo (`repo`: that
   // item's, else the one repo every card is on, null across several) for a bare #n that is no card's ref and for a
   // stored ref to show short, `key` itself, and `base`, which a page other than the board sets to './' so a card link
   // opens the board. A ref shaped like a Linear id, such as INT-<n>, or a ticket #n links from anywhere; an item file's own short
@@ -44,11 +44,9 @@
       if (i.repo) repos[i.repo.split('/')[1]] = i.repo;
       if (i.repo && ISSUE.test(i.ref || '')) tickets[i.repo + i.ref] = i.key;
       else if (i.kind !== 'ask' && LINEAR_ID.test(i.ref || '')) tickets[i.ref] = i.key;
-      for (const l of i.linear || []) {
-        const team = LINEAR_ID.exec(l.id || '')?.[1];
-        const prefix = LINEAR_ISSUE.exec(l.url || '')?.[0];
-        if (team && prefix && !teams[team]) teams[team] = prefix;
-      }
+      const team = LINEAR_ID.exec(i.ticket?.id || '')?.[1];
+      const prefix = LINEAR_ISSUE.exec(i.ticket?.url || '')?.[0];
+      if (team && prefix && !teams[team]) teams[team] = prefix;
     }
     const item = items.find((i) => i.key === key);
     // A bare #n that is one of the item's own PRs links to that PR's repo, which can differ from the item's.

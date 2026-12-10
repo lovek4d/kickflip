@@ -193,7 +193,7 @@ test("the board server's Run review route and arch file file their cards as task
   assert.equal(await cli('app', 'arch', 'file', 'app/T-1'), 0);
   const finding = b.items().find((it) => it.title === 'Split the store');
   assert.deepEqual([finding.id, finding.ticket], ['T-2', undefined]);
-  assert.deepEqual(b.item('INT-1'), { ...OLD, phase: 'discussing' }, 'the card with no phase started discussing');
+  assert.deepEqual(b.item('INT-1'), OLD, 'the server leaves a card it did not file as it was');
 });
 
 // Hub's key moved aside for one test: gone, or refused by Linear.
@@ -284,7 +284,6 @@ const KNOWN = {
   'board/cards.mjs createItem': 'a new task: a T-<n> task, or named from the ticket assignTicket links or makes',
   'board/asks.mjs fileAsk': "a new ask's New task: a T-<n> task from nextTaskId, under the tickets lock",
   'board/asks.mjs fileAsks': "old asks with no task filed as T-<n> tasks from nextTaskId, under the tickets lock",
-  'board/migrations.mjs migrateFollowups':"old follow-ups moved into tasks, keeping the tickets they had",
   'board/onboarding.mjs onboardingItems': "a new board's onboarding tasks, T-1 on, in the item file the board starts with, before any task or ask exists",
   'board/asks.mjs askNotNew': 'a list of the tasks an ask became, read only',
   'board/slack-store.mjs reviewDigest': "a reviewer's list of PRs",

@@ -28,7 +28,7 @@ async function startHub(t) {
   fs.rmSync(web, { recursive: true, force: true });
   const dir = path.join(home, 'orch');
   write(path.join(dir, 'board.json'), { title: 'Orch', items: 'waves' });
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {
     app: { port: await standIn(t, 'app'), title: 'App' },
     orch: { port: await standIn(t, 'orch'), title: 'Orch', dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] },
   } });

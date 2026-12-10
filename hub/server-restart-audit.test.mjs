@@ -17,7 +17,7 @@ http.createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), 
   const [port] = await freePorts(1);
   const manifest = path.join(web, 'manifest.json');
   const shop = { title: 'Shop', dir, port, cmd: [process.execPath, ...signals.args, path.join(pkg, 'board', 'server.mjs'), dir] };
-  const writeShop = (fields) => write(manifest, { version: 1, migrated: ['hub-flag'], sites: { shop: { ...shop, ...fields } } });
+  const writeShop = (fields) => write(manifest, { version: 1, sites: { shop: { ...shop, ...fields } } });
   writeShop({});
   const hub = await inProcessHub(t, { codeRestarts: false, backoff: () => 0 });
   const restarts = () => readAudit(boardAudit(dir)).filter((e) => e.call === 'server-restart').map((e) => [e.result, e.reason, e.inputs.before, e.inputs.after]);

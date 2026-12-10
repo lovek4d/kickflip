@@ -19,7 +19,7 @@ function built(item = {}) {
 const card = (b) => b.items.find((i) => i.key === 'hub/T-1');
 
 test('a card marked ready to implement reads Action needed in Todo, with the thread as its link, and counts as a need', async () => {
-  const c = card(built({ waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z' } }));
+  const c = card(built({ waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' } }));
   assert.deepEqual([c.lane, c.ownerWait], ['todo', 'implement']);
   assert.deepEqual(c.action, { kind: 'implement', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Implement' });
   assert.deepEqual(card(built()).action, null);
@@ -27,7 +27,7 @@ test('a card marked ready to implement reads Action needed in Todo, with the thr
 });
 
 test('a card marked waiting to be closed reads Action needed, Done is its orange resolving button, and a closed card shows none', async () => {
-  const mark = { on: 'close', at: '2026-11-09T11:00:00Z' };
+  const mark = { on: 'close', at: '2026-11-09T11:00:00Z', phase: 'discussing', lane: 'todo' };
   const c = card(built({ lane: 'todo', waits_on_owner: mark }));
   assert.deepEqual([c.lane, c.ownerWait, resolvedByOf(c.action)], ['todo', 'close', 'done']);
   assert.deepEqual(c.action, { kind: 'close', url: '#selectedCard=hub%2FT-1&reply', label: 'Tap Done' });
@@ -113,7 +113,7 @@ test('thread --close is refused for a message that is not the orchestrator\'s', 
 
 // docs/adr/2026-11-12-2300-a-finished-ask-waits-in-todo-with-an-orange-close.md: an ask already stored In Review stays there until Done.
 test('a finished ask card (stored In Review, close mark, no build) reads Action needed in In Review with no phase and no builder', async () => {
-  const c = card(built({ lane: 'review', phase: undefined, waits_on_owner: { on: 'close', at: '2026-11-09T11:00:00Z' } }));
+  const c = card(built({ lane: 'review', phase: undefined, waits_on_owner: { on: 'close', at: '2026-11-09T11:00:00Z', phase: 'new', lane: 'review' } }));
   assert.deepEqual([c.lane, c.waitsOn, c.phase, c.builder, resolvedByOf(c.action), c.next], ['review', 'owner', null, null, 'done', 'Tap Done']);
   assert.equal(c.action.kind, 'close');
 });
@@ -188,9 +188,6 @@ test('a mark stands only while the card keeps the phase and lane it was set in, 
   }
   assert.equal(card(built({ phase: 'staging', waits_on_owner: mark('close', 'staging') })).action.kind, 'close');
   assert.equal(card(built({ lane: 'review', phase: undefined, waits_on_owner: mark('close', 'new', 'todo') })).ownerWait, null, 'a lane change ends it too');
-  // A mark from before marks held their phase reads as it always did, Implement still only from new or discussing.
-  assert.equal(card(built({ waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z' } })).action.kind, 'implement');
-  assert.equal(card(built({ phase: 'ready', waits_on_owner: { on: 'implement', at: '2026-11-09T11:00:00Z' } })).action, null);
 });
 
 const setT1 = (fields) => {

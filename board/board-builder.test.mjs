@@ -344,15 +344,8 @@ test("a card's --size and --model feed builder pick's Claude model, and builder 
   const refused = await noCodex('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude', '--model', 'opus');
   assert.deepEqual([refused.code, refused.err], [1, "--model opus: the hub's Claude model is Sonnet. Pass --model sonnet, or no --model.\n"]);
   assert.equal(fs.existsSync(at('waves', 'w', 'agents', 'A1.json')), false);
-  // docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md: a board's old Builders choice is
-  // ignored, no setting sets one, and the board's next settings save drops it.
-  write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), claude_model: 'opus' });
-  assert.equal(await pick(), "claude sonnet: Codex isn't installed on the host. Claude model is Sonnet.\n");
-  const stale = await noCodex('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'claude', '--model', 'opus');
-  assert.deepEqual([stale.code, stale.err], [1, "--model opus: the hub's Claude model is Sonnet. Pass --model sonnet, or no --model.\n"]);
+  // docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md: no board setting sets a model.
   for (const name of ['claude-model', 'max-land-tests']) assert.match((await board('settings', 'set', name, '2', '--site', 'orch')).err, new RegExp(`no board setting "${name}"`));
-  assert.equal((await board('settings', 'set', 'auto-review', 'on', '--site', 'orch')).code, 0);
-  assert.equal('claude_model' in read(site('orch', 'board.json')), false);
   assert.equal((await noCodex('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'opus')).code, 1);
   const started = await noCodex('builder', 'start', 'w/A1', '--site', 'orch', '--kind', 'build');
   assert.equal(started.code, 0, started.err);

@@ -99,11 +99,11 @@ test('the poll remembers head changes without waking either kind of board until 
   const manifest = { sites: { waves: { dir: waveDir, port: 1, cmd }, file: { dir: fileDir, port: 1, cmd } } };
   write(path.join(waveDir, 'board.json'), { items: 'waves' });
   write(claude('waves', 'w', 'wave.json'), { repo: 'o/r', items: [
-    { id: 'A1', pr: 7, install: { url: 'https://m/app.apk' } }, { id: 'A2', pr: 7 }, { id: 'A3', pr: 8 },
+    { id: 'A1', prs: [{ number: 7 }], install: { url: 'https://m/app.apk' } }, { id: 'A2', prs: [{ number: 7 }] }, { id: 'A3', prs: [{ number: 8 }] },
   ] });
   write(path.join(fileDir, 'board.json'), { items: 'data/items.json', slug: 'own' });
   write(path.join(fileDir, 'data/items.json'), { repo: 'o/r', items: [
-    { id: 'S1', pr: 7, install: { url: 'https://m/app.apk', sha: 'new' } }, { id: 'S2', pr: 7 },
+    { id: 'S1', prs: [{ number: 7 }], install: { url: 'https://m/app.apk', sha: 'new' } }, { id: 'S2', prs: [{ number: 7 }] },
   ] });
   const result = (pr, head, more = {}) => writePR(home, pr, prView({ head, pending: 2, ...more }));
   const poll = () => checkGitHub({ every: 15, manifest });
@@ -139,7 +139,7 @@ test('the poll retries a failed CI delivery without repeating it on another boar
   const manifest = { sites: { install: { dir: installDir, port: 1, cmd }, other: { dir: otherDir, port: 1, cmd } } };
   for (const [dir, install] of [[installDir, { url: 'https://m/app.apk' }], [otherDir, undefined]]) {
     write(path.join(dir, 'board.json'), { items: 'data/items.json', slug: 'w' });
-    write(path.join(dir, 'data/items.json'), { repo: 'o/r', items: [{ id: 'A1', pr: 7, install }] });
+    write(path.join(dir, 'data/items.json'), { repo: 'o/r', items: [{ id: 'A1', prs: [{ number: 7 }], install }] });
   }
   const stateFile = claude('kickflip', 'github-state.json');
   write(stateFile, { prs: { 'o/r#7': sum() } });
@@ -186,7 +186,7 @@ function fileBoard(route, cfg, items) {
 }
 
 test("the poll writes each new owner and reviewer comment or review into its card's thread once", async () => {
-  const board = fileBoard('lines', { slug: 'w', reviewers: [{ name: 'Ann', github: 'ann-gh' }] }, [{ id: 'A1', pr: 50, gh_since: '2026-10-23T10:00:00Z' }]);
+  const board = fileBoard('lines', { slug: 'w', reviewers: [{ name: 'Ann', github: 'ann-gh' }] }, [{ id: 'A1', prs: [{ number: 50 }], gh_since: '2026-10-23T10:00:00Z' }]);
   const url = (anchor) => `https://github.com/o/r/pull/50#${anchor}`;
   const comment = (id, login, at, body) => ({ id, user: { login }, created_at: at, body, html_url: url(`issuecomment-${id}`) });
   writePR(home, 50, prView());
@@ -226,7 +226,7 @@ test("the poll writes each new owner and reviewer comment or review into its car
 // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
 // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
 test("the poll queues on its card each new PR comment with words, once, anyone's, marking the ones whose whole text names kickflip", async () => {
-  const board = fileBoard('queue', { slug: 'q', reviewers: [{ name: 'Ann', github: 'ann-gh' }] }, [{ id: 'A1', pr: 53, gh_since: '2026-10-23T10:00:00Z' }]);
+  const board = fileBoard('queue', { slug: 'q', reviewers: [{ name: 'Ann', github: 'ann-gh' }] }, [{ id: 'A1', prs: [{ number: 53 }], gh_since: '2026-10-23T10:00:00Z' }]);
   const url = (anchor) => `https://github.com/o/r/pull/53#${anchor}`;
   const comment = (id, login, at, body) => ({ id, user: { login }, created_at: at, body, html_url: url(`issuecomment-${id}`) });
   writePR(home, 53, prView());
@@ -277,7 +277,7 @@ test("the poll queues on its card each new PR comment with words, once, anyone's
 
 // [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
 test('a review and its inline comments queue as one wait, a boilerplate body read as its first finding', async () => {
-  const board = fileBoard('fold', { slug: 'q' }, [{ id: 'A1', pr: 54, gh_since: '2026-10-23T10:00:00Z' }]);
+  const board = fileBoard('fold', { slug: 'q' }, [{ id: 'A1', prs: [{ number: 54 }], gh_since: '2026-10-23T10:00:00Z' }]);
   const url = (anchor) => `https://github.com/o/r/pull/54#${anchor}`;
   const codex = 'chatgpt-codex-connector[bot]';
   const boilerplate = '### 💡 Codex Review\n\nHere are some automated review suggestions for this pull request.\n\n**Reviewed commit:** `abc1234`\n\n<details> <summary>ℹ️ About Codex in GitHub</summary>\n<br/>\n\nCodex reviews pull requests.\n</details>';
@@ -317,7 +317,7 @@ test('a review and its inline comments queue as one wait, a boilerplate body rea
 // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
 test("the owner's own PR comment clears the recommended replies it answers: an inline reply its thread's, a conversation comment the PR's", async () => {
   const rec = (id, thread) => ({ id, source: 'github', at: '2026-10-23T10:30:00Z', url: 'https://github.com/o/r/pull/53', message: id, repo: 'o/r', pr: 53, thread });
-  const board = fileBoard('recs', { slug: 'q' }, [{ id: 'A1', pr: 53, gh_since: '2026-10-23T10:00:00Z', recommends: [rec('r1', 30), rec('r2', 40), rec('r3', null)] }]);
+  const board = fileBoard('recs', { slug: 'q' }, [{ id: 'A1', prs: [{ number: 53 }], gh_since: '2026-10-23T10:00:00Z', recommends: [rec('r1', 30), rec('r2', 40), rec('r3', null)] }]);
   const url = (anchor) => `https://github.com/o/r/pull/53#${anchor}`;
   writePR(home, 53, prView());
   // PR 53's comments and reviews are this test's alone.
@@ -337,7 +337,7 @@ test("the owner's own PR comment clears the recommended replies it answers: an i
 });
 
 test('a merged PR closes its card as merged, frees the card waiting on it and still wakes the session', async () => {
-  const board = fileBoard('merges', { slug: 'm' }, [{ id: 'A1', pr: 51 }, { id: 'A2', deps: ['A1'] }]);
+  const board = fileBoard('merges', { slug: 'm' }, [{ id: 'A1', prs: [{ number: 51 }] }, { id: 'A2', deps: ['A1'] }]);
   writePR(home, 51, prView({ state: 'MERGED' }));
   const first = await board.poll();
   assert.deepEqual(first.failed, []);
@@ -379,7 +379,7 @@ test('the poll reads the PRs a card is blocked by: a merge or a close unblocks i
 });
 
 test('a card whose only PR closed unmerged moves to Done with a Closed line, and wakes no merge', async () => {
-  const board = fileBoard('closes', { slug: 'x' }, [{ id: 'A1', lane: 'review', pr: 52 }]);
+  const board = fileBoard('closes', { slug: 'x' }, [{ id: 'A1', lane: 'review', prs: [{ number: 52 }] }]);
   writePR(home, 52, prView({ state: 'CLOSED' }));
   const first = await board.poll();
   assert.deepEqual(first.failed, []);
@@ -394,8 +394,8 @@ test('a card whose only PR closed unmerged moves to Done with a Closed line, and
 // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
 test("on a board that skips the draft, the poll marks a card's draft ready once its CI passes, and leaves every other PR alone", async () => {
   const skips = fileBoard('skips', { slug: 'k', skip_draft: true }, [
-    { id: 'A1', pr: 80 }, { id: 'A2', pr: 81 }, { id: 'A3', pr: 82 }, { id: 'A4', pr: 83 }, { id: 'A5', pr: 84 }, { id: 'A6', pr: 85 }]);
-  const keeps = fileBoard('keeps', { slug: 'p' }, [{ id: 'B1', pr: 86 }]);
+    { id: 'A1', prs: [{ number: 80 }] }, { id: 'A2', prs: [{ number: 81 }] }, { id: 'A3', prs: [{ number: 82 }] }, { id: 'A4', prs: [{ number: 83 }] }, { id: 'A5', prs: [{ number: 84 }] }, { id: 'A6', prs: [{ number: 85 }] }]);
+  const keeps = fileBoard('keeps', { slug: 'p' }, [{ id: 'B1', prs: [{ number: 86 }] }]);
   const success = { __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' };
   writePR(home, 80, prView({ isDraft: true, pending: 1 }));
   writePR(home, 81, prView({ isDraft: true, statusCheckRollup: [success, { __typename: 'StatusContext', context: 'lint', state: 'SUCCESS' }] }));
@@ -428,7 +428,7 @@ test("on a board that skips the draft, the poll marks a card's draft ready once 
 
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
 test("on a board that skips the draft, a blocked card's green draft stays a draft until nothing blocks it", async () => {
-  const blocks = fileBoard('blocks', { slug: 'q', skip_draft: true }, [{ id: 'C1', pr: 90, held: true }, { id: 'C2', pr: 91, deps: ['C3'] }, { id: 'C3' }, { id: 'C4', pr: 92, blocked_until: 'the API ships' }]);
+  const blocks = fileBoard('blocks', { slug: 'q', skip_draft: true }, [{ id: 'C1', prs: [{ number: 90 }], held: true }, { id: 'C2', prs: [{ number: 91 }], deps: ['C3'] }, { id: 'C3' }, { id: 'C4', prs: [{ number: 92 }], blocked_until: 'the API ships' }]);
   const success = { __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' };
   for (const pr of [90, 91, 92]) writePR(home, pr, prView({ isDraft: true, statusCheckRollup: [success] }));
   const readied = () => calls(home).filter((a) => a[0] === 'pr' && a[1] === 'ready' && ['90', '91', '92'].includes(a[2]));
@@ -439,8 +439,8 @@ test("on a board that skips the draft, a blocked card's green draft stays a draf
 
 // docs/adr/2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md
 test("on a board with auto-merge on, the poll merges an approved, green, clean PR itself, and leaves commits after the approval to the session", async () => {
-  const auto = fileBoard('auto', { slug: 'a', auto_merge: true }, [{ id: 'A1', pr: 90 }, { id: 'A2', pr: 91 }, { id: 'A3', pr: 92 }, { id: 'A4', pr: 93 }]);
-  const manual = fileBoard('manual', { slug: 'm' }, [{ id: 'B1', pr: 94 }]);
+  const auto = fileBoard('auto', { slug: 'a', auto_merge: true }, [{ id: 'A1', prs: [{ number: 90 }] }, { id: 'A2', prs: [{ number: 91 }] }, { id: 'A3', prs: [{ number: 92 }] }, { id: 'A4', prs: [{ number: 93 }] }]);
+  const manual = fileBoard('manual', { slug: 'm' }, [{ id: 'B1', prs: [{ number: 94 }] }]);
   const ready = { reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' };
   const approval = (head) => [{ id: 1, state: 'APPROVED', submitted_at: '2026-11-04T10:00:00Z', commit_id: head, user: { login: 'ann-gh' } }];
   writePR(home, 90, prView({ ...ready, head: 'aaa' })); writeReviews(home, 90, approval('aaa'));
@@ -540,13 +540,12 @@ async function linearPoll(t, { key = true } = {}) {
   return { world, linear: mover, board, issue, updates, records, poll: () => checkGitHub({ every: 15, manifest }) };
 }
 
-test('the poll advances a draft to In Progress, a ready PR to In Review and a merge to Done, idempotently', async (t) => {
+test("the poll advances a draft to In Progress and a ready PR to In Review, idempotently, and a merge's card close moves it to Done", async (t) => {
   const { board, issue, poll, world, linear, updates } = await linearPoll(t);
-  // A linked Linear issue, not the card's ticket, which the card's own close at the merge would move first.
-  board('draft', [{ id: 'A1', pr: 31, linear: ['ENG-1'] }]);
+  board('draft', [{ id: 'A1', prs: [{ number: 31 }], ticket: 'ENG-1' }]);
   issue('ENG-1');
   for (const [pr, state] of [
-    [{ isDraft: true }, 'In Progress'], [{ isDraft: false }, 'In Review'], [{ state: 'MERGED' }, 'Done'],
+    [{ isDraft: true }, 'In Progress'], [{ isDraft: false }, 'In Review'],
   ]) {
     writePR(home, 31, prView(pr));
     const moved = await poll();
@@ -556,15 +555,17 @@ test('the poll advances a draft to In Progress, a ready PR to In Review and a me
     assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
     assert.equal(updates().length, count);
   }
+  writePR(home, 31, prView({ state: 'MERGED' }));
+  assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
   assert.equal(world.issues['ENG-1'].state, 's-done');
   assert.equal(updates().length, 3);
-  assert.equal(linear.calls.filter((c) => c.query.includes('issue(id')).length, 5);
+  assert.equal(linear.calls.filter((c) => c.query.includes('issue(id')).length, 6);
   assert.ok(!linear.calls.some((c) => c.query.includes('viewer')));
 });
 
 test("the poll leaves someone else's ticket alone without looking up states or mutating", async (t) => {
   const { board, issue, poll, world, linear, updates } = await linearPoll(t);
-  board('unowned', [{ id: 'A1', pr: 32, linear: ['ENG-2'] }], { tickets: { source: 'internal' } });
+  board('unowned', [{ id: 'A1', prs: [{ number: 32 }], ticket: 'ENG-2' }]);
   issue('ENG-2', 's-todo', 'someone-else');
   writePR(home, 32, prView());
   assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
@@ -577,7 +578,7 @@ test("the poll leaves someone else's ticket alone without looking up states or m
 // policy, so a PR starting an unassigned ticket makes it the owner's, while an unassigned one at review stays as it is.
 test("the poll moves tickets through the board's assignee policy: a start assigns an unassigned ticket, review leaves one alone", async (t) => {
   const { board, issue, poll, world, updates } = await linearPoll(t);
-  board('policy', [{ id: 'A1', pr: 43, ticket: 'ENG-16' }, { id: 'A2', pr: 44, ticket: 'ENG-17' }]);
+  board('policy', [{ id: 'A1', prs: [{ number: 43 }], ticket: 'ENG-16' }, { id: 'A2', prs: [{ number: 44 }], ticket: 'ENG-17' }]);
   issue('ENG-16', 's-todo', null);
   issue('ENG-17', 's-todo', null);
   writePR(home, 43, prView({ isDraft: true }));
@@ -589,7 +590,7 @@ test("the poll moves tickets through the board's assignee policy: a start assign
 
 test("the poll leaves a GitHub board's issues to its cards' own moves, reaching no ticket for them", async (t) => {
   const { board, poll, linear } = await linearPoll(t);
-  board('issues', [{ id: 'A1', pr: 45, ticket: '#45' }], { tickets: { source: 'github' } });
+  board('issues', [{ id: 'A1', prs: [{ number: 45 }], ticket: '#45' }], { tickets: { source: 'github' } });
   writePR(home, 45, prView());
   assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
   assert.equal(linear.calls.length, 0);
@@ -597,21 +598,19 @@ test("the poll leaves a GitHub board's issues to its cards' own moves, reaching 
 
 test('the poll never moves an In Review or Done ticket backwards for a draft PR', async (t) => {
   const { board, issue, poll, world, linear, updates } = await linearPoll(t);
-  board('later', [{ id: 'A1', pr: 33, linear: ['ENG-3', 'ENG-4'] }]);
+  board('later', [{ id: 'A1', prs: [{ number: 33 }], ticket: 'ENG-3' }, { id: 'A2', prs: [{ number: 33 }], ticket: 'ENG-4' }]);
   issue('ENG-3', 's-rev');
   issue('ENG-4', 's-done');
   writePR(home, 33, prView({ isDraft: true }));
   assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
   assert.deepEqual([world.issues['ENG-3'].state, world.issues['ENG-4'].state], ['s-rev', 's-done']);
-  assert.equal(linear.calls.length, 2);
+  assert.equal(linear.calls.length, 3);
   assert.equal(updates().length, 0);
 });
 
-test('a shared ticket waits for both cards across file boards to be ready and then merged', async (t) => {
+test("a shared ticket waits for every card on it to be ready, and the close of its last open card moves it to Done", async (t) => {
   const { board, issue, poll, world, updates, records } = await linearPoll(t);
-  // Linked Linear issues, not the cards' tickets, which the first card's own close at its merge would move.
-  const first = board('shared-first', [{ id: 'A1', pr: 34, linear: ['ENG-5'] }]);
-  board('shared-second', [{ id: 'A1', pr: 35, linear: ['ENG-5'] }, { id: 'dropped', lane: 'done', linear: ['ENG-5'] }]);
+  board('shared', [{ id: 'A1', prs: [{ number: 34 }], ticket: 'ENG-5' }, { id: 'A2', prs: [{ number: 35 }], ticket: 'ENG-5' }, { id: 'dropped', lane: 'done', ticket: 'ENG-5' }]);
   issue('ENG-5');
   writePR(home, 34, prView());
   writePR(home, 35, prView({ isDraft: true }));
@@ -620,34 +619,34 @@ test('a shared ticket waits for both cards across file boards to be ready and th
   assert.deepEqual((await poll()).tickets.moved, [{ id: 'ENG-5', state: 'In Review' }]);
   writePR(home, 34, prView({ state: 'MERGED' }));
   assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
-  assert.equal(world.issues['ENG-5'].state, 's-rev');
-  first([{ id: 'A1', lane: 'done', prs: [{ number: 34, merged_at: '2026-11-04T10:00:00Z' }], linear: ['ENG-5'] }]);
+  assert.equal(world.issues['ENG-5'].state, 's-rev', 'A1 closes, its ticket kept for A2');
   writePR(home, 35, prView({ state: 'MERGED' }));
-  assert.deepEqual((await poll()).tickets.moved, [{ id: 'ENG-5', state: 'Done' }]);
+  assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
+  assert.equal(world.issues['ENG-5'].state, 's-done');
   assert.equal(updates().length, 3);
   // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: each move is a record on the thread
   // of every card on the ticket, naming the ticket and its cards; a poll that moves nothing records nothing.
   const moves = [
     ['linear-move', 'moved to In Progress', 'A task on it has a PR.'],
     ['linear-move', 'moved to In Review', 'Every task on it has merged or has a PR ready for review.'],
-    ['linear-move', 'moved to Done', 'Every task on it has merged.'],
   ];
-  for (const [route, key] of [['shared-first', 'linear/A1'], ['shared-second', 'linear/A1'], ['shared-second', 'linear/dropped']]) {
-    assert.deepEqual(records(route, key).map((e) => [e.call, e.result, e.reason]), moves, `${route}:${key}`);
+  for (const key of ['linear/A1', 'linear/A2', 'linear/dropped']) {
+    assert.deepEqual(records('shared', key).filter((e) => e.call === 'linear-move').map((e) => [e.call, e.result, e.reason]), moves, key);
   }
-  const [move] = records('shared-first', 'linear/A1');
-  assert.deepEqual([move.inputs.ticket, move.inputs.cards], ['ENG-5', ['shared-first:linear/A1', 'shared-second:linear/A1', 'shared-second:linear/dropped']]);
+  const [move] = records('shared', 'linear/A1');
+  assert.deepEqual([move.inputs.ticket, move.inputs.cards], ['ENG-5', ['shared:linear/A1', 'shared:linear/A2', 'shared:linear/dropped']]);
 });
 
-test('the poll combines Linear lists and Linear-source tickets once across waves boards, including created tickets', async (t) => {
+test('the poll combines Linear-source tickets once across waves boards, including created tickets', async (t) => {
   const { board, issue, poll, linear, updates } = await linearPoll(t);
   const items = [
-    { id: 'A1', pr: 36, linear: ['ENG-6', 'ENG-7'], ticket: 'ENG-7', ticket_created: true },
-    { id: 'A2', pr: 36, ticket: 'ENG-8' },
+    { id: 'A3', prs: [{ number: 36 }], ticket: 'ENG-6' },
+    { id: 'A1', prs: [{ number: 36 }], ticket: 'ENG-7', ticket_created: true },
+    { id: 'A2', prs: [{ number: 36 }], ticket: 'ENG-8' },
   ];
   board('waves-linear', items, { items: 'waves' });
   board('waves-internal', items, { items: 'waves', tickets: { source: 'internal' } });
-  board('file-internal', [{ id: 'A1', pr: 36, ticket: 'ENG-9' }], { tickets: { source: 'internal' } });
+  board('file-internal', [{ id: 'A1', prs: [{ number: 36 }], ticket: 'ENG-9' }], { tickets: { source: 'internal' } });
   issue('ENG-6');
   issue('ENG-7', 's-todo', null);
   issue('ENG-8');
@@ -663,8 +662,8 @@ test('the poll combines Linear lists and Linear-source tickets once across waves
 test('an unstarted carrying card blocks review and a closed unmerged PR does not start its ticket', async (t) => {
   const { board, issue, poll, linear } = await linearPoll(t);
   board('unstarted', [
-    { id: 'A1', pr: 37, ticket: 'ENG-10' }, { id: 'A2', ticket: 'ENG-10' },
-    { id: 'A3', pr: 38, linear: ['ENG-11'] }, { id: 'A4', lane: 'done', ticket: 'ENG-10' },
+    { id: 'A1', prs: [{ number: 37 }], ticket: 'ENG-10' }, { id: 'A2', ticket: 'ENG-10' },
+    { id: 'A3', prs: [{ number: 38 }], ticket: 'ENG-11' }, { id: 'A4', lane: 'done', ticket: 'ENG-10' },
   ]);
   issue('ENG-10');
   issue('ENG-11');
@@ -676,7 +675,7 @@ test('an unstarted carrying card blocks review and a closed unmerged PR does not
 
 test('a failed PR fetch skips a shared ticket even when its other card was fetched successfully', async (t) => {
   const { board, issue, poll, linear, updates } = await linearPoll(t);
-  board('failed-pr', [{ id: 'A1', pr: 39, ticket: 'ENG-12' }, { id: 'A2', pr: 40, ticket: 'ENG-12' }]);
+  board('failed-pr', [{ id: 'A1', prs: [{ number: 39 }], ticket: 'ENG-12' }, { id: 'A2', prs: [{ number: 40 }], ticket: 'ENG-12' }]);
   issue('ENG-12');
   writePR(home, 39, prView());
   writePR(home, 40, { fail: true });
@@ -691,7 +690,7 @@ test('a failed PR fetch skips a shared ticket even when its other card was fetch
 
 test('Linear failures stay separate from GitHub and retry on an unchanged PR', async (t) => {
   const { board, issue, poll, world } = await linearPoll(t);
-  board('linear-failure', [{ id: 'A1', pr: 41, ticket: 'ENG-13' }]);
+  board('linear-failure', [{ id: 'A1', prs: [{ number: 41 }], ticket: 'ENG-13' }]);
   issue('ENG-13');
   writePR(home, 41, prView());
   const key = world.key;
@@ -708,7 +707,7 @@ test('Linear failures stay separate from GitHub and retry on an unchanged PR', a
 
 test('without a saved key the poll makes no Linear request and keeps GitHub changes and checked boards', async (t) => {
   const { board, poll, linear } = await linearPoll(t, { key: false });
-  board('no-key', [{ id: 'A1', pr: 42, ticket: 'ENG-14', linear: ['ENG-15'] }]);
+  board('no-key', [{ id: 'A1', prs: [{ number: 42 }], ticket: 'ENG-14' }]);
   writePR(home, 42, prView());
   assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
   writePR(home, 42, prView({ isDraft: true }));
@@ -770,7 +769,7 @@ test("an owner-step check that can't run three times in a row is marked broken, 
 // docs/adr/2026-11-05-1000-the-poll-links-a-pr-opened-by-hand-on-a-cards-branch.md
 test("the poll links an open same-repo PR whose head is a card's branch, once, and wakes the session with linked", async () => {
   const board = fileBoard('hand', { slug: 'h', github_login: 'me' }, [
-    { id: 'H1', lane: 'progress' }, { id: 'H2', held: true }, { id: 'H3', pr: 70 }, { id: 'H4', lane: 'done' }, { id: 'H5' }, { id: 'H6' },
+    { id: 'H1', lane: 'progress' }, { id: 'H2', held: true }, { id: 'H3', prs: [{ number: 70 }] }, { id: 'H4', lane: 'done' }, { id: 'H5' }, { id: 'H6' },
   ]);
   writeOpen(home, 'o/r', [
     { number: 12, headRefName: 'me/hand/h1', isCrossRepository: false },

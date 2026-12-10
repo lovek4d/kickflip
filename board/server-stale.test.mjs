@@ -198,7 +198,7 @@ test('with auto implement on the board starts and launches the build of the top 
     { id: 'A6', title: 'feat: last', lane: 'todo', phase: 'ready' },
     { id: 'A7', title: 'feat: spare', lane: 'todo', phase: 'ready' },
     { id: 'A8', title: 'An old sentence title', lane: 'todo', phase: 'ready' },
-  ], followups: [{ id: 'F1', title: 'Follow-up', from: 'A0', filed: iso(now) }] };
+  ] };
   fs.writeFileSync(waveFile, JSON.stringify(wave));
   fs.writeFileSync(agentFile, JSON.stringify({ kind: 'codex', started: iso(now - 60000) }));
   const question = (id, key) => ({ id, topic: `item:${key}`, question: 'Which?', options: [{ id: 'a', label: 'A' }] });
@@ -274,11 +274,10 @@ test('with auto implement on the board starts and launches the build of the top 
   await board.minute();
   assert.deepEqual(pulls(), ['t/A5', 't/A4', 't/A6', 't/A7'], 'the pull waits for the pause to end');
   assert.deepEqual(['A1', 'A2', 'A3'].map(thread), [[], [], []]);
-  assert.equal(JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.find((it) => it.id === 'F1').phase, 'discussing', 'the follow-up, filed with no phase, is no pull: it started discussing');
 });
 
 // docs/adr/2026-11-07-0700-staging-then-ready.md
-test('a starting server turns a waiting Implement ask into staging, starts nothing for it, and launches the briefed round of a card sent back from staging, once', async (t) => {
+test('a starting server starts nothing for a staging task, and launches the briefed round of a card sent back from staging, once', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'staging-round', Date.now());
   const waveFile = path.join(dataDir, 'items.json');
   const now = Date.now();
@@ -286,7 +285,7 @@ test('a starting server turns a waiting Implement ask into staging, starts nothi
   fs.mkdirSync(path.join(dataDir, 'threads'));
   put(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
   put(waveFile, JSON.stringify({ items: [
-    { id: 'Q1', title: 'Asked', phase: 'grilling', implement_at: iso(now - 60000) },
+    { id: 'Q1', title: 'Asked', phase: 'staging', staged_at: iso(now - 60000) },
     { id: 'G1', title: 'Again', phase: 'grilling', briefs: [{ kind: 'grill', at: iso(now - 30000), brief: { heading: 'Brief for grill round 2', text: 'Ask about the edge.', at: iso(now - 20000) } }] },
   ] }));
   put(path.join(dataDir, 'agents', 'G1.json'), JSON.stringify({ kind: 'grill', started: iso(now - 120000), done: iso(now - 90000) }));
@@ -301,7 +300,7 @@ test('a starting server turns a waiting Implement ask into staging, starts nothi
   assert.deepEqual([g1.briefs, JSON.parse(fs.readFileSync(path.join(dataDir, 'agents', 'G1.json'), 'utf8')).brief.brief.heading], [undefined, 'Brief for grill round 2'], 'the launch takes the brief off the task onto the record');
   assert.deepEqual(lines(path.join(dataDir, 'threads', 't__G1.jsonl')), [], 'the round posts no thread line of its own');
   const q1 = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.find((i) => i.id === 'Q1');
-  assert.deepEqual([q1.phase, q1.staged_at, q1.implement_at], ['staging', iso(now - 60000), undefined]);
+  assert.deepEqual([q1.phase, q1.staged_at], ['staging', iso(now - 60000)]);
   assert.deepEqual(launched('claude', 'codex', 'prototype'), [], 'a staging task starts nothing');
 });
 

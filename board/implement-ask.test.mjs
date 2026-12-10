@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addQuestions, appendMessage, recordOwnerTap, settleAnswers, stageImplement, stopPlanner } from './store.mjs';
-import { dropNextGates } from './migrations.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const other = (id = 'q-other') => ({ id, topic: 'item:t/A1', question: 'Which?', options: [{ id: 'a', label: 'A' }] });
@@ -94,40 +93,6 @@ test("an open old prototype question's no is not Implement: the card returns to 
   assert.equal(w.read().waits_on_owner, undefined);
 });
 
-test("the boot migration resolves an open next question with a note, and its card falls back to discussing owing the orchestrator's review; gates.next goes", async () => {
-  const w = world({ gates: { next: 'discuss', prototype: 'no' } });
-  w.published(oldNext());
-  const lines = await dropNextGates(w.site);
-  assert.deepEqual(lines, ['t: 1 closing questions resolved, Implement is only the tap', 't: 1 tasks dropped their Keep discussing']);
-  assert.match(w.resolved('q-next'), /orchestrator offers it/);
-  assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner, undefined);
-  assert.deepEqual(w.read().gates, { prototype: 'no' });
-  assert.deepEqual(await dropNextGates(w.site), [], 'a second pass changes nothing');
-});
-
-test('the boot migration leaves a card with another open question grilling, discussing with no Implement ask once that is answered', async () => {
-  const w = world();
-  w.published(oldNext(), other());
-  await dropNextGates(w.site);
-  assert.ok(w.resolved('q-next'));
-  assert.equal(w.read().phase, 'grilling');
-  await settleAnswers(w.site, [w.answer('q-other', 'a')]);
-  assert.equal(w.read().phase, 'discussing');
-  assert.equal(w.read().waits_on_owner, undefined);
-});
-
-test('the boot migration resolves a next question on a card that has had Implement without marking it, and drops a staged one', async () => {
-  const w = world({ phase: 'staging' });
-  w.published(oldNext());
-  fs.writeFileSync(path.join(w.data, 'staged-questions.json'), JSON.stringify({ 't/A1': [oldNext('q-staged'), other()] }));
-  await dropNextGates(w.site);
-  assert.ok(w.resolved('q-next'));
-  assert.equal(w.read().phase, 'staging');
-  assert.equal(w.read().waits_on_owner, undefined);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.data, 'staged-questions.json'), 'utf8'))['t/A1'].map((q) => q.id), ['q-other']);
-});
-
 // docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md
 test('an Implement on a held card stages it and keeps the block and its pick-up time, with no Unblocked line; Unblock still lifts it', async () => {
   const w = world({ phase: 'discussing', held: true, pick_up_at: '2026-11-18T00:00:00.000Z' });
@@ -139,20 +104,4 @@ test('an Implement on a held card stages it and keeps the block and its pick-up 
   await recordOwnerTap(w.site, 'card-hold', { key: 't/A1', hold: false });
   assert.equal(w.read().held, undefined);
   assert.equal(w.read().phase, 'staging');
-});
-
-// docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
-test('the return-helper-cards migration sends a card only read-only helpers moved to In Progress back to Todo, discussing', async () => {
-  const { returnHelperCards } = await import('./migrations.mjs');
-  const w = world({ lane: 'progress', phase: 'reading' });
-  const agents = path.join(w.site, 'data', 'agents');
-  fs.mkdirSync(agents);
-  fs.writeFileSync(path.join(agents, 'A1@measure.json'), JSON.stringify({ kind: 'helper', writes: false, started: '2026-11-23T10:00:00Z', done: '2026-11-23T10:05:00Z' }));
-  assert.deepEqual(await returnHelperCards(w.site), ['t: 1 tasks a read-only helper had moved to In Progress went back to Todo']);
-  assert.deepEqual([w.read().lane, w.read().phase], ['todo', 'discussing']);
-  fs.writeFileSync(path.join(agents, 'A1.json'), JSON.stringify({ kind: 'claude', started: '2026-11-23T11:00:00Z' }));
-  const b = world({ lane: 'progress', phase: 'reading' });
-  fs.mkdirSync(path.join(b.site, 'data', 'agents'));
-  fs.writeFileSync(path.join(b.site, 'data', 'agents', 'A1.json'), JSON.stringify({ kind: 'claude', started: '2026-11-23T11:00:00Z' }));
-  assert.deepEqual(await returnHelperCards(b.site), [], 'a card with a builder stays');
 });

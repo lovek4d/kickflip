@@ -67,7 +67,7 @@ test("a card blocked by another board's task isn't readied, and that task's Done
 
 test("another board's task that landed unblocks with its done line", async (t) => {
   asHome(t);
-  write(auditFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'review', pr: 7, deps: ['orch:w/A1'] }] });
+  write(auditFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }], deps: ['orch:w/A1'] }] });
   await store.setItem(site('orch'), 'w/A1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
   assert.equal(auditThread().at(-1).text, 'Unblocked: orch:w/A1 is done');
   assert.equal(auditItem().unblock_check, undefined);
@@ -86,7 +86,7 @@ test("a bad route, a missing task or this board's own route is refused", async (
 test('a PR dep is read on GitHub: an unknown one is refused, an open one blocks, and its merge or close unblocks with its line', async (t) => {
   asHome(t);
   const { dir, env } = gh();
-  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', pr: 7 }] });
+  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }] }] });
   const unknown = await boardWith(['--site', 'audit', 'item', 'set', 'audit/A1', '--blocked-by', '#99'], env);
   assert.equal(unknown.code, 1);
   assert.match(unknown.err, /--blocked-by o\/r#99: GitHub has no such PR/);
@@ -104,7 +104,7 @@ test('a PR dep is read on GitHub: an unknown one is refused, an open one blocks,
   assert.deepEqual(auditThread().map((l) => l.text), ['Unblocked: a/b#3 closed without merging']);
   assert.equal(auditItem().unblock_check, 'a/b#3');
 
-  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', pr: 7, deps: ['o/r#12'] }] });
+  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }], deps: ['o/r#12'] }] });
   await endOutsideDep(site('audit'), 'audit/A1', 'o/r#12', 'merged');
   assert.equal(auditThread().at(-1).text, 'Unblocked: o/r#12 merged');
 });
@@ -112,7 +112,7 @@ test('a PR dep is read on GitHub: an unknown one is refused, an open one blocks,
 test('a PR that has already merged is recorded ended at once, and an edit keeps a dep it had without reading it again', async (t) => {
   asHome(t);
   const { dir, env } = gh();
-  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', pr: 7 }, { id: 'ENG-1', title: 'feat: later' }] });
+  write(auditFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', lane: 'review', prs: [{ number: 7 }] }, { id: 'ENG-1', title: 'feat: later' }] });
   writePR(dir, 12, prView({ state: 'MERGED', mergedAt: '2026-11-28T10:00:00Z' }));
   assert.equal((await boardWith(['--site', 'audit', 'item', 'set', 'audit/A1', '--blocked-by', '#12'], env)).code, 0);
   assert.deepEqual(auditItem().deps_ended, { 'o/r#12': { at: '2026-11-28T10:00:00Z', how: 'merged' } });

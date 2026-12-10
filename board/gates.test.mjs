@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { askItem, addQuestions, briefFacts, settleAnswers, stopPlanner } from './store.mjs';
-import { migrateGates } from './migrations.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const yesNo = [{ id: 'yes', label: 'Yes', recommended: true }, { id: 'no', label: 'No' }];
@@ -109,25 +108,4 @@ test('question add refuses a ticket_gate key as an unknown field', async () => {
   const w = world();
   const ticket = { ...gate('q-ticket'), prototype_gate: undefined, ticket_gate: true, question: 'Create a ticket for this task?' };
   await assert.rejects(addQuestions(w.site, ticket), /question q-ticket has unknown field "ticket_gate"/);
-});
-
-test("the start-up backfill sets each live card's gates from its last answered gate questions, a yes whose round ran as ran, once", async () => {
-  const w = world({}, [
-    { id: 'A2', title: 'Waiting', lane: 'todo', phase: 'grilling' },
-    { id: 'A3', title: 'Prototyped', lane: 'todo', phase: 'ready' },
-    { id: 'A4', title: 'Kept', lane: 'todo', phase: 'grilling', gates: { prototype: 'no' } },
-    { id: 'A5', title: 'Unasked', lane: 'todo', phase: 'grilling' },
-  ]);
-  const q = (id, key) => ({ ...gate(id), topic: `item:t/${key}` });
-  fs.writeFileSync(path.join(w.data, 'owner.json'), JSON.stringify({ topics: [], items: [q('a1-s', 'A1'), q('a1-r', 'A1'), q('a2', 'A2'), q('a3', 'A3'), q('a4', 'A4'), q('a5', 'A5')] }));
-  w.answer('a1-s', 'yes');
-  w.answer('a2', 'yes');
-  w.answer('a3', 'yes');
-  w.answer('a4', 'yes');
-  // A1 was regrilled after its round: its thread's prototype-round line comes after the yes.
-  fs.mkdirSync(path.join(w.data, 'threads'));
-  fs.writeFileSync(path.join(w.data, 'threads', 't__A1.jsonl'), JSON.stringify({ ts: new Date(Date.now() + 1000).toISOString(), who: 'claude', kind: 'hub', line: 'prototype-round', text: 'moved' }) + '\n');
-  assert.deepEqual(await migrateGates(w.site), ['t: 3 tasks keep their gate answers']);
-  assert.deepEqual(['A1', 'A2', 'A3', 'A4', 'A5'].map((id) => w.read(id).gates ?? null), [{ prototype: 'ran' }, { prototype: 'yes' }, { prototype: 'ran' }, { prototype: 'no' }, null]);
-  assert.deepEqual(await migrateGates(w.site), []);
 });

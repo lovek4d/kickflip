@@ -24,7 +24,7 @@ test("the prototype serve's relay drops the headers that refuse a frame, and a c
   setScript(framed(await free()), base);
   setScript(framed(await free()));
   write(path.join(site, 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:w/A1', question: 'Which?', url: 'prototype-look.html?q=q1', options: [{ id: 'A', label: 'A' }] }] });
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ id: 'look', topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
   await tick();
   await manager.settled();
   assert.equal(state().prototypes.state, 'ready');
@@ -51,7 +51,7 @@ test("the board's base prototype worktree is served while an open question links
   setScript("console.log('port 32125'); setInterval(() => {}, 1000);", base);
   const ownerFile = path.join(site, 'data', 'owner.json');
   const round = (extra = {}) => write(ownerFile, { topics: [], items: [{ id: 'q1', topic: 'item:w/A1', question: 'Which?', url: 'prototype-look.html?q=q1', options: [{ id: 'A', label: 'A' }], ...extra }] });
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ id: 'look', topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
   await tick();
   assert.ok(!state().prototypes);
   round();
@@ -149,7 +149,7 @@ test("a move of the base worktree to a new commit restarts its serve on the same
   setScript(`const fs = require('node:fs'); const f = ${JSON.stringify(counter)}; const n = fs.existsSync(f) ? Number(fs.readFileSync(f, 'utf8')) + 1 : 32125;
 fs.writeFileSync(f, String(n)); console.log('port ' + n); setInterval(() => {}, 1000);`, base);
   write(path.join(site, 'data', 'owner.json'), { topics: [], items: [{ id: 'q1', topic: 'item:w/A1', question: 'Which?', url: 'prototype-look.html?q=q1', options: [{ id: 'A', label: 'A' }] }] });
-  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
+  write(path.join(site, 'data', 'prototypes.json'), { prototypes: [{ id: 'look', topic: 'look', title: 'Look', served: '/proto/look', takes: [{ key: 'A', label: 'A' }] }] });
   await tick();
   await manager.settled();
   assert.equal(state().prototypes.state, 'ready');

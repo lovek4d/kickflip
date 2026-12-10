@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, listBoards, readManifest, samePath, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { pauseEnd } from '../shared/usage-gate.mjs';
-import { settingsFile as hubSettingsFile, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_BUILT_INS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault, read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
+import { settingsFile as hubSettingsFile, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
@@ -253,13 +253,7 @@ export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.l
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
 // linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null} → {file, settings, changed}; changed lists the keys whose value moved.
 // PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
-// then pushes main (permissions.mjs pushMain). Each save drops tool_use, the retired Tool use setting, which nothing
-// reads since the orchestrator always works as High (docs/adr/2026-11-19-1000-the-orchestrator-always-works-as-high.md),
-// and claude_model, a board's old Builders choice, which
-// nothing reads since models are the hub's alone (docs/adr/2026-11-18-0800-models-and-land-tests-are-hub-settings-only.md),
-// and max_implementers and max_serves, its old Maximum tasks in progress and Maximum parallel serves, which are the
-// hub's alone (docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md,
-// docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md).
+// then pushes main (permissions.mjs pushMain).
 export async function saveBoardSettings(site, changes) {
   onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target'], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
@@ -294,7 +288,7 @@ export async function saveBoardSettings(site, changes) {
     const board = site ? listBoards().find((b) => samePath(b.dir, site)) : null;
     const before = settingsOf(cfg, board);
     const settings = settingsOf({ ...cfg, ...changes }, board);
-    return { set: { ...changes, claude_model: undefined, tool_use: undefined, max_implementers: undefined, max_serves: undefined }, settings, changed: Object.keys(changes).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])) };
+    return { set: changes, settings, changed: Object.keys(changes).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])) };
   });
 }
 // Once Hub has no Linear key, each board in the manifest on Linear falls back to no ticket source, and its session
@@ -376,25 +370,6 @@ export async function saveBoardDefault(key, value, { from, now = new Date() } = 
   return lines;
 }
 
-// docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
-// Once, before settings.json has boardDefaults: the hub defaults start at the built-ins, so each board in the manifest
-// drops the Board defaults keys it stores at their built-in, off, and keeps the rest as overrides. → one line per board changed
-export async function migrateBoardDefaults() {
-  if (readHubSettings().boardDefaults) return [];
-  const lines = [];
-  for (const board of listBoards()) {
-    const stored = await readBoardJSON(board.dir);
-    const atBuiltIn = (cfg) => BOARD_DEFAULT_KEYS.filter((k) => cfg[k] === false && BOARD_DEFAULT_BUILT_INS[k] === false);
-    if (!atBuiltIn(stored).length) continue;
-    const { dropped } = await writeBoardJSON(board.dir, (cfg) => {
-      const dropped = atBuiltIn(cfg);
-      return { set: Object.fromEntries(dropped.map((k) => [k, undefined])), dropped };
-    });
-    if (dropped.length) lines.push(`/${board.route}: ${dropped.map((k) => k.replace(/_/g, '-')).join(' and ')} follow${dropped.length > 1 ? '' : 's'} the hub default`);
-  }
-  await updateHubSettings((file) => ({ ...file, boardDefaults: file.boardDefaults || {} }));
-  return lines;
-}
 export const settingsLines = (settings) => Object.entries(settings).map(([k, v]) => `setting ${k.replace(/_/g, '-')} ${k === 'tickets' ? JSON.stringify(v ?? { source: 'none' }) : k === 'github_login' ? v : k === 'build_target' ? v || 'default' : BOARD_DEFAULT_CHOICES[k] ? v : v ? 'on' : 'off'}`);
 
 // change(list) → {rules, rule} from hub/rules.mjs; → {file, lines} naming the rule's id.

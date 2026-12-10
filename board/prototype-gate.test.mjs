@@ -221,7 +221,7 @@ test("a take pick on a prototyped card leaves it discussing and owes no brief: t
   assert.equal(picked.read().briefs, undefined);
 
   // The pick names the picked take's file in the notes, for the builder: a take file, or a served round's page.
-  const recorded = (w, record) => fs.writeFileSync(path.join(w.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }], ...record }] }));
+  const recorded = (w, record) => fs.writeFileSync(path.join(w.site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'look', topic: 'look', title: 'Look', takes: [{ key: 'A', label: 'Badge' }, { key: 'B', label: 'Dot' }], ...record }] }));
   const filed = world('prototyping');
   recorded(filed, {});
   filed.put(take);

@@ -47,7 +47,7 @@
     return words.every((w) => hay.includes(w));
   };
   // A task matches on its title, key and ticket.
-  const cardMatches = (it, words) => matchesWords(words, [it.title, it.ref, it.id, it.ticket?.id, ...(it.linear || []).map((l) => l.id)]);
+  const cardMatches = (it, words) => matchesWords(words, [it.title, it.ref, it.id, it.ticket?.id]);
   // The board filter's boxes, in the Show menu's order (docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md,
   // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md).
   // The pane's chips use the same list and names. Each names the cards it matches, and a card may match several or none:
@@ -98,7 +98,6 @@
   // loads after this file, so markdown is looked up when a row draws.
   // docs/adr/2026-11-30-1500-a-very-long-message-clamps-with-show-more.md: clamped at 8 lines.
   const newMsg = (text, words = []) => globalThis.BoardUI.clamped(`<div class="new-msg md">${markHtml(globalThis.BoardUI.markdown(text, null, { breaks: true }), words)}</div>`, 8);
-  const linearChips = (it) => (it.linear || []).map((l) => badge('quiet', esc(l.id), { href: l.url, title: `${l.id} in Linear`, attrs: EXTERNAL })).join('');
   const ticketChip = (it) => !it.ticket ? '' : !it.ticket.url ? badge('quiet', esc(it.ticket.id), { title: `${it.ticket.id} · not from this board’s ticket source` }) : badge('quiet', esc(it.ticket.id), { href: it.ticket.url, title: `${it.ticket.id}${it.ticket.source === 'github' ? ' on GitHub' : ' in Linear'}`, attrs: EXTERNAL });
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
   // T-<n> on the quiet badge.
@@ -728,7 +727,7 @@
   const nextWords = (it) => (it.action && it.ownerNext) || it.next;
   // words: the board search's, marked in the title.
   function workLines(it, { unread = 0, words = [] } = {}) {
-    const ids = it.ticket ? ticketChip(it) : it.linear?.length ? linearChips(it) : taskChip(it);
+    const ids = it.ticket ? ticketChip(it) : taskChip(it);
     // A card shows its ticket, or Task when it has none.
     const chips = `${prChips(it)}${commentsChip(it)}${commitChip(it)}${reviewChips(it)}${installChip(it)}`;
     // docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md: preheating, planning prototype
@@ -802,5 +801,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, linearChips, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
 })();

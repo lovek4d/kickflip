@@ -46,7 +46,7 @@ process.on('SIGTERM', () => setInterval(() => { if (fs.existsSync(process.env.RE
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
   write(path.join(dir, 'data', 'cards.json'), { items: [{ id: 'A1', title: 'One' }] });
   const [port] = await freePorts(1);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {
     shop: { title: 'Shop', dir, port, env: { SIGNALS: String(signal.address().port), RELEASE: release }, cmd: [process.execPath, path.join(pkg, 'board', 'server.mjs'), dir] },
   } });
 

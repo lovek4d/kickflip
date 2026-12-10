@@ -114,18 +114,6 @@ test('the key is saved once Linear answers, as refused when Linear refuses it, i
   assert.equal(linearIn(file), undefined);
 });
 
-test('a linear.json from before secrets.json moves in on the first read, keeping any Slack token beside it', (t) => {
-  const file = withHome(t);
-  const legacy = path.join(path.dirname(file), 'linear.json');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ slack: { token: 'xoxp-kept' } }));
-  fs.writeFileSync(legacy, JSON.stringify({ key: 'lin_api_old', workspace: 'Acme', url_key: 'acme' }));
-  assert.deepEqual(linearStatus(), { set: true, workspace: 'Acme', url_key: 'acme' });
-  assert.equal(fs.existsSync(legacy), false);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { slack: { token: 'xoxp-kept' }, linear: { key: 'lin_api_old', workspace: 'Acme', url_key: 'acme' } });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
-});
-
 test("the hub saves the Linear key from its settings form, serves only the workspace, lists teams and projects, and creates a project", async (t) => {
   fs.rmSync(web, { recursive: true, force: true });
   write(path.join(web, 'manifest.json'), { version: 1, sites: {} });

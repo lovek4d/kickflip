@@ -7,8 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { buildBoard, archivedOf, slimDone, DONE_KEPT } from './domain.mjs';
-import { archiveCards, readArchive, archiveReader, appendMessage, setItem, splitSharedNotes } from './store.mjs';
-import { stripDeadFields, migrateStatuses, migratePhases } from './migrations.mjs';
+import { archiveCards, readArchive, archiveReader, appendMessage, setItem } from './store.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const at = (n) => new Date(Date.parse('2026-11-04T10:00:00Z') - n * 60000).toISOString();
@@ -113,49 +112,15 @@ test("an archived card keeps each PR's last CI, reviews and Codex count, and dra
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-test("the strip drops what nothing reads: an archive entry's page card for its closing time, an item's summary, a question's push_tag and no_change", async () => {
-  const { home, site, read } = siteOf(3);
-  const write = (f, v) => fs.writeFileSync(path.join(site, 'data', f), JSON.stringify(v));
-  try {
-    const q = { id: 'q-old', topic: 'item:t/X1', question: 'Old?', resolved: 'Answered', resolved_at: at(9), push_tag: 'item-t/X1', no_change: true };
-    write('done-archive.json', { cards: [
-      { key: 't/X1', file: 't', archived_at: at(1), card: { key: 't/X1', title: 'Old', sortAt: at(8) }, item: { id: 'X1', title: 'Old', lane: 'done', summary: 'Gone' }, questions: [q], asks: [] },
-      { key: 't/X2', file: 't', archived_at: at(1), closed_at: at(9), item: { id: 'X2', title: 'Kept', lane: 'done', closed_at: at(9) }, questions: [], asks: [] }] });
-    const wave = read('items.json');
-    wave.items[1].summary = 'Gone too';
-    wave.internal = true;
-    write('items.json', wave);
-    const owner = read('owner.json');
-    Object.assign(owner.items[2], { push_tag: 'item-t/D0', no_change: false });
-    write('owner.json', owner);
-
-    await stripDeadFields(site);
-    assert.deepEqual(read('done-archive.json').cards, [
-      { key: 't/X1', file: 't', archived_at: at(1), closed_at: at(8), item: { id: 'X1', title: 'Old', lane: 'done' }, questions: [{ id: 'q-old', topic: 'item:t/X1', question: 'Old?', resolved: 'Answered', resolved_at: at(9) }], asks: [] },
-      { key: 't/X2', file: 't', archived_at: at(1), closed_at: at(9), item: { id: 'X2', title: 'Kept', lane: 'done', closed_at: at(9) }, questions: [], asks: [] }]);
-    assert.ok(read('items.json').items.every((it) => !('summary' in it)));
-    assert.ok(!('internal' in read('items.json')), "the item file's internal flag is dropped");
-    assert.deepEqual(read('owner.json').items[2], ownerOf(3).items[2]);
-    const before = ['items.json', 'owner.json', 'done-archive.json'].map((f) => fs.statSync(path.join(site, 'data', f)).mtimeMs);
-    await stripDeadFields(site);
-    assert.deepEqual(['items.json', 'owner.json', 'done-archive.json'].map((f) => fs.statSync(path.join(site, 'data', f)).mtimeMs), before, 'a stripped board writes nothing');
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
-});
-
-test('the start-up passes share one read of the archive: a reader reads the file once and each pass takes its cards', async () => {
-  const { home, site, read } = siteOf(3);
+test('the start-up passes share one read of the archive: a reader reads the file once', async () => {
+  const { home, site } = siteOf(3);
   const file = path.join(site, 'data', 'done-archive.json');
   try {
-    fs.writeFileSync(file, JSON.stringify({ cards: [{ key: 't/X1', file: 't', closed_at: at(8), item: { id: 'X1', title: 'Old', lane: 'done', state: 'x', summary: 'Gone' }, questions: [], asks: [] }] }));
+    fs.writeFileSync(file, JSON.stringify({ cards: [{ key: 't/X1', file: 't', closed_at: at(8), item: { id: 'X1', title: 'Old', lane: 'done' }, questions: [], asks: [] }] }));
     const cards = archiveReader(site);
     const first = await cards();
     fs.rmSync(file);
     assert.equal(await cards(), first, 'the second ask is the first read, not another');
-    await migrateStatuses(site, cards);
-    await migratePhases(site, cards);
-    await splitSharedNotes(site, cards);
-    await stripDeadFields(site, cards);
-    assert.deepEqual(read('done-archive.json').cards.map((c) => c.item), [{ id: 'X1', title: 'Old', lane: 'done', phase: 'closed' }], 'the passes worked on the cards the reader held, as the file no longer did');
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -164,12 +129,8 @@ test('the server archives Done cards past the newest 100 as it starts, sends the
   const { home, site, read } = siteOf(count);
   const write = (f, v) => fs.writeFileSync(path.join(site, 'data', f), JSON.stringify(v));
   const wave = read('items.json');
-  wave.items[0].summary = 'Nothing reads this.';
   wave.items[0].parent = `t/D${count - 5}`;
   write('items.json', wave);
-  const owner = read('owner.json');
-  Object.assign(owner.items.find((q) => q.id === 'q-other'), { push_tag: 'item-t/D0', no_change: true });
-  write('owner.json', owner);
   const { base, changed, settled } = await startBoard(t, { site, home });
   await settled();
   assert.equal((await readArchive(site)).length, count - DONE_KEPT - 3, 'the start archives every task past the newest 100 but the kept 3');
@@ -208,9 +169,6 @@ test('the server archives Done cards past the newest 100 as it starts, sends the
   assert.ok(answered.threadCount >= 1, 'and its thread');
   assert.deepEqual(second.cards.find((c) => c.key === `t/D${count - 5}`).children.map((c) => c.key), ['t/D0'], 'a paged task links the board tasks that name it');
   assert.ok((await readArchive(site)).every((a) => !('card' in a) && a.closed_at));
-  assert.equal(read('items.json').items.find((it) => it.id === 'D0').summary, undefined, 'the start strips an item summary');
-  assert.deepEqual(Object.keys(read('owner.json').items.find((q) => q.id === 'q-other')).filter((k) => ['push_tag', 'no_change', 'resolved_at'].includes(k)), ['resolved_at'],
-    "the start strips a question's push_tag and no_change and keeps resolved_at");
 
   const archived = `t/D${count - 4}`;
   assert.ok((await readArchive(site)).some((a) => a.key === archived));
@@ -218,21 +176,3 @@ test('the server archives Done cards past the newest 100 as it starts, sends the
   assert.deepEqual(thread.map((m) => m.text), ['Make a badge', 'Question 1 · Which badge?\n→ The dot', 'Landed.'], "an archived task's thread reads whole, its ask and its answers with their questions");
 });
 
-test("the strip renames a question's suggested.card to suggested.task, in owner.json and in the archive, and then writes nothing", async () => {
-  const { home, site, read } = siteOf(3);
-  const write = (f, v) => fs.writeFileSync(path.join(site, 'data', f), JSON.stringify(v));
-  try {
-    const owner = read('owner.json');
-    owner.items[2].options = [{ id: 'A', label: 'Keep' }];
-    owner.items[2].suggested = { option: 'A', card: '#186', answer: 'Keep.' };
-    write('owner.json', owner);
-    write('done-archive.json', { cards: [{ key: 't/X1', file: 't', archived_at: at(1), closed_at: at(8), item: { id: 'X1', title: 'Old', lane: 'done' },
-      questions: [{ id: 'q-old', topic: 'item:t/X1', question: 'Old?', suggested: { option: 'A', card: '#7', answer: 'Yes.', reason: 'Same.' } }], asks: [] }] });
-    await stripDeadFields(site);
-    assert.deepEqual(read('owner.json').items[2].suggested, { option: 'A', answer: 'Keep.', task: '#186' });
-    assert.deepEqual(read('done-archive.json').cards[0].questions[0].suggested, { option: 'A', answer: 'Yes.', reason: 'Same.', task: '#7' });
-    const before = ['owner.json', 'done-archive.json'].map((f) => fs.statSync(path.join(site, 'data', f)).mtimeMs);
-    await stripDeadFields(site);
-    assert.deepEqual(['owner.json', 'done-archive.json'].map((f) => fs.statSync(path.join(site, 'data', f)).mtimeMs), before);
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
-});

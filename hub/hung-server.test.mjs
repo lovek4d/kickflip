@@ -20,7 +20,7 @@ http.createServer((req, res) => res.end('ok')).listen(Number(process.env.PORT), 
   write(path.join(dir, 'board.json'), { title: 'Shop', items: 'data/cards.json' });
   write(path.join(dir, 'data', 'cards.json'), { items: [{ id: 'A1', title: 'One' }] });
   const [port] = await freePorts(1);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {
     shop: { title: 'Shop', dir, port, cmd: [process.execPath, ...args, path.join(pkg, 'board', 'server.mjs'), dir] },
   } });
   return { dir };

@@ -70,7 +70,7 @@ http.createServer((req, res) => {
 process.once('SIGTERM', () => { stopping = true; if (done) process.exit(0); });
 `);
   const [port] = await freePorts(1);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: { shop: { title: 'Shop', dir: home, port, cmd: [process.execPath, ...signals.args, server] } } });
+  write(path.join(web, 'manifest.json'), { version: 1, sites: { shop: { title: 'Shop', dir: home, port, cmd: [process.execPath, ...signals.args, server] } } });
   let exited;
   let exitedYet = false;
   const exit = new Promise((resolve) => { exited = resolve; });

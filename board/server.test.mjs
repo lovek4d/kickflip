@@ -544,7 +544,7 @@ test('a card with a message marked working or a prototype recorded for it stays 
   const lanes = async () => (await (await fetch(`${base}/api/board`)).json()).items.filter((i) => i.id === 'W1' || i.id === 'W2').map((i) => [i.id, i.lane, i.buildable]).sort();
   assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
   fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [id]: new Date().toISOString() } }));
-  fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ topic: 'w2', title: 'W2', card: 't/W2', takes: [{ key: 'A', label: 'One' }] }] }));
+  fs.writeFileSync(path.join(site, 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ id: 'w2', topic: 'w2', title: 'W2', card: 't/W2', takes: [{ key: 'A', label: 'One' }] }] }));
   try {
     assert.deepEqual(await lanes(), [['W1', 'todo', true], ['W2', 'todo', true]]);
   } finally {
@@ -785,7 +785,7 @@ test("a Prototype, Grill or Visual tap ends the orchestrator's Implement or Clos
   const marked = (id) => JSON.parse(fs.readFileSync(itemsFile, 'utf8')).items.find((i) => i.id === id).waits_on_owner;
   const mark = (id, on) => {
     const f = JSON.parse(fs.readFileSync(itemsFile, 'utf8'));
-    f.items.find((i) => i.id === id).waits_on_owner = { on, at: '2026-11-12T20:00:00Z' };
+    f.items.find((i) => i.id === id).waits_on_owner = { on, at: '2026-11-12T20:00:00Z', phase: 'new', lane: 'todo' };
     fs.writeFileSync(itemsFile, JSON.stringify(f));
   };
   for (const [id, kind, on] of [['OW1', 'prototype-request', 'implement'], ['OW2', 'grill-more', 'close'], ['OW3', 'visual-request', 'implement']]) {
@@ -945,24 +945,12 @@ test("a resend of anything the board recorded under its sendId answers 200 and w
 });
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-test("what waits on the owner pushes nothing, and the live row a board left open closes once as its file goes", async (t) => {
-  const { startFakeDevice } = await import('../hub/fake-device.mjs');
-  const device = await startFakeDevice();
-  const subs = path.join(home, '.claude', 'kickflip', 'push', 'subs.json');
-  const file = path.join(site, 'data', 'action-pushes.json');
-  fs.mkdirSync(path.dirname(subs), { recursive: true });
-  fs.writeFileSync(subs, JSON.stringify([device.subscription]));
-  process.env.KICKFLIP_HUB_PORT = String(device.port);
-  t.after(async () => { fs.rmSync(subs, { force: true }); delete process.env.KICKFLIP_HUB_PORT; await device.close(); });
+test('what waits on the owner pushes nothing', async () => {
   const before = pushes().length;
-  fs.writeFileSync(file, JSON.stringify({ row: { title: 'T (2)', body: '2 builds wait on you', url: '#show=action,questions' }, items: {} }));
   const mark = { on: 'implement', at: '2026-11-15T00:25:16Z', phase: 'discussing', lane: 'todo' };
   await putWave(JSON.stringify({ items: [{ id: 'CL1', title: 'Closed', phase: 'discussing', waits_on_owner: mark }] }));
   assert.deepEqual(pushes().slice(before).filter((c) => flag(c, 'kind') === 'action'), [], 'Tap Implement pushes nothing');
-  assert.deepEqual(device.received.map((m) => m.close), ['board-site'], 'the open row closes');
-  assert.equal(fs.existsSync(file), false);
   await putWave(JSON.stringify({ items: [] }));
-  assert.deepEqual(device.received.map((m) => m.close), ['board-site'], 'once');
 });
 
 test("a hidden thread message leaves the item's thread", async () => {
@@ -2568,7 +2556,7 @@ test('a card waiting on the orchestrator the Push after N minutes set pushes "<r
     const out = JSON.parse(stdout.trim().split('\n').at(-1));
     const stalled = out.pushes.filter((c) => String(flag(c, 'tag')).startsWith('stalled-'));
     assert.deepEqual(stalled.map((c) => [flag(c, 'kind'), flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), flag(c, 'tag'), c.includes('--now')]),
-      [['reminder', 'INT-1 stalled for 30 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
+      [['reminder', 'S1 stalled for 30 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');
     assert.equal(out.covered, out.first, 'the deaf board pushed nothing more');
     assert.deepEqual(out.state, { 'i/S2': '2026-12-05T10:00:00.000Z' }, 'S1 left once its wait ended; S2 is recorded unpushed');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

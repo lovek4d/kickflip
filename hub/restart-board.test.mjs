@@ -83,7 +83,7 @@ test("Restart stops a board's session, waits out the hub board's tmux session, r
   });
   write(path.join(home, '.claude', 'sessions', `${sleeper.pid}.json`), { pid: sleeper.pid, sessionId: id, jobId: id.slice(0, 8), kind: 'bg' });
   const signal = await serverSignals(t);
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: {
+  write(path.join(web, 'manifest.json'), { version: 1, sites: {
     shop: board(home, 'shop', shopPort, { title: 'The Shop', owner: { session: id, repo, label: 'Shop' } }, signal.args),
     'hub-orchestrator': board(home, 'hub-orchestrator', hubPort, { title: 'Hub', hub: true, owner: { session: hubId, repo, label: 'Hub' } }, signal.args),
   } });

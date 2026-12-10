@@ -221,8 +221,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
       // watcher, so the session relaunches it on the new code
       // (docs/adr/2026-12-09-1230-a-watcher-exits-by-itself-when-its-own-code-changes.md).
       if (code.changed()) { log(UPDATED); return 0; }
-      // The board's start, splitting an event log of one file by day, moves this watcher's cursor onto the day files
-      // (board/migrations.mjs splitEventDays), so each pass reads the cursor the file holds.
+      // Each pass reads the cursor the file holds.
       try { base = JSON.parse(fs.readFileSync(cursorFile, 'utf8')); } catch {}
       const pending = (seen) => Object.fromEntries(Object.entries(seen).map(([f, parts]) => [f, [...(routeRecord(base.$quietHeld, f) || []), ...(routeRecord(base.$usageHeld, f) || []), ...unseen(parts, routeRecord(base, f))]]));
       const eligible = (line, gate) => gate.state !== 'paused' || !heldUsageEvent(line);

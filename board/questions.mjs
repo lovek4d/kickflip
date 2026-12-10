@@ -18,7 +18,7 @@ import { settingsOf } from './settings.mjs';
 import { leaveNew } from './asks.mjs';
 import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
-import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItemFile, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
+import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
 export async function addTopic(site, { id, title, summary }) {
   needSite(site);
@@ -96,14 +96,13 @@ function checkSuggested(s, options, at) {
 // A served round (served: its page's path) has no take files: the template frames that page from the board's base
 // prototype worktree, which takes each take and state by message
 // (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md).
-// Each record's id is its topic, so a merging write of the file (writeJSON, merge3) would merge it per record; a record
-// written before records had ids reads with one.
+// Each record's id is its topic, so a merging write of the file (writeJSON, merge3) would merge it per record.
 // (docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md)
 const prototypesFile = (site) => path.join(site, 'data', 'prototypes.json');
 export const takeFile = (site, topic, key) => path.join(site, 'public', 'prototypes', topic, `${key}.js`);
 export async function readPrototypes(site) {
   const list = site ? (await readJSON(prototypesFile(site), {})).prototypes : null;
-  return Array.isArray(list) ? list.map((p) => ({ id: p.topic, ...p })) : [];
+  return Array.isArray(list) ? list : [];
 }
 // Refuses a thread --link or question url naming a visuals or prototype page the board server would 404: a visual's
 // file must be in the site's public folder, a prototype's page a recorded prototype's or a hand-written file there.
@@ -674,33 +673,6 @@ export async function addNotes(site, key, { heading, file, from, section = 'work
   return { file: name, heading, lines: [...lines, ...unlinked.map((k) => `related: ${k}`)] };
 }
 
-// docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md
-// The split-notes migration (migrations.mjs) runs it once per board: of the cards naming one notes file, live or archived, the earliest made keeps
-// it and each later live card gets a copy under its own name, with a thread line; an archived card is never rewritten.
-// Every card's notes file is then made read-only. → one line per card given its own copy.
-export const splitSharedNotes = (site, archived = () => readArchive(site)) => ticketWrite(site, async () => {
-  const cards = await cardsWithNotes(site, archived);
-  const byFile = new Map();
-  for (const card of cards) {
-    const real = await realNotes(card);
-    if (real) byFile.set(real, [...(byFile.get(real) || []), card]);
-  }
-  const lines = [];
-  for (const [real, sharing] of byFile) {
-    const [keeper, ...later] = sharing.sort((x, y) => (x.created < y.created ? -1 : x.created > y.created ? 1 : x.key < y.key ? -1 : 1));
-    for (const card of later.filter((c) => !c.archived)) {
-      const { source, itemFile, item } = await loadItemFile(site, parseKey(card.key).file).then((l) => ({ ...l, item: l.itemFile.items.find((it) => it.id === parseKey(card.key).id) }));
-      const was = item.plan;
-      item.plan = freeNotesName(source.dir, item.id);
-      await writeNotesFile(path.join(source.dir, item.plan), await fs.readFile(real, 'utf8'));
-      await writeJSON(source.file, itemFile);
-      await appendStatus(site, card.key, 'notes-shared', { card: keeper.ref });
-      lines.push(`${card.key}: its own notes, ${item.plan}, copied from ${path.normalize(was)}, which ${keeper.key} keeps`);
-    }
-    await fs.chmod(real, NOTES_MODE);
-  }
-  return lines;
-});
 // Whether a Send leaves the card stageable: unstarted, with no PR, no planner or build running, no question open and a
 // take picked on its prototypes.
 async function stageable(site, key) {

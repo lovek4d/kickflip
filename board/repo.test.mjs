@@ -21,7 +21,7 @@ test("hub polling, the server's PR reads and cards follow manifest repo changes 
   fs.mkdirSync(bin);
   fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
   fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ items: 'wave.json', slug: 'w' }));
-  fs.writeFileSync(path.join(site, 'wave.json'), JSON.stringify({ repo: 'old/project', items: [{ id: 'A1', pr: 7 }] }));
+  fs.writeFileSync(path.join(site, 'wave.json'), JSON.stringify({ repo: 'old/project', items: [{ id: 'A1', prs: [{ number: 7 }] }] }));
   fs.writeFileSync(path.join(bin, 'gh'), `#!${process.execPath}
 const fs = require('node:fs');
 const argv = process.argv.slice(2);

@@ -103,7 +103,7 @@ export function cursorPast(a = 0, b = 0) {
 
 // The daily sweep of base's day files: each past days at now is deleted. base itself, the single file the log was before
 // it kept days, becomes the day file of its last write, which the reads then see and a later sweep deletes; adopt false
-// leaves it to the log's own migration (a board's event log, split by day as its server starts). → the names deleted.
+// leaves it whole (a board's event log and waits records). → the names deleted.
 export async function sweepDays(base, days, now = new Date(), { adopt = true } = {}) {
   const last = adopt ? await fsp.stat(base).then((s) => s.mtime, () => null) : null;
   if (last) {

@@ -3,7 +3,6 @@
 // integration's module (tickets/linear.mjs), and only that module's status, never a token, leaves for a page. Slack has no
 // token: the hub reaches it through Claude's Slack connector
 // (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
-// A linear.json from before this file moves in on the first read.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -20,17 +19,7 @@ function write(file, value) {
 }
 
 function readAll(home) {
-  const file = secretsFile(home);
-  let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch {}
-  const legacy = path.join(dirOf(home), 'linear.json');
-  if (fs.existsSync(legacy)) {
-    let linear = null;
-    try { linear = JSON.parse(fs.readFileSync(legacy, 'utf8')); } catch {}
-    if (!saved.linear && linear) { saved = { ...saved, linear }; write(file, saved); }
-    fs.rmSync(legacy, { force: true });
-  }
-  return saved;
+  try { return JSON.parse(fs.readFileSync(secretsFile(home), 'utf8')) || {}; } catch { return {}; }
 }
 
 // → the integration's saved section, or null

@@ -69,7 +69,7 @@ const ui = context.BoardUI;
 const workLines = (it) => ui.workLines({ footer: footerOf({ blockedBy: [], ...it }), ...it });
 
 test('a marked card reads working… with its text where thinking shows, in the same class', () => {
-  const it = { kind: 'work', key: 'w/A1', id: 'A1', ref: 'A1', title: 'One', lane: 'progress', linear: [], pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: at(0), workingWord: 'working… Drafting <the> report' };
+  const it = { kind: 'work', key: 'w/A1', id: 'A1', ref: 'A1', title: 'One', lane: 'progress', pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: at(0), workingWord: 'working… Drafting <the> report' };
   const line = /<div class="line3 sub agent"><span class="thinking" data-since="[^"]+" data-word="working… Drafting &lt;the&gt; report">.*working… Drafting &lt;the&gt; report \(12m\)<\/span><\/div>/s;
   assert.match(workLines(it), line);
   assert.match(workLines({ ...it, waits: [{ kind: 'reply', since: at(1) }] }), line, 'on a card waiting on the orchestrator too');

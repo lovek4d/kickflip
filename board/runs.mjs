@@ -104,10 +104,9 @@ async function trackLaunch(site, key, entry) {
 }
 
 // data/landers.json, each entry read with whether its process lives (alive) and, once gone, whether its run ended on
-// the usage limit or the host-busy refusal (limited), as landStep reads them. An entry from before landers kept their pid is a verification alone.
+// the usage limit or the host-busy refusal (limited), as landStep reads them.
 export async function readLanders(site) {
-  return Object.fromEntries(Object.entries(await readJSON(fileOf(site, LANDERS), {})).map(([key, v]) => {
-    const entry = typeof v === 'string' ? { verified: v, pid: null } : v;
+  return Object.fromEntries(Object.entries(await readJSON(fileOf(site, LANDERS), {})).map(([key, entry]) => {
     const alive = Number.isInteger(entry.pid) && pidAlive(entry.pid);
     return [key, { ...entry, alive, limited: !alive && (Boolean(entry.limited) || (Boolean(entry.log) && (Boolean(runLimit(entry.log)) || runHeld(entry.log)))) }];
   }));
@@ -148,11 +147,8 @@ async function readTracked(site) {
     return [key, { ...entry, alive, limited: entry.pid !== null && !alive && Boolean(entry.log && runLimit(entry.log)) }];
   }));
 }
-// The cards the pull started that still wait for their agent (data/pulled.json {keys, at}; one from before the cap holds key).
-export const readPulled = async (site) => {
-  const marker = await readJSON(fileOf(site, 'pulled.json'), {});
-  return marker.keys || (marker.key ? [marker.key] : []);
-};
+// The cards the pull started that still wait for their agent (data/pulled.json {keys, at}).
+export const readPulled = async (site) => (await readJSON(fileOf(site, 'pulled.json'), {})).keys || [];
 // What the launches due on the board at site read beside its built items (domain.mjs launchesDue): the queued
 // planners, the conflict and red head each rebase and fix run was started for, the cards' bases, the tracked builds, the
 // time before which a card stuck In Progress is restarted (grace ago), the pulled cards, the board's cap and which kinds a pause holds, all under HOME
@@ -1651,7 +1647,7 @@ const launchedSession = (record) => Boolean(record?.session) && record.session.a
 // (brief, the card's briefs entry: the record is written once with it, then the card drops it), or from kept, the entry a run the Block stopped had. A card with neither is refused
 // (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md).
 // → {key, kind, model, brief, ...a grill's ask, or a prototype's asks}, or null while an agent already works on the
-// card's main record. A prototype entry written before entries kept asks has its one ask as asks.
+// card's main record.
 export async function startPlanner(site, key, kind, kept = null) {
   const file = await builderFile(site, key);
   const open = await readRecord(file);
@@ -1660,7 +1656,7 @@ export async function startPlanner(site, key, kind, kept = null) {
   const entry = kept ?? await briefOn(site, key, kind);
   const started = await startBuilder(site, key, { kind, dispatch: 'hub', brief: entry });
   if (!kept) await dropBrief(site, key, kind);
-  const asked = kind === 'prototype' ? { asks: entry.asks ?? (entry.ask ? [entry.ask] : []) } : entry.ask;
+  const asked = kind === 'prototype' ? { asks: entry.asks ?? [] } : entry.ask;
   return { key, kind, model: started.model, brief: entry.brief, ...asked };
 }
 

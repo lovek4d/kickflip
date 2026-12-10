@@ -373,7 +373,7 @@ test('land --owner-step lands the code and leaves the card open on its owner ste
 });
 
 test("builder done on a card whose PR link a reviewer has goes through with nothing queued for Slack, and review updated is gone", async () => {
-  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7 }] });
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }] }] });
   const slackRecord = { 'o/r#7': { links: { Ann: { channel: 'D1', ts: '1.1', reactions: [] } }, replies: [] } };
   write(site('orch', 'data', 'pr-slack.json'), slackRecord);
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
@@ -387,7 +387,7 @@ test("builder done on a card whose PR link a reviewer has goes through with noth
 });
 
 test('builder done --owner-step records the step on the card, and refuses one on a card already closed, naming land', async () => {
-  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', pr: 7, ...extra }] });
+  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...extra }] });
   items({});
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
   const done = await board('builder', 'done', 'w/A1', '--site', 'orch', '--owner-step', 'Tag the first release');
@@ -402,7 +402,7 @@ test('builder done --owner-step records the step on the card, and refuses one on
 
 // docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md
 test('builder done --check attaches a named check to the owner step, refusing one without the step or with bad arguments', async () => {
-  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', pr: 7, ...extra }] });
+  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...extra }] });
   const item = () => read(at('waves', 'w', 'wave.json')).items[0];
   items({});
   assert.equal((await board('builder', 'start', 'w/A1', '--site', 'orch')).code, 0);
@@ -487,7 +487,7 @@ test('a commit in a scratch repo starts no background git maintenance, so a copy
 });
 
 test('item set --owner-step puts a step on a card before its merge and refuses one on a Done card', async () => {
-  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', pr: 7, ...extra }] });
+  const items = (extra) => write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], ...extra }] });
   items({});
   const set = await board('item', 'set', 'w/A1', '--site', 'orch', '--owner-step', 'Tag the first release');
   assert.equal(set.code, 0, set.err);

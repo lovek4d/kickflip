@@ -32,10 +32,10 @@ test('a blocked card In Review stays there, and merge refuses it naming what blo
   autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
-  write(waveFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, phase: 'ready', lane: 'review' }, { id: 'ENG-1', title: 'Later' }] });
+  write(waveFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], phase: 'ready', lane: 'review' }, { id: 'ENG-1', title: 'Later' }] });
   writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
   assert.equal((await onOrch('item', 'set', 'w/A1', '--blocked-by', 'ENG-1')).code, 0);
-  assert.deepEqual([itemOf().pr, fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl'))], [7, false], 'In Review, nothing is sent back');
+  assert.deepEqual([itemOf().prs, fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl'))], [[{ number: 7 }], false], 'In Review, nothing is sent back');
   const merge = await boardWith(['--site', 'orch', 'merge', 'w/A1'], env);
   assert.deepEqual([merge.code, merge.err], [1, 'Not merged: blocked by ENG-1.\n']);
   assert.deepEqual(calls(dir), []);
@@ -81,7 +81,7 @@ test("a blocked card's held Merge can't be tapped, and the lander skips its veri
 });
 
 test('a finishing dep unblocks a card In Review, waking the orchestrator', async () => {
-  write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
+  write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
   const r = await closeCard('orch', 'w/ENG-1', { text: 'Done.' });
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /unblocked: w\/A1/);

@@ -21,7 +21,7 @@ write(path.join(home, 'stand-in', 'board', 'server.mjs'), 'setInterval(() => {},
 test("another hub's old peer routes and this host's agent's old peers routes need the sign-in and file nothing", async (t) => {
   const dir = path.join(home, 'audit');
   write(path.join(dir, 'board.json'), { title: 'Audit', items: 'data/items.json' });
-  write(path.join(web, 'manifest.json'), { version: 1, migrated: ['hub-flag'], sites: { audit: { port: 1, dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] } } });
+  write(path.join(web, 'manifest.json'), { version: 1, sites: { audit: { port: 1, dir, cmd: [process.execPath, path.join(home, 'stand-in', 'board', 'server.mjs')] } } });
   write(path.join(web, 'settings.json'), { tailnet: true });
   const hub = await inProcessHub(t, { gate: ownerGate(), signedIn: () => false });
   await hub.settled();

@@ -14,7 +14,7 @@ const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf
 
 test('a blocked Todo card owing Implement or Done keeps its action', () => {
   const blocker = { id: 'B1', title: 'Blocker', created: at(0), lane: 'progress', phase: 'ready' };
-  const closeMark = { on: 'close', at: at(5) };
+  const closeMark = { on: 'close', at: at(5), phase: 'discussing', lane: 'todo' };
   const cases = [['blocked until', { blocked_until: '2026-12-01' }], ["the owner's block", { held: true }], ['unfinished dep', { deps: ['B1'] }]];
   for (const [name, block] of cases) {
     assert.equal(find([card({ waits_on_owner: mark, ...block }), blocker]).action?.label, 'Tap Implement', name);
@@ -73,7 +73,7 @@ test("a card's blocked words, the owner's block and a task's, carry the info col
 test('a blocked In Review card has no action, and its Merge button reads disabled with the blocked words',  () => {
   const clean = { state: 'OPEN', isDraft: false, reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN', checks: { state: 'pass' }, reviews: {} };
   const b = buildBoard({ now: Date.parse(at(59)), owner: {}, events: [], threads: {}, working: {}, branch: 'trunk', prs: { 'o/r#7': clean },
-    files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', created: at(0), pr: 7, blocked_until: 'the API ships' }] } }] });
+    files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', items: [{ id: 'A1', title: 'One', created: at(0), prs: [{ number: 7 }], blocked_until: 'the API ships' }] } }] });
   const c = b.items.find((i) => i.key === 'w/A1');
   assert.deepEqual([c.lane, c.action, c.mergeBlocked], ['review', null, 'Blocked until the API ships']);
   // ui.test.mjs: mergeBlocked draws the disabled Merge button with these words as its tooltip.

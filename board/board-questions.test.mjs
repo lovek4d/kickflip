@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { addPrototype, readPrototypes } from './store.mjs';
+import { addPrototype } from './store.mjs';
 import { unpickedPrototype } from './questions.mjs';
 import { closeCard, home, at, site, write, read, run, board, question, takePath, recordPrototype, addPrototypeQuestion, addConfirm, prototypeRefusal, record, addEvents, itemOf, threadOf } from './board-fixture.mjs';
 
@@ -103,7 +103,7 @@ test('prototype add refuses a bad topic, key or label, no takes, a repeated key,
 });
 
 // docs/adr/2026-11-14-2300-picked-prototypes-draw-in-parallel-and-their-records-merge-by-topic.md
-test('prototype adds of different topics at once all survive, the same topic twice is refused, and a record from before ids still reads', async () => {
+test('prototype adds of different topics at once all survive, and the same topic twice is refused', async () => {
   const orch = site('orch');
   const add = (topic) => addPrototype(orch, { topic, title: topic, takes: ['A:Keep'] });
   const recorded = () => read(site('orch', 'data', 'prototypes.json')).prototypes;
@@ -113,12 +113,6 @@ test('prototype adds of different topics at once all survive, the same topic twi
   assert.deepEqual(twice.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
   assert.equal(twice.find((r) => r.status === 'rejected').reason.message, 'prototype same is already recorded; run prototype rm same first, or pick another topic');
   assert.equal(recorded().filter((p) => p.topic === 'same').length, 1);
-  write(site('orch', 'data', 'prototypes.json'), JSON.stringify({ prototypes: [{ topic: 'old', title: 'Old', takes: [{ key: 'A', label: 'Keep' }] }, ...recorded()] }));
-  assert.equal((await readPrototypes(orch)).find((p) => p.topic === 'old').id, 'old');
-  await add('par-d');
-  assert.equal(recorded().find((p) => p.topic === 'old').id, 'old');
-  assert.equal((await board('prototype', 'rm', 'old', '--site', 'orch')).code, 0);
-  assert.deepEqual(recorded().map((p) => p.topic).sort(), ['par-a', 'par-b', 'par-c', 'par-d', 'same']);
 });
 
 test('prototype rm refuses while an open question links the prototype', async () => {

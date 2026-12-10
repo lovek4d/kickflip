@@ -23,7 +23,7 @@ test("a ready mark refuses a card whose Implement was cancelled after its first 
     await waiting;
     // The owner's Cancel, as store.mjs recordOwnerTap writes it.
     const { staged_at, ...rest } = staged.items[0];
-    write(file(), { ...staged, items: [{ ...rest, phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-12-10T09:10:40.000Z' } }] });
+    write(file(), { ...staged, items: [{ ...rest, phase: 'discussing', waits_on_owner: { on: 'implement', at: '2026-12-10T09:10:40.000Z', phase: 'discussing', lane: 'todo' } }] });
   });
   const refused = await marking;
   assert.equal(refused.code, 1);
