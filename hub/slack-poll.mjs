@@ -8,8 +8,9 @@
 // run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
 // which Hub › Integrations › Slack shows, and a connector that has failed every call for DOWN_PUSH_AFTER_MS since a working
 // one is pushed, once per outage (its start and push live in the stored call status, so a restart doesn't repeat it): the claude.ai Slack server answers not-found while it is still connecting, so one
-// failed call between good ones is no fault.
-import { deliver } from './push.mjs';
+// failed call between good ones is no fault. The first answer after a pushed outage withdraws its push: one still queued
+// is dropped, so an outage over before the queue flushes sends nothing; one already shown closes.
+import { deliver, withdraw as withdrawPush } from './push.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
 import { recordSlackCall, recordSlackPush, slackStatus } from './slack.mjs';
 import { slackConnector, SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -44,10 +45,11 @@ async function recordSends(sends, answer) {
 }
 
 const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
-// boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer. Each part's failures log at most
-// hourly. → {run}: run() starts a run when one is due and returns it, the running one while one runs, else null; a run
-// resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
-export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, route = drainRoutes, listening }) {
+const CONNECTOR_TAG = 'slack-connector';
+// boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer; push and withdraw are push.mjs's
+// deliver and withdraw. Each part's failures log at most hourly. → {run}: run() starts a run when one is due and
+// returns it, the running one while one runs, else null; a run resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
+export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, withdraw = withdrawPush, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
   // Each send still owed that a run was handed → the Slack ts of the first run handed it. Only a send not among them
@@ -75,7 +77,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
       if (!wasDown) log(`slack: the connector call failed: ${error}`);
       if (!status.pushed_at && now.getTime() - Date.parse(status.down_since) >= DOWN_PUSH_AFTER_MS) {
         recordSlackPush(now.toISOString());
-        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[error] || error}`, url: '/_hub/settings#slack', tag: 'slack-connector' }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
+        try { await push({ title: 'Claude’s Slack connector didn’t answer', body: `Slack sends and reads wait until it does: ${SLACK_UNREACHABLE[error] || error}`, url: '/_hub/settings#slack', tag: CONNECTOR_TAG }, { kind: 'fault', at: now }); } catch (err) { log('slack: push failed:', err.message); }
       }
       return result;
     }
@@ -86,7 +88,11 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     result.posted = sent.posted;
     result.failed.push(...sent.failed);
     if (answer.unreachable) return down(answer.unreachable);
+    const pushed = slackStatus().pushed_at;
     recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
+    if (pushed) {
+      try { await withdraw([CONNECTOR_TAG], '_hub'); } catch (err) { log('slack: withdrawing the connector push failed:', err.message); }
+    }
     for (const [part, run] of [
       ['filed', () => fileSlackAsks({ asks: answer.asks, boards: all, now })],
       ['copied', () => followSlackAsks({ follows: follow.follows, threads: answer.threads })],

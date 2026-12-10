@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { eventLog, fakeConnector } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { fakeDevice } from './fake-device.mjs';
 
 // push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
 const home = tempDir('slack-poll-');
@@ -38,8 +39,9 @@ beforeEach(() => {
 });
 
 // A poll over a fake connector. → {poll, world, connector, at, lines, pushes, routes, tick()}: tick(s) moves the clock
-// s seconds on and runs the poll.
-function poller() {
+// s seconds on and runs the poll. push and withdraw, when given, stand in for push.mjs's instead of recording titles.
+/** @param {{ push?: any, withdraw?: any }} [stand] */
+function poller({ push, withdraw = async () => ({ dropped: [], closed: [] }) } = {}) {
   const world = { owner: 'U0', dms: { U1: 'D1', U2: 'D2' }, url: 'https://acme.slack.com/', messages: [], reactions: [] };
   const connector = fakeConnector(world);
   const at = { now: START };
@@ -48,7 +50,7 @@ function poller() {
   const bodies = [];
   const routes = [];
   const poll = slackPoll({ boards: () => boards, log: (...l) => lines.push(l.join(' ')), clock: () => at.now, call: connector.call,
-    push: async (p) => { pushes.push(p.title); bodies.push(p.body); return {}; }, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
+    push: push || (async (p) => { pushes.push(p.title); bodies.push(p.body); return {}; }), withdraw, route: async () => { routes.push(at.now); return { routed: [] }; }, listening: () => false });
   return { poll, world, connector, at, lines, pushes, bodies, routes, tick: async (s = 60) => { at.now += s * 1000; return poll.run(); } };
 }
 const SIGN = '\n- :skateboard:';
@@ -357,6 +359,47 @@ test('an outage that spans a restart pushes once, at 10 minutes from its first f
   assert.equal(p.pushes.length, 1, 'once per outage, across a restart');
   assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1, 'the log line on the first failure only');
   assert.ok(slackStatus().down_since && slackStatus().pushed_at);
+});
+
+// An outage pushed through push.mjs itself, to a fake device: → {p, device, flush()}, flush() sending what the queue
+// holds, as the hub's flush after its checks does.
+async function outageToDevice() {
+  const push = await import('./push.mjs');
+  const device = fakeDevice('https://phone.push.test/device');
+  write(kf('push', 'subs.json'), [device.subscription]);
+  const fetch = (url, init) => device.fetch(url, init);
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  const p = poller({ push: push.deliver, withdraw: (tags, route) => push.withdraw(tags, route, { fetch }) });
+  await p.poll.run();
+  p.world.unreachable = 'not-found';
+  await p.tick(); await p.tick(600);
+  assert.ok(slackStatus().pushed_at, 'the outage was pushed');
+  assert.deepEqual(push.queueStatus().count, 1, 'the fault push waits in the queue');
+  return { p, device, flush: () => push.flushQueue({ fetch }) };
+}
+
+test('a queued connector fault push is dropped once a call answers again, so the flush after sends nothing', async () => {
+  const { p, device, flush } = await outageToDevice();
+  delete p.world.unreachable;
+  await p.tick();
+  assert.equal(await flush(), null);
+  assert.deepEqual(device.received, []);
+});
+
+test('a connector fault push still current at the flush goes', async () => {
+  const { p, device, flush } = await outageToDevice();
+  await p.tick();
+  assert.equal((await flush()).sent, 1);
+  assert.deepEqual(device.received.map((m) => [m.title, m.tag]), [['Claude’s Slack connector didn’t answer', 'slack-connector']]);
+});
+
+test('a connector fault push already sent is closed once a call answers again, and an answer with no pushed outage closes nothing', async () => {
+  const { p, device, flush } = await outageToDevice();
+  await flush();
+  delete p.world.unreachable;
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(device.received.map((m) => m.close || m.title), ['Claude’s Slack connector didn’t answer', 'slack-connector']);
 });
 
 test('the poll calls every minute, at once on a tick when a new send waits, and a send that keeps failing waits for the minute', async () => {
