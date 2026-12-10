@@ -61,9 +61,8 @@ import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
 import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
-import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depCards, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
+import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement, unpickedPrototype } from './questions.mjs';
-import { askItem } from './asks.mjs';
 import { markdownPage } from './markdown-page.mjs';
 import { runNotesDir } from './run-read.mjs';
 import { boardRepoOf, boardTarget } from './settings.mjs';
@@ -2233,40 +2232,6 @@ async function unpushedOf(site, key, tree) {
   const permissions = await readPermissions(tree.repo, site).catch(() => ({}));
   if (!permissions.pushMain) return null;
   return { base, error: (await readThreadLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
-}
-
-// docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
-// The land of card key failed on test files that fail on base too (worktree.mjs passTests failsOnBase), log its full
-// output: the card waits on main's fix, an open card whose title names one of the files, by its path or its name less
-// .mjs, else an ask filed for it, related to the card. Blocked by it, the card takes no slot (domain.mjs pullOf). Its
-// build is handed back and verified, restamped so the land after the block is a lander's first (landStep), and its
-// lander lands it once the fix is done. → {said, lines}
-export async function waitOnMainFix(site, key, { files, log, base }) {
-  const { file: slug } = parseKey(key);
-  const names = files.flatMap((f) => [f, path.posix.basename(f).replace(/\.mjs$/, '')]);
-  let fix = null;
-  const open = await openKeys(site);
-  for (const s of await itemSources(site)) {
-    for (const it of (await readJSON(s.file, null))?.items || []) {
-      if (!fix && `${s.slug}/${it.id}` !== key && open.has(`${s.slug}/${it.id}`) && names.some((n) => String(it.title || '').includes(n))) fix = `${s.slug}/${it.id}`;
-    }
-  }
-  const ref = await cardName(site, key);
-  const lines = [];
-  if (fix) {
-    const { item } = await loadItem(site, key);
-    const deps = depCards(slug, item.deps);
-    if (!deps.includes(fix)) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), parseKey(fix).file === slug ? parseKey(fix).id : fix].join(',') })).lines);
-  } else {
-    fix = (await askItem(site, slug, { text: `${base} fails ${files.join(', ')}, so ${ref}'s verified land waits on its fix. Make ${files.length === 1 ? 'it' : 'them'} pass on ${base} again.${log ? ` Full test output: ${log}` : ''}`, relate: key, before: key })).key;
-  }
-  await setItem(site, key, { handBack: true });
-  const file = await builderFile(site, key);
-  const record = await readRecord(file);
-  if (record) await writeJSON(file, { ...record, verified: { ...record.verified, at: new Date().toISOString() } });
-  const card = await cardName(site, fix);
-  await appendStatus(site, key, 'land-held-on-base', { card, files: files.join(', ') });
-  return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
 }
 
 // A card whose lander stopped partway (its process gone) keeps the lander's record open, the verification on it

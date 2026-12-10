@@ -1011,7 +1011,7 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 // (docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md). When every one fails there too,
 // and each is one the change doesn't reach (the run's touched; a run with none touched every file) or fails there with
 // the same failures (signatures), the run passes, answering {failingOnBase: those files}, and the land goes on, the
-// failure left to a Found: call, not the card.
+// failure left to main's fix (found), not the card.
 // When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
 // files, so the land waits on main's fix rather than the card's.
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
@@ -1084,7 +1084,7 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
     return head;
   }
   const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, base, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
-  if (passed?.failingOnBase) await found(`Found: ${passed.failingOnBase.join(', ')} fails on ${base} too (flaky or already broken); the land went on`);
+  if (passed?.failingOnBase) await found(passed.failingOnBase);
   git(repo, 'update-ref', testedRef(branch), head);
   return head;
 }

@@ -18,17 +18,6 @@ async function built(repo, list) {
   commit(worktree(), 'shared/list.mjs', list, 'feat: work\n\nRefs: A1');
 }
 
-test("a land whose touched test fails on main the same way lands, leaving a Found: call", async () => {
-  const repo = brokenMain();
-  await built(repo, "// The bad names.\nexport const bad = ['old'];\n");
-  const main = git(repo, 'rev-parse', 'main');
-  const r = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
-  assert.equal(r.code, 0, r.err);
-  assert.notEqual(git(repo, 'rev-parse', 'main'), main);
-  assert.equal(itemOf().lane, 'done');
-  assert.ok(record().calls.some((c) => /^Found: scan\.test\.mjs fails on main too/.test(c.text)), JSON.stringify(record().calls));
-});
-
 test("a land whose test fails on main too, but differently, files main's fix and blocks on it, keeping the build verified for its lander", async (t) => {
   onHome(t);
   const repo = brokenMain();
@@ -61,4 +50,33 @@ test("a land whose test fails on main too blocks on an open card whose title nam
   assert.equal(r.code, 0, r.err);
   assert.equal(read(at('waves', 'w', 'wave.json')).items.length, 2, 'nothing filed');
   assert.deepEqual(itemOf().deps, ['ENG-1']);
+});
+
+// docs/adr/2026-12-10-0100-a-land-excused-by-mains-own-failing-tests-files-mains-fix.md
+test("a land excused by main's own failing test lands and files main's fix once, after its build was verified", async () => {
+  const repo = brokenMain();
+  const same = "// The bad names.\nexport const bad = ['old'];\n";
+  await built(repo, same);
+  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the list')).code, 0);
+  assert.match((await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.')).out, /^handed back: /m);
+  const main = git(repo, 'rev-parse', 'main');
+  const r = await onOrch('builder', 'verified', 'w/A1', '--note', 'Checked.');
+  assert.equal(r.code, 0, r.err);
+  assert.notEqual(git(repo, 'rev-parse', 'main'), main, 'it landed');
+  assert.equal(itemOf().lane, 'done');
+  const fixes = () => read(at('waves', 'w', 'wave.json')).items.filter((i) => !['A1', 'A2', 'ENG-1'].includes(i.id));
+  assert.equal(fixes().length, 1, 'one ask for main\'s fix');
+  assert.match(fixes()[0].title, /scan\.test\.mjs/);
+  assert.deepEqual(itemOf().deps ?? [], [], 'it blocks nothing');
+
+  // A second land excused by the same failure finds that ask open and files none.
+  const wave = read(at('waves', 'w', 'wave.json'));
+  wave.items.push({ id: 'A2', title: 'feat: two' });
+  write(at('waves', 'w', 'wave.json'), wave);
+  assert.equal((await onOrch('builder', 'start', 'w/A2', '--worktree', '--repo', repo)).code, 0);
+  commit(at('kickflip', 'worktrees', 'orch', 'A2'), 'shared/list.mjs', "// The bad names, again.\nexport const bad = ['old'];\n", 'feat: two\n\nRefs: A2');
+  const second = await onOrch('builder', 'done', 'w/A2', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(second.code, 0, second.err);
+  assert.equal(itemOf('A2').lane, 'done');
+  assert.equal(fixes().length, 1, 'no second ask');
 });

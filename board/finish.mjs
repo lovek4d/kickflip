@@ -18,10 +18,12 @@ import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
 import { landRetry } from './hub-lines.mjs';
-import { readThreadLog, threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites } from './cards.mjs';
+import { readThreadLog, threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose } from './questions.mjs';
+import { itemSources, readJSON, writeJSON } from './files.mjs';
+import { askItem } from './asks.mjs';
 import { readBoardSettings } from './settings.mjs';
-import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, recordCall, isVerified, waitOnMainFix, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
+import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, builderFile, isVerified, cardPR, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { blockWordsOf } from './domain.mjs';
 import { builderRepo, git, joiningLand, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
 import { readPermissions } from './permissions.mjs';
@@ -100,6 +102,51 @@ function waitLines(site, key, kind) {
   return { onWait, over };
 }
 
+// docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
+// Main's fix for test files failing on base: an open card other than key whose title names one of them, by its path or
+// its name less .mjs, else an ask filed in key's item file, saying asking, related to key and, with block, blocking it.
+// → {fix: its key, filed}
+async function mainFix(site, key, files, asking, { block = false } = {}) {
+  const names = files.flatMap((f) => [f, path.posix.basename(f).replace(/\.mjs$/, '')]);
+  const open = await openKeys(site);
+  for (const s of await itemSources(site)) {
+    for (const it of (await readJSON(s.file, null))?.items || []) {
+      const fix = `${s.slug}/${it.id}`;
+      if (fix !== key && open.has(fix) && names.some((n) => String(it.title || '').includes(n))) return { fix, filed: false };
+    }
+  }
+  return { fix: (await askItem(site, parseKey(key).file, { text: asking, relate: key, ...(block ? { before: key } : {}) })).key, filed: true };
+}
+const makePass = (files, base) => `Make ${files.length === 1 ? 'it' : 'them'} pass on ${base} again.`;
+
+// [A land excused by main's own failing tests files main's fix](../docs/adr/2026-12-10-0100-a-land-excused-by-mains-own-failing-tests-files-mains-fix.md):
+// the land goes on, and main's fix is an open card naming the files or an ask filed for it, blocking nothing.
+async function excusedLand(site, key, files, base) {
+  await mainFix(site, key, files, `${base} fails ${files.join(', ')}; ${await cardName(site, key)}'s land went on, since ${files.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(files, base)}`);
+}
+
+// The land of card key failed on test files that fail on base too, but differently (worktree.mjs passTests
+// failsOnBase), log its full output: the card waits on main's fix (mainFix), blocked by it, so it takes no slot
+// (domain.mjs pullOf). Its build is handed back and verified, restamped so the land after the block is a lander's first
+// (landStep), and its lander lands it once the fix is done. → {said, lines}
+async function waitOnMainFix(site, key, { files, log, base }) {
+  const ref = await cardName(site, key);
+  const { fix, filed } = await mainFix(site, key, files, `${base} fails ${files.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(files, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
+  const lines = [];
+  if (!filed) {
+    const { file: slug } = parseKey(key);
+    const { item } = await loadItem(site, key);
+    if (!depCards(slug, item.deps).includes(fix)) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), parseKey(fix).file === slug ? parseKey(fix).id : fix].join(',') })).lines);
+  }
+  await setItem(site, key, { handBack: true });
+  const file = await builderFile(site, key);
+  const record = await readJSON(file, null);
+  if (record) await writeJSON(file, { ...record, verified: { ...record.verified, at: new Date().toISOString() } });
+  const card = await cardName(site, fix);
+  await appendStatus(site, key, 'land-held-on-base', { card, files: files.join(', ') });
+  return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
+}
+
 async function landCard(site, key, { tree, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn }) {
   const go = settings.auto_merge || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
@@ -125,7 +172,7 @@ async function landCard(site, key, { tree, ref, base, remote, repo, settings, te
   const push = () => { if (permissions.pushMain) pushBase(repo, base); };
   let landed;
   try {
-    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (words) => recordCall(site, key, words, {}), sync: () => remote && syncBase(tree.repo, base) });
+    landed = await landInTurn({ ...tree, ref, site, commit: { ...await commitRefs(site, key), body: await keptPRBody(site, key) } }, { hold: !go, onWait, onTurn, onTestWait: testWaits.onWait, onTestTurn: testWaits.over, queue, report, push, found: (files) => excusedLand(site, key, files, base), sync: () => remote && syncBase(tree.repo, base) });
   } catch (e) {
     if (e.pushFailed) await appendStatus(site, key, 'push-failed', { base, error: e.pushFailed });
     // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md

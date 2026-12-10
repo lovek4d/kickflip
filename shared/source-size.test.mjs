@@ -13,7 +13,7 @@ const LIMIT = 48 * 1024;
 const CEILINGS = {
   'board/domain.mjs': 285271,
   'board/cards.mjs': 202518,
-  'board/runs.mjs': 176078,
+  'board/runs.mjs': 173710,
   'board/server.mjs': 169364,
   'hub/hub.mjs': 151688,
   'board/public/style.css': 127271,
