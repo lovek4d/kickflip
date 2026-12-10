@@ -122,7 +122,10 @@ test("the owner's Unblock, by tap or by its time running out, ends the block lik
   items({ lane: 'review', pr: 7, held: true, pick_up_at: until });
   await store.pickUp(site('orch'), 'w/A1', until);
   const ended = threadOf().find((l) => l.line === 'hold-ended');
-  assert.deepEqual([itemOf().held, itemOf().unblocked_at], [undefined, ended.ts]);
+  assert.deepEqual([itemOf().held, itemOf().unblocked_at, itemOf().unblock_timed], [undefined, ended.ts, true], 'a pick-up time\'s end is marked timed');
+  await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: true });
+  await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: false });
+  assert.equal(itemOf().unblock_timed, undefined, 'and an end another way clears the mark');
 
   // A card still blocked by a task stays blocked: nothing ends.
   items({ lane: 'review', pr: 7, held: true, deps: ['B1'] });

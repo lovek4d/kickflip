@@ -58,6 +58,7 @@ export interface Item {
   block_reason?: string;
   blocked_until?: string;
   unblock_check?: string;
+  unblock_timed?: boolean;
   unblocked_at?: string;
   pick_up_at?: string;
   remind_when?: string;

@@ -3940,3 +3940,18 @@ test('every action kind has the button that resolves it, and no action has none'
   for (const kind of Object.values(ACTION_KIND)) assert.ok(Object.values(BUTTON).includes(resolvedByOf({ kind })), kind);
   assert.equal(resolvedByOf(null), null);
 });
+
+// docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md
+test("a pick-up time ending on a Todo task opens the unblocked wait, until the session writes on the task, unless its staging wait brings it back", () => {
+  const ended = '2026-11-04T10:40:00Z';
+  const waits = (item, thread = []) => orchestratorWaits(buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), owner: {}, events: [], threads: { 'w/A1': thread }, working: {},
+    files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'todo', ...item }] } }] }))
+    .filter((w) => w.kind !== 'limbo').map(({ kind, since, next }) => [kind, since, next]);
+  const timed = { unblocked_at: ended, unblock_timed: true };
+  assert.deepEqual(waits(timed), [['unblocked', ended, 'Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait']]);
+  assert.deepEqual(waits({ ...timed, phase: 'grilling' }).map((w) => w[0]), ['unblocked'], 'in any phase before staging');
+  assert.deepEqual(waits({ ...timed, phase: 'staging', staged_at: '2026-11-04T09:00:00Z' }).map((w) => w[0]), ['staging'], 'a staged task\'s staging wait brings it back instead');
+  assert.deepEqual(waits(timed, [{ ts: '2026-11-04T10:50:00Z', who: 'claude', kind: 'note', text: 'Picked up.' }]), [], 'the session\'s next line ends it');
+  assert.deepEqual(waits({ unblocked_at: ended }), [], 'a Todo task\'s block ended another way opens no wait');
+  assert.deepEqual(waits({ ...timed, lane: 'review' }).map((w) => w[2]), ['Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait'], 'past Todo it names the pick-up time too');
+});

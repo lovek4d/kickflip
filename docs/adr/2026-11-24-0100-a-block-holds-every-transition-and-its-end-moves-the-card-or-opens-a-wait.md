@@ -65,3 +65,5 @@ and [the owner's hold is a block](2026-11-15-2230-the-owners-hold-is-a-block.md)
 
 - A blocked card still grills, prototypes and stages: a block holds building transitions, not planning.
 - An orchestrator's plain `item set --done` counts as closing without landing, so its waiters get the check wait.
+
+Amended by [a pick-up time ending on a Todo task opens a wait](2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md): in Todo, a pick-up time that ran out on a card not staged opens the `unblocked` wait too.

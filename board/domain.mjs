@@ -558,7 +558,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     unasked: thread.filter((m) => m.line === 'planner-unasked').sort((a, b) => String(a.ts).localeCompare(String(b.ts))).map((m) => ({ at: m.ts, kind: m.detail })).pop() || null,
     unplaced: thread.filter((m) => m.line === 'visual-unplaced').map((m) => m.ts).sort().pop() || null,
     pages: thread.filter((m) => m.kind === VISUAL).map((m) => m.ts),
-    grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null,
+    grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null, unblockTimed: it.unblock_timed,
     // When the card's build last resumed from a pause (runs.mjs resumePaused's resumed line), for owedFrom.
     resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
@@ -2860,14 +2860,13 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
   const unplaced = facts.unplaced && !facts.pages.some((t) => String(t) > facts.unplaced)
     && !it.agents.some((a) => a.kind === VISUAL && a.started && (!a.done || String(a.started) > facts.unplaced)) ? facts.unplaced : null;
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the wait a
-  // block's end opens, until the session writes on the card: a blocker that closed without landing, in any lane, asks
-  // whether the task still applies; past Todo, a build whose builder is stopped or silent is restarted, and a handed-back
-  // card with no builder is acted on. A staged card's end is its staging wait's, a paused build resumes and a verified
-  // build lands on their own (docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md).
+  // block's end opens until the session writes on the card. A blocker closed without landing asks, in any lane, if the
+  // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, an
+  // unstaged card's pick-up time ran out (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
   const idle = Boolean(it.builder?.stopped || it.builder?.stale);
   const unblocked = facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
     ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
-    : it.lane !== 'todo' && !it.land && (!it.builder || idle) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : 'Its block ended: act on what it waited for, or set its Next; a thread line ends the wait' });
+    : (it.lane === 'todo' ? facts.unblockTimed && !it.staging : !it.land && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },

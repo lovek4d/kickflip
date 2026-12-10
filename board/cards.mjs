@@ -898,17 +898,18 @@ async function moveWaiters(site, key, { entries, words, waiters }) {
 
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
 // The one step every way a block ends goes through, once nothing blocks the card: a blocker landing or closing, its
-// blocked-until cleared, its blockers edited, the owner's Unblock or a timed block running out. ts is the line that
-// says how it ended. It records unblocked_at, from which the waits the block held are owed
+// blocked-until cleared, its blockers edited, the owner's Unblock or a pick-up time `until` running out. ts is the line
+// that says how it ended. It records unblocked_at, from which the waits the block held are owed
 // (docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md, domain.mjs orchestratorWaitsOf), and
-// raises card-unblocked {key, until?}. What moves on its own then moves: a staged card's staging wait brings it back to
-// the orchestrator, a paused build resumes (domain.mjs pauseWork) and a verified build lands (landSkipOf); anything
-// else past Todo opens the unblocked wait. closedBy, the name of a blocker that closed without landing, is kept as
-// unblock_check, so that wait asks whether the task still applies, in any lane.
+// raises card-unblocked {key, until?}. A staged card's staging wait brings it back, a paused build resumes (domain.mjs
+// pauseWork) and a verified build lands (landSkipOf); else the unblocked wait opens past Todo, or in Todo on until
+// (unblock_timed). closedBy, a blocker closed without landing, is kept as unblock_check: that wait then asks if the
+// task still applies, in any lane.
 async function blockEnded(site, key, ts, { closedBy = null, until } = {}) {
   const { source, itemFile, item } = await loadItem(site, key);
   item.unblocked_at = ts;
   if (closedBy) item.unblock_check = closedBy; else delete item.unblock_check;
+  if (until) item.unblock_timed = true; else delete item.unblock_timed;
   await writeJSON(source.file, itemFile);
   await appendEvent({ dir: site }, 'card-unblocked', { key, ...(until ? { until } : {}) });
 }
@@ -1408,9 +1409,9 @@ function setHold(item, hold) {
   item.held_at = new Date().toISOString();
 }
 
-// A card the owner blocked whose pick-up time `until` has passed, as board/server.mjs checkPickUps finds it: unblocked in its item file
+// A card the owner blocked whose pick-up time `until` has passed (board/server.mjs checkPickUps), unblocked in its item
 // file. announce first adds a thread line and, unless a dep is unfinished or a condition blocks it, ends the block
-// (blockEnded), whose card-unblocked {key, until} carries until; it is false when those were sent before a restart cut the write short.
+// (blockEnded, with until); it is false when those were sent before a restart cut the write short.
 export async function pickUp(site, key, until, { announce = true } = {}) {
   if (announce) {
     const at = new Date(until).toLocaleString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
