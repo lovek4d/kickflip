@@ -139,7 +139,7 @@ window.BoardView = (function () {
       threadCache: new Map(),
       // Each card's notes by key, which the board's sync keeps (app-reader.js takeNotes, fillNotes).
       notesCache: new Map(),
-      // Main's refresh icon (ui-cards.js mainPull): a tap waiting on the server, and the failed pull's reason open on touch.
+      // Main's refresh icon (ui-try.js mainPull): a tap waiting on the server, and the failed pull's reason open on touch.
       mainPull: { open: false },
       // The Done cards Show more paged in from the archive past the board's own (app-lanes.js), and how many older ones
       // the archive holds past them, null before the first page; linked: those a link fetched by key (app.js focusCard).

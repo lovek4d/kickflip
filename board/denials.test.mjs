@@ -57,7 +57,7 @@ test("a headless agent's denial is a red status line on its open run, which fold
 
 test('the page draws a run holding a denial red in the thread, and the denial its fault-marked red line in its notes', () => {
   const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
+  for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js']) {
     vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   }
   const started = '2026-12-07T02:00:00.000Z';

@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
-const SCRIPTS = ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js'];
+const SCRIPTS = ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-cards.js', 'ui-threads.js', 'ui-markdown.js'];
 
 const fixture = () => `<!doctype html><html><head><link rel="stylesheet" href="${pub}colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
 <body class="view-board"><script>{

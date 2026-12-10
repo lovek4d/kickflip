@@ -12,7 +12,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 const context = vm.createContext({ Date, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, AbortController });
-for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-try.js', 'ui-cards.js']) vm.runInContext(fs.readFileSync(path.join(pub, file), 'utf8'), context);
 const ui = context.BoardUI;
 
 const card = { key: 'w/A1', ref: 'A1', tags: ['phone', 'perf'], related: [{ key: 'w/A2', ref: 'T-790', lane: 'review' }, { key: 'w/A3', ref: 'T-771', lane: 'done' }] };

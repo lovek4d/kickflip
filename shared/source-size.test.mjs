@@ -18,7 +18,7 @@ const CEILINGS = {
   'hub/hub.mjs': 151686,
   'board/public/style.css': 127225,
   'board/questions.mjs': 82371,
-  'board/public/ui-cards.js': 81754,
+  'board/public/ui-cards.js': 74448,
   'board/worktree.mjs': 76642,
   'board/bin/board.mjs': 72752,
   'hub/try.mjs': 72750,
