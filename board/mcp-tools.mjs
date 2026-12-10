@@ -587,7 +587,7 @@ export const TOOLS = {
     properties: { key: KEY, ask: TEXT('the ask\'s id'), text: TEXT('why it goes to the owner') },
     required: ['key', 'ask', 'text'],
   }),
-  builder_resume: tool('builder resume', "Passes the session's words to the task's builder: a running one reads them at its next command; a handed-back one is resumed in its own session with them and every news since.", {
+  builder_resume: tool('builder resume', "Sends words to the task's builder: a running one reads them at its next command; one handed back, or In Review on an open PR, resumes its own session with them and later news.", {
     args: ['key'],
     properties: { key: KEY, text: TEXT('the words'), quote: TEXT('an owner message\'s event id, put on the task word for word ahead of them'), ref: REF },
   }),

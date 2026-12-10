@@ -41,10 +41,9 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { shownEvents } from './snapshot.mjs';
 import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
-import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, SUMMARY_HINT, underClaim } from './headless.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
@@ -755,7 +754,7 @@ async function rerunBuild(site, key, io, pass) {
   const { record } = build;
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, record.news ?? []) } };
   await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), record, kind: 'claude',
-    brief: (facts, { news }) => rerunBrief({ ...facts, news, land: record.rerun.from === 'land' }), why: ({ news }) => news.join(' ') });
+    brief: (facts, { news }) => rerunBrief({ ...facts, news, land: record.rerun.from === 'land', pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
 
 // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
@@ -1413,13 +1412,13 @@ const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `
 const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
   'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
 
-// The card's main build record news reaches: one running, or one handed back. → {file, record} or null
-async function newsBuild(site, key) {
+// The card's main build record news reaches: one running, one handed back, or one marked to rerun. → {file, record} or null
+export async function newsBuild(site, key) {
   const { item } = await loadItem(site, key);
   if (item.lane !== 'progress') return null;
   const file = await builderFile(site, key);
   const record = await readRecord(file);
-  return record?.started && builds(record) && (!record.done || record.handed_back) ? { file, record } : null;
+  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun) ? { file, record } : null;
 }
 
 // Adds news for the card's builder, when it has a running or handed-back build. → whether it did
@@ -1455,52 +1454,20 @@ export async function refuseNews(site, key) {
   if (waiting) fail("An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run builder done again once it has.");
 }
 
-// The owner's words in the message event id on the card, as a relay quotes them. → "Owner, verbatim: …"
-async function ownerQuote(site, key, id) {
-  const event = (await shownEvents(site)).find((e) => e.id === id);
-  if (event?.kind !== 'item-message' || event.data?.key !== key) fail(`--quote ${id} must name an owner message on ${await cardName(site, key)}`);
-  return `Owner, verbatim: "${String(event.data.text || '').trim() || 'see the files on its thread'}"`;
-}
-
-// `builder resume <key> --text <t> [--quote <event id>]`, the orchestrator's: --quote puts the owner's message, word for
-// word, ahead of the text (the text may then be left out); on a running build the text is news for it, with a thread line
-// saying so; on a handed-back build it is news too, and the record is marked rerun {at, from, text} for the board server to
-// resume the builder's own session with it (takeRerun); so is an open build whose process is gone. A build already
-// marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with. → {running}
-export async function builderResume(site, key, said, quote) {
-  needSite(site);
-  const words = quote === undefined ? text(said, '--text') : [await ownerQuote(site, key, quote), said === undefined ? '' : text(said, '--text')].filter(Boolean).join('\n');
-  const { item } = await loadItem(site, key);
-  const name = await cardName(site, key);
-  if (item.lane !== 'progress') fail(`builder resume takes a task In Progress; ${name} is in ${item.lane ?? 'todo'}`);
-  const build = await newsBuild(site, key);
-  if (!build) fail(`${name} has no running or handed-back build to resume`);
-  const { file, record } = build;
-  // An open record whose board-launched process is gone resumes in its own session, as a handed-back one does.
-  const gone = !record.done && Number.isInteger(record.session?.pid) && !pidAlive(record.session.pid);
-  if (!record.done && !gone) {
-    await passNews(site, key, { from: 'orchestrator', text: words });
-    await appendStatus(site, key, 'builder-told', { text: words });
-    return { running: true };
-  }
-  // A block holds the resume of a build that isn't running; its end opens the unblocked wait that asks for it.
-  const blocked = blockWordsOf(await shownCard(site, key));
-  if (blocked) fail(`${name} is blocked ${blocked}; resume its build once nothing blocks it`);
-  if (!resumable(record)) fail(`${name}'s build has no Claude session the board launched to resume; start a new build instead`);
-  await markRerun(site, key, file, { from: 'orchestrator', text: words });
-  return { running: false };
-}
+// The orchestrator's builder resume is resume.mjs builderResume.
 
 // Whether the board can resume the build record's own session: a Claude one the board launched.
-const resumable = (record) => providerOf(record.kind ?? 'claude') === 'claude' && Boolean(sessionIdOf(record.session));
+export const resumable = (record) => providerOf(record.kind ?? 'claude') === 'claude' && Boolean(sessionIdOf(record.session));
 
-// Adds news {from, text} to the card's build that isn't running, at file, and marks it rerun {at, from, text} for the board
-// server to resume (takeRerun), unless a mark already waits, whose resume the news joins.
-async function markRerun(site, key, file, news) {
-  await passNews(site, key, news);
+// Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
+// (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
+// PR an In Review task's build resumes on (resume.mjs reworkOnPR). The mark goes first, so a record closed by its PR's
+// opening takes news (newsBuild).
+export async function markRerun(site, key, file, news, pr) {
   const record = await readRecord(file);
+  if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) } });
+  await passNews(site, key, news);
   if (record.session?.id) await remove(newsPointer(site, record.session.id));
-  if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text } });
 }
 
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md

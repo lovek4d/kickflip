@@ -21,10 +21,13 @@ import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
 import { appendBuilderResumed, appendHoldEnd, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
-import { HELPER, plans, RESEARCH, REVIEWER, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { HELPER, plans, RESEARCH, REVIEWER, VISUAL } from './domain.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
 import { logName, logsDir, sessionId, sessionState } from '../shared/run-log.mjs';
 
+// docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
+// What the summary a build's done owes says (runs.mjs recordSummary).
+export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 const cli = boardCli;
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
@@ -552,9 +555,10 @@ export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused you
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
 // The words a handed-back builder's own session is resumed with on the orchestrator's builder resume or a failed land:
 // the news since its hand-back (runs.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
-// land: the resume is a failed land's (its rerun mark from: land), else the orchestrator's.
-export const rerunBrief = ({ ref, worktree, news, land = false }) => [
-  `${land ? `The board resumes your handed-back build of task ${ref}: its land failed.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; with no new calls it lands your build. Your builder record is open again, so don't run builder start.`,
+// land: the resume is a failed land's (its rerun mark from: land), else the orchestrator's; pr: the open PR an In Review
+// task's build resumes on (resume.mjs reworkOnPR), which its finish pushes to.
+export const rerunBrief = ({ ref, worktree, news, land = false, pr }) => [
+  `${land ? `The board resumes your handed-back build of task ${ref}: its land failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}. Your builder record is open again, so don't run builder start.`,
   ...news,
 ].join('\n');
 

@@ -219,7 +219,8 @@ export interface RunRecord {
   news?: { at: string; from: string; text: string }[];
   pause?: { cause?: string; words?: string; at?: string; by?: string; until?: string; paused?: string; phase?: string };
   stopped?: { run: string; at: string };
-  rerun?: { at: string; from: string; text: string };
+  // pr: the open PR an In Review task's build resumes on (resume.mjs reworkOnPR).
+  rerun?: { at: string; from: string; text: string; pr?: number };
   handed_back?: string;
   hold_stopped?: boolean;
   // A spawner's record names the helper it waits on (runs.mjs waitHelper).

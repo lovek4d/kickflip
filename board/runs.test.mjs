@@ -273,7 +273,7 @@ test('a launch cut off before its session id arrives leaves the process and log 
   assert.deepEqual([record.session.id, record.session.pid, record.session.log], [null, child.pid, path.basename(logged)]);
 
   fs.writeFileSync(file, JSON.stringify({ ...record, done: '2026-11-17T10:00:00.000Z', handed_back: '2026-11-17T10:00:00.000Z' }));
-  assert.deepEqual(await runs.builderResume(site, 't/S1', 'Change it'), { running: false });
+  assert.deepEqual(await builderResume(site, 't/S1', 'Change it'), { running: false });
   assert.equal((await runs.recordedSession(site, 't/S1')).id, 'sess-cut');
 });
 

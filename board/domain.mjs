@@ -134,9 +134,6 @@ function laneOf(item, pr, running, checking, pushed, reopened, skipDraft, rebasi
 
 // The label a lander's builder record carries (headless.mjs landerBrief): it lands a verified build.
 export const LANDER = 'Lander';
-// docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
-// What the summary a build's done owes says (runs.mjs recordSummary).
-export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 
 // What each land step (land-step.mjs landStep) says: on the card's status line (card), and as the Next of the orchestrator's wait on it (next).
 const LAND_WORDS = {
@@ -332,7 +329,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // (rebase_run) until its push, and the push it made (rebased), while that is still the PR's head.
   const rebasing = Boolean(it.rebase_run) && pr?.state === 'OPEN';
   const lastRebase = (it.rebased || []).at(-1);
-  const runs = agents.filter((a) => a.started && !a.done && movesCard(a));
+  // A build marked to rerun is a run before the board resumes it (resume.mjs reworkOnPR).
+  const runs = agents.filter((a) => a.started && (!a.done || a.rerun) && movesCard(a));
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents));
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';

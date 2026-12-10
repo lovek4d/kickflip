@@ -103,7 +103,7 @@ test('builder resume on an open build whose process is gone marks it for the boa
 test('builder resume refuses a card not In Progress, one with no running or handed-back build, and a build with no session to resume', async () => {
   handedBack();
   setA1({ lane: 'todo' });
-  assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /builder resume takes a task In Progress; A1 is in todo/);
+  assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /builder resume takes a task In Progress, or In Review with an open PR; A1 is in todo/);
   building({ done: new Date().toISOString() });
   assert.match((await onOrch('builder', 'resume', 'w/A1', '--text', 'x')).err, /A1 has no running or handed-back build to resume/);
   handedBack({ session: undefined });

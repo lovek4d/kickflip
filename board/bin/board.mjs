@@ -651,13 +651,13 @@ ${PR_USAGE}
   builder asks <file>/<id> [--wait] [--timeout <min>]   prints each ask, then its answer, its deferral or "waiting on
       the orchestrator"; --wait blocks until none is waiting, and after --timeout (9) minutes says so and fails: run
       it again. News for the builder or a pause ends the wait early
-  builder resume <file>/<id> --text <t> [--quote <id>]   the session's words for the task's builder, In Progress;
-      --quote <event id> puts the owner's message on the task, word for word, ahead of them (--text may then be left
-      out). To a running one they are news: its next command (progress, call, ask, asks --wait), its tool-call hook or
-      its builder done's refusal prints "New on <key> while you build: …", and the thread reads "Passed to the
-      builder: <t>". On a handed-back build the board server resumes the builder's own Claude session with them and
-      every news since its hand-back, the card building again; its calls come back on its next hand-back. The owner's
-      thread message and item notes reach a running builder as news by themselves
+  builder resume <file>/<id> --text <t> [--quote <id>]   the session's words for the task's builder, In Progress
+      or In Review on an open PR; --quote <event id> puts the owner's message, word for word, ahead of them (--text
+      optional then). To a running one they are news: its next command (progress, call, ask, asks --wait), its hook
+      or its done's refusal prints "New on <key> while you build: …", and the thread reads "Passed to the builder:
+      <t>". On a handed-back build, or an In Review one (In Progress until its done pushes to its PR), the board
+      server resumes the builder's own Claude session with them and the news since. Owner messages and item notes
+      reach a running builder as news by themselves
   builder verified <file>/<id> [--agent <name>] [--note <t>] [--title <t>] [--body-file <path>]
       the session's mark that it checked the record's calls; land refuses while any record on the task has a call
       after it. On a handed-back build (not done, no builder open, every call verified) it finishes the task in the

@@ -15,7 +15,7 @@ import { sessionState } from '../shared/run-log.mjs';
 import { reviveBuilders } from './runs.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
-import { SUMMARY_HINT } from './domain.mjs';
+import { SUMMARY_HINT } from './headless.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // The server tests run the board server in this process (shared/test-helpers.mjs startBoard), so the board reads its
