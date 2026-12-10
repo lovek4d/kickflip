@@ -36,6 +36,7 @@ import { parseDep, outside } from './deps.mjs';
 import { reviewersOf } from './review.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { actorNow } from './actor.mjs';
+import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
@@ -951,32 +952,6 @@ function checkSizeAndNotes(key, item) {
   if (!item.plan) fail(`${key} has no notes file; a builder starts from it, so add its notes with ${NOTES_COMMAND(key)} before --phase ready`);
 }
 
-// docs/adr/2026-10-29-1729-a-device-app-card-carries-an-install-link.md
-// iOS installs over the air only from an itms-services:// manifest link, and Android from an https .apk.
-function installOf({ install, installSha, installLabel, clearInstall }) {
-  if (install === undefined) {
-    if (installSha !== undefined || installLabel !== undefined) fail('--install-sha and --install-label go with --install <url>');
-    return clearInstall ? null : undefined;
-  }
-  if (clearInstall) fail('pass --install or --clear-install, not both');
-  let url;
-  try { url = new URL(String(install).trim()); } catch { url = null; }
-  if (!url || !['https:', 'itms-services:'].includes(url.protocol)) fail(`--install takes an https:// or itms-services:// URL, not "${install}"`);
-  if (url.protocol === 'itms-services:' && !(url.searchParams.get('action') === 'download-manifest' && /^https:\/\//.test(url.searchParams.get('url') || ''))) {
-    fail('--install: an itms-services:// URL needs ?action=download-manifest&url=https://…/manifest.plist');
-  }
-  const sha = installSha === undefined ? undefined : /^[0-9a-f]{7,40}$/i.test(installSha) ? installSha.toLowerCase() : fail(`--install-sha takes a commit sha of 7 to 40 hex digits, not "${installSha}"`);
-  return { url: String(install).trim(), ...(installLabel === undefined ? {} : { label: text(installLabel, '--install-label') }), built_at: new Date().toISOString(), ...(sha ? { sha } : {}) };
-}
-
-export async function setMainInstall(site, { install, installSha }) {
-  const built = installOf({ install, installSha });
-  if (!built) fail('main set needs --install <url>');
-  const file = path.join(needSite(site), 'data', 'main.json');
-  await writeJSON(file, { install: built });
-  return { file, lines: ['main install set'] };
-}
-
 // A status line's inputs naming prs, a card's stored PRs: each its ref (prRefOf), and many when there are several.
 export const prsInputs = (prs, repo) => ({ prs: prs.map((p) => prRefOf(p, repo)), many: prs.length > 1 });
 
@@ -1294,7 +1269,12 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // docs/adr/2026-12-02-1430-a-land-closes-its-task-before-it-cleans-up.md: a close's write names the ticket move it
   // still owes, so a process that dies before that move returns leaves it to the hub's poll.
   if (done && target && ticketIn(await boardSource(site), item.ticket)) item.ticket_retry = target;
-  await writeJSON(source.file, itemFile);
+  // docs/adr/2026-12-10-1310-a-ready-mark-checks-the-card-is-still-staged-under-the-item-files-lock.md
+  const stillStaged = (now) => {
+    const at = now.items.find((it) => it.id === item.id)?.phase;
+    if (!['staging', 'ready'].includes(at)) fail(`${key} reads ${at || 'new'} now, not staging: the owner's Cancel or another change came in while it was being marked ready, so it stays as it is`);
+  };
+  await writeJSON(source.file, itemFile, { check: phase === 'ready' ? stillStaged : undefined });
   // The card as the board draws it after this write, for what a block or its end does.
   const after = blockedNow !== null ? await shownCard(site, key) : null;
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';

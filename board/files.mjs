@@ -151,14 +151,21 @@ export async function remove(file, { told = true } = {}) {
 const jsonText = (value) => JSON.stringify(value, null, 2) + '\n';
 // value replaces file. One read through readJSON, or passed as from when value was made from such a read, is written
 // under the file's lock, merged with whatever was written to the file since that read (merge3), so concurrent
-// processes' changes to different parts of one file all survive.
-export function writeJSON(file, value, { from = value, told = true } = {}) {
+// processes' changes to different parts of one file all survive. check, for such a read, is given the file as it reads
+// under that lock, and throws to refuse the write, which then writes nothing.
+/**
+ * @param {string} file
+ * @param {any} value
+ * @param {{from?: any, told?: boolean, check?: (current: any) => void}} [options]
+ */
+export function writeJSON(file, value, { from = value, told = true, check } = {}) {
   const readAs = from?.[READ_AS];
   const { [READ_AS]: _, ...mine } = value ?? {};
   if (readAs === undefined) return replace(file, jsonText(value), { told });
   return withFileLock(file, async () => {
     const base = JSON.parse(readAs);
     const current = JSON.parse(await fs.readFile(file, 'utf8').catch(() => readAs));
+    check?.(current);
     await replace(file, jsonText(merge3(base, mine, current)), { told });
   });
 }

@@ -43,6 +43,18 @@ test('a write from a value read earlier merges, under the lock, with what was wr
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { 't/a': { pid: 3 }, 't/b': { pid: 2 } });
 });
 
+test("a write's check reads the file as it is under the lock, and its throw writes nothing", async () => {
+  const file = path.join(siteOf('check'), 'data', 'items.json');
+  const tracked = await readJSON(file, {});
+  await editJSON(file, (current) => { current.items[0].phase = 'discussing'; });
+  const seen = [];
+  const check = (current) => { seen.push(current.items[0].phase); throw new Error('refused'); };
+  await assert.rejects(writeJSON(file, { ...tracked, items: [{ ...tracked.items[0], phase: 'ready' }] }, { check }), /refused/);
+  assert.deepEqual(seen, ['discussing']);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).items[0].phase, 'discussing');
+  assert.deepEqual(tmpLeft(path.dirname(file)), []);
+});
+
 test('every event append has one id scheme and tells the board it was written, before it returns', async () => {
   const site = siteOf('events');
   const told = [];
