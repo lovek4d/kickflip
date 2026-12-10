@@ -658,8 +658,12 @@ test('main set publishes an install with the same URL and sha checks as card ins
   assert.equal((await board('main', 'set', '--install', 'https://m/app.apk')).code, 1);
 });
 
-test('github-login settings lines and API validation support set and clear', async () => {
+test('github-login settings lines and API validation support set and clear', async (t) => {
   const { settingsOf, settingsLines, saveBoardSettings } = await import('./store.mjs');
+  // settingsOf reads the Board defaults from HOME's settings.json.
+  const oldHome = process.env.HOME;
+  process.env.HOME = home;
+  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
   assert.deepEqual(settingsLines(settingsOf({ github_login: 'owner' })), ['setting auto-merge off', 'setting auto-build off', 'setting auto-review off', 'setting stage-splits on', 'setting pull-issues off', 'setting linear-mirror off', 'setting skip-draft off', 'setting prs on', 'setting github-login owner']);
   assert.ok(!('github_login' in settingsOf({ github_login: 'bad login' })));
   await saveBoardSettings(site('orch'), { github_login: 'owner' });
