@@ -61,6 +61,8 @@ export const queried = (dir) => calls(dir).filter((a) => a[0] === 'api' && a[1] 
   .map((a) => [...a[3].matchAll(/repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ pullRequest\(number: (\d+)\)/g)].map(([, o, n, pr]) => `${o}/${n}#${pr}`));
 // [{args, token}]: each call with the GH_TOKEN it ran with, or null.
 export const tokens = (dir) => jsonl(dir, 'tokens.jsonl');
+// A PR's gh pr view JSON: open, mergeable and awaiting review, with any field overridden by name.
+/** @param {{ head?: string, failing?: string[], pending?: number, [field: string]: any }} [view] */
 export function prView({ head = 'abc1234567', failing = [], pending = 0, ...over } = {}) {
   return {
     state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', headRefOid: head,

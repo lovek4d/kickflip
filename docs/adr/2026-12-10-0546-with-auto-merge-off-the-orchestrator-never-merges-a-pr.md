@@ -1,0 +1,9 @@
+# With auto-merge off, the orchestrator never merges a PR
+
+[Auto-merge is a board setting, off by default, and the owner merges from the card](2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md) gives the owner the Merge on a board with auto-merge off. The GitHub tick's line still told the orchestrator to `merge <key>` whatever was left, and `board.mjs merge` took any PR GitHub would merge, so on such a board the orchestrator merged PRs the owner meant to merge themselves (lovek4d/kickflip#1467).
+
+- **The tick's line.** `bin/event-lines.mjs` reads the board's `auto_merge` (settings in effect, its override or the Board default) for each `check-github` and `github-change` line. On, the tick merges what is left, as before. Off, the line says to merge nothing: merging is the owner's, from the task's Merge button.
+- **The command.** `board.mjs merge <key>` (`board/hand-merge.mjs`) refuses a PR with auto-merge off: "Not merged: auto-merge is off on this board, so merging <key> is the owner's, from its Merge button." It runs no gh and writes no thread line. `--after-approval` and `--confirmed` don't lift it.
+- **Unchanged.** The owner's Merge tap (`board/server.mjs`) and the hub's auto-merge (`hub/github.mjs`) call `mergeCard` themselves, so neither passes this gate. A held land with no PR still runs from `merge <key>`, which already requires the owner's tap ([a land waits for your Merge](2026-11-04-2100-a-land-waits-for-your-merge.md)).
+
+[The Merge tap and auto-merge run in code](2026-11-04-2045-the-merge-tap-and-auto-merge-run-in-code.md) left a refused tap with commits after the approval or manual steps to the session's `merge --after-approval` or `--confirmed`. With auto-merge off that path is now closed; whether those flags should pass the gate is open with the owner.

@@ -6,12 +6,13 @@ import { spawnSync } from 'node:child_process';
 import { fakeGh, prView, writePR, writeReviews, writeMerge, writeLimit, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
 import { fillRefs } from '../shared/refs.mjs';
-import { boardWith, bin, home, at, site, write, read, lines, run, board, wave, git, commit, scratchRepo, worktree, land, onOrch, launched, itemOf, threadOf } from './board-fixture.mjs';
+import { boardWith, bin, home, at, site, write, read, lines, run, board, wave, git, commit, scratchRepo, worktree, land, onOrch, launched, itemOf, threadOf, autoMergeBoard, heldBoard } from './board-fixture.mjs';
 
 // merge of a card's PRs on GitHub, and lands that check and ship a repo's release. board-land.test.mjs keeps the land
 // itself: its checks, squash, rebase and refusals.
 
 test("merge squashes a card's PR once GitHub would merge it, with no commit after the approval unexplained and manual steps on the owner's word, and leaves its refusal off the card's thread", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
@@ -57,8 +58,26 @@ test("merge squashes a card's PR once GitHub would merge it, with no commit afte
   assert.equal(merges().length, 2);
 });
 
+// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md
+test("with the board's auto-merge off, merge refuses a PR naming the setting and runs no gh; on, it merges", async () => {
+  const dir = path.join(home, 'fake-gh');
+  const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
+  const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
+  heldBoard();
+  write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, lane: 'review' }] });
+  writePR(dir, 7, prView({ reviewDecision: 'APPROVED', mergeStateStatus: 'CLEAN' }));
+  assert.deepEqual(await merge('w/A1'), { code: 1, out: '', err: "Not merged: auto-merge is off on this board, so merging w/A1 is the owner's, from its Merge button.\n" });
+  assert.deepEqual(calls(dir), []);
+  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'review');
+  autoMergeBoard();
+  const merged = await merge('w/A1');
+  assert.equal(merged.code, 0, merged.err);
+  assert.equal(read(at('waves', 'w', 'wave.json')).items[0].lane, 'done');
+});
+
 // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md
 test("while GitHub's limit holds, merge refuses at once with the reset time and says so in the card's thread", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
@@ -77,6 +96,7 @@ test("while GitHub's limit holds, merge refuses at once with the reset time and 
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
 test("merge counts commits after the approval as trivial when the board's rebase runs pushed them, and says so", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);
@@ -95,6 +115,7 @@ test("merge counts commits after the approval as trivial when the board's rebase
 });
 
 test("merge takes every PR on a card across repos in its order, refusing while any open one isn't ready and leaving a merged or closed one be", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const merge = (...args) => boardWith(['--site', 'orch', 'merge', ...args], env);

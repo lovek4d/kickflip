@@ -198,6 +198,8 @@ export function scratchRepo() {
 }
 // docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md: Auto-merge off holds a verified build for the owner's Merge.
 export const heldBoard = () => write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), auto_merge: false });
+// docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md: Auto-merge on lets the orchestrator's merge take a PR.
+export const autoMergeBoard = () => write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), auto_merge: true });
 export const worktree = () => at('kickflip', 'worktrees', 'A1');
 // A1's worktree when its builder started on the board at --site orch: in the board's own folder.
 export const boardWorktree = () => at('kickflip', 'worktrees', 'orch', 'A1');

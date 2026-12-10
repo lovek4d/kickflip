@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, pullOf } from './domain.mjs';
 import { fakeGh, prView, writePR, calls } from '../shared/fake-gh.mjs';
-import { boardWith, home, at, site, write, read, lines, run, board, wave, launched } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, run, board, wave, launched, autoMergeBoard } from './board-fixture.mjs';
 
 const shape = 'isn\'t "<type>(<scope>): <summary>" with the type one of feat, fix, refactor, docs, test, chore, perf, build, ci, style, revert and a lowercase scope or a comma list of them';
 const words = '"<type>(<scope>): <summary>" of at most 100 characters, or "ask(<scope>): <question>?" for a question';
@@ -93,6 +93,7 @@ test("the pull leaves a ready card whose title isn't a Conventional subject, lis
 });
 
 test("merge refuses a PR whose title isn't a Conventional subject before it merges any, naming gh pr edit", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', prs: [{ number: 7 }, { number: 8 }], lane: 'review' }] });
@@ -107,6 +108,7 @@ test("merge refuses a PR whose title isn't a Conventional subject before it merg
 
 // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md
 test("merge takes a PR titled with a comma list of scopes, and squashes its body's Summary section, wrapped at 72, into the commit", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   write(at('waves', 'w', 'wave.json'), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'feat: one', prs: [{ number: 7 }], lane: 'review' }] });
@@ -121,6 +123,7 @@ test("merge takes a PR titled with a comma list of scopes, and squashes its body
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md, each ticket in
 // full (docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md)
 test("merge ends a ticketed card's squash subject with its ticket in full, not GitHub's PR number, and its Refs name its ticket and its related cards'", async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   const { saveBoardSettings } = await import('./store.mjs');

@@ -3,7 +3,7 @@
   "board/asks.mjs": 69229,
   "board/bin/board.mjs": 72752,
   "board/cards.mjs": 200813,
-  "board/commands.mjs": 58128,
+  "board/commands.mjs": 58069,
   "board/domain.mjs": 278996,
   "board/headless.mjs": 68128,
   "board/public/dialogs.js": 54794,

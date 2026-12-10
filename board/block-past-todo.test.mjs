@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeCard } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, lines, run, wave, commit, git, scratchRepo, worktree, boardWorktree, itemOf, threadOf, record, closeCard, autoMergeBoard } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
@@ -29,6 +29,7 @@ test('blocking a handed-back card, with nothing running, leaves it In Progress w
 });
 
 test('a blocked card In Review stays there, and merge refuses it naming what blocks it, before asking GitHub', async () => {
+  autoMergeBoard();
   const dir = path.join(home, 'fake-gh');
   const env = { PATH: `${fakeGh(dir)}:${process.env.PATH}` };
   write(waveFile(), { ...wave(), repo: 'o/r', items: [{ id: 'A1', title: 'One', pr: 7, phase: 'ready', lane: 'review' }, { id: 'ENG-1', title: 'Later' }] });

@@ -524,8 +524,7 @@ export const COMMANDS = {
     await runs.restartLander(site, key);
     return { lines: [`${await store.cardName(site, key)} is handed back again; the server launches a lander for it within a minute, unless a hold stands`] };
   }],
-  merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (site && await store.heldMerge(site, key) ? (await finish()).landHeld(site, key)
-    : store.mergeCard(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed }))],
+  merge: [['file/id'], ['after-approval', 'confirmed'], async (site, [key], f) => (await import('./hand-merge.mjs')).handMerge(site, key, { afterApproval: f['after-approval'], confirmed: f.confirmed })],
   'arch file': [['file/id'], [], async (site, [key]) => {
     if (!site) throw new BoardError('arch file needs --site <route>');
     return (await import('./arch-review.mjs')).fileFindings(site, key);
