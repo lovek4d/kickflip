@@ -245,6 +245,7 @@ export async function removeClosedWorktree(tree, { base, landed = false, force =
 // id names a card: on a board whose finish pushes (remote), the card's own base (item set --base) stands over the
 // board's branch (docs/adr/2026-11-21-2333-a-task-can-keep-its-own-pr-base.md).
 // → {repo, base, remote}
+/** @param {any} site @param {{repo?: string, id?: string, manifest?: any}} [opts] */
 export function builderRepo(site, { repo, id, manifest = readManifest() } = {}) {
   const board = site ? boardAt(site, manifest) : null;
   if (!board) return { repo: repo ?? skillRepo(), base: 'main', remote: false };
@@ -504,6 +505,7 @@ function saveLog(output, left, extension) {
 // whole and handed base when there is one; else nodeRun, the node test files the change since base affects
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.
+/** @param {{site: any, base?: string, say?: any, limit?: any, nodeRun?: any}} opts */
 export const repoRun = ({ site, base, say = console.log, limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
   const file = scriptFileOf(site, 'test', dir);
   if (fs.existsSync(file)) {
@@ -803,16 +805,6 @@ function landUpstreamMerge(dir, repo, base, branch, { commit }) {
   git(dir, 'reset', '--quiet', '--hard', made.out);
 }
 
-// A shared clone's base brought up to origin's before a land into it, on a board on GitHub whose PRs are off: fetched,
-// then fast-forwarded while the clone has base checked out (land refuses any other branch, naming it).
-export function syncBase(repo, base) {
-  const fetched = git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`);
-  if (!fetched.ok) fail(`could not fetch ${base} from origin into ${repo}: ${fetched.err}`);
-  if (git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out !== base) return;
-  const moved = git(repo, 'merge', '--quiet', '--ff-only', `refs/remotes/origin/${base}`);
-  if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
-}
-
 // The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run and
 // what it leaves out. [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
 // those the change adds or edits (ownTests) run first, the rest only once they pass, answering as one (counts
@@ -894,6 +886,7 @@ export async function untilHostEases({ say = console.log, report, wait = sleep }
 // line. A land inside a test run (inTest: the run's KICKFLIP_TEST_RUN, or a node --test file's NODE_TEST_CONTEXT)
 // takes no turn, since the runs around it may hold them all. wait(ms) is the pause between tries.
 export const TEST_TURN = 'waiting: another land is running its tests';
+/** @param {any} fn @param {{say?: any, report?: any, home?: string, wait?: any, inTest?: boolean}} [opts] */
 export function landTurn(fn, { say = console.log, report, home = os.homedir(), wait = sleep, inTest = Boolean(process.env.KICKFLIP_TEST_RUN || process.env.NODE_TEST_CONTEXT) } = {}) {
   if (inTest) return fn();
   let told;
@@ -922,6 +915,7 @@ export function landTurn(fn, { say = console.log, report, home = os.homedir(), w
 // A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
 // on main can't say the change kept it, so the run refuses as the change's own failure
 // (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
+/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, wait?: any, bumped?: boolean, turn?: any}} opts */
 export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
   linkNodeModules(dir);
   const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
@@ -956,8 +950,8 @@ export async function passTests(dir, { say = console.log, runTests = nodeTests, 
 // or a Merge upstream task's one merge commit on base (landUpstreamMerge, when commit.upstream names its tag), the rebase
 // of that commit onto base when base moved, a release's check (release.mjs checkRelease), and the repo's
 // tests (repoRun: its test script, else the node tests the change affects).
-// title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs. → the commit it tested. refs/kickflip/tested/<branch> keeps that commit, so a branch whose head is
-// still it, with base not moved past it, is not tested again; a branch whose tested commit an earlier land already
+// title is the builder's --title, the squash commit's subject, and commit the card's store.commitRefs. → the commit it tested, marked
+// tested, so a head testedAsIs is not tested again; a branch whose tested commit an earlier land already
 // fast-forwarded base to is answered as it is, for its land to finish
 // (docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md). site is the card's board, whose release script the
 // check runs.
@@ -991,28 +985,24 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
 
   const head = git(repo, 'rev-parse', branch).out;
   checkRelease(repo, dir, head, site);
-  if (git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out === head) {
+  if (testedAsIs(repo, branch, head, base)) {
     say(`${branch} was tested on ${base} as it is now; not testing it again`);
     return head;
   }
   const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, base, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
   if (passed?.failingOnBase) await found(passed.failingOnBase);
-  git(repo, 'update-ref', testedRef(branch), head);
+  markTested(repo, branch, head);
   return head;
 }
-const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
-
-// docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
-// Whether a land fast-forwarded base to branch's tested commit and stopped before origin had it: the commit is on base
-// and not on origin's base as the repo last saw it, and the branch, when it is still there, has nothing past it.
-// → a promise of true or false
-export async function unpushedLand({ repo, branch }, base) {
-  const tested = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch));
-  if (!tested.ok) return false;
-  const tip = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
-  if (tip.ok && tip.out !== tested.out) return false;
-  const on = async (ref) => (await gitAsync(repo, 'merge-base', '--is-ancestor', tested.out, ref)).ok;
-  return await on(`refs/heads/${base}`) && !await on(`refs/remotes/origin/${base}`);
+// [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
+// refs/kickflip/tested/<branch> keeps the commit whose tests passed last, a land's or a hand-back's (finish.mjs
+// testHandBack); testedAsIs: it holds head's tree and sits on base as it is now, so its pass holds for head.
+export const testedRef = (branch) => `refs/kickflip/tested/${branch}`;
+export const markTested = (repo, branch, commit) => git(repo, 'update-ref', testedRef(branch), commit);
+export function testedAsIs(repo, branch, head, base) {
+  const tested = git(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch)).out;
+  const tree = (commit) => git(repo, 'rev-parse', `${commit}^{tree}`).out;
+  return Boolean(tested) && tree(tested) === tree(head) && git(repo, 'merge-base', '--is-ancestor', base, tested).ok;
 }
 function onBase(repo, base) {
   const head = git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out;

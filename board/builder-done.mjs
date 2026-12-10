@@ -1,0 +1,67 @@
+// `builder done` and the PR body a build keeps, apart from the other board commands (commands.mjs), which load this
+// when one of them runs.
+import fs from 'node:fs';
+import * as store from './store.mjs';
+import * as runs from './runs.mjs';
+import { BoardError } from './checks.mjs';
+import { UsageError } from './command-flags.mjs';
+import { LANDER } from './domain.mjs';
+import { parseKey, setItem } from './cards.mjs';
+import { pageFiles } from './affected.mjs';
+import { builderRepo } from './worktree.mjs';
+
+const finish = () => import('./finish.mjs');
+const readInput = (file) => fs.readFileSync(file === '-' ? 0 : file, 'utf8');
+
+// docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md: --body-file is the draft PR's body,
+// kept for the finish that puts it on the card's PR.
+export async function keepBody(site, key, file, f) {
+  if (!site || f.dir) throw new UsageError('--body-file goes on a board task: pass --site, not --dir');
+  if ((f.agent ?? 'main') !== 'main') throw new UsageError("--body-file goes on the build's own done, not a helper's");
+  const body = readInput(file);
+  if (!body.trim()) throw new BoardError(`--body-file ${file} is empty: write the PR's body there`);
+  await store.refuseCites(site, [body]);
+  await store.keepPRBody(site, key, body);
+}
+
+// A main build's hand-back, for its calls or its page change, runs the tests its land will run first (finish.mjs
+// testHandBack): [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md).
+export async function builderDone(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
+  if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
+  if (risk !== undefined) await store.setItem(site, key, { risk });
+  if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
+  if (check !== undefined && ownerStep === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
+  if (ownerStep !== undefined) await store.setItem(site, key, { ownerStep, check });
+  const onBoard = site && !f.dir;
+  if (onBoard && (f.agent ?? 'main') === 'main') await store.refuseNews(site, key);
+  if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
+  if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
+  if (onBoard) await store.recordSummary(site, key, summary, f);
+  if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
+  const tested = async () => (f.agent ?? 'main') === 'main' && (await finish()).testHandBack(site, key);
+  const handed = onBoard && await store.handBackCalls(site, key, f, tested);
+  if (handed) return handed;
+  if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
+    if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
+    return await handBackPage(site, key, tested) ?? (await finish()).finishCard(site, key, { text, ownerStep, title });
+  }
+  return runs.finish(site, key, { ...f, text }, { usage: UsageError });
+}
+
+// docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
+// `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): once tested
+// passes, its records close as handed back with the Next the orchestrator's check asks for, and `builder verified`
+// lands it. A lander's, rebase run's or CI fix's done, and a build verified once already, land what the verification
+// let through. → {lines}, or null when the build touches no page file or is verified already.
+async function handBackPage(site, key, tested) {
+  const record = await runs.readRecord(await runs.builderFile(site, key));
+  if (record.verified || [LANDER, runs.REBASE_LABEL, runs.FIX_LABEL].includes(record.label)) return null;
+  const tree = await runs.recordedWorktree(site, key);
+  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
+  if (!files.length) return null;
+  await tested();
+  const next = `Check the build, then run builder verified ${key}`;
+  const set = await setItem(site, key, { handBack: true, next });
+  return { lines: [`handed back for the orchestrator's check: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
+}

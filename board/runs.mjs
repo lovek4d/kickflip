@@ -44,7 +44,6 @@ import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, SUMMARY_HINT, underClaim } from './headless.mjs';
 import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, VISUAL } from './domain.mjs';
-import { pageFiles } from './affected.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
@@ -393,6 +392,7 @@ export async function closeBoardBuilders(site) {
 // note, which agent wait prints; a planner's closes as stopPlanner does (a fault line when it asked nothing);
 // a builder's closes requiring a Next when it is the card's last open record. A done with --text where it takes none, or
 // a helper's without it, throws usage (the CLI's usage error). → the close's {file, lines?}
+/** @param {any} site @param {string} key @param {any} flags @param {{usage?: any}} [opts] */
 export async function finish(site, key, { text, ...flags }, { usage = BoardError } = {}) {
   const onBoard = site && !flags.dir;
   if (onBoard && await isHelper(site, key, flags.agent)) {
@@ -1287,7 +1287,7 @@ async function startFix(site, key, { pr, fix, failing }, worktree) {
   }
 }
 // The label a fix run's builder record carries.
-const FIX_LABEL = 'Fix CI';
+export const FIX_LABEL = 'Fix CI';
 export async function endFixRun(site, key) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (!item.fix_run) return;
@@ -2150,6 +2150,7 @@ export async function refuseDetached(site, key, { agent = 'main' }, find) {
 // install) handing back its judgment calls or finishing the worktree it keeps, owes a summary of what
 // it built, which its record keeps and the thread shows as the Builder's message above its judgment calls (domain.mjs
 // threadOf). Any other done refuses one.
+/** @param {any} site @param {string} key @param {string} summary @param {{agent?: string, next?: string}} f */
 export async function recordSummary(site, key, summary, { agent = 'main', next }) {
   const file = await builderFile(site, key, undefined, agent);
   const record = await readRecord(file);
@@ -2181,31 +2182,16 @@ export const dropPRBody = async (site, key) => fs.rm(await prBodyFile(site, key)
 // `builder done`'s hand-back for a record with unverified calls: its records close as handed back with the Next the calls ask
 // for, a question first (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
 // → {lines}, or null when the record has none.
-export async function handBackCalls(site, key, { dir, agent = 'main', next }) {
+/** @param {any} site @param {string} key @param {{dir?: string, agent?: string, next?: string}} f @param {() => any} [tested] */
+export async function handBackCalls(site, key, { dir, agent = 'main', next }, tested = () => {}) {
   const record = await readRecord(await builderFile(site, key, dir, agent));
   const calls = record && !record.done ? unverifiedCalls(record) : [];
   if (!calls.length) return null;
   if (next !== undefined) fail(`builder done sets ${key}'s Next itself while its record has judgment calls; run it without --next`);
+  await tested();
   const asks = calls.some((c) => c.text.startsWith('Question:')) ? "Answer the builder's questions" : "Verify the builder's judgment calls";
   const set = await setItem(site, key, { handBack: true, next: asks });
   return { lines: [`handed back: Next "${asks}"`, ...set.lines] };
-}
-
-// docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
-// `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): its records
-// close as handed back with the Next the orchestrator's check asks for, and `builder verified` lands it. A lander's, rebase
-// run's or CI fix's done, and a build verified once already, land what the verification let through.
-// → {lines}, or null when the build touches no page file or is verified already.
-export async function handBackPage(site, key) {
-  const record = await readRecord(await builderFile(site, key));
-  if (record.verified || [LANDER, REBASE_LABEL, FIX_LABEL].includes(record.label)) return null;
-  const tree = await recordedWorktree(site, key);
-  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  const files = pageFiles(tree.path, remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`);
-  if (!files.length) return null;
-  const next = `Check the build, then run builder verified ${key}`;
-  const set = await setItem(site, key, { handBack: true, next });
-  return { lines: [`handed back for the orchestrator's check: ${files.join(', ')}; Next "${next}"`, ...set.lines] };
 }
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md

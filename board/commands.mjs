@@ -33,6 +33,7 @@ const NO_STORE = new Set(['waits', 'settings', 'slack', 'slack signature', 'scri
 const slackStore = () => import('./slack-store.mjs');
 const schedules = () => import('./schedules.mjs');
 const finish = () => import('./finish.mjs');
+const done = () => import('./builder-done.mjs');
 const stop = () => import('./stop.mjs');
 const eventLines = () => import('../bin/event-lines.mjs');
 
@@ -104,37 +105,6 @@ function refuseNotesFile(f, instead) {
 }
 
 // name: [positional args, allowed flags (...<flag> may repeat, and run gets its values as a list), run(site, args, flags) → message]
-// docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md: --body-file is the draft PR's body,
-// kept for the finish that puts it on the card's PR.
-async function keepBody(site, key, file, f) {
-  if (!site || f.dir) throw new UsageError('--body-file goes on a board task: pass --site, not --dir');
-  if ((f.agent ?? 'main') !== 'main') throw new UsageError("--body-file goes on the build's own done, not a helper's");
-  const body = readInput(file);
-  if (!body.trim()) throw new BoardError(`--body-file ${file} is empty: write the PR's body there`);
-  await store.refuseCites(site, [body]);
-  await store.keepPRBody(site, key, body);
-}
-
-async function builderDone(site, key, { 'owner-step': ownerStep, check, text, title, risk, summary, 'body-file': bodyFile, ...f }) {
-  if (risk !== undefined && (!site || f.dir)) throw new UsageError('--risk goes on a board task: pass --site, not --dir');
-  if (risk !== undefined) await store.setItem(site, key, { risk });
-  if (ownerStep !== undefined && (!site || f.dir)) throw new UsageError('--owner-step goes on a board task: pass --site, not --dir');
-  if (check !== undefined && ownerStep === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
-  if (ownerStep !== undefined) await store.setItem(site, key, { ownerStep, check });
-  const onBoard = site && !f.dir;
-  if (onBoard && (f.agent ?? 'main') === 'main') await store.refuseNews(site, key);
-  if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
-  if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
-  if (onBoard) await store.recordSummary(site, key, summary, f);
-  if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
-  const handed = onBoard && await store.handBackCalls(site, key, f);
-  if (handed) return handed;
-  if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
-    if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
-    return await store.handBackPage(site, key) ?? (await finish()).finishCard(site, key, { text, ownerStep, title });
-  }
-  return runs.finish(site, key, { ...f, text }, { usage: UsageError });
-}
 
 // visual add, and artifact add, its old name.
 const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
@@ -428,7 +398,7 @@ export const COMMANDS = {
     if (!words.length && f.text === undefined) throw new UsageError('builder progress needs its text, as words or as --text');
     return store.builderProgress(site, key, f.text ?? words.join(' '), { ...f, clearEta: f['clear-eta'] });
   }],
-  'builder done': [['file/id'], ['dir', 'agent', 'next', 'owner-step', 'check', 'text', 'title', 'risk', 'summary', 'body-file'], (site, [key], f) => builderDone(site, key, f)],
+  'builder done': [['file/id'], ['dir', 'agent', 'next', 'owner-step', 'check', 'text', 'title', 'risk', 'summary', 'body-file'], async (site, [key], f) => (await done()).builderDone(site, key, f)],
   'builder pick': [['file/id'], [], (site, [key]) => store.pickBuilder(site, key)],
   'agent launch': [['file/id'], ['name', 'task', 'writes', 'model'], (site, [key], f) => store.requestHelper(site, key, f)],
   'agent wait': [['file/id'], ['name', 'agent', 'timeout'], async (site, [key], f) => store.waitHelper(site, key, { ...f, alive: (await import('./headless.mjs')).pidAlive })],
@@ -454,7 +424,7 @@ export const COMMANDS = {
   }],
   'builder verified': [['file/id'], ['dir', 'agent', 'note', 'title', 'body-file'], async (site, [key], f) => {
     await store.verifyCalls(site, key, f);
-    if (f['body-file'] !== undefined) await keepBody(site, key, f['body-file'], f);
+    if (f['body-file'] !== undefined) await (await done()).keepBody(site, key, f['body-file'], f);
     const next = site && !f.dir ? await store.verifiedFinish(site, key) : null;
     if (!next) return {};
     if (next.held) return { said: `${await store.cardName(site, key)} didn't land: ${next.held}` };

@@ -1,5 +1,5 @@
 import { readPermissions } from './permissions.mjs';
-import { builderRepo, unpushedLand } from './worktree.mjs';
+import { builderRepo, gitAsync, testedRef } from './worktree.mjs';
 import { parseKey, readThreadLog, threadFile } from './cards.mjs';
 
 // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
@@ -14,4 +14,16 @@ export async function unpushedOf(site, key, tree) {
   const permissions = await readPermissions(tree.repo, site).catch(() => ({ pushMain: false }));
   if (!permissions.pushMain) return null;
   return { base, error: (await readThreadLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
+}
+
+// Whether a land fast-forwarded base to branch's tested commit and stopped before origin had it: the commit is on base
+// and not on origin's base as the repo last saw it, and the branch, when it is still there, has nothing past it.
+// → a promise of true or false
+async function unpushedLand({ repo, branch }, base) {
+  const tested = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', testedRef(branch));
+  if (!tested.ok) return false;
+  const tip = await gitAsync(repo, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
+  if (tip.ok && tip.out !== tested.out) return false;
+  const on = async (ref) => (await gitAsync(repo, 'merge-base', '--is-ancestor', tested.out, ref)).ok;
+  return await on(`refs/heads/${base}`) && !await on(`refs/remotes/origin/${base}`);
 }

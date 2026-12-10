@@ -26,7 +26,7 @@ import { readBoardSettings } from './settings.mjs';
 import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, builderFile, isVerified, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, git, landInTurn, landTurn, passTests, repoRun, syncBase, worktreePath } from './worktree.mjs';
+import { builderRepo, failingOnBase, git, landInTurn, landTurn, markTested, passTests, repoRun, testedAsIs, worktreePath } from './worktree.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
@@ -42,6 +42,32 @@ const fail = (msg) => { throw new BoardError(msg); };
 const wordsOf = (line) => fillRefs(line.text, line.refs);
 const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : fail('--text must be non-empty text'));
 
+// [A build hands back only once its land's tests pass](../docs/adr/2026-12-10-1303-a-build-hands-back-only-once-its-lands-tests-pass.md)
+// builder done's hand-back of the main build to the orchestrator (runs.mjs handBackCalls, builder-done.mjs handBackPage), first: the
+// tests the build's land will run, as the land runs them (repoRun on the base it lands on, in a land's test turn, a
+// failure main shares excused), refusing on a failure before anything is handed back, so its builder fixes it. A clean
+// pass marks the branch's tip tested (worktree.mjs markTested), so the land of the same tree on the same base doesn't
+// run them again. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's fix
+// (failsOnBase), and a pass that excused one, are left for the land to run again and file.
+export async function testHandBack(site, key) {
+  const tree = (await readJSON(await builderFile(site, key), null))?.worktree;
+  if (!tree?.path) return;
+  const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
+  const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
+  if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
+  const report = await testReport(site, key, { phase: 'checking' });
+  const passed = await passTests(tree.path, {
+    runTests: repoRun({ site, base: on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
+    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, on, files, opts), turn: (fn) => landTurn(fn, { report }),
+  }).catch((e) => {
+    if (!e.failsOnBase) throw e;
+    console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);
+    return { failingOnBase: e.failsOnBase };
+  });
+  if (!passed?.failingOnBase) markTested(tree.repo, tree.branch, git(tree.path, 'rev-parse', 'HEAD').out);
+}
+
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
 // the board's status line instead; ownerStep land's and builder done's --owner-step, check its --check, repo --repo,
 // merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal
@@ -49,6 +75,7 @@ const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : 
 // while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
 // (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A verified build with nothing to land waits for the
 // owner's Done instead (waitUnlanded). → {said: what became of the card, lines}
+/** @param {any} site @param {string} key @param {{text?: string, closing?: any, ownerStep?: string, check?: string, repo?: string, onWait?: any, onTurn?: any, merge?: boolean, title?: string, resume?: boolean}} opts */
 export async function finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge = false, title, resume = false }) {
   const refusable = (finish) => finish().catch(async (e) => {
     if (e.nothingToLand && await isVerified(site, key)) return waitUnlanded(site, key, text);
@@ -149,6 +176,16 @@ async function waitOnMainFix(site, key, { files, log, base }) {
   const card = await cardName(site, fix);
   await appendStatus(site, key, 'land-held-on-base', { card, files: files.join(', ') });
   return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
+}
+
+// A shared clone's base brought up to origin's before a land into it, on a board on GitHub whose PRs are off: fetched,
+// then fast-forwarded while the clone has base checked out (land refuses any other branch, naming it).
+function syncBase(repo, base) {
+  const fetched = git(repo, 'fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`);
+  if (!fetched.ok) fail(`could not fetch ${base} from origin into ${repo}: ${fetched.err}`);
+  if (git(repo, 'symbolic-ref', '--quiet', '--short', 'HEAD').out !== base) return;
+  const moved = git(repo, 'merge', '--quiet', '--ff-only', `refs/remotes/origin/${base}`);
+  if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
 async function landCard(site, key, { tree, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn }) {
@@ -300,7 +337,9 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   if (github) await refuseCites(site, [title, opens ? body ?? text : body]);
   const report = await testReport(site, key, { phase: 'landing' });
   const bumped = Boolean(await landFirst(site, key));
-  await passTests(dir, { runTests: repoRun({ site, base: `refs/remotes/origin/${base}` }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
+  const on = `refs/remotes/origin/${base}`;
+  if (testedAsIs(dir, branch, 'HEAD', on)) console.log(`${branch} was tested on ${base} as it is now; not testing it again`);
+  else await passTests(dir, { runTests: repoRun({ site, base: on }), outcome: 'nothing was pushed', report, bumped, turn: (fn) => landTurn(fn, { report }) });
   // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md: to a card's open PR, a rebased
   // branch goes with a lease on origin's branch as the worktree last fetched it, and the PR stays as it is; a PR found
   // open on GitHub has its branch fetched first.
