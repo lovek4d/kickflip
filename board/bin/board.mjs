@@ -713,7 +713,7 @@ ${PR_USAGE}
     KICKFLIP_PUSH_CMD='["<cmd>","<arg>"]' replaces \`node ../../bin/kickflip.mjs push\`; the flags follow it`;
 
 // → {flags: {<name>: [value, …] | true}, rest}; main keeps a list only for a flag its command repeats.
-function parse(argv) {
+export function parse(argv) {
   const flags = Object.create(null);
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
@@ -766,5 +766,5 @@ export async function main(argv, options = {}) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await (await import('../lander.mjs')).cli(process.argv.slice(2), { main, parse });
 }

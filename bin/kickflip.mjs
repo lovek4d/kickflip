@@ -261,11 +261,12 @@
 // it turns on Node's compile cache (Node 22.1 and later) before loading anything else, so each module after it loads
 // compiled from the cache. `kickflip board --site <route> <command>`, the board CLI every agent calls
 // ([The board CLI is one allowed command](../docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md)), runs
-// board/bin/board.mjs alone; every other command loads ./kickflip-commands.mjs, whose usage is the header above.
+// board/bin/board.mjs alone, through board/lander.mjs cli; every other command loads ./kickflip-commands.mjs, whose
+// usage is the header above.
 import module from 'node:module';
 
 module.enableCompileCache?.();
 if (process.argv[2] === 'board' && process.argv[3] === '--site') {
-  const { main } = await import('../board/bin/board.mjs');
-  process.exitCode = await main(process.argv.slice(3));
+  const board = await import('../board/bin/board.mjs');
+  process.exitCode = await (await import('../board/lander.mjs')).cli(process.argv.slice(3), board);
 } else await import('./kickflip-commands.mjs');

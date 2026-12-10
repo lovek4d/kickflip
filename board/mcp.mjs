@@ -13,8 +13,8 @@ import path from 'node:path';
 import util from 'node:util';
 import { fileURLToPath } from 'node:url';
 import * as store from './store.mjs';
-import { appendStatus, loadItem, loadItemFile } from './cards.mjs';
-import { logsDir } from '../shared/run-log.mjs';
+import { loadItem, loadItemFile } from './cards.mjs';
+import { LANDS, landerStopped, startLander } from './lander.mjs';
 import { itemSources } from './files.mjs';
 import { UsageError, runCommand } from './commands.mjs';
 import { ROLES, TOOLS, callOf } from './mcp-tools.mjs';
@@ -73,12 +73,9 @@ function inChild(route, actor, call) {
 }
 
 // [A land started from a tool call runs as a detached lander](../docs/adr/2026-12-10-1100-a-land-started-from-a-tool-call-runs-as-a-detached-lander.md)
-// The commands that can start a land, which takes minutes (a turn's wait, the rebase, the tests it affects): run inside
-// the call, the land died with it when the client's tool timeout ended the call. Each runs as the CLI in a lander of its
-// own, detached with its output in a log, which the call waits on for HANDOFF_MS at most: a refusal, a hand-back or a
-// quick land answers as the CLI does, and a land still running past it runs on, its outcome arriving as its usual event
-// and thread line. The same command called again on the task while its lander runs waits on that lander instead.
-const LANDS = new Set(['builder done', 'builder verified', 'land', 'merge']);
+// The commands that can start a land (lander.mjs LANDS) each run as the CLI in a lander of its own (lander.mjs
+// startLander), which the call waits on for HANDOFF_MS at most: a refusal, a hand-back or a quick land answers as the
+// CLI does, and a land still running past it runs on, its outcome arriving as its usual event and thread line. The same command called again on the task while its lander runs waits on that lander instead.
 export const HANDOFF_MS = 60_000;
 const landers = new Map();
 
@@ -86,12 +83,13 @@ const landers = new Map();
 const minute = () => new Promise((resolve) => { setTimeout(resolve, HANDOFF_MS).unref(); });
 
 // → {ok, text}, as inChild's. cmd and handoff (→ a promise that settles when the call hands off) are for tests.
-export async function inLander({ site, route, actor }, call, { cmd = [process.execPath, CLI], handoff = minute } = {}) {
+/** @param {{site: string, route: string, actor: any}} board @param {any} call @param {{cmd?: string[], handoff?: () => Promise<any>}} [options] */
+export async function inLander({ site, route, actor }, call, { cmd, handoff = minute } = {}) {
   const key = call.args[0];
   const id = `${call.name} ${key}`;
   let run = landers.get(id);
   if (!run) {
-    run = startLander(site, route, actor, call, cmd);
+    run = startCallLander(site, route, actor, call, cmd);
     landers.set(id, run);
     run.ended.finally(() => landers.delete(id));
   }
@@ -103,28 +101,17 @@ export async function inLander({ site, route, actor }, call, { cmd = [process.ex
 
 // A lander killed once its call handed it off, which leaves no outcome of its own, says so on the task's thread. A refusal
 // is the land's own to report.
-function startLander(site, route, actor, call, cmd) {
+function startCallLander(site, route, actor, call, cmd) {
   const env = { ...process.env };
   delete env[STAMP];
   if (actor.run) Object.assign(env, stampEnv(actor.role, actor.run));
-  const logs = logsDir();
-  fs.mkdirSync(logs, { recursive: true });
-  const log = path.join(logs, `lander-${call.args[0].replace('/', '__')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
-  const out = fs.openSync(log, 'a');
-  const child = spawn(cmd[0], [...cmd.slice(1), '--site', route, ...argvOf(call)], { env, detached: true, stdio: ['ignore', out, out] });
-  fs.closeSync(out);
-  child.unref();
+  const { log, ended } = startLander(call.args[0], ['--site', route, ...argvOf(call)], { cmd, env });
   const run = { log, handedOff: false, ended: null };
-  run.ended = new Promise((resolve) => {
-    child.once('error', (e) => resolve({ ok: false, text: `the land couldn't start (${e.message})` }));
-    child.once('exit', async (code, signal) => {
-      const text = fs.readFileSync(log, 'utf8').trimEnd();
-      if (run.handedOff && signal) {
-        const why = `the land's process stopped (${signal}) before it finished; finish again to land it`;
-        await appendStatus(site, call.args[0], 'land-failed', { why }).catch((e) => console.error(`mcp lander ${call.args[0]}: ${e.message}`));
-      }
-      resolve({ ok: code === 0, text: text || (signal ? `stopped by ${signal}` : `exit ${code}`) });
-    });
+  run.ended = ended.then(async ({ code, signal, error }) => {
+    if (error) return { ok: false, text: `the land couldn't start (${error.message})` };
+    const text = fs.readFileSync(log, 'utf8').trimEnd();
+    if (run.handedOff && signal) await landerStopped(site, call.args[0], signal);
+    return { ok: code === 0, text: text || (signal ? `stopped by ${signal}` : `exit ${code}`) };
   });
   return run;
 }
