@@ -20,17 +20,16 @@ const CEILINGS = {
   'board/questions.mjs': 82371,
   'board/public/ui-cards.js': 81862,
   'board/worktree.mjs': 76642,
-  'board/bin/board.mjs': 76354,
+  'board/bin/board.mjs': 74535,
   'hub/try.mjs': 72750,
   'board/asks.mjs': 69229,
   'board/public/view-settings.js': 68350,
   'board/headless.mjs': 68128,
-  'board/commands.mjs': 60864,
+  'board/commands.mjs': 60806,
   'board/public/ui.js': 63863,
   'bin/kickflip-commands.mjs': 59438,
   'board/public/dialogs.js': 54794,
   'hub/sessions.mjs': 54260,
-  'board/mcp-tools.mjs': 49797,
 };
 
 const sources = execFileSync('git', ['ls-files', '-z', '--', '*.mjs', '*.js', '*.cjs', '*.css'], { cwd: ROOT, encoding: 'utf8' })

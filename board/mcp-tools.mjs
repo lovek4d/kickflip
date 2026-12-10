@@ -7,23 +7,7 @@
 // the reader's the reads an attached session gets, and the orchestrator's every tool.
 import path from 'node:path';
 import { UsageError } from './commands.mjs';
-
-const KEY = { type: 'string', description: 'the task, <file>/<id> (hub/T-12)' };
-const AGENT = { type: 'string', description: 'the agent the record is for: main (the default) or a helper\'s name' };
-const TEXT = (description) => ({ type: 'string', description });
-const FLAG = (description) => ({ type: 'boolean', description });
-const LIST = (description) => ({ type: 'array', items: { type: 'string' }, description });
-const MINUTES = { type: 'integer', description: 'minutes before the wait gives up (9 by default): call again while it says still waiting' };
-const PATH = (description) => ({ type: 'string', description: `${description}; an absolute path` });
-// docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md
-const REF = LIST('each PR, issue or Linear ticket the words name, as JSON: {"type":"pr"|"issue"|"linear","project":"owner/repo"|"ENG","id":12}; the words write {ref1}, {ref2} … where each goes, in this order, and a bare #12 is refused');
-
-// command: its words; description; args: its positionals' input names, in order; properties: every input; required;
-// read: whether it only reads (readOnlyHint).
-const tool = (command, description, { args = [], properties = {}, required = args, read = false } = {}) => ({
-  command, description, args, read,
-  input: { type: 'object', properties, required, additionalProperties: false },
-});
+import { KEY, AGENT, TEXT, FLAG, LIST, MINUTES, PATH, REF, tool } from './mcp-schema.mjs';
 
 export const TOOLS = {
   builder_start: tool('builder start', "Checks the agent in on its task: run it first. It takes up the record the board opened at launch and refuses when there is none to take up, so stop if it refuses. A build's start prints the task's ref, its kind and its worktree.", {
@@ -185,6 +169,11 @@ export const TOOLS = {
       body: TEXT('what Claude says, markdown'),
     },
     required: ['pr', 'comment', 'body'],
+  }),
+  pr_body: tool('pr body', "Replaces a PR's description, the only way to edit one. Refuses a blank body, a PR it can't read, and one under half the current length unless force; saves the old body and prints its path; keeps the old body's footer.", {
+    args: ['pr'],
+    properties: { pr: TEXT("the PR: a number in the board's repo or owner/repo#<n>"), file: PATH('the whole new description, markdown'), force: FLAG('take a body under half the current length') },
+    required: ['pr', 'file'],
   }),
   pr_fixed: tool('pr fixed', 'Posts "🛹 <verb> in <commit>" on a waiting PR comment, anyone\'s, that a pushed commit fixed, where it was written, and clears its wait. No other words. Refuses a verb other than removed, fixed or added and a commit not on the PR\'s branch.', {
     args: ['key', 'comment'],

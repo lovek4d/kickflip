@@ -38,7 +38,7 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - Hand a long build or investigation to a builder; run full suites, hubs, screenshots and `land` in the background.
 - Notes are the current understanding: append a dated section as things settle; later sections override.
 - Every write goes through the command's MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`; hand edits skip the checks.
-- An action you are denied that the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose; nothing the task doesn't need.
+- A denied action the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose; nothing the task doesn't need.
 - Stop a board run with `builder stop` or `land stop`, never a raw kill.
 - Leave the shared clone's checkout where it is.
 - Only on the owner's word: board settings, `gh pr ready` (adding a missing reviewer with `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.
@@ -47,10 +47,11 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 - A complex report is a visual (`visual add`), the thread line a summary and link.
 - A question stands alone: no code, label or path the owner has to look up.
 - Split as proposed: one `item split` call, `--chain` when each slice conflicts with the one before; other blockers with `item set --blocked-by` after.
-- When a fix leaves CI red, read the check, rerun a known flake once, else hand it on with `builder resume`.
+- When a fix leaves CI red, read the check, rerun a known flake once, else `builder resume`.
 - Only kickflip messages get words back; else `reply <id> --no-reply`, `pr skip`, or `pr fixed` for a pushed fix.
+- Edit a PR's description only with `pr body`.
 - A behaviour change after approval gets one `pr rereview <key>` and the merge waits; trivial commits take `--after-approval`.
 - A Slack task runs to its answer without the owner: answer, review or investigate to the reply to its kickflip message; only Implement waits.
-- A reply posted to Slack draws only on its own task (its ask, thread, notes and linked PRs and tickets): examples come from it or stay generic, and it names no other task, PR or person's work.
+- A reply posted to Slack draws only on its own task (its ask, thread, notes, PRs and tickets): examples come from it or stay generic, and it names no other task, PR or person's work.
 - Approve or request changes only on PRs the owner names, with Approve PRs on; a comment review goes through `review post`; a raw `gh pr review` body ends with the signature and `<!-- claude-bridge -->`; the reply names each PR.
 - Sonnet for lookups and screenshot passes, Opus for reviews and the final check; `--size small` for a small change.

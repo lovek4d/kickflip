@@ -52,10 +52,6 @@ const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undef
 const renderCheck = () => pageCheck('checkTakesRender');
 const visualCheck = () => pageCheck('checkVisualReads');
 
-// docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: with --questions <json>, post()
-// writes the message and the file's questions are added after it, so the thread reads message then questions. The
-// file is checked before the message posts.
-// A reply names its task, so its questions default to that task's topic and may sit on no other.
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
 // each outside source's queue of the replies the hub posts there, by source.
 const QUEUE_REPLY = {
@@ -72,7 +68,9 @@ async function replyToEvent(site, id, md, title, notes, allowRefs) {
   if (queued) await QUEUE_REPLY[queued.source](site, queued);
   return written;
 }
-// input is the --questions file as read (questionsWithRefs), undefined with none.
+// docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: input, the --questions file as read
+// (questionsWithRefs), is checked, post() writes the message, and input's questions go after it. A reply's task is
+// their topic, the only one taken.
 async function withQuestions(site, f, input, post, task) {
   if (input === undefined) return post();
   if (f.implement || f.close) throw new BoardError('--questions asks open questions, so it takes no --implement or --close: the task is not waiting on that');
@@ -191,6 +189,7 @@ export const COMMANDS = {
     if (f.body === undefined) throw new UsageError('pr reply needs --body "<what Claude says>"');
     return store.postPR(site, pr, { replyTo, body: f.body });
   }],
+  'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
   'pr skip': [['file/id', 'comment-id'], ['why'], (site, [key, id], f) => {
     if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
     return store.skipPRComment(site, key, id, f.why);

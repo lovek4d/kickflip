@@ -6,6 +6,7 @@ import { routeRecord } from '../../hub/routes.mjs';
 import { BoardError } from '../checks.mjs';
 import { BOOLEAN, COMMANDS, UsageError, commandOf, runCommand } from '../commands.mjs';
 import { actorFromEnv, asActor } from '../actor.mjs';
+import { PR_USAGE } from './pr-usage.mjs';
 
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS, intoParts } from '../commands.mjs';
 
@@ -166,25 +167,7 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
       (docs/adr/2026-11-06-1500-a-prototype-round-is-a-page-in-the-boards-base-worktree.md)
   prototype list   one line per recorded prototype
   prototype rm <topic>   drops the record, keeping its take files; refuses while an open question links it
-  pr <file>/<id>   one JSON line per PR on the task, in its order: the PR's repo, state, checks and new events, using
-      the board's github-login and the task's gh_since
-  pr comment <pr> --body <text> [--answers <id,…>]   posts Claude's words on PR <pr> through gh, a number in the
-      board's repo or owner/repo#<n> for a task's PR in another,
-  pr reply <pr> <comment id> --body <text>   or replies in that review comment's thread, as the board's github-login
-      (else gh's account), ending them with the signature, a blank line and <!-- claude-bridge -->, the marker pr
-      reads as Claude's own. Refuses words that already carry either. Prints the post's url. A reply clears the
-      waiting inline comment it answers and the replies in its thread; --answers clears the waiting comments and
-      reviews it names, refusing one not waiting before anything posts. Words go back only to a comment naming
-      kickflip: a reply needs one waiting in its thread, --answers every one it names, and a comment with no
-      --answers one waiting on that PR
-  pr fixed <file>/<id> <comment id> --verb removed|fixed|added --commit <sha>   posts on a waiting PR comment, anyone's,
-      that a pushed commit fixed, where it was written, only "🛹 <verb> in <commit>", the commit linked, and clears its
-      wait. Refuses any other verb and a commit not on the PR's branch
-  pr rereview <file>/<id>   on each PR of the task that changed after its newest approval, asks that approver to look
-      again in a fixed line naming the head commit, once per head: a PR already asked at its head is skipped. Refused
-      when none is left to ask
-  pr skip <file>/<id> <comment id> --why <text>   clears a waiting PR comment once handled with no words back (a
-      question for the owner, or nothing; a pushed fix takes pr fixed), with a thread line giving what was done
+${PR_USAGE}
   item set <file>/<id>   edits the item in its item file. A task has no status: it stores its lane, which a build's
       start, a handover and a block move, and the board server moves the rest, each with a thread line; --status is
       refused. No flag closes a task: Done is the owner's tap alone, and reply --close waits for it

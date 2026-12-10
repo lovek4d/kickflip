@@ -219,7 +219,14 @@ if (args[0] === 'pr' && args[1] === 'create' && args.includes('--repo')) {
   console.log('https://github.com/' + args[args.indexOf('--repo') + 1] + '/pull/' + (99 + n));
   process.exit(0);
 }
-// gh pr edit <n> --repo <repo> --body <body>: a finish replacing an open PR's body.
+// gh pr view <n> --repo <repo> --json body: pr body's read of the PR fixture's body; no fixture is no such PR.
+if (args.length === 7 && args[0] === 'pr' && args[1] === 'view' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--json' && args[6] === 'body') {
+  let own = null;
+  try { own = JSON.parse(fs.readFileSync(fixture('pr', args[4], args[2]), 'utf8')); } catch { fail(); }
+  console.log(JSON.stringify({ body: own.body ?? '' }));
+  process.exit(0);
+}
+// gh pr edit <n> --repo <repo> --body <body>: a finish or pr body replacing an open PR's body.
 if (args.length === 7 && args[0] === 'pr' && args[1] === 'edit' && /^\\d+$/.test(args[2]) && args[3] === '--repo' && args[5] === '--body') process.exit(0);
 // gh pr list --repo <repo> --head <branch> --state open --json number --jq '.[0].number': the first of writeOpen's
 // open PRs for repo from that branch, whatever its base; no fixture lists none.
