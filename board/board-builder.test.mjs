@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { boardWith, closeCard, home, at, site, write, read, lines, run, runAsync, board, onOrch, launched, threadOf, wave, question, git, commit, scratchRepo, worktree, boardWorktree, land, branches, record, itemOf, toolUse, toolResult, stopHook, ago, onHome, pollClock } from './board-fixture.mjs';
 import * as store from './store.mjs';
+import { builtBoard } from './snapshot.mjs';
+import { orchestratorWaits } from './domain.mjs';
 import { appendEvents } from './files.mjs';
 import { boardWorktree as makeBoardWorktree } from './worktree.mjs';
 
@@ -1032,7 +1034,7 @@ test('agent launch asks for a helper on an open card, which then starts, reports
   assert.deepEqual(branches(repo), ['main', 'me/orch/a1']);
 });
 
-test("agent wait marks its spawner waiting while the helper is open, and refuses once the helper's process is gone without its done", async (t) => {
+test("agent wait marks its spawner waiting while the helper is open, and closes the helper once its process is gone without its done", async (t) => {
   onHome(t);
   launched('orch', 'w/A1');
   assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'claude')).code, 0);
@@ -1048,8 +1050,42 @@ test("agent wait marks its spawner waiting while the helper is open, and refuses
   assert.equal(record().waits, 'look', 'the spawner reads waiting on its helper');
   running = false;
   t.mock.timers.tick(2000);
-  await assert.rejects(waiting, { message: "helper look's process exited without builder done; do its task yourself" });
+  const exited = "helper look's process exited without builder done, so it is closed with nothing to merge; do its task yourself";
+  assert.deepEqual((await waiting).lines, [exited]);
   assert.equal('waits' in record(), false);
+  const closed = read(helperFile);
+  assert.deepEqual([typeof closed.done, closed.exited], ['string', true]);
+  assert.deepEqual((await store.waitHelper(site('orch'), 'w/A1', { name: 'look', alive: () => false })).lines, [exited], 'a later wait says the same');
+});
+
+// An exited write helper closes on agent wait, agent merge on it then merges nothing, and the card's stale wait goes.
+test('agent merge on a write helper whose process exited merges nothing, and the stale wait its open record kept clears', async (t) => {
+  onHome(t);
+  const repo = scratchRepo();
+  write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, cmd: [process.execPath, '/skill/board/server.mjs', site('orch')], owner: { repo } } } });
+  write(site('orch', 'board.json'), { ...read(site('orch', 'board.json')), github_login: 'Me' });
+  launched('orch', 'w/A1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  assert.equal((await onOrch('agent', 'launch', 'w/A1', '--name', 'cifix', '--task', 'Fix CI', '--writes')).code, 0);
+  const helperFile = at('waves', 'w', 'agents', 'A1@cifix.json');
+  const tree = at('kickflip', 'worktrees', 'A1-cifix');
+  git(boardWorktree(), 'worktree', 'add', '--quiet', '-b', 'A1-cifix', tree, 'me/orch/a1');
+  // The build has handed back, and the helper went silent an hour ago when its process ended on an API error.
+  const mainFile = at('waves', 'w', 'agents', 'A1.json');
+  write(mainFile, { ...read(mainFile), done: new Date().toISOString() });
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  write(helperFile, { ...read(helperFile), started: hourAgo, worktree: { path: tree, branch: 'A1-cifix', repo }, session: { id: 's', pid: 4242, at: hourAgo } });
+  const staleOf = async () => orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1' && w.kind === 'stale');
+  assert.equal((await staleOf()).length, 1, 'the open helper reads as a silent builder');
+  assert.match((await onOrch('agent', 'merge', 'w/A1', '--name', 'cifix')).err, /helper cifix is still open/);
+
+  assert.deepEqual((await store.waitHelper(site('orch'), 'w/A1', { name: 'cifix', alive: () => false })).lines,
+    ["helper cifix's process exited without builder done, so it is closed with nothing to merge; do its task yourself"]);
+  const merged = await onOrch('agent', 'merge', 'w/A1', '--name', 'cifix');
+  assert.equal(merged.code, 0, merged.err);
+  assert.equal(merged.out, `helper cifix exited without builder done, so there is nothing to merge; its worktree stays at ${tree}\n`);
+  assert.deepEqual(branches(repo).includes('A1-cifix'), true, 'its branch stays for the work done by hand');
+  assert.deepEqual(await staleOf(), []);
 });
 
 test('noteLoggedOut puts the login words in the thread once, and again after another status line', async () => {

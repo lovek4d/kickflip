@@ -952,7 +952,7 @@ export async function builderFile(site, key, dir, agent = 'main') {
 }
 // A run's record from its file, or null when it has none.
 /** @type {(file: string) => Promise<import('./stored.d.ts').RunRecord | null>} */
-const readRecord = (file) => readJSON(file, null);
+export const readRecord = (file) => readJSON(file, null);
 const isoTime = (v, name) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : fail(`${name} takes an ISO time such as 2026-10-23T16:30:00-07:00`));
 
 // A progress line is a phase and a detail of at most DETAIL_CAP characters (hub-lines.mjs); a longer one is refused by
@@ -1689,43 +1689,21 @@ export const startReviewer = (site, key) => startBeside(site, key, REVIEWER);
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's name: lowercase words joined by "-", never main nor a visual agent's or reviewer's.
-const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && name !== 'main' && !name.startsWith(`${VISUAL}-`) && !name.startsWith(`${REVIEWER}-`) ? name
+export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && name !== 'main' && !name.startsWith(`${VISUAL}-`) && !name.startsWith(`${REVIEWER}-`) ? name
   : fail('--name takes a short lowercase name such as tests or docs-pass: letters, digits and "-", not main, visual-… or reviewer-…'));
 // The worktree the card's build works in, its main record's, else the one the card got on entering In Progress, while
 // it is on disk; null when it has none.
-async function cardWorktree(site, key) {
+export async function cardWorktree(site, key) {
   const { item } = await loadItem(site, key);
   const main = await readRecord(await builderFile(site, key));
   return [main?.worktree, item.worktree].find((w) => w?.path && existsSync(w.path)) ?? null;
 }
 
 // A --model Hub settings' Builders (push.mjs readClaudeModel) rules out is refused while that choice is Opus or Sonnet.
-function refuseUnforced(model) {
+export function refuseUnforced(model) {
   const forced = readClaudeModel();
   if (model === undefined || forced === 'auto' || model === forced) return;
   fail(`--model ${model}: the hub's Claude model is ${forced === 'opus' ? 'Opus' : 'Sonnet'}. Pass --model ${forced}, or no --model.`);
-}
-
-// `agent launch <file/id> --name <n> --task <t> [--writes] [--model opus|sonnet]`: any session asks for a helper on an
-// open card, which the board server launches headless (server.mjs launchHelpers) at once, on its card's implementer
-// slot (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md). Its record,
-// agents/<id>@<name>.json, opens requested: {kind: helper, label: name, task, writes, model?, requested}, with no
-// start until the server's. --model is a Claude model, refused when the hub's Claude model rules it out; without one
-// the server takes builder pick's, as a build does. A helper that writes needs the card's worktree, since its own
-// branches from the card's branch. → {lines}
-export async function requestHelper(site, key, { name, task, writes, model }) {
-  needSite(site);
-  const agent = helperName(name);
-  const job = text(task, '--task');
-  if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
-  refuseUnforced(model);
-  if ((await shownCard(site, key)).finished) fail(`${await cardName(site, key)} is Done; a helper needs an open task`);
-  const file = await builderFile(site, key, undefined, agent);
-  if (existsSync(file)) fail(`${key} already has an agent named ${agent}; pick another --name`);
-  if (writes && !(await cardWorktree(site, key))) fail(`a helper that writes branches from ${key}'s worktree, and the task has none; start its build first, or drop --writes`);
-  await writeJSON(file, { label: agent, kind: HELPER, task: job, writes: Boolean(writes), ...(model ? { model } : {}), requested: new Date().toISOString() });
-  await appendStatus(site, key, 'helper-asked', { agent, writes });
-  return { lines: [`helper ${agent} requested: the board launches it now`, `wait for it with agent wait ${key} --name ${agent}`] };
 }
 
 // The board server's start of helper name on the card, which domain.mjs pullOf let launch: its record opens dispatched
@@ -1746,55 +1724,6 @@ export async function startHelper(site, key, name, make) {
   await writeJSON(file, { ...asked, model });
   const started = await startBuilder(site, key, { agent: name, kind: HELPER, dispatch: 'hub', worktree: tree ? ({ busy }) => make({ repo: tree.repo, base: tree.branch, busy }) : undefined });
   return { key, kind: HELPER, model, agent: name, task: asked.task, writes: asked.writes, worktree: started.worktree };
-}
-
-// What a helper's spawner reads of it: {record, card} with card the card's worktree (cardWorktree), refusing a name
-// that is no helper on the card.
-export async function helperOf(site, key, name) {
-  const record = await readRecord(await builderFile(site, key, undefined, helperName(name)));
-  if (record?.kind !== HELPER) fail(`${key} has no helper named ${name}`);
-  return { record, card: await cardWorktree(site, key) };
-}
-
-// docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
-// `agent wait <file/id> --name <n> [--agent <spawner>] [--timeout <minutes>]`: blocks until helper name is done, then
-// prints its hand-back, and for one that writes its branch to merge. While it waits, the spawner's open record carries
-// waits: name, so the spawner doesn't count as running (domain.mjs pullOf idle). It
-// gives up after timeout minutes (9, under a Bash tool call's 10), saying what the helper is doing, and refuses once
-// the helper's process has gone without its done. alive(pid) says whether a process runs. It polls every ms, its
-// deadline read off now(). → {lines}
-export async function waitHelper(site, key, { name, agent = 'main', timeout = 9, every = 2000, now = Date.now, alive }) {
-  needSite(site);
-  const minutes = Number(timeout);
-  if (!(minutes > 0)) fail('--timeout takes minutes, a number above 0');
-  const helperFile = await builderFile(site, key, undefined, helperName(name));
-  const spawnerFile = await builderFile(site, key, undefined, agent);
-  const mark = async (waits) => {
-    const spawner = await readRecord(spawnerFile);
-    if (!spawner?.started || spawner.done) return;
-    const { waits: _, ...rest } = spawner;
-    await writeJSON(spawnerFile, waits ? { ...rest, waits } : rest);
-  };
-  const deadline = now() + minutes * 60_000;
-  await mark(name);
-  try {
-    for (;;) {
-      const helper = await readRecord(helperFile);
-      if (helper?.kind !== HELPER) fail(`${key} has no helper named ${name}`);
-      if (helper.done) {
-        const tree = helper.writes && helper.worktree ? [`branch ${helper.worktree.branch} in ${helper.worktree.path}: merge it with agent merge ${key} --name ${name}`] : [];
-        return { lines: [`helper ${name} done: ${helper.note ?? 'no hand-back'}`, ...tree] };
-      }
-      // A helper's name is never reused, so the session on its record is its own launch's.
-      const pid = helper.session?.pid ?? null;
-      if (pid && !alive(pid)) fail(`helper ${name}'s process exited without builder done; do its task yourself`);
-      if (now() >= deadline) fail(`helper ${name} is still ${helper.started ? 'running' : 'waiting to launch'} after ${minutes} minutes; run agent wait again`);
-      // poll: helper-wait
-      await new Promise((resolve) => setTimeout(resolve, every));
-    }
-  } finally {
-    await mark(null);
-  }
 }
 
 // Whether agent's open record on the card is a helper, whose builder done hands back its --text.
@@ -2382,14 +2311,15 @@ export async function takeHoldStopped(site, key) {
   return { kind: record.kind ?? null, label: record.label ?? null, brief: record.brief ?? null };
 }
 
-// Closes an agent's builder record (runs.mjs stop without kill, and finish, reach it from outside this module). The
+// Closes an agent's builder record (stop without kill, finish and agent wait reach it from outside). The
 // record stays, marked done, so the item's thread can show when the agent finished (domain.mjs threadOf).
 // startedBetween [from, to] (ms) leaves a record alone unless it started in that window, so a caller closing an
 // agent's own record never closes one a later agent restarted on the same item. next sets the item's Next. requireNext,
 // for `builder done`, refuses closing the last open record of a card that would then sit In Progress with no Next
 // (docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md); the SubagentStop hook and a board's
 // close stop records whatever the card is left with.
-export async function closeRecord(site, key, { dir, agent, startedBetween, note, next, requireNext = false }) {
+/** @param {any} site @param {string} key @param {import('./stored.d.ts').CloseFlags} flags */
+export async function closeRecord(site, key, { dir, agent, startedBetween, note, next, requireNext = false, exited = false }) {
   const file = await builderFile(site, key, dir, agent);
   const record = await readRecord(file);
   if (!record || record.done) return file;
@@ -2399,7 +2329,7 @@ export async function closeRecord(site, key, { dir, agent, startedBetween, note,
   }
   const { eta, ...rest } = record;
   const done = new Date().toISOString();
-  const stopped = { ...rest, done, ...(note ? { note } : {}) };
+  const stopped = { ...rest, done, ...(note ? { note } : {}), ...(exited ? { exited: true } : {}) };
   const { id } = parseKey(key);
   const fileDir = path.dirname(path.dirname(file));
   const records = await Promise.all((await builderFiles(fileDir, id)).map((f) => (f === file ? stopped : readRecord(f))));

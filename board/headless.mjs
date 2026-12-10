@@ -363,7 +363,7 @@ export function reviewerBrief({ route, key, ref, title, notes, thread, repo, age
 }
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
-// The brief for a helper another agent on the card asked for (runs.mjs requestHelper): its task, in cwd, its own
+// The brief for a helper another agent on the card asked for (helpers.mjs requestHelper): its task, in cwd, its own
 // worktree when it writes, else the card's or the board's repo read-only. card as builderBrief's, with agent its name,
 // task, writes and cwd. It reports and finishes as its own agent, and its done --text is what its spawner reads.
 export function helperBrief({ route, key, ref, ticket = null, title, notes, thread, agent, task, writes, cwd, rules = [], links = [] }) {

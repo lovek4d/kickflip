@@ -223,11 +223,24 @@ export interface RunRecord {
   rerun?: { at: string; from: string; text: string; pr?: number };
   handed_back?: string;
   hold_stopped?: boolean;
-  // A spawner's record names the helper it waits on (runs.mjs waitHelper).
+  // A spawner's record names the helper it waits on (helpers.mjs waitHelper).
   waits?: string;
   dispatched?: string;
   requested?: string;
   target?: string;
   task?: string;
   writes?: boolean;
+  // A helper whose process ended without its done, closed by agent wait (helpers.mjs waitHelper).
+  exited?: boolean;
+}
+
+// runs.mjs closeRecord's flags. exited marks a helper whose process ended without its done (helpers.mjs waitHelper).
+export interface CloseFlags {
+  dir?: string;
+  agent?: string;
+  startedBetween?: number[];
+  note?: string;
+  next?: string;
+  requireNext?: boolean;
+  exited?: boolean;
 }

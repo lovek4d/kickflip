@@ -13,7 +13,7 @@ const LIMIT = 48 * 1024;
 const CEILINGS = {
   'board/domain.mjs': 278996,
   'board/cards.mjs': 200813,
-  'board/runs.mjs': 170457,
+  'board/runs.mjs': 165929,
   'board/server.mjs': 169059,
   'hub/hub.mjs': 151686,
   'board/public/style.css': 127225,
@@ -25,7 +25,7 @@ const CEILINGS = {
   'board/asks.mjs': 69229,
   'board/public/view-settings.js': 68350,
   'board/headless.mjs': 68128,
-  'board/commands.mjs': 58614,
+  'board/commands.mjs': 58128,
   'board/public/ui.js': 63863,
   'bin/kickflip-commands.mjs': 59438,
   'board/public/dialogs.js': 54794,

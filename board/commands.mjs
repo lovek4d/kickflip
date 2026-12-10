@@ -432,13 +432,7 @@ export const COMMANDS = {
   'builder pick': [['file/id'], [], (site, [key]) => store.pickBuilder(site, key)],
   'agent launch': [['file/id'], ['name', 'task', 'writes', 'model'], (site, [key], f) => store.requestHelper(site, key, f)],
   'agent wait': [['file/id'], ['name', 'agent', 'timeout'], async (site, [key], f) => store.waitHelper(site, key, { ...f, alive: (await import('./headless.mjs')).pidAlive })],
-  'agent merge': [['file/id'], ['name'], async (site, [key], f) => {
-    const { record, card: tree } = await store.helperOf(site, key, f.name);
-    if (!record.done) throw new BoardError(`helper ${f.name} is still open; run agent wait ${key} --name ${f.name} first`);
-    if (!record.writes || !record.worktree) throw new BoardError(`helper ${f.name} writes no code, so there is nothing to merge`);
-    if (!tree) throw new BoardError(`${key} has no worktree to merge helper ${f.name} into`);
-    return worktrees.mergeHelper(tree, record.worktree, await store.cardName(site, key));
-  }],
+  'agent merge': [['file/id'], ['name'], (site, [key], f) => store.mergeHelperWork(site, key, f.name)],
   audit: [['...file/id?'], [], (site, [key, ...more]) => {
     if (more.length) throw new UsageError('audit takes one <file/id> at most');
     return store.auditLog(site, key);
