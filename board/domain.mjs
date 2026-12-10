@@ -1620,7 +1620,7 @@ export const stateEntries = (m) => (m.answers || [m]).filter((a) => a.eventId).m
 //   autoMerge: board.json's auto_merge (true leaves merging to the GitHub tick, so no card gets the owner's Merge),
 //   skipDraft: board.json's skip_draft (true leaves a draft to the hub's poll, which marks it ready once CI passes, so
 //   no draft gets the owner's review),
-//   autoBuild: board.json's auto_build (true leaves card runs to the hub, so no card gets the owner's Serve / Build),
+//   autoBuild: board.json's auto_build (true leaves card runs to the hub: only a killed serve gets the owner's Serve),
 //   threads also holds each ask's lines under ask:<event id>; github: the board's owner/name, or remote: its git link
 //   on another host, and branch: the board's branch;
 //   topicItems: merged topic items, prSlack: data/pr-slack.json, prompts: this board's pending prompts (../hub/prompts.mjs shown), now: ms,
@@ -1730,23 +1730,24 @@ export function buildBoard(snapshot) {
   const tries = snapshot.try || {};
   const autoBuild = snapshot.autoBuild === true;
   const kind = ['web', 'app'].includes(tries.kind) ? tries.kind : snapshot.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web';
+  const web = kind === 'web';
   for (const it of items) {
     if (it.kind !== 'work' || it.lane === 'done') continue;
     const run = routeRecord(tries.cards, it.key) || {};
     const head = run.head || it.pr?.headRefOid;
-    const sha = kind === 'web' ? run.sha : it.install?.sha;
+    const sha = web ? run.sha : it.install?.sha;
     const state = it.builder?.kind === BUILDER_KIND.install ? 'running' : run.state || (kind === 'app' && it.install ? 'ready' : null);
     it.try = { kind, state, stale: Boolean(sha && head && !String(head).toLowerCase().startsWith(String(sha).toLowerCase())),
-      url: kind === 'web' ? null : it.install?.url || null, port: kind === 'web' && state === 'ready' ? run.https || null : null,
-      sha: sha || null, changes: run.ahead > 0, script: run.script === true, autoBuild, hostBusy: Boolean(snapshot.hostBusy) };
+      url: web ? null : it.install?.url || null, port: web && state === 'ready' ? run.https || null : null,
+      sha: sha || null, changes: run.ahead > 0, script: run.script === true, killed: run.killed === true, autoBuild, hostBusy: Boolean(snapshot.hostBusy) };
   }
   const run = tries.main;
   const main = run?.script && run.sha ? { slug: run.slug, branch: run.branch || 'main', sha: run.sha.slice(0, 7), at: run.at,
-    kind, state: run.state || null, url: kind === 'web' ? null : snapshot.main?.install?.url || null,
+    kind, state: run.state || null, url: web ? null : snapshot.main?.install?.url || null,
     // A web Main rebuilding, or whose new build failed, keeps its old server on the port: serving is that server's commit
     // (hub/try.mjs launchMain).
-    port: kind === 'web' ? (run.state === 'ready' ? run.https : run.serving?.https) || null : null,
-    serving: kind === 'web' && run.serving ? { sha: run.serving.sha.slice(0, 7), at: run.serving.at } : null,
+    port: web ? (run.state === 'ready' ? run.https : run.serving?.https) || null : null,
+    serving: web && run.serving ? { sha: run.serving.sha.slice(0, 7), at: run.serving.at } : null,
     // A local board's pull from origin (hub/try.mjs pullMain), which Main's refresh icon shows.
     pull: tries.pull ? { running: tries.pull.running === true, error: tries.pull.error || null } : null,
     // The script main's run used: its board's build target, the repo's .kickflip/ one, or the board's scripts/ one in

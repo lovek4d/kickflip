@@ -312,19 +312,18 @@
     const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url })).join('<span class="sep">, </span>');
     return refs + (e.tail ? `<span class="card-blocked">${esc(e.tail)}</span>` : '');
   }
-  const tryWords = (kind) => kind === 'app' ? {
-    go: 'Serve', going: 'serving…', done: 'Install', failed: 'serve failed',
+  const serveWords = { go: 'Serve', going: 'serving…', failed: 'serve failed',
+    autoSub: 'The hub serves each task after each push, and main after each merge.',
+    saved: (on) => on ? 'Saved. Each push serves its task.' : 'Saved. Tasks wait for your Serve.' };
+  const tryWords = (kind) => ({ ...serveWords, ...kind === 'app' ? {
+    done: 'Install',
     current: 'Nothing new to serve: Install already has this task’s latest push.',
     busy: 'Serving now. The badge turns back into Install when the new build is ready.',
-    autoSub: 'The hub serves each task after each push, and main after each merge.',
-    saved: (on) => on ? 'Saved. Each push serves its task.' : 'Saved. Tasks wait for your Serve.',
   } : {
-    go: 'Serve', going: 'serving…', done: 'Visit', failed: 'serve failed',
+    done: 'Visit',
     current: 'Nothing new to serve: Visit already shows this task’s latest push.',
     busy: 'Serving now. The badge turns back into Visit when the new server is up.',
-    autoSub: 'The hub serves each task after each push, and main after each merge.',
-    saved: (on) => on ? 'Saved. Each push serves its task.' : 'Saved. Tasks wait for your Serve.',
-  };
+  } });
   const spinner = '<span class="try-spin" aria-hidden="true"></span>';
   // A web run's try port: on the tailnet beside the page's own name, or on this host when the page is the host's own over
   // http, as it is while the tailnet is off (hub/try.mjs openPort).
@@ -358,16 +357,16 @@
     const tag = s.href ? 'a' : 'span';
     return `<${tag} class="install tone-${s.tone}"${attrs}>${s.html}</${tag}>`;
   }
-  // A card's Serve / Build, only while the board's Auto-build is off and its branch has changes
-  // (docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md). A website card's serve that is running
-  // or up has Kill in its place, Auto serve on or off
-  // (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
+  // A card's Serve / Build, on a branch with changes while the board's Auto-build is off
+  // (docs/adr/2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run.md) or its serve was killed
+  // (docs/adr/2026-12-10-0604-a-killed-serve-offers-serve-with-auto-build-on.md). A website card's serve that is
+  // running or up has Kill in its place (docs/adr/2026-11-12-0112-a-card-serve-stays-up-while-its-worktree-does.md).
   function tryButton(it) {
     const t = tryOf(it);
     if (it.kind === 'work' && t?.kind === 'web' && ['running', 'ready'].includes(t.state)) {
       return `<button type="button" data-try-kill="${esc(it.key)}">Kill</button>`;
     }
-    if (it.kind !== 'work' || !t?.script || t.autoBuild || !t.changes) return '';
+    if (it.kind !== 'work' || !t?.script || (t.autoBuild && !t.killed) || !t.changes) return '';
     const words = tryWords(t.kind);
     const reason = t.state === 'running' ? words.busy : t.state === 'ready' && !t.stale ? words.current : '';
     const attrs = reason ? ` aria-disabled="true" title="${esc(reason)}" data-tip="${esc(reason)}"` : '';

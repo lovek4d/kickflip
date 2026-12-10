@@ -2266,6 +2266,17 @@ test('a web card whose serve is running or up shows Kill in place of Serve, what
   assert.equal(ui.tryButton({ ...card, try: { ...card.try, state: 'failed', autoBuild: true } }), '');
 });
 
+test('a killed serve offers Serve with Auto-build on, and Kill once it runs again', () => {
+  const card = { ...workCard, kind: 'work', try: { kind: 'web', script: true, changes: true, autoBuild: true, killed: true, sha: 'abc1234' } };
+  const html = ui.tryButton(card);
+  assert.equal(text(html), 'Serve');
+  assert.match(html, new RegExp(`data-try="${card.key}"`));
+  assert.doesNotMatch(html, /aria-disabled/);
+  for (const state of ['running', 'ready']) assert.equal(text(ui.tryButton({ ...card, try: { ...card.try, state, killed: false } })), 'Kill');
+  assert.equal(ui.tryButton({ ...card, try: { ...card.try, killed: false } }), '');
+  assert.equal(ui.tryButton({ ...card, try: { ...card.try, script: false } }), '');
+});
+
 test('main\'s repo and commit link to GitHub when the repo is known, plain text when not', () => {
   const main = { kind: 'web', slug: 'owner/repo', branch: 'main', sha: '1234567', at: ago(2), state: 'ready', port: 8500 };
   const html = ui.mainBar(main);

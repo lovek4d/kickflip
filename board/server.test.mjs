@@ -1924,7 +1924,7 @@ test('the board snapshot reads try.json, main.json and the auto_build setting', 
     await heard(config, path.join(site, 'data/try.json'), path.join(site, 'data/main.json'));
     const served = await (await fetch(`${base}/api/board`)).json();
     assert.deepEqual([served.main.url, served.main.sha], ['https://example.com/main.apk', 'abcdef1']);
-    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', stale: false, url: null, port: null, sha: null, changes: true, script: true, autoBuild: true, hostBusy: false });
+    assert.deepEqual(served.items.find((i) => i.key === 't/A1').try, { kind: 'app', state: 'running', stale: false, url: null, port: null, sha: null, changes: true, script: true, killed: false, autoBuild: true, hostBusy: false });
   } finally {
     fs.writeFileSync(config, previous);
     fs.rmSync(path.join(site, 'data/try.json'), { force: true });
