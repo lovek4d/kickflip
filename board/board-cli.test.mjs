@@ -47,10 +47,10 @@ test('<command> --help prints only that command\'s usage block, and a group list
 });
 
 // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md: help says what only SKILL.md did.
-test('question add help asks for the existing option on a change to behaviour, and agent launch help says board work is a board agent', () => {
+test('question add help asks for the existing option on a change to behaviour, and agent launch help says board work and code writers are board agents, an Agent-tool subagent only reads', () => {
   const unspace = (text) => text.replace(/\s+/g, ' ');
   assert.match(unspace(board('question', 'add', '--help').out), /A question about changing behaviour that exists today includes one existing: true option, worded as what happens now\./);
-  assert.match(unspace(board('agent', 'launch', '--help').out), /Launch board work this way, never as an in-process subagent the board can't see\./);
+  assert.match(unspace(board('agent', 'launch', '--help').out), /Launch board work and code writers this way; an Agent-tool subagent shares your folder, so it only reads\./);
 });
 
 // A command's help as one line of words, so a claim reads the same however it wraps.

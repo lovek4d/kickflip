@@ -624,7 +624,8 @@ ${PR_USAGE}
       under its own name (lowercase, "-", not main, visual-… or reviewer-…), its record <id>@<name> requested until
       then. It launches at once, on its task's implementer slot; one with --writes works in its own worktree, branch
       <id>-<name> from the task's, so it needs the task's worktree. --model else builder pick's Claude model. Its
-      lines carry its name. Launch board work this way, never as an in-process subagent the board can't see.
+      lines carry its name. Launch board work and code writers this way; an Agent-tool subagent shares your folder,
+      so it only reads.
   agent wait <file>/<id> --name <n> [--agent <me>] [--timeout <minutes>]
       blocks until the helper's builder done, then prints its --text and, for one that writes, its branch. Refuses
       after --timeout (9) minutes, saying whether it runs or waits to launch, and once its process is gone without

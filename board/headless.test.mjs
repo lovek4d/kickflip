@@ -1744,6 +1744,7 @@ test("a helper's brief gives it the task as its own agent, in its worktree when 
   assert.ok(!reading.includes('commit your work'));
   const build = builderBrief(card);
   for (const want of [`${b} agent launch w/A1 --name`, '--writes', `${b} agent wait w/A1 --name`, `${b} agent merge w/A1 --name`]) assert.ok(build.includes(want), `the builder brief has ${want}`);
+  assert.match(build, /The Agent tool's subagents share your folder, so use them only to read, search and measure; a helper with --writes, in its own worktree, is the one for writing code in parallel\./);
 });
 
 // docs/adr/2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md
