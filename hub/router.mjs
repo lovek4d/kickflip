@@ -31,6 +31,7 @@ import { dayFilesOf } from '../shared/retention.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';
 import { slackMrkdwn } from './slack.mjs';
 import { queueSlack } from './slack-queue.mjs';
+import { withoutKickflip } from './codeword.mjs';
 
 export { ROUTED_LOG };
 
@@ -102,6 +103,25 @@ async function askHaiku(prompt, { schema = RANKING, timeout = 120_000 } = {}) {
   return out.structured_output ?? JSON.parse(out.result);
 }
 
+// A request that is only a GitHub PR or issue link, bare or in Slack's <url|label>, after an optional "Name: " speaker
+// label (slack-intake.mjs writes each message so): [, owner/repo, number].
+const LINK_ONLY = /^(?:[^:\n]{1,60}:\s+)?<?https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)[^\s|>]*(?:\|[^>\n]*)?>?$/;
+
+// A PR's or issue's title, read with gh (an issue's API also answers for a PR).
+const ghTitle = async (repo, number) => (await promisify(execFile)('gh', ['api', `repos/${repo}/issues/${number}`, '--jq', '.title'], { timeout: 30_000 })).stdout.trim();
+
+// What the router ranks a request on: its text without the kickflip address word and the greeting before it
+// (codeword.mjs withoutKickflip), so the word that reaches the hub steers no request to a board with kickflip tasks. One
+// that is then only a PR or issue link ranks on that PR's or issue's repo and title, read with readTitle, or on its repo
+// alone when readTitle fails.
+async function rankingText(text, readTitle = ghTitle) {
+  const words = withoutKickflip(text);
+  const [, repo, number] = LINK_ONLY.exec(words) || [];
+  if (!repo) return words;
+  const title = await readTitle(repo, Number(number)).catch(() => '');
+  return title ? `${repo}: ${title}` : repo;
+}
+
 const cut = (words, limit) => (words.length > limit ? `${words.slice(0, limit - 1).trimEnd()}…` : words);
 
 // Haiku's ranking, checked: routes among routes, each once, each with a reason on one line; an unknown route drops.
@@ -154,7 +174,7 @@ async function file(req, board, reason, next) {
   return entry;
 }
 
-async function drain({ manifest, ask, paused }) {
+async function drain({ manifest, ask, readTitle, paused }) {
   const queue = readQueue();
   if (!queue.length || paused()) return { routed: [], failed: [], waiting: queue.length };
   const boards = routingBoards(manifest);
@@ -165,7 +185,7 @@ async function drain({ manifest, ask, paused }) {
     let ranking;
     try {
       ranking = boards.length === 1 ? [{ route: boards[0].route, reason: 'the only board' }]
-        : parseRanking(await ask(routePrompt(req.text, boards)), boards.map((b) => b.route));
+        : parseRanking(await ask(routePrompt(await rankingText(req.text, readTitle), boards)), boards.map((b) => b.route));
     } catch (e) {
       const tries = (req.tries || 0) + 1;
       if (tries < ROUTE_TRIES) { await changeQueue((q) => q.map((x) => (x.id === req.id ? { ...x, tries, error: e.message } : x))); continue; }
@@ -182,8 +202,8 @@ async function drain({ manifest, ask, paused }) {
 // runs waits for it, then drains again. A failed call stays queued with its error and one more try. → {routed: [the
 // routed.json entries], failed: [why a filing failed], waiting: how many are still queued}
 let draining = Promise.resolve();
-export function drainRoutes({ manifest = readManifest(), ask = askHaiku, paused = () => readUsageGate().state === 'paused' } = {}) {
-  const run = draining.catch(() => {}).then(() => drain({ manifest, ask, paused }));
+export function drainRoutes({ manifest = readManifest(), ask = askHaiku, readTitle = ghTitle, paused = () => readUsageGate().state === 'paused' } = {}) {
+  const run = draining.catch(() => {}).then(() => drain({ manifest, ask, readTitle, paused }));
   draining = run;
   return run;
 }

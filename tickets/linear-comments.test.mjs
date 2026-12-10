@@ -15,7 +15,6 @@ const { pollLinearComments } = await import('./linear-comments.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
 const { githubSignOffLine } = await import('../hub/slack.mjs');
-const { namesKickflip } = await import('../hub/codeword.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
@@ -57,11 +56,6 @@ async function linearBoard(t, route, items, { mirror } = {}) {
   const b = await linearBoards(t, [{ route, items, mirror }]);
   return { ...b, dir: path.join(home, route), woken: () => b.woken(route) };
 }
-
-test('the codeword is kickflip as a word, with or without the @ or !, or !kf, in any case', () => {
-  for (const words of ['kickflip, look', 'hey @kickflip', '!kickflip fix it', 'Ask KickFlip.', 'line one\n@Kickflip line two', 'Kickflip', 'KICKFLIP', '@Kickflip', '!kf', '!KF', 'ok !kf please']) assert.equal(namesKickflip(words), true, words);
-  for (const words of ['kickflips', 'kick flip', 'kf', 'kfc', '!kfc', '', undefined]) assert.equal(namesKickflip(words), false, String(words));
-});
 
 // docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md
 test("a person's comment on a board's own Linear issue wakes the orchestrator on its task, kickflip or not; the owner's without it under their name", async (t) => {

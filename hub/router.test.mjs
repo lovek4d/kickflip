@@ -95,6 +95,33 @@ test('a request is filed as an ask on the board Haiku picks, carrying the reason
   assert.deepEqual(read(ROUTE_QUEUE).queue, []);
 });
 
+// The request block of a router prompt.
+const requestOf = (prompt) => /<request>\n([\s\S]*)\n<\/request>/.exec(prompt)[1];
+
+test('the router ranks a request without its kickflip address word and greeting, and files it whole', async () => {
+  const shop = board('shop', {}); const hub = board('hub', { items: [item('T-1', 'kickflip handoff names no board', 'todo', '2026-11-01T00:00:00Z')] });
+  const prompts = [];
+  const ask = async (prompt) => { prompts.push(prompt); return { ranking: [{ route: 'shop', reason: 'checkout is the shop' }] }; };
+  const readTitle = async () => assert.fail('no link to read');
+  await queueAndDrain({ text: 'Hey @KickFlip, the checkout 500s', from: { via: 'slack', by: 'Maya' } }, { manifest: manifestOf(shop, hub), ask, readTitle, paused: () => false });
+  assert.equal(requestOf(prompts[0]), 'the checkout 500s');
+  assert.equal(events(shop[1].dir)[0].data.text, 'Hey @KickFlip, the checkout 500s');
+});
+
+test('a request that is only a GitHub PR or issue link ranks on its title and repo, read with gh, or on its repo when gh cannot read it', async () => {
+  const shop = board('shop', {}); const hub = board('hub', {});
+  const prompts = [];
+  const ask = async (prompt) => { prompts.push(prompt); return { ranking: [{ route: 'shop', reason: 'the shop' }] }; };
+  const reads = [];
+  const readTitle = async (repo, number) => { reads.push([repo, number]); if (number === 13) throw new Error('gh: not found'); return 'Fix the basket total'; };
+  const opts = { manifest: manifestOf(shop, hub), ask, readTitle, paused: () => false };
+  await queueAndDrain({ text: '@kickflip https://github.com/acme/shop/pull/12', from: { via: 'hub' } }, opts);
+  await queueAndDrain({ text: 'Maya: hey kickflip <https://github.com/acme/shop/issues/13|acme/shop#13>', from: { via: 'slack', by: 'Maya' } }, opts);
+  await queueAndDrain({ text: 'kickflip look at https://github.com/acme/shop/pull/12', from: { via: 'hub' } }, opts);
+  assert.deepEqual(reads, [['acme/shop', 12], ['acme/shop', 13]]);
+  assert.deepEqual(prompts.map(requestOf), ['acme/shop: Fix the basket total', 'acme/shop', 'look at https://github.com/acme/shop/pull/12']);
+});
+
 test('with one board there is no call: the request goes there, a Slack request naming its thread on the ask', async () => {
   const only = board('only', {});
   const slack = { channel: 'D1', thread_ts: '1792801001.000100', ts: '1792801003.000100' };
