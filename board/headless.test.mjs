@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
@@ -658,7 +659,7 @@ test('a lander whose process is gone while its builder record is open (the usage
   const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
   fs.mkdirSync(path.join(home, '.claude', 'kickflip', 'sites'), { recursive: true });
   fs.symlinkSync(site, path.join(home, '.claude', 'kickflip', 'sites', 'shop'));
-  const out = execFileSync(process.execPath, [cli, '--site', 'shop', 'lander', 't/H3'], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+  const { stdout: out } = await promisify(execFile)(process.execPath, [cli, '--site', 'shop', 'lander', 't/H3'], { env: { ...process.env, HOME: home } });
   assert.match(out, /is handed back again/);
   assert.ok(handedBackAgain(), JSON.stringify(record()));
   assert.equal(landers()['t/H3'], undefined);

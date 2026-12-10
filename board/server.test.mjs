@@ -7,7 +7,8 @@ import zlib from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
-import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
@@ -26,6 +27,10 @@ let site, board, base, ghDir;
 // How far from the real clock the server's clock reads; a test sets it back so what the server records is already old.
 let clockSkewMs = 0;
 const uploads = () => path.join(site, 'data', 'uploads');
+// Node run with args in a child this process waits for without blocking, so the file's board server keeps running its
+// passes meanwhile; a spawnSync would stop it until the child exits. Rejects on a nonzero exit, with the child's stderr.
+// → its stdout
+const nodeOut = async (args, env) => (await promisify(execFile)(process.execPath, args, { env })).stdout;
 
 before(async () => {
   site = path.join(home, 'site');
@@ -2433,7 +2438,7 @@ test("a card's question topic in the page's board carries no title of its own: t
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
-test("the board's version depends on its data alone: a minute later with nothing changed it is the same, and the Block choices carry their lengths, not clock words", () => {
+test("the board's version depends on its data alone: a minute later with nothing changed it is the same, and the Block choices carry their lengths, not clock words", async () => {
   const dir = fs.realpathSync(tempDir('board-version-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2441,7 +2446,7 @@ test("the board's version depends on its data alone: a minute later with nothing
   fs.writeFileSync(path.join(at, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'V1', title: 'Todo', phase: 'discussing' }, { id: 'V2', title: 'Held', held: true, phase: 'discussing' }] }));
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
   try {
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const stdout = await nodeOut(['--input-type=module', '-e', `
       import { mock } from 'node:test';
       mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:20Z') });
       const { startServer } = await import(${JSON.stringify(server)});
@@ -2456,9 +2461,8 @@ test("the board's version depends on its data alone: a minute later with nothing
       const later = await get();
       console.log(JSON.stringify({ versions: [first.version, later.version], times: [first.generatedAt, later.generatedAt], holdChoices: later.holdChoices }));
       process.exit(0);
-    `], { env: { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir }, encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    const out = JSON.parse(result.stdout);
+    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir });
+    const out = JSON.parse(stdout);
     assert.notEqual(out.times[0], out.times[1]);
     assert.equal(out.versions[0], out.versions[1]);
     assert.deepEqual(out.holdChoices, [{ value: '1h', label: '1h', ms: 3_600_000 }, { value: '3h', label: '3h', ms: 10_800_000 }, { value: '6h', label: '6h', ms: 21_600_000 },
@@ -2468,7 +2472,7 @@ test("the board's version depends on its data alone: a minute later with nothing
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
 // When an idle stretch pushes is domain.test.mjs's (idleStep, idleSummary); this checks the server's wiring.
-test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for N minutes" the Push after N minutes set into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', () => {
+test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for N minutes" the Push after N minutes set into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', async () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2479,7 +2483,7 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
   const calls = path.join(dir, 'push-calls.jsonl');
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
   try {
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const stdout = await nodeOut(['--input-type=module', '-e', `
       import fs from 'node:fs';
       import { mock } from 'node:test';
       mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:00Z') });
@@ -2508,9 +2512,8 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
       if (state()) throw new Error('turning it off kept the stretch');
       console.log(JSON.stringify({ pushes: pushes() }));
       process.exit(0);
-    `], { env: { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls }, encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
+    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
+    const out = JSON.parse(stdout.trim().split('\n').at(-1));
     const [push] = out.pushes;
     assert.deepEqual([out.pushes.length, flag(push, 'kind'), flag(push, 'title'), flag(push, 'body'), flag(push, 'url'), flag(push, 'tag')],
       [1, 'reminder', 'Idle board idle for 30 minutes', '1 task landed: I2', '/site/', 'idle-site']);
@@ -2519,7 +2522,7 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
 
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
 // When a card counts as stalled is domain.test.mjs's (stalledStep); this checks the server's wiring.
-test('a card waiting on the orchestrator the Push after N minutes set pushes "<ref> stalled for N minutes" once, opening it, and none while the board\'s not-listening push covers it', () => {
+test('a card waiting on the orchestrator the Push after N minutes set pushes "<ref> stalled for N minutes" once, opening it, and none while the board\'s not-listening push covers it', async () => {
   const dir = fs.realpathSync(tempDir('board-stalled-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2534,7 +2537,7 @@ test('a card waiting on the orchestrator the Push after N minutes set pushes "<r
   const deaf = path.join(dir, '.claude', 'kickflip', 'deaf-state.json');
   const server = path.join(path.dirname(fileURLToPath(import.meta.url)), 'server.mjs');
   try {
-    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const stdout = await nodeOut(['--input-type=module', '-e', `
       import fs from 'node:fs';
       import { mock } from 'node:test';
       mock.timers.enable({ apis: ['Date'], now: Date.parse(${JSON.stringify(t0)}) + 60000 });
@@ -2561,9 +2564,8 @@ test('a card waiting on the orchestrator the Push after N minutes set pushes "<r
       await write([{ ...staged('S1'), phase: 'ready' }, staged('S2')]);
       console.log(JSON.stringify({ pushes: pushes(), first, covered, state: JSON.parse(fs.readFileSync(state, 'utf8')) }));
       process.exit(0);
-    `], { env: { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls }, encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stderr);
-    const out = JSON.parse(result.stdout.trim().split('\n').at(-1));
+    `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
+    const out = JSON.parse(stdout.trim().split('\n').at(-1));
     const stalled = out.pushes.filter((c) => String(flag(c, 'tag')).startsWith('stalled-'));
     assert.deepEqual(stalled.map((c) => [flag(c, 'kind'), flag(c, 'title'), flag(c, 'body'), flag(c, 'url'), flag(c, 'tag'), c.includes('--now')]),
       [['reminder', 'INT-1 stalled for 30 minutes', 'Staged S1', '/site/#selectedCard=i%2FS1&reply', 'stalled-i/S1', true]], 'once, by the card\'s ref, and none for S2 while the board is deaf');

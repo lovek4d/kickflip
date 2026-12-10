@@ -1,0 +1,5 @@
+# A test with an in-process board runs its node children async
+
+A test file that runs the board server in its own process ([The board server starts in process, and its tests await settled()](2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md)) runs node in a child with `execFile` or `spawn`, never `spawnSync`, `execFileSync` or `execSync`. A sync spawn stops the test process's event loop until the child exits, and the board server's passes stop with it. A pass that holds items.json's lock as a CLI child starts then keeps it past the CLI's 10 s lock timeout, and the CLI fails with ELOCKED: that failed the arch file tests under CI load until they ran the CLI async (lovek4d/kickflip#1579).
+
+`shared/no-sync-node-spawn.test.mjs` fails a test file that calls `startBoard(` or `startServer(` and sync-spawns `process.execPath`. A child that runs its own server on its own site never needs the file's board, but it still freezes that board for its whole run, so it is held to the same rule. A sync `git` or `ps` stays: neither waits on the board, so the freeze ends when it does.
