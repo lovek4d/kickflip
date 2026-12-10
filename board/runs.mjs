@@ -44,10 +44,11 @@ import path from 'node:path';
 import { shownEvents } from './snapshot.mjs';
 import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
-import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landSkipOf, landStep, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
+import { beside, besideAgent, PLANNER_PHASE, RESEARCH, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, builds, bumpIn, byBump, handedBackAt, HELPER, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, PLANNER_WORD, plans, providerOf, queuedPlannerKey, launchesDue, reviveSets, reviveStep, REVIEWER, stoppedWords, SUMMARY_HINT, VISUAL } from './domain.mjs';
 import { pageFiles } from './affected.mjs';
-import { readPermissions } from './permissions.mjs';
-import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand, unpushedLand } from './worktree.mjs';
+import { landStep } from './land-step.mjs';
+import { unpushedOf } from './unpushed.mjs';
+import { boardWorktree, builderRepo, clearStoppedLand, helperWorktree, prWorktree, removeClosedWorktree, runningLand } from './worktree.mjs';
 import { builderPick, heldFor, launchHeldWords, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
@@ -410,11 +411,12 @@ export async function finish(site, key, { text, ...flags }, { usage = BoardError
 
 // `board.mjs lander <card>`, the orchestrator's restart of a card's land: hands back a lander's open record
 // (relaunchLander) and drops the card's landers.json entry, so the next tick launches the land as a
-// verification's first, with its relaunch to spend again. Refuses a card with neither.
+// verification's first, with its relaunch to spend again. A card that waits to land with neither (landable: one left
+// in Landing) takes the next tick's launch. Refuses any other card.
 export async function restartLander(site, key) {
   const open = await hasOpenRecord(site, key);
   const file = fileOf(site, LANDERS);
-  if (!open && !Object.hasOwn(await readJSON(file, {}), key)) fail(`${key} has no open builder and no lander; only a task whose lander stopped or exited has a land to restart`);
+  if (!open && !Object.hasOwn(await readJSON(file, {}), key) && !(await landable(site)).some((c) => c.key === key)) fail(`${key} has no open builder and no lander; only a task whose lander stopped or exited, or that waits to land, has a land to restart`);
   if (open) await relaunchLander(site, key);
   await editJSON(file, (sent) => { delete sent[key]; });
 }
@@ -483,7 +485,7 @@ async function launchBriefed(site, due, io, pass) {
 
 // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
 // The lander launched for each card's verification (landers.json). Each card whose verified build waits to land
-// (landable) takes the one step domain.mjs landStep gives it: running and a skip (domain.mjs landSkipOf:
+// (landable) takes the one step land-step.mjs landStep gives it: running and a skip (domain.mjs landSkipOf:
 // worktree-gone, blocked, asking) leave it, held waits for the hold to clear, launch lands it through its builder
 // (headless.mjs landByBuilder: the first launch resumes the builder, a relaunch is a fresh lander), and fault, the first
 // time, puts the exited-twice line on the card and marks the entry handedBack, so the orchestrator's wait on it is a
@@ -491,8 +493,8 @@ async function launchBriefed(site, due, io, pass) {
 // the card has a live session, as one resumed beside it would): its card is handed back again (relaunchLander) and takes its step in this pass. A lander the orchestrator stopped (stopped) is
 // neither sent back nor relaunched. A dead lander whose card has no lander open and isn't handed back (landed, archived,
 // or built again) has its entry dropped; relaunchLander would restore an archived card from the archive. A lander is
-// only ever due on a handed-back card, so with none handed back and none sent back, landable's read of the wave files is
-// skipped. Bumped cards' landers go first; each runs on its card's own slot
+// only ever due on a card waiting on the orchestrator's check (handed back, or left in Landing: domain.mjs landLeftAt),
+// so with none waiting and none sent back, landable's read of the wave files is skipped. Bumped cards' landers go first; each runs on its card's own slot
 // (docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // The land steps that wait on something: a hold or a skip, which write the card's held line.
 const LAND_WAITS = ['held', 'blocked', 'resuming', 'asking', 'worktree-gone'];
@@ -2188,8 +2190,9 @@ async function cardLinks(site, key) {
 }
 
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md
-// The cards whose verified build waits to land: handed back (domain.mjs handedBackAt), every call on their records
-// verified. A lander lands one with no skip; skip says why one gets none (domain.mjs landStep reads it as the card's
+// The cards whose verified build waits to land: handed back (domain.mjs handedBackAt), or left in Landing with its
+// record closed (domain.mjs landLeftAt, its latest status line the landing line: isLanding), every call on their records
+// verified. A lander lands one with no skip; skip says why one gets none (land-step.mjs landStep reads it as the card's
 // step): {step: 'worktree-gone'}, else {step: 'resuming'} while its build waits on the board to resume its builder
 // (rerun: the orchestrator's builder resume, a failed land), else {step: 'asking'} while a question on it is open, else
 // {step: 'running'} while a land of it runs. unpushed is {base, error} when its land stopped with its commit on base and not on origin
@@ -2203,10 +2206,11 @@ export async function landable(site) {
     const itemFile = await readJSON(source.file, null);
     for (const item of itemFile?.items || []) {
       const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
-      if (!handedBackAt(records)) continue;
+      const key = `${source.slug}/${item.id}`;
+      // The thread is read only for a build left in Landing.
+      if (!handedBackAt(records) && !(landLeftAt(item.lane, records) && await isLanding(site, key))) continue;
       const verified = records.map((r) => r.verified?.at).filter(Boolean).sort().at(-1);
       if (!verified || records.some((r) => unverifiedCalls(r).length)) continue;
-      const key = `${source.slug}/${item.id}`;
       const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));
       const newest = builds.find((r) => r.worktree?.path);
       const skip = !newest || !existsSync(newest.worktree.path) ? { step: 'worktree-gone' }
@@ -2220,23 +2224,9 @@ export async function landable(site) {
   return out;
 }
 
-// docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md
-// {base, error} when a land of the card from its worktree tree fast-forwarded the board's base and base didn't reach
-// origin, on a board that pushes it; error is git's reason from the card's newest push-failed line, or null for a land
-// that was stopped. Null otherwise.
-async function unpushedOf(site, key, tree) {
-  if (!tree.repo || !tree.branch) return null;
-  const { base } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
-  if (!await unpushedLand(tree, base)) return null;
-  // A settings file that can't be read grants no push; the finish refuses on it with the reason.
-  const permissions = await readPermissions(tree.repo, site).catch(() => ({}));
-  if (!permissions.pushMain) return null;
-  return { base, error: (await readThreadLog(threadFile(site, key))).findLast((m) => m.line === 'push-failed')?.detail ?? null };
-}
-
 // A card whose lander stopped partway (its process gone) keeps the lander's record open, the verification on it
 // (startBuilder); this closes that record as handed back, so landable finds the card again and the board server's
-// land step for it (domain.mjs landStep) relaunches or faults it, counting from its data/landers.json entry
+// land step for it (land-step.mjs landStep) relaunches or faults it, counting from its data/landers.json entry
 // (runs.mjs).
 export async function relaunchLander(site, key) {
   releaseLaunch(site, key);

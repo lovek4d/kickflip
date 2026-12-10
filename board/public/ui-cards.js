@@ -475,7 +475,7 @@
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${esc(withCount('waiting for orchestrator', shownWait(it).since))}</div>`;
   }
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md
-  // A verified card's land step (domain.mjs landStep) in its words: a fault or a gone worktree in red, a hold, a block or
+  // A verified card's land step (landStep) in its words: a fault or a gone worktree in red, a hold, a block or
   // an open question in grey, a lander starting or running in its lane's colour with the dot.
   function landStatus(it) {
     const { step, words } = it.land;

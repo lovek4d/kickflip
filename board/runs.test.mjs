@@ -490,3 +490,36 @@ test("a planner refused its card's claim opens no record and leaves its brief du
   assert.equal(launched.length, 2);
   assert.deepEqual(queued(), {});
 });
+
+// docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
+test("a verified build whose record closed in Landing without a hand-back lands once its block ends, and the lander command takes it", async (t) => {
+  const { site, data, repo } = board([{ id: 'L1', title: 'fix(board): stranded', lane: 'progress', blocked_until: 'main is fixed' }, { id: 'L2', title: 'fix(board): rebuilding', lane: 'progress' }]);
+  const worktree = path.join(home, 'wt');
+  fs.mkdirSync(worktree);
+  // Each build was verified, its land failed, and its resumed builder closed its record with no hand-back mark.
+  for (const id of ['L1', 'L2']) fs.writeFileSync(path.join(data, 'agents', `${id}.json`), JSON.stringify({ started: '2026-12-09T20:00:00.000Z', done: '2026-12-09T21:00:00.000Z', kind: 'claude', model: 'opus', calls: [{ at: '2026-12-09T20:30:00.000Z', text: 'Kept it small' }], verified: { at: '2026-12-09T20:50:00.000Z' }, session: { id: `s-${id}`, pid: 2 ** 22 + 12345, log: 'x.log', at: '2026-12-09T20:55:00.000Z' }, worktree: { path: worktree, branch: id, repo } }));
+  const status = (key, phase) => fs.appendFileSync(threadFile(site, key), JSON.stringify({ ts: '2026-12-09T20:52:00.000Z', who: 'claude', kind: 'status', phase, text: 'x', run: '2026-12-09T20:00:00.000Z' }) + '\n');
+  status('t/L1', 'landing');
+  // L2's builder went back to building after its land: it isn't left in Landing.
+  status('t/L2', 'landing');
+  status('t/L2', 'building');
+  const { launched, launch } = launcher(t);
+  const io = { launch };
+  const card = async (key) => buildBoard(await readSnapshot(site, await outsideData(site))).items.find((i) => i.key === key);
+  const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, io);
+
+  await tick();
+  assert.equal(launched.length, 0, 'a block holds its land');
+  assert.equal((await card('t/L1')).land?.step, 'blocked');
+  await runs.restartLander(site, 't/L1');
+
+  const items = path.join(data, 'items.json');
+  const file = readJSON(items);
+  delete file.items[0].blocked_until;
+  fs.writeFileSync(items, JSON.stringify(file));
+  await tick();
+  assert.deepEqual(launched.map((l) => l.cwd), [worktree], 'its block ending launches its land, and only its');
+  assert.equal(readJSON(path.join(data, 'landers.json'))['t/L1'].pid, launched[0].pid);
+  assert.equal((await card('t/L2')).land, null);
+  await assert.rejects(runs.restartLander(site, 't/L2'), /has no open builder and no lander/);
+});

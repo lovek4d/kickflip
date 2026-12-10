@@ -623,9 +623,9 @@ as written. A thread line keeps its refs; notes, replies to an event and questio
   item bump <file>/<id>   the task's bump, as the owner's Bump sends it (card-bump). A bumped task's land goes ahead in the land queue of every land not bumped,
       the earliest bump first, without stopping the one running; a bump of a queued land says so in its thread ("land
       moved first by orchestrator")
-  lander <file>/<id>   restart a task's land, as after its lander faulted: an open record closes as handed back, the
-      server forgets the task's lander, and its next pass launches one with its relaunch to spend again; refused with
-      no open record and no lander
+  lander <file>/<id>   restart a task's land, as after a lander fault: an open record closes as handed back, the
+      server forgets its lander, and its next pass launches one with its relaunch to spend again; refused with
+      no open record, lander or land due
   builder pick <file>/<id>   who builds the task, from the hub's Codex share and the pause line, and for claude which
       model, from the hub's Claude model and the task's --size and --model: "codex: <reason>" or "claude sonnet:
       <reason>". Pass that kind to builder start --kind, and launch that model
