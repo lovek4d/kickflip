@@ -111,6 +111,31 @@ test('a lander killed while followed leaves a fault line and exits 1', async () 
   assert.deepEqual(lines(), ['land-failed']);
 });
 
+// A process whose only wait is on its lander stays open while it holds the lander, and lets go of it on release.
+test("a held lander keeps its caller's process alive until it ends, and a released one doesn't", async () => {
+  fresh();
+  // A caller process that starts cmd as its lander, holds it (and releases it at once when release), and prints how it ended.
+  const caller = (cmd, release) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+import { startLander } from ${JSON.stringify(new URL('./lander.mjs', import.meta.url).href)};
+const { ended, hold } = startLander('s/A1', [], { cmd: ${JSON.stringify(cmd)} });
+const release = hold();
+${release ? 'release();' : ''}
+console.log(JSON.stringify(await ended));
+`], { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    return new Promise((resolve) => child.once('close', () => resolve(out)));
+  };
+  const held = lander('held-by-caller', { held: true });
+  const waiting = caller(held.cmd, false);
+  held.end('land');
+  assert.equal(await waiting, '{"code":0,"signal":null}\n', 'the caller waited for its lander to end');
+  const released = lander('released-by-caller', { held: true });
+  assert.equal(await caller(released.cmd, true), '', 'a released lander holds nothing open, so its caller ends first');
+  released.end('land');
+});
+
 test('the CLI runs a land-starting command in a lander it follows, and every other command, and the lander, inline', () => {
   fresh();
   const env = { ...process.env, HOME: home, KICKFLIP_HUB_PORT: '1' };

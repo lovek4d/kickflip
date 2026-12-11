@@ -16,8 +16,10 @@ export const LANDER = 'KICKFLIP_LANDER';
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bin', 'board.mjs');
 
 // Starts cmd with argv (the CLI's, past its script) as task key's lander, its output in log, and its stderr apart in
-// errors when apart (else errors is log). → {log, errors, ended}, ended settling with the lander's {code, signal} once it
-// exits, or {error} when it couldn't start.
+// errors when apart (else errors is log). → {log, errors, ended, hold}, ended settling with the lander's {code, signal}
+// once it exits, or {error} when it couldn't start. The lander is unref'd, so it holds this process open only while a
+// caller holds it: hold() refs it until the release it returns is called (once each), for a caller waiting on ended
+// with nothing else keeping this process alive.
 export function startLander(key, argv, { cmd = [process.execPath, CLI], env = process.env, apart = false } = {}) {
   const logs = logsDir();
   fs.mkdirSync(logs, { recursive: true });
@@ -30,12 +32,17 @@ export function startLander(key, argv, { cmd = [process.execPath, CLI], env = pr
   fs.closeSync(out);
   if (apart) fs.closeSync(err);
   child.unref();
+  let holders = 0;
+  const hold = () => {
+    if (holders++ === 0) child.ref();
+    return () => { if (--holders === 0) child.unref(); };
+  };
   /** @type {Promise<{code?: number | null, signal?: NodeJS.Signals | null, error?: Error}>} */
   const ended = new Promise((resolve) => {
     child.once('error', (error) => resolve({ error }));
     child.once('exit', (code, signal) => resolve({ code, signal }));
   });
-  return { log, errors, ended };
+  return { log, errors, ended, hold };
 }
 
 // A lander that ended on a signal has no outcome of its own, so this says so on the task's thread. A refusal is the

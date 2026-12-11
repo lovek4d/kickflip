@@ -79,7 +79,8 @@ function inChild(route, actor, call) {
 export const HANDOFF_MS = 60_000;
 const landers = new Map();
 
-// The wait before a call hands its lander off; unref'd, so a call its lander answered first holds nothing open.
+// The wait before a call hands its lander off; unref'd, so a call its lander answered first holds nothing open. The call
+// holds its lander (startLander hold) until it answers or hands off, so a call waiting on it keeps the process alive.
 const minute = () => new Promise((resolve) => { setTimeout(resolve, HANDOFF_MS).unref(); });
 
 // → {ok, text}, as inChild's. cmd and handoff (→ a promise that settles when the call hands off) are for tests.
@@ -93,7 +94,9 @@ export async function inLander({ site, route, actor }, call, { cmd, handoff = mi
     landers.set(id, run);
     run.ended.finally(() => landers.delete(id));
   }
+  const release = run.hold();
   const outcome = await Promise.race([run.ended, handoff().then(() => null)]);
+  release();
   if (outcome) return outcome;
   run.handedOff = true;
   return { ok: true, text: `${key}'s land runs on as its own process (log ${run.log}); its outcome arrives as its usual event and thread line. Call ${call.name.replace(' ', '_')} again to wait on it: it joins this land rather than starting another.` };
@@ -105,8 +108,8 @@ function startCallLander(site, route, actor, call, cmd) {
   const env = { ...process.env };
   delete env[STAMP];
   if (actor.run) Object.assign(env, stampEnv(actor.role, actor.run));
-  const { log, ended } = startLander(call.args[0], ['--site', route, ...argvOf(call)], { cmd, env });
-  const run = { log, handedOff: false, ended: null };
+  const { log, ended, hold } = startLander(call.args[0], ['--site', route, ...argvOf(call)], { cmd, env });
+  const run = { log, hold, handedOff: false, ended: null };
   run.ended = ended.then(async ({ code, signal, error }) => {
     if (error) return { ok: false, text: `the land couldn't start (${error.message})` };
     const text = fs.readFileSync(log, 'utf8').trimEnd();
