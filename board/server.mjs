@@ -261,7 +261,7 @@
 //                                check only once a usage pause lifts, while an overnight triage is due or when a hub build slot is due to the board (build-turns.mjs turnDue). The server always starts and launches the build of the top pullable Todo cards, one per
 //                                hub build slot the turns give the board (build-turns.mjs), each card In Progress taking
 //                                one (domain.mjs pullOf), bumped cards first, whether or not the board is idle, each once,
-//                                tracked in data/pulled.json, its record dispatched: 'hub'. The helpers board.mjs agent
+//                                as its start moves it In Progress, its record dispatched: 'hub'. The helpers board.mjs agent
 //                                launch asked for (runs.mjs tick), the landers and the rebase runs take no slot.
 //                                Neither appends an event.
 //                                With the hub's Triage overnight on, once a night (../hub/schedule.mjs nightAt),
@@ -272,7 +272,7 @@
 //                                no two cards wait. Until Claude
 //                                replies to it the pull leaves the cards it names, to the end of the night, and it is an
 //                                orchestrator wait of kind triage
-//                                With auto_review on, an idle board with nothing pulled sends pr-review {pr, head, repo,
+//                                With auto_review on, an idle board whose pass started no pull sends pr-review {pr, head, repo,
 //                                title, author, url, touches, asked} for the next incoming PR the hub's poll listed in
 //                                data/incoming.json (../hub/incoming.mjs) and no review covers at its head, one at a
 //                                time: it reads reviewing until `board.mjs review record` writes data/reviews.json
@@ -1069,7 +1069,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         catch (e) { throw e instanceof BoardError ? Object.assign(e, { status: 409 }) : e; }
       }
       else if (effect.do === 'build') {
-        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate({ dir: here })), pulled: await sentOf(PULL) }).free;
+        const full = !pullOf((await sharedBoard()).items, { cap: cap(readUsageGate({ dir: here })) }).free;
         // A build's launch wakes no session, so the tap answers with no event id.
         heldIf(await runs.start(here, key, 'build', { ...runIo, dispatch: 'tap', full }));
         id = null;
@@ -1596,8 +1596,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // holding their slot, triage, then the pull, then a review. The pull fills the free implementer
   // slots with Todo's top ready cards, bumped first (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).  // The pull fills every free implementer slot whatever else runs; triage and the review wait for an idle
-  // board. An unanswered triage holds only the cards it names, until the night ends, and a card pulled and not yet started holds the
-  // review. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
+  // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
+  // review to the next pass. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
   // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
   // again (runs.mjs heldNow); the minute check runs the jobs again once the hold lifts, since it lives outside the board's
   // data. Near the line the pull's cap is halved (tasksInProgressCap). A grill or prototype asked for during a hold launches first. A check asked for while one runs runs again after it.
@@ -1632,13 +1632,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const log = await readEvents(here);
     const { items, reviews } = await sharedBoard();
     const hold = await triageHold(log);
-    const pulled = await sentOf(PULL);
     const gate = readUsageGate({ dir: here });
     const hubCap = tasksInProgressCap(gate, readTasksInProgress(home));
     if (boardPaused && gate.state !== 'paused') await appendEvent('usage-resumed', { window: 'manual' });
     boardPaused = gate.manual === 'board';
     await checkPauses(items, gate);
-    const { idle, pullable, retitle, waiting, held: holding } = pullOf(items, { cap: cap(gate), pulled, hold });
+    const { idle, pullable, retitle, held: holding } = pullOf(items, { cap: cap(gate), hold });
     // docs/adr/2026-12-05-1517-one-launches-due-list-feeds-the-launch-passes-and-the-hold-line.md: the launches due,
     // the list the cards' hold line reads too.
     const launches = launchesDue(items, await runs.launchState(here, { home, hold }));
@@ -1661,9 +1660,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const startPull = async (key) => {
       const pass = await runs.start(here, key, 'build', { ...runIo, pull: true });
       heldIf(pass);
-      logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable, waiting } });
-      // A start a hold kept isn't marked pulled, so a later pass takes the card again.
-      return !pass.held;
+      logCall({ call: 'pull', key, result: runs.startResult(pass.started), reason: 'A hub build slot was free and the turn fell to this board\'s top ready task.', inputs: { cap: hubCap, pullable } });
+      return Boolean(pass.started) && !pass.held;
     };
     // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the board offers its queue to the hub's
     // turns and starts the cards the turns give it. A hold keeps them all from the turns, a busy host only the
@@ -1672,12 +1670,12 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const bump = bumpIn(items);
     const wants = launches.filter((d) => d.run === 'pull' && !heldFor(gate, d.kind, d.bumped, d.planner)).map(({ key }) => ({ key, first: bump(key) }));
     const { take } = await claimBuilds({ home, site: here, held: holding, wants, cap: hubCap });
-    const unstarted = [];
+    let pulled = false;
     for (const key of take) {
-      if (await runs.unstarted(here, key)) { unstarted.push(key); continue; }
+      if (await runs.unstarted(here, key)) { if (await startPull(key)) pulled = true; continue; }
       logCall({ call: 'pull', key, result: 'skipped', reason: 'It already has a builder.', inputs: {} });
     }
-    if (await sendPulls(PULL, waiting, unstarted, startPull)) return;
+    if (pulled) return;
     // docs/adr/2026-11-03-1731-each-board-reviews-incoming-prs-that-touch-its-work.md: one review at a time, after any pull.
     const { due, repo } = reviews;
     if (!ready || !due) return;
@@ -1811,27 +1809,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (!(await triageOn())) return false;
     const date = await triageNight();
     return Boolean(date) && (await readEvents(here)).filter((e) => e.kind === 'overnight-triage').at(-1)?.data?.date !== date;
-  }
-
-  // docs/adr/2026-11-02-1754-an-idle-board-pulls-in-its-top-todo-card.md
-  // The pull starts the build of each card domain.mjs pullOf says fills a free slot, tracked in data/pulled.json
-  // (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md).
-  const PULL = { file: 'pulled.json' };
-  // The marker {keys, at}: keys are the cards started that still wait for their agent, at when the marker last changed.
-  // → the keys started.
-  const markedOf = (marker) => marker.keys || [];
-  const sentOf = async ({ file }) => markedOf(await readJSON(path.join(data, file), {}));
-  // Starts each of go (its start moves the card and writes the pull's thread line) and marks keep and go as started,
-  // but one whose start answers false. The marker is written only when its keys move, since each write is itself a board
-  // change. → true while any is marked.
-  async function sendPulls({ file: name }, keep, go, start) {
-    const file = path.join(data, name);
-    const keys = [...keep];
-    for (const key of go) {
-      if (await start(key) !== false) keys.push(key);
-    }
-    if (JSON.stringify(markedOf(await readJSON(file, {}))) !== JSON.stringify(keys)) await writeJSON(file, { keys, at: now().toISOString() }, { told: false });
-    return keys.length > 0;
   }
 
   // A push this server sends on its own (cards.mjs sendPush), logged with why, under the card it is about when key names
@@ -2016,7 +1993,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const cfg = await config();
     const previous = await readJSON(file, {});
     const built = await sharedBoard();
-    const idle = strictlyIdle(built, { pulled: await sentOf(PULL) });
+    const idle = strictlyIdle(built);
     const minutes = readPushMinutes(home);
     const { state, push } = idleStep(previous, { idle, now: now(), minutes });
     if (push) {

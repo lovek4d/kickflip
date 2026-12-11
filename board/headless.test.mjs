@@ -12,7 +12,8 @@ import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, VISUAL_SHELL, stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { sessionState } from '../shared/run-log.mjs';
-import { reviveBuilders } from './runs.mjs';
+import { pickBuilder, reviveBuilders } from './runs.mjs';
+import { branchName } from './worktree.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
 import { SUMMARY_HINT } from './headless.mjs';
@@ -1358,6 +1359,30 @@ for (const [what, begin, lift] of [
     assert.equal(b.item('P2').lane, 'progress');
   });
 }
+
+// docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md
+test('a pull the board refused, cleared by builder pick before the next pass, is pulled on that pass', async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'R1', title: 'feat: refused once', phase: 'ready', size: 'large' }]);
+  const git = (...args) => execFileSync('git', ['-C', b.clone, ...args], { encoding: 'utf8' });
+  const branch = branchName(b.site, 'R1');
+  const newest = () => b.thread('R1').filter((m) => m.kind !== 'audit').at(-1).line;
+  // A leftover branch holding a commit refuses the pull's start.
+  git('branch', branch);
+  git('worktree', 'add', '--quiet', path.join(b.home, 'leftover'), branch);
+  git('-C', path.join(b.home, 'leftover'), 'commit', '--quiet', '--allow-empty', '-m', 'leftover');
+  git('worktree', 'remove', '--force', path.join(b.home, 'leftover'));
+  const first = await b.start();
+  assert.deepEqual([b.runs.length, b.item('R1').lane, newest()], [0, 'todo', 'build-refused']);
+  // The server is killed before another pass reads the refusal, leaving the refused card in the pulled marker earlier
+  // versions kept (data/pulled.json), and builder pick clears the refusal while no server runs.
+  await first.board.close();
+  fs.writeFileSync(path.join(b.data, 'pulled.json'), JSON.stringify({ keys: ['t/R1'], at: '2026-12-10T11:52:30.000Z' }));
+  git('branch', '-D', branch);
+  await pickBuilder(b.site, 't/R1');
+  assert.equal(newest(), 'refusal-cleared');
+  await b.start();
+  assert.deepEqual([b.runs.length, b.item('R1').lane], [1, 'progress']);
+});
 
 test('a bumped ready task waits for a slot on a busy host when In Progress is at the cap', async (t) => {
   const b = oneLaunchBoard(t, [{ id: 'C1', title: 'feat: holds the slot', lane: 'progress' }, { id: 'C2', title: 'feat: bumped', phase: 'ready', size: 'large' }]);

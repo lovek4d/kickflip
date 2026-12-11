@@ -179,7 +179,6 @@ test('with auto implement on the board starts and launches the build of the top 
   const waveFile = path.join(dataDir, 'items.json');
   const eventsFile = path.join(dataDir, 'events.jsonl');
   const ownerFile = path.join(dataDir, 'owner.json');
-  const pulledFile = path.join(dataDir, 'pulled.json');
   const agentFile = path.join(dataDir, 'agents', 'A0.json');
   const usageFile = path.join(home, '.claude', 'kickflip', 'usage.json');
   const now = clock.at;
@@ -244,10 +243,9 @@ test('with auto implement on the board starts and launches the build of the top 
   assert.match(refusal.detail, /; retitle it with item set t\/A8 --title "<type>\(<scope>\): <summary>" before it goes into In Progress$/);
   assert.deepEqual(records('A8').map((e) => [e.call, e.result]), [['pull', 'refused']]);
   await board.stop();
-  fs.rmSync(pulledFile, { force: true });
   await board.start();
   await board.minute();
-  assert.deepEqual(pulls(), ['t/A5'], 'a started build holds its slot without the marker');
+  assert.deepEqual(pulls(), ['t/A5'], 'a started build holds its slot across a restart');
   assert.equal(thread('A8').length, 1, 'the refusal is not posted again while it is the newest line');
 
   // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md: A0's build handing back leaves the

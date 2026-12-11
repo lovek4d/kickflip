@@ -146,11 +146,9 @@ async function readTracked(site) {
     return [key, { ...entry, alive, limited: entry.pid !== null && !alive && Boolean(entry.log && runLimit(entry.log)) }];
   }));
 }
-// The cards the pull started that still wait for their agent (data/pulled.json {keys, at}).
-export const readPulled = async (site) => (await readJSON(fileOf(site, 'pulled.json'), {})).keys || [];
 // What the launches due on the board at site read beside its built items (domain.mjs launchesDue): the queued
 // planners, the conflict and red head each rebase and fix run was started for, the cards' bases, the tracked builds, the
-// time before which a card stuck In Progress is restarted (grace ago), the pulled cards, the board's cap and which kinds a pause holds, all under HOME
+// time before which a card stuck In Progress is restarted (grace ago), the board's cap and which kinds a pause holds, all under HOME
 // home. hold is the cards an unanswered overnight triage names (the server's).
 export async function launchState(site, { home = os.homedir(), hold = [], grace = STUCK_GRACE_MS } = {}) {
   const gate = readUsageGate({ dir: site });
@@ -162,7 +160,6 @@ export async function launchState(site, { home = os.homedir(), hold = [], grace 
     baseOf: (key) => builderRepo(site, { id: key.split('/')[1] }).base,
     tracked: await readTracked(site),
     stuckBefore: new Date(now - grace).toISOString(),
-    pulled: await readPulled(site),
     hold,
     cap: boardCap({ home, site, gate }),
     pausing: { claude: pausesRunning(gate, 'claude'), codex: pausesRunning(gate, 'codex') },

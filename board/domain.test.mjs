@@ -2525,7 +2525,7 @@ test('only a running build keeps the board from being idle: a running planner le
 });
 
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
-test('every card In Progress takes one implementer slot until it lands, whatever runs on it; the pull fills the rest, bumped first, and a card pulled but not started keeps its slot', () => {
+test('every card In Progress takes one implementer slot until it lands, whatever runs on it; the pull fills the rest, bumped first', () => {
   const at = '2026-11-13T10:00:00Z';
   const run = (kind, more = {}) => ({ name: 'main', kind, started: at, done: null, ...more });
   const card = (key, more = {}) => ({ key, title: 'feat: task', lane: 'todo', kind: 'work', buildable: true, phase: 'ready', blockedBy: [], questions: null, grilling: false, working: false, held: false, agents: [], ...more });
@@ -2552,14 +2552,8 @@ test('every card In Progress takes one implementer slot until it lands, whatever
   assert.equal(pullOf([lane[1]]).idle, false, 'a task in Orchestrator review keeps the board from idle');
   assert.equal(pullOf([lane[3]]).idle, true, 'a task waiting on the owner leaves it idle');
 
-  const sent = pullOf([lane[0], ...todo], { cap: 3, pulled: ['w/T1'] });
-  assert.deepEqual([sent.waiting, sent.pulls], [['w/T1'], ['w/T2']], 'a pulled task not yet started keeps its slot and is not pulled again');
-  const working = pullOf([lane[0], card('w/T1', { working: true }), ...todo.slice(1)], { cap: 3, pulled: ['w/T1'] });
-  assert.deepEqual([working.waiting, working.pulls], [['w/T1'], ['w/T2']], 'while the session works on the pull the task keeps its slot');
-  const started = pullOf([progress('w/T1', { agents: [run('claude')] }), ...todo.slice(1)], { cap: 2, pulled: ['w/T1'] });
-  assert.deepEqual([started.waiting, started.pulls], [[], ['w/T2']], 'once it is In Progress it counts as a task in the lane instead');
-  const asked = pullOf([card('w/T1', { phase: 'staging' }), ...todo.slice(1)], { cap: 1, pulled: ['w/T1'] });
-  assert.deepEqual([asked.waiting, asked.pulls], [[], ['w/T2']], 'a pulled task that stops being pullable frees its slot');
+  const started = pullOf([progress('w/T1', { agents: [run('claude')] }), ...todo.slice(1)], { cap: 2 });
+  assert.deepEqual([started.held, started.pulls], [1, ['w/T2']], 'a pulled task, once its start moves it In Progress, counts as a task in the lane');
 });
 
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md
@@ -2683,7 +2677,7 @@ test('with Skip the draft on, a draft waits on its CI in In Review with no Actio
 });
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-test('a board is strictly idle only with nothing building, grilling, prototyping, landing or pulled', () => {
+test('a board is strictly idle only with nothing building, grilling, prototyping or landing', () => {
   const at = '2026-11-04T10:00:00Z';
   const built = (item = {}, agents = {}, events = []) => buildBoard({ now: Date.parse(at), owner: {}, events,
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', ...item }, { id: 'A2', title: 'Two', lane: 'done', closed_at: at }] } }] });
@@ -2693,7 +2687,6 @@ test('a board is strictly idle only with nothing building, grilling, prototyping
   assert.equal(strictlyIdle(built({}, { A1: { main: { kind: 'grill', started: at } } })), false, 'a grill runs');
   assert.equal(strictlyIdle(built({}, {}, [{ id: 'e1', ts: at, kind: 'prototype-request', data: { key: 'w/A1' }, reply: null }])), false, 'a prototype is under way');
   assert.equal(strictlyIdle(built({ lane: 'progress' }, { A1: { main: { kind: 'claude', started: at, done: at, handed_back: at } } })), false, 'a task waits to land');
-  assert.equal(strictlyIdle(built({ phase: 'ready' }), { pulled: ['w/A1'] }), false, 'a pulled task waits to start');
   assert.equal(strictlyIdle(built({ phase: 'ready' })), true, 'a ready task nobody pulled');
   assert.equal(strictlyIdle({ ...built(), working: 1 }), true, 'a working mark is display only');
 });

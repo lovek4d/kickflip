@@ -2145,15 +2145,15 @@ export const reviveSets = (items) => ({
 // - helper: a requested helper (pullOf).
 // - relaunch: a tracked build whose launch was held or refused, or whose process went the first time (reviveStep).
 // - restart: a card In Progress with nothing building it since before stuckBefore (stuckSince), open and not blocked.
-// - pull: a ready task the pull would take (pullOf queue, pulled the cards it started, hold those a triage holds).
+// - pull: a ready task the pull would take (pullOf queue, hold those a triage holds).
 // Each is {run, key, kind: claude | codex, bumped, planner, from: when its wait began or null, ...the run's own
 // fields}. Landers take their own step (landStep). → [launch]
-export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', pulled = [], hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
+export function launchesDue(items, { queued = {}, rebases = {}, fixes = {}, baseOf = () => 'main', tracked = {}, stuckBefore = '', hold = [], cap = MAX_IMPLEMENTERS, pausing = {}, now = Date.now() } = {}) {
   const bump = bumpIn(items);
   const byKey = new Map(items.map((i) => [i.key, i]));
   const of = (run, list, more) => byBump(list, (e) => bump(e.key)).map((e) => ({ run, kind: 'claude', bumped: Boolean(bump(e.key)), planner: false, from: null, ...e, ...more(e) }));
   const sets = reviveSets(items);
-  const { queue, helpers } = pullOf(items, { cap, pulled, hold });
+  const { queue, helpers } = pullOf(items, { cap, hold });
   const queuedDue = Object.entries(queued).filter(([, q]) => !(q.until && Date.parse(q.until) > now)).map(([queuedKey, q]) => ({ queuedKey, key: queuedPlannerCard(queuedKey), agent: q.kind, kept: q.kept ?? null }));
   const reruns = items.filter((i) => i.kind === 'work' && i.lane === 'progress' && !i.blocked && i.agents?.some((a) => a.name === 'main' && a.rerun));
   return [
@@ -2194,21 +2194,21 @@ export const bumpIn = (items) => {
   return (key) => bumps.get(key) ?? null;
 };
 
-// For built items in board order, cap the slots the board may fill and pulled the cards the pull started
-// builds on: each open card In Progress takes one slot until it lands, whatever runs on it, building, in Orchestrator
+// For built items in board order and cap the slots the board may fill, read from the lanes alone
+// (docs/adr/2026-12-10-1652-a-pull-reads-only-the-lanes.md): each open card In Progress takes one slot until it lands, whatever runs on it, building, in Orchestrator
 // review, landing, waiting on the owner, paused or stalled, and however many agents, unless a task blocks it
 // or an open owner question waits on (docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md,
 // docs/adr/2026-11-16-0400-a-card-waiting-on-the-owners-answer-takes-no-slot.md). A card in any other lane takes none.
 // pullable lists the cards ready to build, in board order, so bumped first and the
 // rest oldest first by creation (docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md, docs/adr/2026-11-03-0516-a-new-card-is-ready-grilling-or-prototyping.md, docs/adr/2026-11-03-1631-the-idle-pull-takes-ready-cards-first.md).
-// waiting lists the pulled cards not yet started that still hold a slot: the pullable ones. held counts the cards In Progress and waiting, and free is the slots left, the cap less held.
-// queue lists the pullable cards not pulled, the order the hub's turns take this board's cards in (build-turns.mjs), and pulls the ones that fit the free slots, the bumped ones first (byBump), then the ones blocking a card In Progress (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md,
+// held counts the cards In Progress, and free is the slots left, the cap less held.
+// queue lists the pullable cards the triage doesn't hold, the order the hub's turns take this board's cards in (build-turns.mjs), and pulls the ones that fit the free slots, the bumped ones first (byBump), then the ones blocking a card In Progress (docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md,
 // docs/adr/2026-11-05-0802-todo-has-no-queue.md). helpers lists every requested helper, {key, name}: a card's helpers
 // run on its slot. hold lists the cards an unanswered overnight triage names, which the pull leaves. retitle lists the
 // cards ready to build whose title isn't a Conventional subject, which are left out of pullable until retitled. idle
 // says no implementer agent is running and no card waits in Orchestrator review
 // (docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
-export function pullOf(items, { cap = MAX_IMPLEMENTERS, pulled = [], hold = [] } = {}) {
+export function pullOf(items, { cap = MAX_IMPLEMENTERS, hold = [] } = {}) {
   const open = items.filter((i) => !closedLane(i));
   // docs/adr/2026-11-16-0300-a-blocked-in-progress-card-takes-no-slot.md: a card In Progress blocked by any task takes no
   // slot, and its blockers are first in line for the slots.
@@ -2227,13 +2227,11 @@ export function pullOf(items, { cap = MAX_IMPLEMENTERS, pulled = [], hold = [] }
   const ready = open.filter((i) => pullableCard(i));
   const retitle = ready.filter((i) => startTitleFault(i.key, i.title)).map((i) => i.key);
   const pullable = ready.map((i) => i.key).filter((k) => !retitle.includes(k));
-  const waiting = open.filter((i) => pulled.includes(i.key) && pullable.includes(i.key)).map((i) => i.key);
   const helpers = open.flatMap((i) => (i.agents || []).filter((a) => a.kind === HELPER && !a.started && !a.done).map((a) => ({ key: i.key, name: a.name })));
-  const held = inProgress + waiting.length;
-  const free = Math.max(0, cap - held);
-  const fresh = pullable.filter((k) => !waiting.includes(k) && !hold.includes(k));
+  const free = Math.max(0, cap - inProgress);
+  const fresh = pullable.filter((k) => !hold.includes(k));
   const queue = byBump([...fresh.filter((k) => blockers.has(k)), ...fresh.filter((k) => !blockers.has(k))], bumpIn(open));
-  return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, waiting, queue, pulls: queue.slice(0, free), helpers, held, free };
+  return { idle: !busy && !open.some((i) => i.waitsOn === 'checking'), pullable, retitle, queue, pulls: queue.slice(0, free), helpers, held: inProgress, free };
 }
 
 // docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md
@@ -2671,14 +2669,12 @@ export function bellStep(items, actions, seen) {
 }
 
 // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-// Strictly idle, for a built board and pulled the cards the pull started builds on: no agent running on an open card, so
-// nothing building, grilling or prototyping, no grill or prototype request under way, no card waiting in Orchestrator
-// review to land and no pulled card waiting to start. A working mark doesn't count
+// Strictly idle, for a built board: no agent running on an open card, so nothing building, grilling or prototyping, no
+// grill or prototype request under way and no card waiting in Orchestrator review to land. A working mark doesn't count
 // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md).
-export function strictlyIdle(built, { pulled = [] } = {}) {
+export function strictlyIdle(built) {
   const open = built.items.filter((i) => !closedLane(i));
-  const busy = open.some((i) => i.waitsOn === 'checking' || i.grilling || i.prototyping || i.researching || (i.agents || []).some((a) => !a.done));
-  return !busy && !pullOf(built.items, { pulled }).waiting.length;
+  return !open.some((i) => i.waitsOn === 'checking' || i.grilling || i.prototyping || i.researching || (i.agents || []).some((a) => !a.done));
 }
 
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
