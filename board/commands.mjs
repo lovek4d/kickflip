@@ -18,6 +18,7 @@ import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-scr
 import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
+import { PR_COMMANDS } from './pr-commands.mjs';
 
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
@@ -108,25 +109,8 @@ function refuseNotesFile(f, instead) {
 // visual add, and artifact add, its old name.
 const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.addVisual(site, key, f, visualCheck())];
 export const COMMANDS = {
-  pr: [['file/id'], [], async (site, [key]) => ({ lines: (await store.prReport(site, key)).map((r) => JSON.stringify(r)) })],
-  'pr comment': [['pr'], ['body', 'answers'], (site, [pr], f) => {
-    if (f.body === undefined) throw new UsageError('pr comment needs --body "<what Claude says>"');
-    return store.postPR(site, pr, { body: f.body, answers: f.answers });
-  }],
-  'pr reply': [['pr', 'comment-id'], ['body'], (site, [pr, replyTo], f) => {
-    if (f.body === undefined) throw new UsageError('pr reply needs --body "<what Claude says>"');
-    return store.postPR(site, pr, { replyTo, body: f.body });
-  }],
+  ...PR_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
-  'pr skip': [['file/id', 'comment-id'], ['why'], (site, [key, id], f) => {
-    if (f.why === undefined) throw new UsageError('pr skip needs --why "<why the comment needs no answer>"');
-    return store.skipPRComment(site, key, id, f.why);
-  }],
-  'pr fixed': [['file/id', 'comment-id'], ['verb', 'commit'], (site, [key, id], f) => {
-    if (f.verb === undefined || f.commit === undefined) throw new UsageError('pr fixed needs --verb removed|fixed|added and --commit <sha>');
-    return store.fixPRComment(site, key, id, { verb: f.verb, commit: f.commit });
-  }],
-  'pr rereview': [['file/id'], [], (site, [key]) => store.askRereview(site, key)],
   reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
       if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');

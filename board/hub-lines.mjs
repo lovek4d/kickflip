@@ -203,7 +203,7 @@ export const HUB_LINES = {
   // a fixed comment's end, linking the "🛹 <verb> in <commit>" line posted on it; and the fixed line asking an approver
   // to look again, linking it, its who cut shorter to leave room for the head.
   'pr-comment-fixed': { tone: 'green', mark: DONE, text: ({ who, verb, sha }) => `Fixed the PR comment from ${String(who).slice(0, WHO_ROOM)}: ${verb} in ${sha}`, longest: { who: 'x'.repeat(WHO_ROOM), verb: 'removed', sha: 'abcdef1' } },
-  // sha is the head asked at, short: pr rereview asks once per head (cards.mjs askRereview).
+  // sha is the head asked at, short: pr rereview asks once per head (pr-comments.mjs askRereview).
   'rereview-asked': { tone: 'blue', mark: MOVE, text: ({ who, pr, sha }) => `Asked ${String(who).slice(0, WHO_ROOM - 10)} to look again at PR ${pr} at ${sha}`, longest: { who: 'x'.repeat(WHO_ROOM), pr: PR, sha: 'abcdef1' } },
   'pr-comment-skipped': { tone: 'grey', mark: MOVE, text: ({ who, why }) => fit(`Skipped the PR comment from ${String(who).slice(0, WHO_ROOM)}: `, why), longest: { who: 'x'.repeat(WHO_ROOM) } },
   'ci-passed': { tone: 'green', mark: DONE, text: ({ pr }) => `CI passed, so PR ${pr} is marked ready for review`, longest: { pr: PR } },

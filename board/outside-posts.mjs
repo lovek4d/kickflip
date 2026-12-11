@@ -1,7 +1,7 @@
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
 // Every post a task makes outside the board, each sender's once it went or failed: a reply posted to a Slack thread
 // (hub/slack-intake.mjs replySends), a reply on a Linear or GitHub issue (tickets/linear-comments.mjs,
-// tickets/github-comments.mjs), the Linear mirror's copy of the thread, and `pr comment` (cards.mjs postPR).
+// tickets/github-comments.mjs), the Linear mirror's copy of the thread, and `pr comment` (pr-comments.mjs postPR).
 // data/outside-posts.json {posted, failing}: posted {"<reply file name>": {source, at, link}}, each reply that went,
 // where (domain.mjs OUTSIDE's source), when and its link, which its footer reads (snapshot.mjs withReply); failing
 // {"<task key>": {"<post>": at}}, each post whose failure stands, by its post-cleared words, so one post's failure stands

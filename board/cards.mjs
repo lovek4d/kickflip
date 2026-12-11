@@ -12,7 +12,6 @@ import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
 import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
-import { PR_NOUNS, inThread } from './pr-waits.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
@@ -28,12 +27,10 @@ import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
-import { recordPost } from './outside-posts.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf, timeWords } from './hub-lines.mjs';
-import { fetchPR, reportOf, githubLogin, postToPR, CLAUDE_MARK, signed, marked, commitLink, commitOnPR } from '../hub/pr-report.mjs';
-import { githubSignOffLine } from '../hub/slack.mjs';
-import { cardPRs, hasPR, parsePRRef, prComments, prNames, prRefOf, storedPRs } from '../shared/card-prs.mjs';
+import { marked } from '../hub/pr-report.mjs';
+import { cardPRs, hasPR, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { actorNow } from './actor.mjs';
@@ -42,7 +39,7 @@ import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, 
 import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
-import { onlyRebased, requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
+import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
 // [Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md):
 // whether the read running now is an attached session's, through the board's reader role, which writes nothing.
@@ -2148,168 +2145,6 @@ function unrelateCards(site, key, item, list) {
   const kept = (item.related || []).filter((r) => !list.includes(depKey(parseKey(key).file, r)));
   if (kept.length) item.related = kept; else delete item.related;
   return dropLinksTo(site, key, (own) => list.includes(own));
-}
-
-// → one report per PR on the card, in its order, each naming its repo.
-export async function prReport(site, key) {
-  const { itemFile, item } = await loadItem(site, key);
-  if (!hasPR(item)) fail(`${key} has no PR`);
-  const prs = cardPRs(item, boardRepoOf(site, itemFile));
-  if (!prs.length) fail(`${key} has no repo`);
-  const since = item.gh_since || '1970-01-01T00:00:00Z';
-  try {
-    const me = settingsOf(await boardConfig(site)).github_login || await githubLogin();
-    return await Promise.all(prs.map(async ({ repo, number }) => ({ repo, ...reportOf(await fetchPR({ repo, pr: number, since }), { pr: number, since, me }) })));
-  } catch (e) { fail(e.message); }
-}
-
-// `pr comment` and `pr reply`: Claude's words on a PR, a number in the board's repo or owner/repo#n in another, posted
-// as the board's github-login with the signature and marker added (hub/pr-report.mjs postToPR), so the next `pr` leaves
-// them out. A reply clears the inline comment it answers, its thread's replies and reviews (inThread); a comment clears the
-// comments and reviews of that PR answers names, each of which must be waiting, refused before anything posts
-// (docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md). Words go back only to a comment naming
-// kickflip, each judged on its own: a reply needs one waiting in its thread, --answers every comment it names, and a
-// comment answering none one waiting on that PR
-// ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
-// The post goes through the one seam for a task's posts, on each task it answers
-// ([Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)):
-// one GitHub refuses writes a red line there and fails the command, and one that goes after clears it.
-// → {lines}
-export async function postPR(site, pr, { replyTo, body, answers }) {
-  const command = replyTo === undefined ? 'pr comment' : 'pr reply';
-  const ref = parsePRRef(pr) || fail(`${command} takes a PR number or owner/repo#<n>`);
-  if (replyTo !== undefined && !/^[1-9]\d*$/.test(replyTo)) fail('pr reply takes the id of the review comment it answers');
-  const ids = answers === undefined ? [] : String(answers).split(',').map((id) => id.trim());
-  if (ids.some((id) => !/^[1-9]\d*$/.test(id))) fail('--answers takes the ids of the comments or reviews it answers, comma-separated');
-  const words = text(body, '--body').trim();
-  if (words.split('\n').at(-1) === githubSignOffLine() || words.includes(CLAUDE_MARK)) fail(`${command} adds the signature and the claude-bridge marker itself; pass only your words`);
-  const repo = ref.repo || boardRepoOf(needSite(site), {}) || fail(`${command} needs a board on GitHub; this board has no repo there`);
-  const name = ref.repo ? pr : `#${pr}`;
-  const onPR = (c) => c.repo === repo && c.pr === ref.number;
-  const answered = replyTo === undefined
-    ? (c) => onPR(c) && c.kind !== 'review_comment' && ids.includes(String(c.id))
-    : (c) => onPR(c) && inThread(c, replyTo);
-  const queue = await waitingComments(site);
-  const waiting = queue.filter(({ comment }) => answered(comment));
-  const missing = ids.filter((id) => !waiting.some(({ comment }) => String(comment.id) === id));
-  if (missing.length) fail(`no PR comment ${missing.join(', ')} waits on PR ${name}: pr comment --answers takes a waiting comment or review of that PR, and an inline one is answered with pr reply`);
-  const rule = `${command} posts words back only to a comment that names kickflip`;
-  if (replyTo !== undefined && !waiting.some(({ comment }) => comment.kickflip)) fail(`${rule}; no comment waiting in inline thread ${replyTo} on PR ${name} does: act on it and pr skip it instead`);
-  const unnamed = waiting.find(({ comment }) => !comment.kickflip);
-  if (ids.length && unnamed) fail(`${rule}; ${unnamed.comment.who}'s ${PR_NOUNS[unnamed.comment.kind]} ${unnamed.comment.id} on PR ${name} names none: act on it and pr skip ${unnamed.key} ${unnamed.comment.id} instead`);
-  if (replyTo === undefined && !ids.length && !queue.some(({ comment }) => onPR(comment) && comment.kickflip)) fail(`pr comment without --answers posts only on a PR where a waiting comment names kickflip; none on PR ${name} does`);
-  const tasks = new Set((ids.length || replyTo !== undefined ? waiting : queue.filter(({ comment }) => onPR(comment) && comment.kickflip)).map(({ key }) => key));
-  const post = { source: 'github', what: replyTo === undefined ? 'a PR comment' : 'a PR reply', pr: { type: 'pr', project: repo, id: ref.number } };
-  let url;
-  try { url = await postToPR({ repo, pr: ref.number, replyTo, body: signed(words), login: settingsOf(await boardConfig(site)).github_login }); }
-  catch (e) {
-    for (const key of tasks) await recordPost(site, { ...post, key, error: e.message });
-    fail(e.message);
-  }
-  for (const key of tasks) await recordPost(site, { ...post, key, link: url });
-  const lines = [`posted on PR ${name}: ${url}`];
-  for (const { key, comment } of waiting) {
-    await clearPRComment(site, key, comment, 'pr-comment-answered', { who: comment.who }, url);
-    lines.push(`answered ${comment.who}'s PR comment ${comment.id} on ${key}`);
-  }
-  return { lines };
-}
-
-// docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md
-// The hub's poll queues comment, a PR comment that needs a reply ({id, kind, repo, pr, at, who, words, url, in_reply_to?}),
-// on card key once: it waits there until answered or skipped.
-export async function queuePRComment(site, key, comment) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if (prComments(item).some((c) => c.kind === comment.kind && c.id === comment.id)) return;
-  item.pr_comments = [...prComments(item), comment];
-  await writeJSON(source.file, itemFile);
-}
-// Every comment waiting on a card of the board: [{key, comment}].
-async function waitingComments(site) {
-  const out = [];
-  for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    for (const item of itemFile?.items || []) for (const comment of prComments(item)) out.push({ key: `${source.slug}/${item.id}`, comment });
-  }
-  return out;
-}
-// Takes comment off card key's queue, with the thread line kind saying how it ended, linking link.
-async function clearPRComment(site, key, comment, line, inputs, link) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  const kept = prComments(item).filter((c) => !(c.kind === comment.kind && c.id === comment.id));
-  if (kept.length) item.pr_comments = kept; else delete item.pr_comments;
-  await writeJSON(source.file, itemFile);
-  await appendStatus(site, key, line, inputs, { link });
-}
-// `pr skip <task> <comment id> --why`: a comment waiting on the task that needs no answer, taken off its queue with a
-// thread line giving why. → {lines}
-export async function skipPRComment(site, key, id, why) {
-  needSite(site);
-  const reason = text(why, '--why').trim();
-  const comment = prComments((await loadItem(site, key)).item).find((c) => String(c.id) === String(id))
-    || fail(`no PR comment ${id} waits on ${key}: pr skip takes the id of a comment its waits name`);
-  await clearPRComment(site, key, comment, 'pr-comment-skipped', { who: comment.who, why: reason }, comment.url);
-  return { lines: [`skipped ${comment.who}'s PR comment ${comment.id} on ${key}`] };
-}
-
-// [A board post to the outside is a template](../docs/adr/2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md)
-export const FIX_VERBS = ['removed', 'fixed', 'added'];
-// `pr fixed <task> <comment id> --verb <verb> --commit <sha>`: a comment waiting on the task, anyone's, that a pushed
-// commit on its PR's branch fixed. Posts "🛹 <verb> in <commit>" where the comment was written (an inline one in its
-// thread, else the PR's conversation), the commit a link, and nothing else, then clears its wait. → {lines}
-export async function fixPRComment(site, key, id, { verb, commit }) {
-  needSite(site);
-  if (!FIX_VERBS.includes(verb)) fail(`--verb is removed, fixed or added, not "${verb}"`);
-  if (!/^[0-9a-f]{7,40}$/i.test(commit)) fail(`--commit takes a commit's sha, 7 to 40 hex digits, not "${commit}"`);
-  const { itemFile, item } = await loadItem(site, key);
-  const comment = prComments(item).find((c) => String(c.id) === String(id))
-    || fail(`no PR comment ${id} waits on ${key}: pr fixed takes the id of a comment its waits name`);
-  const { repo, pr } = comment;
-  const name = repo === boardRepoOf(site, itemFile) ? `#${pr}` : `${repo}#${pr}`;
-  const login = settingsOf(await boardConfig(site)).github_login;
-  let sha, url;
-  try { sha = await commitOnPR({ repo, pr, sha: commit, login }); } catch (e) { fail(e.message); }
-  if (!sha) fail(`commit ${commit} is not on PR ${name}'s branch: pr fixed takes a commit pushed to it`);
-  const replyTo = comment.kind === 'review_comment' ? String(comment.in_reply_to ?? comment.id) : undefined;
-  try { url = await postToPR({ repo, pr, replyTo, body: marked(`🛹 ${verb} in ${commitLink({ repo, pr, sha })}`), login }); } catch (e) { fail(e.message); }
-  await clearPRComment(site, key, comment, 'pr-comment-fixed', { who: comment.who, verb, sha: sha.slice(0, 7) }, url);
-  return { lines: [`posted on PR ${name}: ${url}`, `fixed ${comment.who}'s PR comment ${comment.id} on ${key}`] };
-}
-
-// `pr rereview <task>`: on each open PR of the task whose head moved past its newest approval (not by the board's
-// rebase alone), asks that approver to look again in a fixed line naming the head commit, once per head: a PR whose
-// thread already has the rereview-asked line for that head is skipped. Refused when no PR is left to ask. → {lines}
-export async function askRereview(site, key) {
-  needSite(site);
-  const { itemFile, item } = await loadItem(site, key);
-  if (!hasPR(item)) fail(`${key} has no PR`);
-  const repo = boardRepoOf(site, itemFile);
-  const login = settingsOf(await boardConfig(site)).github_login;
-  const asked = new Set((await readThreadLog(threadFile(site, key))).filter((m) => m.kind === HUB && m.line === 'rereview-asked').map((m) => fillRefs(m.text, m.refs)));
-  const asks = [];
-  const skipped = [];
-  for (const p of cardPRs(item, repo)) {
-    let fetched;
-    try { fetched = await fetchPR({ repo: p.repo, pr: p.number, comments: false }); } catch (e) { fail(e.message); }
-    const { view, reviews } = fetched;
-    const approval = reviews.filter((r) => r.state === 'APPROVED').sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at))).at(-1);
-    if (view.state !== 'OPEN' || !approval?.user?.login || approval.commit_id === view.headRefOid || onlyRebased(item, approval.commit_id, view.headRefOid)) continue;
-    const inputs = { who: approval.user.login, pr: prRefOf({ repo: p.repo, number: p.number }), sha: view.headRefOid.slice(0, 7) };
-    (asked.has(hubText('rereview-asked', inputs)) ? skipped : asks).push({ ...p, inputs, head: view.headRefOid });
-  }
-  const skips = skipped.map((s) => `PR ${prNames([s], repo)} at ${s.inputs.sha}`);
-  if (!asks.length && skipped.length) fail(`every PR on ${key} that changed after its approval was already asked to be looked at again at its head (${skips.join(', ')}): pr rereview asks once per head`);
-  if (!asks.length) fail(`no PR on ${key} changed after its approval, so no approver has anything to look again at`);
-  const lines = [];
-  for (const a of asks) {
-    const name = prNames([a], repo);
-    let url;
-    try { url = await postToPR({ repo: a.repo, pr: a.number, body: marked(`🛹 @${a.inputs.who}, changed after your approval in ${commitLink({ repo: a.repo, pr: a.number, sha: a.head })}: please look again`), login }); }
-    catch (e) { fail(e.message); }
-    await appendStatus(site, key, 'rereview-asked', a.inputs, { link: url });
-    lines.push(`asked ${a.inputs.who} to look again at PR ${name}: ${url}`);
-  }
-  return { lines: [...lines, ...skipped.map((s) => `skipped PR ${prNames([s], repo)}: already asked at ${s.inputs.sha}`)] };
 }
 
 export const boardSource = async (site) => storedTickets((await boardConfig(site)).tickets);
