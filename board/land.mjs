@@ -119,12 +119,16 @@ async function prepareLand({ path: dir, branch, repo, base, commit, title, site 
   }
 
   const head = git(repo, 'rev-parse', branch).out;
+  // The commit base names now, the one the change sits on and is tested on: main's failures are rerun there, however
+  // base moves while the tests run
+  // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
+  const testedOn = git(repo, 'rev-parse', base).out;
   checkRelease(repo, dir, head, site);
   if (testedAsIs(repo, branch, head, base)) {
     say(`${branch} was tested on ${base} as it is now; not testing it again`);
     return head;
   }
-  const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, base, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
+  const passed = await passTests(dir, { say, runTests, outcome: 'nothing landed', report, bumped, onBaseRun: (files, opts) => failingOnBase(repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { say, report }) });
   if (passed?.failingOnBase) await found(passed.failingOnBase);
   markTested(repo, branch, head);
   return head;

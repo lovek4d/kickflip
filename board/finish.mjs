@@ -58,12 +58,15 @@ export async function testHandBack(site, key) {
   if (!tree?.path) return;
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });
   const on = remote ? `refs/remotes/origin/${base}` : `refs/heads/${base}`;
+  // The base's commit as the hand-back starts, where main's failures are rerun however the base moves meanwhile
+  // ([A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)).
+  const testedOn = git(tree.path, 'rev-parse', on).out;
   if (Number(git(tree.path, 'rev-list', '--count', `${on}..HEAD`).out) === 0) return;
   if (git(tree.path, 'status', '--porcelain').out) fail(`${tree.path} has uncommitted changes; commit them there first`);
   const report = await testReport(site, key, { phase: 'checking' });
   const passed = await passTests(tree.path, {
     runTests: repoRun({ site, base: on }), outcome: 'nothing was handed back; fix them, commit and run builder done again',
-    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, on, files, opts), turn: (fn) => landTurn(fn, { report }),
+    report, bumped: Boolean(await landFirst(site, key)), onBaseRun: (files, opts) => failingOnBase(tree.repo, testedOn, files, opts), turn: (fn) => landTurn(fn, { report }),
   }).catch((e) => {
     if (!e.failsOnBase) throw e;
     console.log(`${e.failsOnBase.join(', ')} fail on ${base} too; the land leaves them to ${base}'s fix`);

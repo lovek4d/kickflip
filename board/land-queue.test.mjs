@@ -5,7 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
 import { queuedAsks, holdingLandLock } from './land-queue.mjs';
-import { landInTurn } from './land.mjs';
+import { land, landInTurn } from './land.mjs';
+import { nodeTests } from './test-runs.mjs';
 import { landingAlone } from './land-marker.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -113,6 +114,22 @@ test('a land whose main moved while its tests ran rebases and tests again, then 
   await landInTurn(tree, { ...quiet, runTests });
   assert.equal(runs, 2);
   assert.deepEqual([git(tree.repo, 'show', 'main:b.txt'), git(tree.repo, 'show', 'main:c.txt')], ['b', 'c']);
+});
+
+// [A land reruns main's failures on the commit it tested on](../docs/adr/2026-12-10-2041-a-land-reruns-mains-failures-on-the-commit-it-tested-on.md)
+test("a land whose main gains a failing test's fix while its tests run still finds that failure main's own, rerun on the commit it tested on", async (t) => {
+  const dir = home(t);
+  const tree = scratch(dir);
+  commit(tree.repo, 'bad.test.mjs', "import test from 'node:test';\ntest('bad', () => { throw new Error('boom'); });\n", 'test: bad');
+  const runTests = async (wt, opts) => {
+    const tests = await nodeTests(wt, { ...opts, files: ['bad.test.mjs'] });
+    commit(tree.repo, 'bad.test.mjs', "import test from 'node:test';\ntest('bad', () => {});\n", 'fix: bad');
+    return tests;
+  };
+  const found = [];
+  const opts = { ...quiet, hold: true, bumped: true, runTests, found: (files) => { found.push(files); } };
+  await land(tree, opts);
+  assert.deepEqual(found, [['bad.test.mjs']]);
 });
 
 test('a queued land rebases when its test turn starts and tests once, after the land ahead has landed', async (t) => {
