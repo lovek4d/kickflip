@@ -388,7 +388,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
@@ -432,6 +431,8 @@ import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
 import { readTasksInProgress, readBoardDefaults, readIdleNotification, readPushMinutes } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
+import { passedOverWaits } from './passed-over.mjs';
+import { pageHeaders, touchIcon } from './page-headers.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
 import { dayFile } from '../shared/retention.mjs';
 import { reviewWaits } from '../shared/skills.mjs';
@@ -455,18 +456,6 @@ export function startScriptRunner(site, key, id, cwd, body) {
   child.stdin.end(body);
   child.unref();
   return child;
-}
-// The hub's Home Screen icon, versioned by mtime the way hub/hub.mjs iconUrl() does, so iOS refetches a replaced icon.
-async function touchIcon() {
-  const st = await fs.stat(path.join(template, '..', 'hub', 'icon-180.png')).catch(() => null);
-  return `/_hub/icon-180.png?v=${st ? Math.floor(st.mtimeMs).toString(36) : '0'}`;
-}
-// Read on each page so an edit to the renderer is live on the next request, like the other static files.
-async function pageHeaders(html) {
-  if (!html.includes('<!--header ')) return html;
-  const context = vm.createContext({});
-  vm.runInContext(await fs.readFile(path.join(template, 'public', 'ui-page-header.js'), 'utf8'), context);
-  return html.replace(/<!--header (\{.*?\})-->/g, (_, options) => context.BoardUI.header(JSON.parse(options)));
 }
 // docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
 // The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
@@ -1593,9 +1582,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-04-0057-auto-implement-fills-in-progress-up-to-a-cap.md
   // The Auto jobs, run on every board change and once at start: the landers, rebase runs and resumes on cards already
-  // holding their slot, triage, then the pull, then a review. The pull fills the free implementer
-  // slots with Todo's top ready cards, bumped first (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
-  // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).  // The pull fills every free implementer slot whatever else runs; triage and the review wait for an idle
+  // holding their slot, triage, then the pull, then a review. The pull fills every free implementer slot with Todo's
+  // top ready cards, bumped first, whatever else runs (domain.mjs pullOf, docs/adr/2026-11-05-0802-todo-has-no-queue.md,
+  // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md); triage and the review wait for an idle
   // board. An unanswered triage holds only the cards it names, until the night ends, and a pass that started a pull leaves the
   // review to the next pass. None goes out while usage is paused; a busy Mac holds the pull, resumes and landers unless the card is bumped, and no
   // planner or reviewer (shared/usage-gate.mjs heldFor), each launch checking
@@ -1925,7 +1914,10 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // holds, after the triage.
     const unhandled = eventWaits(log, { items: built.items, incoming: await readJSON(path.join(data, 'incoming.json'), null), reviews: await readJSON(path.join(data, 'reviews.json'), {}) });
     const cardWaits = orchestratorWaits(built);
-    const current = [...cardWaits, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
+    // The ready cards the pull passes over (passed-over.mjs).
+    const gate = readUsageGate({ dir: here });
+    const passed = await passedOverWaits(data, built.items, { cap: cap(gate), hold: await triageHold(log), gate, now: now() });
+    const current = [...cardWaits, ...passed, ...(triage ? [triageWaitOf(triage, routeRecord(working, triage.id))] : []), ...unhandled, ...questions];
     const step = waitsStep(previous, current, now(), stored?.againAt ?? null);
     // docs/adr/2026-11-15-1600-a-card-owing-nobody-or-with-the-owners-word-last-waits-on-the-orchestrator.md: each
     // owner's-last-word wait that ended, for the audit of what ended it.

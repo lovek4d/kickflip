@@ -71,10 +71,11 @@ test("the list keeps the rows' order, each its ref, title, and step in plain wor
 });
 
 test('every kind a wait can carry has plain words', () => {
-  const domain = fs.readFileSync(new URL('./domain.mjs', import.meta.url), 'utf8');
+  // The waits beside the cards' own are in domain.mjs and passed-over.mjs.
+  const domain = ['./domain.mjs', './passed-over.mjs'].map((f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
   // A card's waits name their kind; an event's wait (domain.mjs eventWaits) takes the event's kind, its waitOf key.
   const kinds = new Set([...domain.matchAll(/kind: '([\w-]+)', since/g), ...domain.matchAll(/^ {4}'([\w-]+)': \(e\) =>/gm)].map((m) => m[1]));
-  assert.ok(['intake', 'triage', 'calls', 'pr-review', 'slack-question'].every((k) => kinds.has(k)));
+  assert.ok(['intake', 'triage', 'calls', 'pr-review', 'slack-question', 'passed-over'].every((k) => kinds.has(k)));
   for (const kind of kinds) assert.equal(typeof WAIT_WORDS[kind], 'string', `${kind} has no words`);
 });
 
