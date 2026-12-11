@@ -1,0 +1,55 @@
+// The board's kinds of agent: which are planners and which implementers, which run beside a card's work, the Todo phase
+// and status word of each planner, and the kinds the orchestrator briefs. A leaf: domain.mjs and the modules that
+// launch or read agents import it.
+
+import { REQUESTS } from './requests.mjs';
+
+// Two kinds of agent: planners, the grill and prototype agents, which write no output code, and implementers, every
+// other kind. A planner works toward a build, so it never starts a card or puts it in In Progress, and its lines are
+// the owner's blue (docs/adr/2026-11-03-0202-a-card-moves-to-in-progress-only-once-building-starts.md,
+// docs/adr/2026-11-03-1551-planners-and-implementers-are-two-kinds-of-agent.md).
+// A visual agent is a planner too, drawing one page for the thread beside whatever else runs on the card: it is no
+// card's work, so the card's status and its arrival for a grill pass it by
+// (docs/adr/2026-11-05-1921-a-visual-is-a-page-an-agent-draws-for-a-thread.md).
+export const VISUAL = 'visual';
+// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
+// A reviewer is a planner too: the owner's /review has it attack the card's diff, or its plan before there is one, and
+// post its findings in the thread, beside whatever else runs on the card, moving nothing.
+export const REVIEWER = 'reviewer';
+// The kinds that run beside a card's work rather than as it: not the card's status line, no hold on its grill, one of
+// each at a time per card.
+const BESIDE = new Set([VISUAL, REVIEWER]);
+export const beside = (agent) => BESIDE.has(agent.kind);
+
+// data/queued-planners.json keys a waiting agent by its card and kind, so a reviewer and a grill on one card both wait.
+export const queuedPlannerKey = (card, kind) => `${card}#${kind}`;
+export const queuedPlannerCard = (queuedKey) => queuedKey.split('#')[0];
+// docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
+// A helper is an agent another agent on the card asked for (board.mjs agent launch), with a task, under its own name:
+// an implementer, which takes a slot only when it writes (in its own worktree off the card's branch).
+export const HELPER = 'helper';
+// docs/adr/2026-12-05-0236-research-is-a-todo-phase-its-planner-reports-in.md: a research planner reads and measures on a
+// Todo card and reports, building nothing.
+export const RESEARCH = 'research';
+const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER]);
+// The Todo phase each planner works its card in, which its brief moves the card to.
+export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RESEARCH]: 'researching' };
+// The planner whose phase phase is, or undefined for any other phase.
+export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) => PLANNER_PHASE[kind] === phase);
+export const plans = (agent) => PLANNERS.has(agent.kind);
+export const builds = (agent) => !plans(agent);
+// docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md
+// Whether a build agent's record places its card: not a read-only helper, as pullOf's running counts it.
+export const movesCard = (agent) => builds(agent) && !(agent.kind === HELPER && !agent.writes);
+// A planner's word, never a builder phase: its card reads it before the planner's first line and leads each line with
+// it (docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md). A running visual agent's card
+// reads generating visual.
+export const PLANNER_WORD = { ...PLANNER_PHASE, [VISUAL]: 'generating visual' };
+// docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md
+// The kinds of agent the board launches only from the orchestrator's brief, and a card's status word while the
+// orchestrator owes that brief (a reviewer's has none).
+export const BRIEF_KINDS = ['grill', 'prototype', RESEARCH, VISUAL, REVIEWER];
+export const BRIEF_WORD = { grill: 'preheating', prototype: 'planning prototype', [RESEARCH]: 'planning research', [VISUAL]: 'planning visual' };
+// The brief kinds an ask's request names, one for each of the page's requests (ui-requests.js REQUESTS), research's
+// included, which has no button: an ask asks for it with /research in its words (requests.mjs askIntent).
+export const ASK_REQUESTS = REQUESTS.map((r) => r.brief);

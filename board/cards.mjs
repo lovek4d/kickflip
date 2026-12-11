@@ -10,7 +10,8 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, PLANNER_PHASE, plannerOfPhase, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, builds, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, HELPER, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { PR_NOUNS, inThread } from './pr-waits.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -423,9 +424,9 @@ export const appendThreadLine = (file, line, options) => appendLine(file, { ...l
 const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? checkAsk(site, key.slice(4), 'the ask') : loadItem(site, key));
 // A status line of a kind in hub-lines.mjs HUB_LINES, its words from inputs; a fault line freshens the queued push.
 // A ticket line's inputs carry the url of the ticket's issue, which the line keeps as ticket {id, url} for the thread to link.
-// questions: the ids a questions-added line holds, which colour it (domain.mjs threadOf).
+// questions: the ids a questions-added line holds, which colour it.
 // → {line, lines for the CLI to print}
-// wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line (domain.mjs builderOf).
+// wait, on a wait line (hub-lines.mjs WAIT_LINES), is {for: the card it waits on, retry}, kept for its live line.
 /**
  * @param {string} site
  * @param {string} key

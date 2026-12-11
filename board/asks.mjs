@@ -4,7 +4,8 @@
 import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { ANSWERS_WAIT_FOR_REPLY_FROM, ASK_REQUESTS, BRIEF_KINDS, LANES, PLANNER_PHASE, boardAsksOf, builds, filedFromOf, implementAsk, OUTSIDE, outsideOf, RESEARCH } from './domain.mjs';
+import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, filedFromOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
+import { ASK_REQUESTS, BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -124,7 +125,7 @@ export async function markNoReply(site, eventId) {
 // Whether the card an ask became is still New: nothing has sorted, answered or started it.
 const stillNew = (item) => !item.phase && !item.answered_at && !leftTodo(item) && !hasPR(item) && !item.filed_held;
 // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: the card an ask became, given its first
-// phase, records when the orchestrator ingested it, which the New strip's line to the card reads (domain.mjs ingested).
+// phase, records when the orchestrator ingested it, which the New strip's line to the card reads.
 // Call it before the phase is set. → whether the card left New, so its caller posts its held links once it is written
 // (postHeldLinks).
 export function leaveNew(item) {
@@ -144,7 +145,7 @@ function askTitle(ask, events) {
 }
 
 // Files ask eventId as a New T-<n> card in the board's first item file: from_ask, titled by its first line, no phase,
-// no thread line (its thread opens with the ask; domain.mjs threadOf). The board server runs it as an ask arrives, with
+// no thread line (its thread opens with the ask). The board server runs it as an ask arrives, with
 // pending, the ask event it is about to write, filed first so the watcher's line names its card. → its key, or null
 // when the ask already has a card or isn't New: deleted, moved, folded or answered (askNotNew). An ask the orchestrator
 // filed (askItem) goes in the item file it names and is born with the links it carries.

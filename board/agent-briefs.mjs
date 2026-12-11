@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
 import { standardWords } from './commit-message.mjs';
-import { REVIEWER } from './domain.mjs';
+import { REVIEWER } from './agent-kinds.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md

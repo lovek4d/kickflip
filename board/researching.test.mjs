@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildBoard, briefsDue, PHASES, PLANNER_WORD } from './domain.mjs';
+import { buildBoard, briefsDue, PHASES } from './domain.mjs';
+import { PLANNER_WORD } from './agent-kinds.mjs';
 import { researchBrief } from './agent-briefs.mjs';
 import { board, home, site, read, lines } from './board-fixture.mjs';
 

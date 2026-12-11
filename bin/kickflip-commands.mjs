@@ -516,18 +516,18 @@ const commands = {
       try { text = fs.readFileSync(args.file, 'utf8'); } catch (e) { fail(`--file ${args.file}: ${e.message}`, 2); }
     }
     if (!text.trim() && !route) {
-      const { routingBoards, boardsListing } = await import(path.join(SKILL, 'hub', 'router.mjs'));
+      const { routingBoards, boardsListing } = await import(path.join(SKILL, 'hub/router.mjs'));
       return out(boardsListing(routingBoards(readManifest())) || 'no boards');
     }
     text = text.trim() || fail('handoff needs the objective, as --text "<objective>" or --file <file>', 2);
-    const { ASK_REQUESTS } = await import(path.join(SKILL, 'board', 'domain.mjs'));
+    const { ASK_REQUESTS } = await import(path.join(SKILL, 'board/agent-kinds.mjs'));
     if (args.request !== undefined && !ASK_REQUESTS.includes(args.request)) fail(`--request takes ${ASK_REQUESTS.join(', ')}`, 2);
     const intent = args.request === undefined ? {} : { request: args.request };
     const by = String(args.label ?? '').trim() || 'a session';
     if (!route) {
       const r = await fetch(`http://127.0.0.1:${HUB_PORT}/_hub/route`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, handoff: by, ...intent }), signal: AbortSignal.timeout(10_000) }).catch(() => null);
       if (r?.status === 202) return out("handed to the hub's router, which is filing it now on the board it fits; the Hub page's Routed section shows where");
-      const { queueRequest } = await import(path.join(SKILL, 'hub', 'router.mjs'));
+      const { queueRequest } = await import(path.join(SKILL, 'hub/router.mjs'));
       await queueRequest({ text, from: { via: 'handoff', by }, ...(args.request === undefined ? {} : { fields: intent }) });
       return out("queued for the hub's router, which files it on the board it fits within 15 seconds; the Hub page's Routed section shows where");
     }

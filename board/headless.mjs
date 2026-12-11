@@ -18,7 +18,7 @@ import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
 import { appendBuilderResumed, appendHoldEnd, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
-import { HELPER, plans, RESEARCH, REVIEWER, VISUAL } from './domain.mjs';
+import { HELPER, plans, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, researchBrief, reviewerBrief, visualBrief } from './agent-briefs.mjs';
 import { logName, logsDir, sessionId, sessionState } from '../shared/run-log.mjs';
 

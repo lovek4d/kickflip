@@ -1,7 +1,7 @@
 // A board command's flags as a call gives them (commands.mjs runCommand): which take no value, and how they are read
 // and checked before the command runs, the --ref values and the words they fill among them.
 import fs from 'node:fs';
-import { VISUAL } from './domain.mjs';
+import { VISUAL } from './agent-kinds.mjs';
 import { BoardError } from './checks.mjs';
 import { fillRefs, parseRef, refLink, refsFault, RefError } from '../shared/refs.mjs';
 

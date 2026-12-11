@@ -3,7 +3,8 @@
 // (docs/adr/2026-11-07-0043-every-signal-that-wakes-the-orchestrator-says-what-to-do.md; bin/event-lines.test.mjs keeps it so).
 import fsSync from 'node:fs';
 import path from 'node:path';
-import { askedBy, longWaitsLine, OUTSIDE, outsideOf, owedSince, RESEARCH, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
+import { askedBy, longWaitsLine, OUTSIDE, outsideOf, owedSince, NOT_THE_OWNER, spanWords } from '../board/domain.mjs';
+import { RESEARCH } from '../board/agent-kinds.mjs';
 import { markDelivered, markWorking, readDelivered, restampWorking, WORKING_KINDS } from '../board/marks.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';

@@ -3,7 +3,7 @@
 // branch. The board server's start of a helper is runs.mjs startHelper.
 import { existsSync } from 'node:fs';
 import { writeJSON } from './files.mjs';
-import { HELPER } from './domain.mjs';
+import { HELPER } from './agent-kinds.mjs';
 import { mergeHelper } from './worktree.mjs';
 import { fail, needSite, text } from './checks.mjs';
 import { appendStatus, cardName, shownCard } from './cards.mjs';

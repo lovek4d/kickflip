@@ -5,7 +5,8 @@
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, plans, refOf, roundOf, roundSettledBy, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, STAGED_PHASES, beside, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { ACTION_LABELS, HAD_IMPLEMENT, COMMANDS, noTakePicked, picksTake, IMPLEMENT_SKIPPED, ANSWERED, ownerQuestion, refOf, roundOf, roundSettledBy, STAGED_PHASES, OWES_IMPLEMENT, markedState } from './domain.mjs';
+import { plans, VISUAL, REVIEWER, RESEARCH, BRIEF_KINDS, PLANNER_PHASE, beside } from './agent-kinds.mjs';
 import { appendEvent } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { boardConfig, itemSources, readEvents, readJSON, replace, writeJSON } from './files.mjs';
@@ -336,7 +337,7 @@ export async function publishQuestions(site, owner, items, questions) {
     setResolved(owner, [q.round_of], `Followed by prototype round ${q.round}`, at);
     resolved.push(q.round_of);
   }
-  // A re-ask resolves its question again, which ends the owner's pending reask-request (domain.mjs ownerQuestion).
+  // A re-ask resolves its question again, which ends the owner's pending reask-request.
   for (const q of questions.filter((x) => x.reask_of)) {
     setResolved(owner, [q.reask_of], `Asked again as ${q.id}`, at);
     resolved.push(q.reask_of);
@@ -689,7 +690,7 @@ async function stage(site, key, sendId) {
   const { source, itemFile, item } = await loadItem(site, key);
   if (item.phase === 'staging') return;
   leaveNew(item);
-  // The line and the wait share one moment, so the line's footer finds its wait by it (domain.mjs markWaitStarts).
+  // The line and the wait share one moment, so the line's footer finds its wait by it.
   const at = new Date().toISOString();
   Object.assign(item, { phase: 'staging', staged_at: at });
   delete item.unfiled;
