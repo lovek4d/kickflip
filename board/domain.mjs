@@ -341,8 +341,13 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   let waitsOn = release ? null : waitsOnOf(lane, pr, builder, Boolean(checkingAt) && lane !== 'done', pushed, skipDraft, { held: mergeReady, needsApproval: reviewers.length > 0 });
   const changing = waitsOn === 'builder' && pr?.state === 'OPEN' && !pr.isDraft;
   const redReady = lane === 'progress' && !waitsOn && pr?.state === 'OPEN' && (!pr.isDraft || skipDraft);
+  // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a Done offered (by its state or a close mark)
+  // before the owner's newest message, question, script or merge refusal on the card waits for a newer close mark.
+  const closeMarked = ownerWaitOf(it) === 'close';
+  const offeredAt = [closeMarked && it.waits_on_owner.at, stepWaits ? [closed, leftNext && it.next_at] : release ? it.release.since : reopenAt].flat().filter(Boolean).map(String).sort().pop() || '';
+  const doneTaken = [...said.map((m) => m.ts), ...askedAt, ...thread.filter((m) => m.script || m.line === 'merge-refused').map((m) => m.ts)].some((t) => String(t) > offeredAt);
   // A reopened card Claude has answered waits on the owner's Done.
-  const awaitsDone = stepWaits || release?.state === 'published' || (Boolean(reopenAt) && lane === 'progress' && !waitsOn && !redReady && !ownerPending && !followUp);
+  const awaitsDone = stepWaits || release?.state === 'published' || (!doneTaken && Boolean(reopenAt) && lane === 'progress' && !waitsOn && !redReady && !ownerPending && !followUp);
   if (awaitsDone) waitsOn = 'owner';
   // docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md: In Progress is a builder running on the card. A ready
   // PR gone red, and a reopened card nothing has built since its reopening, the owner's reply unanswered or a follow-up
@@ -421,7 +426,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     release,
     // The owner's Done the card waits on, which actionOf makes its close action, buildBoard dropping it after: the owner
     // step's words, and the step's code check (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md).
-    doneWait: awaitsDone ? { step: ownerStep ?? leftNext, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
+    doneWait: awaitsDone && !doneTaken ? { step: ownerStep ?? leftNext, check: ownerStep && it.owner_check ? { words: checkWords(parseCheck(it.owner_check.check)), broken: it.owner_check.broken || null } : null } : null,
     // docs/adr/2026-11-07-0700-staging-then-ready.md: when the card was staged, and when it was last sent back for a round.
     stagedAt: lane === 'todo' && it.phase === 'staging' ? it.staged_at || null : null,
     // When a ready Todo card was last readied, from which it waits on the pull (busyHolds).
@@ -442,7 +447,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     // stopped reads so until the next tap.
     // Stale is the board's own reading of no updates: a run silent or gone, or a review past seven days. Stalled is the
     // orchestrator's flag (item stall), its reason, until a message on the card.
-    stale: lane !== 'done' && (staleReview || Boolean(builder?.stale)), stalled: it.stalled?.reason || null, ownerWait: ownerWaitOf(it),
+    stale: lane !== 'done' && (staleReview || Boolean(builder?.stale)), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : ownerWaitOf(it),
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
       ? { words: stoppedWords('land'), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
@@ -2526,8 +2531,8 @@ export function tapPlan(card, kind, body) {
     // orchestrator stalled clears the stall, and reaches the orchestrator as any message does.
     // docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md: the message waits on the
     // orchestrator, which relays what belongs in a running build (builder resume --quote); the builder hears nothing.
-    // docs/adr/2026-12-07-0100-open-items-come-after-an-owed-action.md: a message keeps the Done wait, still owed until Done or a reopen.
-    const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && card.ownerWait !== 'close' && { do: 'clearOwnerWait' }].filter(Boolean);
+    // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a message clears the Implement or close mark.
+    const before = [card.stalled && { do: 'clearStall' }, card.ownerWait && { do: 'clearOwnerWait' }].filter(Boolean);
     // docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md: a bare Implement stages the
     // card as it is, with no event.
     if (bare && (card.ready || card.lane === 'todo')) return [...before, { do: 'stage', as: 'asIs' }];

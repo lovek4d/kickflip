@@ -1,0 +1,8 @@
+# An owner message clears every owner next
+
+The owner: "sending a message/any kind of wait should dismiss done like implement (really should kill any kind of next established on the ticket). next action should be redetermined by the orchestrator on each response to the thread".
+
+- **A message clears the close mark too.** An owner message on a task clears the orchestrator's Implement or close mark (`tapPlan`, board/domain.mjs), as a stall. This supersedes "A message keeps the Done wait" in [Open items come after an owed action](2026-12-07-0100-open-items-come-after-an-owed-action.md).
+- **A Done the task's state offers is taken back the same way.** A landed task's owner step or left Next, a published release, a reopened or answered task, and a verified build with nothing to land each offer the owner's Done from their state. `workItem` dates the offer by that state and by the close mark, and drops it while the owner's newest message, a question asked on the task, a script offered on it or a merge refusal is newer. The task keeps its lane: a landed one waits on the owner in In Review with no action, a reopened one waits on the orchestrator.
+- **The orchestrator sets the next again.** A newer `thread --close` (or `reply --close`) offers the Done once more, an owner step in its own words; `--implement` the Implement. Nothing comes back by itself.
+- **A newer wait replaces an older Done.** A question or a script offered after the Done keeps it gone once it settles. A question asked before the close mark is the mark's own past: the Done still yields to it and returns once it settles, as the 12-07 ADR says.

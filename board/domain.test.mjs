@@ -957,7 +957,9 @@ test("a task Claude answered with an open question waits in In Review on its Don
   };
   assert.deepEqual(card(), ['review', 'owner', false, 'questions']);
   assert.deepEqual(card([answer]), ['review', null, false, null]);
-  assert.deepEqual(card([{ ...answer, reply: { html: 'Home it is.' } }]), ['review', 'owner', false, 'close']);
+  // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: the owner's answer takes the Done back until
+  // the orchestrator's close mark offers it again.
+  assert.deepEqual(card([{ ...answer, reply: { html: 'Home it is.' } }]), ['review', null, false, null]);
   assert.deepEqual(card([{ id: 'd1', ts: '2026-10-23T09:40:00Z', kind: 'card-done', data: { key: 'w/T-1' } }]), ['done', null, false, null]);
 });
 
@@ -1468,10 +1470,16 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
   assert.deepEqual(card(said, 'A6').blockedBy, []);
   assert.deepEqual(state(reopened, 'A7'), ['review', null, null, null, 'Your reply waits on the orchestrator']);
   assert.equal(card(reopened, 'A7').reopened, true);
-  assert.deepEqual(state(reopened, 'A8'), ['review', 'owner', null, 'questions', 'Answer 1 question']);
+  assert.deepEqual(state(reopened, 'A8'), ['review', null, null, 'questions', null]);
   const answered = reopen({ ...said, threads: { 'w/A4': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } });
-  assert.deepEqual(state(answered, 'A4'), ['review', 'owner', null, 'close', 'Tap Done']);
-  assert.deepEqual((({ bumpable, action }) => [bumpable, resolvedByOf(action)])(card(answered, 'A4')), [false, 'done']);
+  // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: the owner's message took the Done back, and
+  // the orchestrator's close mark offers it again.
+  assert.deepEqual(state(answered, 'A4'), ['review', null, null, null, null]);
+  const edit = (s, id, change) => ({ ...s, files: [{ ...s.files[0], itemFile: { items: s.files[0].itemFile.items.map((i) => (i.id === id ? { ...i, ...change } : i)) } }] });
+  const closeMark = { waits_on_owner: { on: 'close', at: '2026-10-23T11:41:00Z', phase: 'new', lane: 'review' } };
+  const marked = edit(answered, 'A4', closeMark);
+  assert.deepEqual(state(marked, 'A4'), ['review', 'owner', null, 'close', 'Tap Done']);
+  assert.deepEqual((({ bumpable, action }) => [bumpable, resolvedByOf(action)])(card(marked, 'A4')), [false, 'done']);
   const followUp = (next_at) => ({ ...answered, files: [{ ...answered.files[0], itemFile: { items: answered.files[0].itemFile.items.map((i) => (i.id === 'A4' ? { ...i, next: 'Build the fix', next_at } : i)) } }] });
   assert.deepEqual(state(followUp('2026-10-23T11:35:00Z'), 'A4'), ['review', null, null, null, 'Build the fix'], 'a Next set after the reopen waits in In Review for its builder');
   const building = { ...followUp('2026-10-23T11:35:00Z'), files: [{ ...followUp('2026-10-23T11:35:00Z').files[0], agents: { A4: { main: { started: '2026-10-23T11:45:00Z' } } } }] };
@@ -1479,11 +1487,11 @@ test("a card-done moves a card to Done and unblocks dependents at once, unless t
   const built = { ...building, files: [{ ...building.files[0], agents: { A4: { main: { started: '2026-10-23T11:45:00Z', done: '2026-10-23T11:55:00Z' } } } }] };
   assert.equal(state(built, 'A4')[0], 'progress', 'and it stays there once that run ends');
   assert.equal(card(followUp('2026-10-23T11:35:00Z'), 'A4').action, null);
-  assert.deepEqual(state(followUp('2026-10-23T11:05:00Z'), 'A4'), ['review', 'owner', null, 'close', 'Tap Done'], 'a Next from before the reopen does not');
+  assert.deepEqual(state(edit(marked, 'A4', { next: 'Build the fix', next_at: '2026-10-23T11:05:00Z' }), 'A4'), ['review', 'owner', null, 'close', 'Tap Done'], 'a Next from before the reopen does not');
   // docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: the Done wait is Action needed, with its Needs you line.
-  assert.deepEqual(needsAnswer(buildBoard(answered)).items.filter((l) => l.url === '#selectedCard=w%2FA4').map((l) => l.kind), ['Action needed']);
+  assert.deepEqual(needsAnswer(buildBoard(marked)).items.filter((l) => l.url === '#selectedCard=w%2FA4').map((l) => l.kind), ['Action needed']);
   assert.deepEqual(state({ ...answered, events: [...answered.events, close('w/A4', '2026-10-23T11:50:00Z')] }, 'A4'), ['done', null, '2026-10-23T11:50:00Z', null, null]);
-  const mergedAnswered = { ...reopened, threads: { 'w/A7': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } };
+  const mergedAnswered = edit({ ...reopened, threads: { 'w/A7': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } }, 'A7', closeMark);
   assert.deepEqual(state(mergedAnswered, 'A7'), ['review', 'owner', null, 'close', 'Tap Done']);
   assert.deepEqual(state({ ...mergedAnswered, events: [...mergedAnswered.events, close('w/A7', '2026-10-23T11:50:00Z')] }, 'A7'), ['done', null, '2026-10-23T11:50:00Z', null, null]);
   assert.equal(card({ ...mergedAnswered, events: [...mergedAnswered.events, close('w/A7', '2026-10-23T11:50:00Z')] }, 'A7').pr.status, 'merged');
@@ -2614,7 +2622,11 @@ test("a card whose code landed stays in In Review on its owner step, the step as
   // A reopened card Claude has answered waits on the same Done, reading its step.
   const msg = { id: 'm1', ts: '2026-10-23T11:30:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'One more thing' }, reply: null };
   const reopened = { lane: 'review', reopened_at: '2026-10-23T11:20:00Z' };
-  const answered = card(reopened, { events: [msg], threads: { 'w/A1': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } });
+  // Once the owner has written, only the orchestrator's newer close mark offers it
+  // (docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md).
+  const answer = { threads: { 'w/A1': [{ ts: '2026-10-23T11:40:00Z', who: 'claude', text: 'Done that.' }] } };
+  assert.deepEqual(look(card(reopened, { events: [msg], ...answer })).slice(0, 5), ['review', null, null, true, null]);
+  const answered = card({ ...reopened, waits_on_owner: { on: 'close', at: '2026-10-23T11:41:00Z', phase: 'new', lane: 'review' } }, { events: [msg], ...answer });
   assert.deepEqual(look(answered), waiting);
   // Until Claude answers, the reply keeps it in In Review waiting on the orchestrator
   // (docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md).

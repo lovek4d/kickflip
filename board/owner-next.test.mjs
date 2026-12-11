@@ -84,7 +84,8 @@ test("Next's first thing is the card's action: an owed Done leads open questions
   const both = built({ pr: null, item: { lane: 'review', ...mark }, questions: QUESTIONS.map((q) => ({ ...q, resolved: 'ANSWERED' })) });
   assert.deepEqual([both.action.kind, both.ownerNext], ['close', 'Done']);
   const script = built({ pr: null, item: { lane: 'review', ...mark }, thread: [SCRIPT] });
-  assert.deepEqual([script.action.kind, script.ownerNext], ['script', 'Run the script +1']);
+  // docs/adr/2026-12-10-1737-an-owner-message-clears-every-owner-next.md: a script offered after the Done replaces it.
+  assert.deepEqual([script.action.kind, script.ownerNext], ['script', 'Run the script']);
 });
 
 test('Action needed drops to its own line under open items and new messages, and leads the single row without them', () => {
