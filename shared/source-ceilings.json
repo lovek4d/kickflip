@@ -4,7 +4,6 @@
   "board/cards.mjs": 193191,
   "board/commands.mjs": 55648,
   "board/domain.mjs": 277465,
-  "board/headless.mjs": 68128,
   "board/public/dialogs.js": 54794,
   "board/public/style.css": 127212,
   "board/public/ui-cards.js": 74200,

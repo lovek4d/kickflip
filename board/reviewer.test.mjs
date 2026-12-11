@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { buildBoard, briefsDue, threadOf, REVIEWER, plans } from './domain.mjs';
-import { reviewerBrief } from './headless.mjs';
+import { reviewerBrief } from './agent-briefs.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 import { ON_CARD, PLAIN, recordOnly } from '../bin/event-lines.mjs';
 import { fixedDate } from '../shared/fixed-clock.mjs';

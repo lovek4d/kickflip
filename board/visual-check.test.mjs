@@ -8,7 +8,7 @@ import path from 'node:path';
 import { sharedChrome } from '../shared/test-helpers.mjs';
 import { boardWith, board, home, site } from './board-fixture.mjs';
 import { checkVisualReads } from './render-check.mjs';
-import { VISUAL_SHELL } from './headless.mjs';
+import { VISUAL_SHELL } from './agent-briefs.mjs';
 
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const skip = !fs.existsSync(CHROME) && 'no Chrome';

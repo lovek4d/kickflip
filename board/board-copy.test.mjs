@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { home, site, write, read, onOrch, launched, scratchRepo, branches } from './board-fixture.mjs';
-import { builderBrief } from './headless.mjs';
+import { builderBrief } from './agent-briefs.mjs';
 import { boardFiles } from '../hub/board-site.mjs';
 
 const ELSEWHERE = '/Users/someone-else';

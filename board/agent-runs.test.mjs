@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { buildBoard, orchestratorWaits, threadOf, RUN_WAITS_FROM, REVIEWER } from './domain.mjs';
-import { builderBrief, plannerBrief, researchBrief, reviewerBrief, visualBrief, helperBrief } from './headless.mjs';
+import { builderBrief, plannerBrief, researchBrief, reviewerBrief, visualBrief, helperBrief } from './agent-briefs.mjs';
 import { readRun } from './run-read.mjs';
 import { subagentCounts } from './snapshot.mjs';
 import { board, at as homeAt, home, site, write, read, wave } from './board-fixture.mjs';

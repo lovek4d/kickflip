@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { board, boardsManifest, home, lines, read, site, write, at } from './board-fixture.mjs';
 import { boardAskWaits, boardAsksOf, buildBoard, withHub } from './domain.mjs';
 import { listBoardAsks, siteDir } from './store.mjs';
-import { builderBrief, plannerBrief } from './headless.mjs';
+import { builderBrief, plannerBrief } from './agent-briefs.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 
 const QUESTION = 'Why does land rebase first?';

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
-import { SUMMARY_HINT } from './headless.mjs';
+import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { calls } from '../shared/fake-gh.mjs';
 import { boardWith, bin, home, at, site, write, read, run, board, wave, question, git, commit, scratchRepo, heldBoard, boardWorktree as worktree, land, onOrch, launched, record, itemOf, threadOf, tapMerge, onHome } from './board-fixture.mjs';
 

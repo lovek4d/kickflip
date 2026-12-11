@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildBoard, briefsDue, PHASES, PLANNER_WORD } from './domain.mjs';
-import { researchBrief } from './headless.mjs';
+import { researchBrief } from './agent-briefs.mjs';
 import { board, home, site, read, lines } from './board-fixture.mjs';
 
 const audit = (...p) => site('audit', ...p);

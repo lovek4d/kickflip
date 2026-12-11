@@ -10,13 +10,14 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { eventLog, freePorts } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, VISUAL_SHELL, stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
+import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, VISUAL_SHELL } from './agent-briefs.mjs';
+import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { sessionState } from '../shared/run-log.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { branchName } from './worktree.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 import { standardWords } from './commit-message.mjs';
-import { SUMMARY_HINT } from './headless.mjs';
+import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 // The server tests run the board server in this process (shared/test-helpers.mjs startBoard), so the board reads its
