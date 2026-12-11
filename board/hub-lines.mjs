@@ -130,6 +130,10 @@ export const HUB_LINES = {
   'split-moved': { tone: 'grey', mark: BLOCKED, text: ({ card, to }) => fit('Split: ', `${card} became ${to}`, ', so it waits on those now') },
   // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
   'land-held-on-base': { tone: 'orange', mark: BLOCKED, text: ({ card, files }) => fit('Not landed: main fails it too, so it waits on main’s fix ', `${card} (${files})`) },
+  // [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md): on
+  // the task covering main's failing test files, as another land goes on past them: info, never a fault, since that
+  // task is already main's fix.
+  'main-still-fails': { tone: 'blue', mark: 'Filed', text: ({ files }) => fit('Another land went on: main still fails ', files) },
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },

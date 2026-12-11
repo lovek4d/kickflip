@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { git, commit, scratchRepo, boardWorktree as worktree, onOrch, record, itemOf, threadOf, at, read, write, onHome, site } from './board-fixture.mjs';
 import { landable } from './store.mjs';
 import { builtCards } from './snapshot.mjs';
+import { hubLineOf } from './hub-lines.mjs';
 
 // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
 // Main fails scan.test.mjs, which reads shared/list.mjs: a change to that file touches the test.
@@ -79,4 +80,52 @@ test("a land excused by main's own failing test lands and files main's fix once,
   assert.equal(second.code, 0, second.err);
   assert.equal(itemOf('A2').lane, 'done');
   assert.equal(fixes().length, 1, 'no second ask');
+});
+
+// [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md)
+// Card id is built with a change that leaves main's failure as it is, and its land, excused by it, goes on.
+async function excused(repo, id) {
+  const wave = read(at('waves', 'w', 'wave.json'));
+  wave.items.push({ id, title: `feat: ${id}` });
+  write(at('waves', 'w', 'wave.json'), wave);
+  assert.equal((await onOrch('builder', 'start', `w/${id}`, '--worktree', '--repo', repo)).code, 0);
+  commit(at('kickflip', 'worktrees', 'orch', id), 'shared/list.mjs', `// The bad names, by ${id}.\nexport const bad = ['old'];\n`, `feat: ${id}\n\nRefs: ${id}`);
+  const r = await onOrch('builder', 'done', `w/${id}`, '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(r.code, 0, r.err);
+  assert.equal(itemOf(id).lane, 'done', `${id} landed`);
+}
+const asksFiled = () => read(at('waves', 'w', 'wave.json')).items.filter((i) => i.from_ask);
+const stillFails = (id) => threadOf(id).filter((m) => m.line === 'main-still-fails');
+
+test("lands excused by the same failing test file one ask, retitled at triage, and one line on it", async () => {
+  const repo = brokenMain();
+  await excused(repo, 'A1');
+  assert.equal(asksFiled().length, 1, "one ask for main's fix");
+  const fix = asksFiled()[0];
+  const triaged = await onOrch('item', 'triage', `w/${fix.id}`, '--title', 'fix: the list holds nothing bad again', '--phase', 'discussing', '--summary', 'Main lists a bad name.');
+  assert.equal(triaged.code, 0, triaged.err);
+  await excused(repo, 'A2');
+  await excused(repo, 'A3');
+  assert.equal(asksFiled().length, 1, 'no second ask, though its title no longer names the test');
+  assert.equal(stillFails(fix.id).length, 1, 'one line on it, naming the files once');
+  assert.match(stillFails(fix.id)[0].text, /scan\.test\.mjs/);
+  assert.deepEqual(hubLineOf(stillFails(fix.id)[0]), { mark: 'Filed', fault: false, tone: 'blue' }, 'info on the fix, never a fault');
+});
+
+test("a land follows main's fix ask into the task it was folded into, and files afresh once that task closes", async () => {
+  const repo = brokenMain();
+  await excused(repo, 'A1');
+  const fix = asksFiled()[0];
+  const folded = await onOrch('item', 'triage', `w/${fix.id}`, '--fold-into', 'w/ENG-1');
+  assert.equal(folded.code, 0, folded.err);
+  await excused(repo, 'A2');
+  assert.equal(asksFiled().filter((i) => i.id !== fix.id).length, 0, 'nothing filed while the task it went into is open');
+  assert.equal(stillFails('ENG-1').length, 1, 'the line goes on the task it went into');
+
+  const wave = read(at('waves', 'w', 'wave.json'));
+  Object.assign(wave.items.find((i) => i.id === 'ENG-1'), { lane: 'done', closed_at: new Date().toISOString() });
+  write(at('waves', 'w', 'wave.json'), wave);
+  await excused(repo, 'A3');
+  await excused(repo, 'A4');
+  assert.equal(asksFiled().filter((i) => i.id !== fix.id).length, 1, 'the failure after it closed files once');
 });

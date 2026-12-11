@@ -17,8 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { ghSync, limitWords } from '../shared/gh.mjs';
 import { BoardError, nothingToLand } from './checks.mjs';
-import { landRetry } from './hub-lines.mjs';
-import { readThreadLog, threadFile, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
+import { hubLine, landRetry } from './hub-lines.mjs';
+import { routeRecord } from '../hub/routes.mjs';
+import { readThreadLog, threadFile, readAskLinks, askCardOf, messageText, cardName, shownCard, loadItem, heldMerge, appendStatus, appendWaitOver, setItem, appendMessage, builderModel, cardTitleOf, boardSource, commitRefs, refuseCites, openKeys, parseKey, depCards } from './cards.mjs';
 import { checkClose } from './questions.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
 import { askItem } from './asks.mjs';
@@ -134,26 +135,59 @@ function waitLines(site, key, kind) {
 }
 
 // docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md
-// Main's fix for test files failing on base: an open card other than key whose title names one of them, by its path or
-// its name less .mjs, else an ask filed in key's item file, saying asking, related to key and, with block, blocking it.
-// → {fix: its key, filed}
+// [A land files main's fix once per failure](../docs/adr/2026-12-10-2350-a-land-files-mains-fix-once-per-failure.md)
+// data/main-fixes.json {<test file>: <ask event id>}: the ask mainFix filed for each test file failing on base.
+const mainFixesFile = (site) => path.join(site, 'data', 'main-fixes.json');
+// Main's fix for test files failing on base, each file covered by an open task other than key: the task its recorded
+// ask became or was folded into (a record whose task closed is dropped), else one whose title names it, by its path
+// or its name less .mjs. The files none covers go in one ask filed in key's item file, saying
+// asking(those files), related to key and, with block, blocking it, recorded for each of them.
+// → {covering: Map of each open task's key to the files it covers, filed: the ask's key or null}
 async function mainFix(site, key, files, asking, { block = false } = {}) {
-  const names = files.flatMap((f) => [f, path.posix.basename(f).replace(/\.mjs$/, '')]);
   const open = await openKeys(site);
-  for (const s of await itemSources(site)) {
-    for (const it of (await readJSON(s.file, null))?.items || []) {
-      const fix = `${s.slug}/${it.id}`;
-      if (fix !== key && open.has(fix) && names.some((n) => String(it.title || '').includes(n))) return { fix, filed: false };
+  const live = (fix) => fix && fix !== key && open.has(fix);
+  const record = await readJSON(mainFixesFile(site), {});
+  const links = await readAskLinks(site);
+  const covered = new Map();
+  for (const file of files) {
+    if (!Object.hasOwn(record, file)) continue;
+    const fix = (await askCardOf(site, record[file]))?.key ?? routeRecord(links, record[file]);
+    if (live(fix)) covered.set(file, fix);
+    else delete record[file];
+  }
+  if (files.some((f) => !covered.has(f))) {
+    const titled = [];
+    for (const s of await itemSources(site)) for (const it of (await readJSON(s.file, null))?.items || []) titled.push([`${s.slug}/${it.id}`, String(it.title || '')]);
+    for (const file of files.filter((f) => !covered.has(f))) {
+      const names = [file, path.posix.basename(file).replace(/\.mjs$/, '')];
+      const fix = titled.find(([k, title]) => live(k) && names.some((n) => title.includes(n)))?.[0];
+      if (fix) covered.set(file, fix);
     }
   }
-  return { fix: (await askItem(site, parseKey(key).file, { text: asking, relate: key, ...(block ? { before: key } : {}) })).key, filed: true };
+  const uncovered = files.filter((f) => !covered.has(f));
+  let filed = null;
+  if (uncovered.length) {
+    filed = (await askItem(site, parseKey(key).file, { text: asking(uncovered), relate: key, ...(block ? { before: key } : {}) })).key;
+    const { item } = await loadItem(site, filed);
+    for (const file of uncovered) record[file] = item.from_ask;
+  }
+  await writeJSON(mainFixesFile(site), record);
+  const covering = new Map();
+  for (const [file, fix] of covered) covering.set(fix, [...covering.get(fix) || [], file]);
+  return { covering, filed };
 }
 const makePass = (files, base) => `Make ${files.length === 1 ? 'it' : 'them'} pass on ${base} again.`;
 
 // [A land excused by main's own failing tests files main's fix](../docs/adr/2026-12-10-0100-a-land-excused-by-mains-own-failing-tests-files-mains-fix.md):
-// the land goes on, and main's fix is an open card naming the files or an ask filed for it, blocking nothing.
+// the land goes on, and main's fix is an open task covering the files or an ask filed for it, blocking nothing. Each
+// covering task gets a line naming the files it still fails on, unless its newest such line names the same.
 async function excusedLand(site, key, files, base) {
-  await mainFix(site, key, files, `${base} fails ${files.join(', ')}; ${await cardName(site, key)}'s land went on, since ${files.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(files, base)}`);
+  const ref = await cardName(site, key);
+  const { covering } = await mainFix(site, key, files, (fails) => `${base} fails ${fails.join(', ')}; ${ref}'s land went on, since ${fails.length === 1 ? 'it fails' : 'they fail'} there the same way. ${makePass(fails, base)}`);
+  for (const [fix, fails] of covering) {
+    const newest = (await readThreadLog(threadFile(site, fix))).findLast((m) => m.line === 'main-still-fails');
+    if (newest?.text !== hubLine('main-still-fails', { files: fails.join(', ') }).text) await appendStatus(site, fix, 'main-still-fails', { files: fails.join(', ') });
+  }
 }
 
 // The land of card key failed on test files that fail on base too, but differently (worktree.mjs passTests
@@ -162,18 +196,17 @@ async function excusedLand(site, key, files, base) {
 // (landStep), and its lander lands it once the fix is done. → {said, lines}
 async function waitOnMainFix(site, key, { files, log, base }) {
   const ref = await cardName(site, key);
-  const { fix, filed } = await mainFix(site, key, files, `${base} fails ${files.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(files, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
+  const { covering, filed } = await mainFix(site, key, files, (fails) => `${base} fails ${fails.join(', ')}, so ${ref}'s verified land waits on its fix. ${makePass(fails, base)}${log ? ` Full test output: ${log}` : ''}`, { block: true });
   const lines = [];
-  if (!filed) {
-    const { file: slug } = parseKey(key);
-    const { item } = await loadItem(site, key);
-    if (!depCards(slug, item.deps).includes(fix)) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), parseKey(fix).file === slug ? parseKey(fix).id : fix].join(',') })).lines);
-  }
+  const { file: slug } = parseKey(key);
+  const { item } = await loadItem(site, key);
+  const deps = [...covering.keys()].filter((fix) => !depCards(slug, item.deps).includes(fix));
+  if (deps.length) lines.push(...(await setItem(site, key, { deps: [...(item.deps || []), ...deps.map((fix) => (parseKey(fix).file === slug ? parseKey(fix).id : fix))].join(',') })).lines);
   await setItem(site, key, { handBack: true });
   const file = await builderFile(site, key);
   const record = await readJSON(file, null);
   if (record) await writeJSON(file, { ...record, verified: { ...record.verified, at: new Date().toISOString() } });
-  const card = await cardName(site, fix);
+  const card = (await Promise.all([...covering.keys(), ...(filed ? [filed] : [])].map((fix) => cardName(site, fix)))).join(', ');
   await appendStatus(site, key, 'land-held-on-base', { card, files: files.join(', ') });
   return { said: `not landed: ${files.join(', ')} fail on ${base} too, so it is blocked by ${card}, main's fix, and lands once that is done`, lines };
 }
