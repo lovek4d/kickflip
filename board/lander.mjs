@@ -89,7 +89,7 @@ export async function followLander(site, key, argv, { cmd, out = process.stdout,
     if (text.length > from) to.write(text.subarray(from));
     at.set(file, text.length);
   };
-  const tick = setInterval(() => { drain(log, out); drain(errors, err); }, every);
+  const tick = setInterval(() => { drain(log, out); drain(errors, err); }, every); // poll: lander-follow
   const { code, signal, error } = await ended;
   clearInterval(tick);
   drain(log, out);
