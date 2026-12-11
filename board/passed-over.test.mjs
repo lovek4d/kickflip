@@ -2,9 +2,9 @@
 // (docs/adr/2026-12-10-2345-a-ready-card-the-pull-passes-over-waits-on-the-orchestrator.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { tempDir } from '../shared/temp-dir.mjs';
 import { passedOverStep, passedOverWaits, PASSED_OVER_AFTER } from './passed-over.mjs';
 
 const todo = (key, more = {}) => ({ key, ref: key, lane: 'todo', kind: 'work', title: 'fix(board): a task', buildable: true, phase: 'ready', blocked: false, blockedBy: [], agents: [], ...more });
@@ -43,16 +43,14 @@ test('no wait for a card the pull rightly leaves: no slot free, a triage holds i
 });
 
 test('the seen times last between checks in data/passed-over.json', async () => {
-  const data = await mkdtemp(path.join(tmpdir(), 'passed-over-'));
-  try {
-    const items = [todo('w/T1')];
-    assert.deepEqual(await passedOverWaits(data, items, { cap: 1, gate, now: t0 }), []);
-    assert.deepEqual(JSON.parse(await readFile(path.join(data, 'passed-over.json'), 'utf8')), { 'w/T1': t0.toISOString() });
-    const [wait] = await passedOverWaits(data, items, { cap: 1, gate, now: later(PASSED_OVER_AFTER) });
-    assert.deepEqual([wait.key, wait.since], ['w/T1', t0.toISOString()]);
-    assert.deepEqual(await passedOverWaits(data, [], { cap: 1, gate, now: later(PASSED_OVER_AFTER) }), []);
-    assert.deepEqual(JSON.parse(await readFile(path.join(data, 'passed-over.json'), 'utf8')), {});
-  } finally { await rm(data, { recursive: true, force: true }); }
+  const data = tempDir('passed-over-');
+  const items = [todo('w/T1')];
+  assert.deepEqual(await passedOverWaits(data, items, { cap: 1, gate, now: t0 }), []);
+  assert.deepEqual(JSON.parse(await readFile(path.join(data, 'passed-over.json'), 'utf8')), { 'w/T1': t0.toISOString() });
+  const [wait] = await passedOverWaits(data, items, { cap: 1, gate, now: later(PASSED_OVER_AFTER) });
+  assert.deepEqual([wait.key, wait.since], ['w/T1', t0.toISOString()]);
+  assert.deepEqual(await passedOverWaits(data, [], { cap: 1, gate, now: later(PASSED_OVER_AFTER) }), []);
+  assert.deepEqual(JSON.parse(await readFile(path.join(data, 'passed-over.json'), 'utf8')), {});
 });
 
 test('only the cards the free slots would take are passed over; the rest wait their turn', () => {

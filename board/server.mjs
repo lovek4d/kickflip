@@ -2,9 +2,7 @@
 // Shared board server for kickflip sites: node board/server.mjs <site dir>. The hub
 // runs it with PORT and PREFIX (/<route>) set, and strips the prefix before forwarding.
 // It writes page events, hidden events, uploads, the owner's card taps and its own passes' files; agent sessions write
-// the other files below through bin/board.mjs (store.mjs). Every write goes through files.mjs, as every process's does:
-//   reply, thread, topic add, question add|resolve, prototype add|rm, item add|set|relate-ask,
-//   builder start|progress|done (bin/agent.mjs is an alias for builder), main set.
+// the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs, as every process's does.
 // <site dir>/board.json: {title, items, slug, reviewers, rules, auto_merge, auto_build, auto_review, stage_splits, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
 // run each card's build script after each push, and hides the cards' Serve / Build; main always builds after a merge.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
