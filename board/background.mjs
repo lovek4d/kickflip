@@ -1,7 +1,7 @@
 // docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
 // The one seam every process the board starts for building goes through: builders, landers and planners
 // (agents.mjs launchAgent, which skips it for a builder while Hub settings' Builders priority is Normal), a test suite
-// (worktree.mjs nodeTests and scriptTests, through testSuiteArgv, at Hub settings' Test Suites priority whatever the
+// (test-runs.mjs nodeTests and scriptTests, through testSuiteArgv, at Hub settings' Test Suites priority whatever the
 // priority of the process starting it:
 // docs/adr/2026-12-05-1445-a-test-run-lifts-itself-out-of-its-builders-background-priority.md), render checks
 // (render-check.mjs) and try serves (hub/try.mjs). Each wrapper execs the command, so the process keeps the pid and

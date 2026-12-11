@@ -14,7 +14,9 @@ import { eventsLog, itemSources, readJSON, waitsLog } from '../board/files.mjs';
 import { readArchive } from '../board/cards.mjs';
 import { launchLives } from '../board/headless.mjs';
 import { AGENT_LOG, logsDir } from '../shared/run-log.mjs';
-import { LAND_LOG, gitAsync, removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
+import { removeClosedWorktree, worktreesDir } from '../board/worktree.mjs';
+import { gitAsync } from '../board/git.mjs';
+import { LAND_LOG } from '../board/test-runs.mjs';
 import { storedPRs } from '../shared/card-prs.mjs';
 import { hubAudit, boardAudit } from '../shared/audit.mjs';
 import { autoRestartsFile } from './auto-restarts.mjs';
@@ -60,7 +62,7 @@ async function listed(dir) {
 }
 
 // The per-run logs in logs, each deleted once last written over its days in the retention table ago: the agent logs
-// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/worktree.mjs LAND_LOG) but for one a board's tracked live
+// (shared/run-log.mjs AGENT_LOG) and land logs and taps (board/test-runs.mjs LAND_LOG) but for one a board's tracked live
 // run writes (board/runs.mjs liveLogs), a script run's log and pid (board/scripts.mjs scriptLogName, scriptPidName), and
 // each kickflip update's log (hub/hub.mjs runUpdate; kickflip-update.log is the one log all updates shared before).
 // → their names

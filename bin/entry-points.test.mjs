@@ -70,7 +70,8 @@ test('kickflip board --site loads only what its command runs, with the compile c
     // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
     // the store's import cycle (cards, runs, questions, asks and the worktree) loads only for a command that uses it.
     for (const heavy of ['node:http', '/board/render-check.mjs', '/board/finish.mjs', '/board/slack-store.mjs', '/bin/kickflip-commands.mjs',
-      '/board/store.mjs', '/board/cards.mjs', '/board/runs.mjs', '/board/worktree.mjs']) {
+      '/board/store.mjs', '/board/cards.mjs', '/board/runs.mjs', '/board/worktree.mjs',
+      '/board/land.mjs', '/board/test-runs.mjs']) {
       assert.ok(!loaded.some((url) => url === heavy || url.endsWith(heavy)), `${words} loads ${heavy}`);
     }
     assert.equal(typeof cache, 'string', `${words} runs with Node's compile cache`);

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BoardError } from './checks.mjs';
-import { alive, clearStoppedAsks, kickflipDir, untilGone } from './worktree.mjs';
+import { alive, clearStoppedAsks, kickflipDir, untilGone } from './land-queue.mjs';
 
 const markerOf = (card) => path.join(kickflipDir(), 'landing', encodeURIComponent(card));
 const readMarker = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };

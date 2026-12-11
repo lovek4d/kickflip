@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { passTests, repoRun } from './worktree.mjs';
+import { passTests, repoRun } from './test-runs.mjs';
 import { manualClock } from './manual-clock.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 import { setTestMinutes } from '../shared/hub-settings.mjs';

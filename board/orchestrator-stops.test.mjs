@@ -11,7 +11,7 @@ import { home, at, site, write, read, lines, board } from './board-fixture.mjs';
 import { eventLog, fakePs, until } from '../shared/test-helpers.mjs';
 import { stopRuns } from './headless.mjs';
 import { reviveBuilders } from './runs.mjs';
-import { holdingLandLock, moveQueuedLand, landQueue } from './worktree.mjs';
+import { holdingLandLock, moveQueuedLand, landQueue } from './land-queue.mjs';
 import { buildBoard, stoppedWords } from './domain.mjs';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -22,7 +22,7 @@ const procs = [];
 const ps = fakePs(procs);
 
 // A run as the board starts one: a detached process (its own group) whose land, run in it (nested) or as the run itself,
-// starts a detached suite in a group of its own, as worktree.mjs nodeTests does. Its processes join procs while the
+// starts a detached suite in a group of its own, as test-runs.mjs nodeTests does. Its processes join procs while the
 // test runs, each started when the run was. → {root, land, suite}
 async function fakeRun(t, { nested = false } = {}) {
   const script = path.join(home, 'run.mjs');

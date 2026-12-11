@@ -7,7 +7,7 @@
 // Anywhere else, a local board (the hub board on Merge included) or a board on GitHub with PRs off, it verifies the worktree
 // as a land does and, with Auto-merge off, stops there: the card waits in In Review for the owner's Merge
 // (docs/adr/2026-11-04-2100-a-land-waits-for-your-merge.md). With Auto-merge on, or once the owner tapped Merge, it
-// lands the worktree (worktree.mjs landInTurn), pushing the branch to origin when the board's "Push main after a land"
+// lands the worktree (land.mjs landInTurn), pushing the branch to origin when the board's "Push main after a land"
 // switch is on (permissions.mjs pushMain), then closes the card, removes its worktree and closes its ticket. Each refuses
 // with the reason before it changes the card, so the builder stays on, fixes it and finishes again. A verified build
 // with nothing to land is no refusal: its card waits In Review for the owner's Done
@@ -27,7 +27,10 @@ import { readBoardSettings } from './settings.mjs';
 import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, builderFile, isVerified, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
-import { builderRepo, failingOnBase, git, landInTurn, landTurn, markTested, passTests, repoRun, testedAsIs, worktreePath } from './worktree.mjs';
+import { builderRepo, worktreePath } from './worktree.mjs';
+import { git } from './git.mjs';
+import { failingOnBase, landTurn, passTests, repoRun } from './test-runs.mjs';
+import { landInTurn, markTested, testedAsIs } from './land.mjs';
 import { readPermissions } from './permissions.mjs';
 import { shipRelease } from './release.mjs';
 import { landByBuilder } from './headless.mjs';
@@ -47,7 +50,7 @@ const said = (text) => (typeof text === 'string' && text.trim() ? text.trim() : 
 // builder done's hand-back of the main build to the orchestrator (runs.mjs handBackCalls, builder-done.mjs handBackPage), first: the
 // tests the build's land will run, as the land runs them (repoRun on the base it lands on, in a land's test turn, a
 // failure main shares excused), refusing on a failure before anything is handed back, so its builder fixes it. A clean
-// pass marks the branch's tip tested (worktree.mjs markTested), so the land of the same tree on the same base doesn't
+// pass marks the branch's tip tested (land.mjs markTested), so the land of the same tree on the same base doesn't
 // run them again. A build with no worktree or no commits has nothing to test; a failure the land leaves to main's fix
 // (failsOnBase), and a pass that excused one, are left for the land to run again and file.
 export async function testHandBack(site, key) {
@@ -190,7 +193,7 @@ async function excusedLand(site, key, files, base) {
   }
 }
 
-// The land of card key failed on test files that fail on base too, but differently (worktree.mjs passTests
+// The land of card key failed on test files that fail on base too, but differently (test-runs.mjs passTests
 // failsOnBase), log its full output: the card waits on main's fix (mainFix), blocked by it, so it takes no slot
 // (domain.mjs pullOf). Its build is handed back and verified, restamped so the land after the block is a lander's first
 // (landStep), and its lander lands it once the fix is done. → {said, lines}

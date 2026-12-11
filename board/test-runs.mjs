@@ -1,0 +1,376 @@
+// A worktree's or checkout's test runs: the node test runner or the repo's test script, in a process group cut off at
+// its limit, the rerun of failing files on the base, the host's turns and busy wait, and passTests' verdict, for lands
+// (land.mjs), hand-backs (finish.mjs), `board.mjs test` (commands.mjs) and the nightly suite (hub/nightly-suite.mjs).
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { spawn, spawnSync } from 'node:child_process';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { BoardError } from './checks.mjs';
+import { readLandTests, readTestMinutes, readTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { nodeBin } from '../bin/install.mjs';
+import { affectedTests, ownTests } from './affected.mjs';
+import { sweepOrphanChromes } from '../shared/chrome.mjs';
+import { readMachineState } from '../shared/machine-gate.mjs';
+import { withFileLock } from '../hub/locks.mjs';
+import { testSuiteArgv } from './background.mjs';
+import { buildScriptError, scriptFileOf, scriptHomeOf } from './build-script.mjs';
+import { DETAIL_CAP } from './hub-lines.mjs';
+import { heard } from './heard.mjs';
+import { logsDir } from '../shared/run-log.mjs';
+import { linkNodeModules } from './node-modules-link.mjs';
+import { tapFailures } from './tap-failures.mjs';
+import { git } from './git.mjs';
+
+const fail = (msg) => { throw new BoardError(msg); };
+const lives = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
+function testFiles(dir) {
+  const found = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === '.repos' || e.name === 'node_modules') continue;
+      if (e.isDirectory()) walk(path.join(d, e.name));
+      else if (e.name.endsWith('.test.mjs')) found.push(path.join(d, e.name));
+    }
+  };
+  walk(dir);
+  return found.sort();
+}
+
+const EXIT_WITH_RUN = path.join(path.dirname(fileURLToPath(import.meta.url)), 'exit-with-run.mjs');
+
+// The test files a run starts at once: half the host's cores, at least two, so several suites at a time don't pile their
+// files up on a loaded Mac (docs/adr/2026-11-12-1600-the-test-runner-caps-concurrency-to-half-the-cores.md,
+// docs/adr/2026-11-18-0400-builds-run-at-background-priority.md). runs is how many runs share that half, each at least
+// one file (docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md).
+export const testConcurrency = (runs = 1) => Math.max(1, Math.floor(Math.max(2, Math.floor(os.availableParallelism() / 2)) / runs));
+
+// The `node --test` arguments of a run over files.
+export const testArgs = (testLimit, files, concurrency = testConcurrency()) => ['--test', '--test-reporter=tap', `--test-concurrency=${concurrency}`, `--test-timeout=${testLimit}`, ...files];
+
+// The worktree's tests, as a promise, at Hub settings' Test Suites priority (inGroup): files, repo-relative, else every
+// *.test.mjs file in it, concurrency of them at once (testArgs). NODE_TEST_CONTEXT is dropped, since a run started from inside a test would otherwise report to that test's runner instead of exiting with its own result. KICKFLIP_TAILSCALE is a failing
+// stub, so a test's hub never reaches the host's Tailscale; a test with its own stub names it. Every node process of the
+// run loads exit-with-run.mjs, which exits it once this process is gone. Each test fails once it runs past
+// testLimit; each test file's process ends once fileLimit passes with no test of it finishing, failed by name with the
+// tests it is in, what holds it open and the commands it waits on, whether a handle its tests left holds it open, a
+// child it awaits runs on, or it is stuck before its tests start, which testLimit never bounds
+// (docs/adr/2026-11-19-2330-a-test-file-still-running-past-its-limit-fails-by-name.md); and the whole run is cut off
+// once limit passes with no test of any file finishing, or once cutoff, when given, resolves (inGroup), so a run still
+// finishing tests runs on however long a busy host makes it
+// (docs/adr/2026-12-01-1240-test-limits-count-from-the-last-finished-test.md): its process group is killed, so a hung
+// file's child dies with it, and → {hung: {after, files}} naming the files still running, with the partial output and
+// those processes saved to the log (docs/adr/2026-11-05-0725-land-suites-run-side-by-side-under-a-time-limit.md).
+// Whatever the run's tests left running in its process group is killed as the run exits, headless Chromes its files
+// left behind are swept at the run's start and end (docs/adr/2026-11-22-2350-a-test-files-headless-chrome-ends-with-it.md),
+// and the temp folder its TMPDIR names is removed.
+export function nodeTests(dir, { files: chosen, limit = runLimit(), testLimit = 5 * 60 * 1000, fileLimit = 10 * 60 * 1000, cutoff, clock, report, every = REPORT_EVERY, concurrency, env: added } = {}) {
+  sweepOrphanChromes().catch(() => {}); // a ps that fails leaves the sweep for the next run
+  const files = chosen ? chosen.map((f) => path.join(dir, f)) : testFiles(dir);
+  if (!files.length) return Promise.resolve({ ok: true, pass: 0, fail: 0 });
+  const began = Date.now();
+  const said = [report?.start(chosen ? `${files.length} test files` : `full suite, ${files.length} test files`)];
+  // The runner's TAP lists every test of every file at the top level, each with its own "ok" or "not ok" line, and
+  // names no total before the run ends, so progress counts the tests that have run.
+  const testsDone = (tap) => [...tap.matchAll(new RegExp(TEST_DONE, 'gm'))].map((m) => Boolean(m[1]));
+  const ticker = report && setInterval(() => { // poll: test-progress
+    const done = testsDone(run.stdout);
+    said.push(report.update(`${done.length} tests run, ${done.filter(Boolean).length} failing`));
+  }, every);
+  const { NODE_TEST_CONTEXT: _, ...rest } = process.env;
+  // A run started from inside a run's test has an import already, maybe another checkout's copy: this run's replaces it.
+  const exitWithRun = `--import=${JSON.stringify(EXIT_WITH_RUN)}`;
+  const options = [rest.NODE_OPTIONS?.replace(/\s*--import="[^"]*\/exit-with-run\.mjs"/g, '').trim(), exitWithRun].filter(Boolean).join(' ');
+  // The run's own temp folder, its TMPDIR, removed as it ends: a test file killed outright leaves its temp dirs there.
+  // Its name is short, as a unix socket path under it (Chrome's, a test's) has room for about 100 characters.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kr-'));
+  const env = { ...rest, TMPDIR: tmp, KICKFLIP_TAILSCALE: '/usr/bin/false', KICKFLIP_TEST_RUN: String(process.pid), KICKFLIP_TEST_FILE_LIMIT: String(fileLimit), NODE_OPTIONS: options, ...added };
+  const run = inGroup([nodeBin(), ...testArgs(testLimit, files, concurrency)], { cwd: dir, env, limit, cutoff, clock, progress: TEST_DONE });
+  return run.closed.then(async ({ status, signal }) => {
+    await sweepOrphanChromes().catch(() => {});
+    const { stdout, stderr, left } = run;
+    clearInterval(ticker);
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 });
+    const count = (name) => Number(stdout.match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? 0);
+    const result = { ok: status === 0, pass: count('pass'), fail: count('fail') };
+    const failed = result.ok ? [] : tapFailures(stdout, dir);
+    const seconds = Math.round((Date.now() - began) / 1000);
+    said.push(report?.end(`${result.pass} passed, ${result.fail} failed in ${minutes(seconds)}`, { failed: result.fail }));
+    await Promise.all(said);
+    if (result.ok) return result;
+    Object.assign(result, saveLog(stdout + stderr, left, 'tap'));
+    // The runner's own args name every file, so only its children's name the files still running.
+    const children = left?.filter((line) => Number(line.split(/\s+/)[1]) !== run.pid);
+    if (left) result.hung = { after: duration(limit), files: files.filter((f) => children.some((p) => p.includes(f))).map((f) => path.relative(dir, f)) };
+    result.failures = failed.map((f) => f.text);
+    // The test files holding a failing test, by the location the runner reports for it, each with its failures' keys.
+    result.failedFiles = files.map((f) => path.relative(dir, f)).filter((rel) => failed.some((f) => f.location?.includes(`/${rel}:`)));
+    result.signatures = Object.fromEntries(result.failedFiles.map((rel) => [rel, failed.filter((f) => f.location?.includes(`/${rel}:`)).map((f) => f.key)]));
+    // The failing files with a failure before their checks ran (tapFailures setup).
+    result.setupFiles = result.failedFiles.filter((rel) => failed.some((f) => f.setup && f.location?.includes(`/${rel}:`)));
+    const firstErr = stderr.trim().split('\n')[0];
+    result.error = `${signal ? `test runner killed by ${signal}` : `test runner exited ${status}`}${firstErr ? `: ${firstErr}` : ''}`;
+    return result;
+  });
+}
+// Hub settings' Test time limit in ms, read as each run starts
+// (docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md).
+const runLimit = () => readTestMinutes() * 60 * 1000;
+// A test's line in the runner's TAP, once it finished: "ok" or "not ok", its number and name.
+const TEST_DONE = /^(not )?ok \d+ /m;
+// How often a run's progress is reported.
+const REPORT_EVERY = 2 * 60 * 1000;
+const duration = (ms) => ms % 60000 ? `${ms / 1000} seconds` : `${ms / 60000} minutes`;
+const minutes = (seconds) => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+
+// SIGKILL to the process group pgid. macOS answers EPERM, not ESRCH, for a group whose processes have all died but
+// aren't yet reaped, so both mean the group is already gone.
+export function killGroup(pgid) {
+  try { process.kill(-pgid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH' && e.code !== 'EPERM') throw e; }
+}
+
+// A test run's argv run at Hub settings' Test Suites priority (background.mjs testSuiteArgv) in dir, in a process group
+// of its own, killed with its group as it exits, and at its cutoff with whatever of the group still runs. The cutoff is at limit, counted again from each new
+// stdout line matching progress when that is given, on clock's setTimeout (the global one unless a test gives its own,
+// docs/adr/2026-12-04-1350-the-test-limits-are-tested-on-a-clock-the-test-moves.md); or, when cutoff is given, once the
+// promise cutoff({heard}) returns resolves; heard(pattern) resolves once the run's stdout matches pattern
+// (docs/adr/2026-11-30-1651-cutoffs-are-decided-from-numbers-and-fired-by-a-trigger.md).
+// → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
+// null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
+function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }) {
+  const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority() });
+  const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
+  child.once('exit', () => killGroup(child.pid));
+  const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
+  let ended = false;
+  let timer;
+  let checked = 0; // where stdout's last whole line ends, past which progress hasn't been looked for
+  child.stdout.setEncoding('utf8').on('data', (d) => {
+    run.stdout += d;
+    run.both += d;
+    if (progress && timer && progress.test(run.stdout.slice(checked, run.stdout.lastIndexOf('\n') + 1))) timer.refresh();
+    checked = run.stdout.lastIndexOf('\n') + 1;
+  });
+  child.stderr.setEncoding('utf8').on('data', (d) => { run.stderr += d; run.both += d; });
+  const cutOff = () => {
+    if (ended) return;
+    run.left = spawnSync('ps', ['-A', '-o', 'pgid=,pid=,args='], { encoding: 'utf8' }).stdout.split('\n')
+      .filter((line) => Number(line.trim().split(/\s+/)[0]) === child.pid).map((line) => line.trim());
+    if (run.left.length) killGroup(child.pid);
+    // A process outside the group can still hold the output pipes open.
+    const release = () => { child.stdout.destroy(); child.stderr.destroy(); };
+    if (child.exitCode === null && child.signalCode === null) child.once('exit', release); else release();
+  };
+  if (cutoff) cutoff({ heard: (pattern) => heard(child.stdout, pattern) }).then(cutOff);
+  else timer = clock.setTimeout(cutOff, limit);
+  run.closed = new Promise((resolve) => child.on('close', (status, signal) => { ended = true; clock.clearTimeout(timer); resolve({ status, signal }); }));
+  return run;
+}
+
+// A failed run's output, with the processes still running at its cutoff, saved to ~/.claude/kickflip/logs as
+// land-<uuid>.tap or .log, which LAND_LOG matches. → {log: the file} or {logError}
+export const LAND_LOG = /^land-[0-9a-f-]{36}\.(?:tap|log)$/;
+function saveLog(output, left, extension) {
+  const logs = logsDir();
+  try {
+    fs.mkdirSync(logs, { recursive: true });
+    const log = path.join(logs, `land-${randomUUID()}.${extension}`);
+    fs.writeFileSync(log, output + (left ? `\n# processes still running at the cutoff\n${left.join('\n')}\n` : ''), { mode: 0o600 });
+    return { log };
+  } catch (e) { return { logError: `Could not save the full test output: ${e.message}` }; }
+}
+
+// docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
+// A repo's tests as passTests' runTests, for a run in a worktree or checkout: the board's test script, found as its
+// release script is (build-script.mjs scriptFileOf: the board in site's scripts/test, else the run's `.kickflip/test`), run
+// whole and handed base when there is one; else nodeRun, the node test files the change since base affects
+// (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
+// run nothing opts a repo out.
+/** @param {{site: any, base?: string, say?: any, limit?: any, nodeRun?: any}} opts */
+export const repoRun = ({ site, base, say = console.log, limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
+  const file = scriptFileOf(site, 'test', dir);
+  if (fs.existsSync(file)) {
+    say(`testing with ${testShown(site)}${base ? `, handed ${base}` : ''}`);
+    return scriptTests(dir, { site, file, args: base ? [base] : [], limit, ...opts });
+  }
+  if (!testFiles(dir).length) {
+    const name = path.basename(path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out));
+    fail(`no test command for ${name}: add an executable .kickflip/test, or write kickflip's with board.mjs script set test, handed the base; one that exits 0 lands untested`);
+  }
+  return nodeRun(dir, opts);
+};
+// How a run's lines name the board's test script.
+const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'scripts/test in kickflip' : '.kickflip/test');
+const SCRIPT_LINES = 20;
+
+// The board's test script file run in dir with args and no shell, checked as a build script is (build-script.mjs
+// buildScriptError), under nodeTests' limit and process-group kill, at Hub settings' Test Suites priority. report, when
+// given, is told its start and result, the result ending with its last line. → {ok, pass: 0, fail: 0, passed: the words a pass says}, and on a failure
+// {failures: its exit and last lines, log, logError, hung: {after, files: [the script]}, error}. A failure names no
+// test file, so passTests never reruns it on the base.
+async function scriptTests(dir, { site, file, args, limit = runLimit(), clock, report }) {
+  const shown = testShown(site);
+  const invalid = buildScriptError(file);
+  if (invalid) fail(invalid.replace(/^Build script( \S+(?= must))?/, shown));
+  const began = Date.now();
+  await report?.start(shown);
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const run = inGroup([file, ...args], { cwd: dir, env, limit, clock });
+  const { status, signal } = await run.closed;
+  const printed = run.both.split('\n').map((line) => line.trimEnd()).filter(Boolean);
+  const last = printed.at(-1) ?? '';
+  const ok = status === 0 && !run.left;
+  const head = `${shown} ${ok ? 'passed' : 'failed'} in ${minutes(Math.round((Date.now() - began) / 1000))}`;
+  const line = last ? `${head}: ${last}` : head;
+  await report?.end(line.length > DETAIL_CAP ? `${line.slice(0, DETAIL_CAP - 1)}…` : line, { failed: ok ? 0 : 1 });
+  if (ok) return { ok, pass: 0, fail: 0, passed: last ? `${shown} passed: ${last}` : `${shown} passed` };
+  const exit = signal ? `${shown} was killed by ${signal}` : `${shown} exited ${status}`;
+  return {
+    ok, pass: 0, fail: 0, error: exit, failures: [exit, ...printed.slice(-SCRIPT_LINES)],
+    ...(run.left ? { hung: { after: duration(limit), files: [shown] } } : {}),
+    ...saveLog(run.both, run.left, 'log'),
+  };
+}
+
+// The tests the change in a worktree since base affects (affected.mjs), as passTests' runTests, saying which run and
+// what it leaves out. [A land runs the change's own tests first](../docs/adr/2026-12-05-2330-a-land-runs-the-changes-own-tests-first.md):
+// those the change adds or edits (ownTests) run first, the rest only once they pass, answering as one (counts
+// summed, else the failing run's). Each stage's report starts with its name, for the card's live line.
+export const affectedRun = (base, say = console.log) => async (dir, { report, concurrency } = {}) => {
+  const { files, full, touched, skipped } = affectedTests(dir, base);
+  for (const pkg of skipped) say(`not testing ${pkg}: its dependencies aren't installed in the worktree`);
+  const own = ownTests(dir, base).filter((f) => files.includes(f));
+  if (!own.length || own.length === files.length) {
+    say(full ? `testing every test file, as ${full}` : `testing the ${files.length} test files the change affects`);
+    return { ...await nodeTests(dir, { files, report, concurrency }), touched };
+  }
+  const stage = (name) => report && { ...report, start: (words, opts) => report.start(`${name}, ${words}`, opts) };
+  say(`testing the change's ${own.length} own test files first`);
+  const first = await nodeTests(dir, { files: own, report: stage('own tests'), concurrency });
+  if (!first.ok) return { ...first, touched };
+  const rest = files.filter((f) => !own.includes(f));
+  say(full ? `testing every other test file, as ${full}` : `testing the other ${rest.length} test files the change affects`);
+  const second = await nodeTests(dir, { files: rest, report: stage('other tests'), concurrency });
+  return { ...second, pass: first.pass + second.pass, fail: first.fail + second.fail, touched };
+};
+// docs/adr/2026-11-14-1530-a-land-reruns-an-untouched-failing-test-on-main.md
+// Runs test files on base's commit in a checkout of its own (onCheckout). → {failedFiles: the files among them that
+// fail there too, signatures: each one's failures' keys, setupFiles: those that failed before their checks (nodeTests)}.
+export function failingOnBase(repo, base, files, { concurrency } = {}) {
+  return onCheckout(repo, base, `to rerun ${files.join(', ')}`, async (dir) => {
+    const rerun = await nodeTests(dir, { files: files.filter((f) => fs.existsSync(path.join(dir, f))), concurrency });
+    return rerun.ok ? { failedFiles: [], signatures: {}, setupFiles: [] } : { failedFiles: rerun.failedFiles, signatures: rerun.signatures, setupFiles: rerun.setupFiles };
+  });
+}
+
+// Removes repo's kickflip-base worktrees no running process holds: a checkout's folder is named with its process's id
+// (kickflip-base-<pid>-…), so one whose process is gone, or an older one with no id, was left by a killed run.
+function pruneLeftBaseCheckouts(repo) {
+  const folders = git(repo, 'worktree', 'list', '--porcelain').out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length));
+  for (const folder of folders) {
+    const named = path.basename(folder).match(/^kickflip-base-(?:(\d+)-)?/);
+    if (!named || (named[1] && lives(Number(named[1])))) continue;
+    git(repo, 'worktree', 'remove', '--force', folder);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+  git(repo, 'worktree', 'prune');
+}
+
+// fn(dir) on a detached checkout of ref in repo, in a temp folder removed once fn settles (and, as it starts, those a
+// killed run left); refuses when ref can't be checked out, naming why it was wanted ("to rerun …"). → fn's answer
+export async function onCheckout(repo, ref, why, fn) {
+  pruneLeftBaseCheckouts(repo);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `kickflip-base-${process.pid}-`));
+  const added = git(repo, 'worktree', 'add', '--quiet', '--detach', dir, ref);
+  if (!added.ok) { fs.rmSync(dir, { recursive: true, force: true }); fail(`could not check out ${ref} ${why}: ${added.err}`); }
+  linkNodeModules(dir);
+  try {
+    return await fn(dir);
+  } finally {
+    git(repo, 'worktree', 'remove', '--force', dir);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// docs/adr/2026-11-14-1217-test-runs-wait-while-the-host-is-busy-and-leave-nothing-behind.md
+// Resolves once the host doesn't read busy by the rule that holds new work (shared/machine-gate.mjs readMachineState:
+// the sidebar's busy dot and a launch's hold), saying HOST_BUSY once, to say and to report's live line, when it has to
+// wait. wait(ms) is the pause between reads.
+export const HOST_BUSY = 'waiting: the host is busy';
+const HOST_RECHECK_MS = 30_000;
+export async function untilHostEases({ say = console.log, report, wait = sleep } = {}) {
+  if (readMachineState().state !== 'busy') return;
+  say(HOST_BUSY);
+  await report?.update(HOST_BUSY, { busy: true });
+  do await wait(HOST_RECHECK_MS); while (readMachineState().state === 'busy');
+}
+
+// docs/adr/2026-12-04-0120-the-land-tests-setting-is-how-many-land-runs-share-half-the-cores.md
+// A land's turn to run its tests on the host: fn runs holding one of the host's land-tests locks (hub/locks.mjs), as
+// many as Maximum parallel test suites says (hub-settings.mjs readLandTests), and is handed {concurrency}, that run's
+// share of the cores (testConcurrency). A land finding every turn held waits for a run to end. The wait has no time
+// limit, and a holder that died hands its turn on at once. The first wait says TEST_TURN, to say and to report's live
+// line. A land inside a test run (inTest: the run's KICKFLIP_TEST_RUN, or a node --test file's NODE_TEST_CONTEXT)
+// takes no turn, since the runs around it may hold them all. wait(ms) is the pause between tries.
+export const TEST_TURN = 'waiting: another land is running its tests';
+/** @param {any} fn @param {{say?: any, report?: any, home?: string, wait?: any, inTest?: boolean}} [opts] */
+export function landTurn(fn, { say = console.log, report, home = os.homedir(), wait = sleep, inTest = Boolean(process.env.KICKFLIP_TEST_RUN || process.env.NODE_TEST_CONTEXT) } = {}) {
+  if (inTest) return fn();
+  let told;
+  const waitTurn = async (ms) => {
+    told ??= Promise.all([say(TEST_TURN), report?.update(TEST_TURN, { busy: true })]);
+    await told;
+    await wait(ms);
+  };
+  const slots = readLandTests(home);
+  return withFileLock(path.join(home, '.claude', 'kickflip', 'land-tests'), () => fn({ concurrency: testConcurrency(slots) }), { slots, timeout: Infinity, heartbeat: true, wait: waitTurn });
+}
+
+// Runs the worktree's tests (runTests, else the full suite) in its turn (turn: a land's landTurn, else at once), and
+// there once the host eases (untilHostEases), at once for a bumped card's run
+// (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), refusing on a failure with each failing
+// test, or on a run cut off at its time limit with the files still running, and outcome, what the refusal left undone.
+// report, when given, is told the run's start, progress and result ({start, update, end}, each taking words; nodeTests).
+// A turn that hands over {concurrency} (landTurn) sets how many test files the run and the base's rerun start at once.
+// onBaseRun, when given, runs the failing test files on base (failingOnBase's answer) once the run fails
+// (docs/adr/2026-11-17-0519-a-land-failing-on-mains-own-test-blocks-on-mains-fix.md). When every one fails there too,
+// and each is one the change doesn't reach (the run's touched; a run with none touched every file) or fails there with
+// the same failures (signatures), the run passes, answering {failingOnBase: those files}, and the land goes on, the
+// failure left to main's fix (found), not the card.
+// When every one fails there too but a touched one fails differently, the refusal carries failsOnBase, the failing
+// files, so the land waits on main's fix rather than the card's.
+// A file that failed before its checks ran, in the run or on base (setupFiles), excuses nothing: a check that never ran
+// on main can't say the change kept it, so the run refuses as the change's own failure
+// (docs/adr/2026-12-10-0511-a-land-excuses-only-a-main-failure-whose-test-reached-its-checks.md).
+/** @param {string} dir @param {{say?: any, runTests?: any, outcome: string, report?: any, onBaseRun?: any, wait?: any, bumped?: boolean, turn?: any}} opts */
+export async function passTests(dir, { say = console.log, runTests = nodeTests, outcome, report, onBaseRun, wait, bumped = false, turn = (fn) => fn() }) {
+  linkNodeModules(dir);
+  const { tests, failsOnBase, excused, unchecked = [] } = await turn(async ({ concurrency } = {}) => {
+    if (!bumped) await untilHostEases({ say, report, wait });
+    const tests = await runTests(dir, { report, concurrency });
+    if (tests.ok || tests.hung || !onBaseRun || !tests.failedFiles?.length) return { tests };
+    const onBase = await onBaseRun(tests.failedFiles, { concurrency });
+    if (!tests.failedFiles.every((f) => onBase.failedFiles.includes(f))) return { tests };
+    const unchecked = tests.failedFiles.filter((f) => tests.setupFiles?.includes(f) || onBase.setupFiles?.includes(f));
+    if (unchecked.length) return { tests, unchecked };
+    const same = (f) => tests.touched?.includes(f) === false
+      || JSON.stringify([...tests.signatures[f]].sort()) === JSON.stringify([...onBase.signatures[f]].sort());
+    return tests.failedFiles.every(same) ? { tests, excused: tests.failedFiles } : { tests, failsOnBase: tests.failedFiles };
+  });
+  if (excused) {
+    say(`${excused.join(', ')} fail on the base too, so the change didn't break them`);
+    return { failingOnBase: excused };
+  }
+  const log = tests.log ? [`Full test output: ${tests.log}`] : tests.logError ? [tests.logError] : [];
+  if (tests.hung) fail([`tests hung past ${tests.hung.after} in ${tests.hung.files.join(', ') || 'the test runner'}; ${outcome}`, ...log].join('\n'));
+  if (!tests.ok) throw Object.assign(new BoardError([
+    `tests failed in ${dir}${tests.fail ? ` (${tests.fail} failing)` : ''}; ${outcome}`,
+    ...(tests.failures?.length ? tests.failures : [tests.error || 'test runner failed without test diagnostics']),
+    ...unchecked.map((f) => `${f} fails on the base too, but before its checks ran, so it doesn't excuse the change`),
+    ...log,
+  ].join('\n')), failsOnBase ? { failsOnBase, log: tests.log } : {});
+  say(tests.passed ?? `tests passed: ${tests.pass}`);
+}

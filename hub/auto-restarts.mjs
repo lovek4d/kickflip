@@ -7,7 +7,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { RETENTION, appendDayLine, readDayLines } from '../shared/retention.mjs';
-import { landQueue } from '../board/worktree.mjs';
+import { landQueue } from '../board/land-queue.mjs';
 import { openBoardBuilders } from '../board/runs.mjs';
 
 export const autoRestartsFile = () => path.join(os.homedir(), '.claude', 'kickflip', 'auto-restarts.jsonl');

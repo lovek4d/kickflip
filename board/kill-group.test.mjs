@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { killGroup } from './worktree.mjs';
+import { killGroup } from './test-runs.mjs';
 
 test('killing a process group that has already exited does not throw', async () => {
   const child = spawn('true', [], { detached: true });

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency } from './worktree.mjs';
+import { HOST_BUSY, TEST_TURN, affectedRun, failingOnBase, landTurn, nodeTests, onCheckout, passTests, repoRun, testArgs, testConcurrency } from './test-runs.mjs';
 import { setLandTests } from '../shared/hub-settings.mjs';
 import { machineFile } from '../shared/machine-gate.mjs';
 import { manualClock } from './manual-clock.mjs';
@@ -580,7 +580,7 @@ test('holds', () => {
   let heard = '';
   const ended = new Promise((resolve) => reader.on('end', resolve));
   const pids = new Promise((resolve) => reader.on('data', (d) => { heard += d; if (heard.split('\n').length > 4) resolve(heard.trim().split('\n').map(Number)); }));
-  const starter = spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./worktree.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
+  const starter = spawn(process.execPath, ['--input-type=module', '-e', `import { nodeTests } from ${JSON.stringify(new URL('./test-runs.mjs', import.meta.url).href)}; await nodeTests(${JSON.stringify(tree)});`], { stdio: 'ignore' });
   // Should one survive, it is stopped, so its write end lets this file end.
   t.after(async () => { starter.kill('SIGKILL'); for (const pid of await pids) { try { process.kill(pid, 'SIGKILL'); } catch {} } });
   // The test file's process, the two it starts and the detached one the second starts.

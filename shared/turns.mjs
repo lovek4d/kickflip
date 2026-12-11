@@ -1,6 +1,6 @@
 // docs/adr/2026-11-19-0800-every-hub-limit-takes-the-same-turns.md
 // The hub's one queue order, which every capped queue on the host follows: build slots (board/build-turns.mjs), card
-// serves (hub/try.mjs), land test slots and the land lock (board/worktree.mjs). A waiter is {site, first, ...}: site the
+// serves (hub/try.mjs), land test slots and the land lock (board/land-queue.mjs). A waiter is {site, first, ...}: site the
 // board it is for (null for none, which counts as one board named ''), first its bump's time or null.
 
 const siteOf = (waiter) => waiter.site ?? '';

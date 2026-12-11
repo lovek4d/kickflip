@@ -137,7 +137,7 @@ export const POLLS = Object.freeze([
   { id: 'lock-heartbeat', group: 'backoff', name: 'Lock heartbeat', what: 'only while a lock is held, such as a clone or a ticket write', every: 5 * SECOND, runs: 'Hub', where: 'hub/locks.mjs' },
   { id: 'down-retry', group: 'backoff', name: 'Retries while a board is down', what: 'only while the board doesn’t answer', every: 5 * SECOND, runs: 'Each open page', where: 'board/public/app.js' },
   { id: 'settings-retry', group: 'backoff', name: 'Settings retry', what: 'only while Board settings shows a saved copy', every: 5 * SECOND, runs: 'Each open page', where: 'board/public/view-settings.js' },
-  { id: 'test-progress', group: 'backoff', name: 'Test run progress', what: 'only while a test run runs', every: 2 * MINUTE, runs: 'Each board', where: 'board/worktree.mjs' },
+  { id: 'test-progress', group: 'backoff', name: 'Test run progress', what: 'only while a test run runs', every: 2 * MINUTE, runs: 'Each board', where: 'board/test-runs.mjs' },
 ]);
 
 const UNITS = [[DAY, 'day'], [60 * MINUTE, 'h'], [MINUTE, 'min'], [SECOND, 's'], [1, 'ms']];

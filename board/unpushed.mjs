@@ -1,5 +1,6 @@
 import { readPermissions } from './permissions.mjs';
-import { builderRepo, gitAsync, testedRef } from './worktree.mjs';
+import { builderRepo, testedRef } from './worktree.mjs';
+import { gitAsync } from './git.mjs';
 import { parseKey, readThreadLog, threadFile } from './cards.mjs';
 
 // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md

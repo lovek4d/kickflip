@@ -96,7 +96,7 @@ export async function setLandTests(value, home = os.homedir()) {
 
 // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
 // Test time limit: the minutes a land's test run goes with no test finishing, or a board's test script runs at all,
-// before it is cut off (board/worktree.mjs nodeTests, scriptTests), 5 to 240 in steps of 5, TEST_MINUTES unless
+// before it is cut off (board/test-runs.mjs nodeTests, scriptTests), 5 to 240 in steps of 5, TEST_MINUTES unless
 // settings.json says otherwise.
 export const TEST_MINUTES = 15;
 const validMinutes = (value) => Number.isInteger(value) && value >= 5 && value <= 240 && value % 5 === 0;
@@ -127,7 +127,7 @@ export const readPushMinutes = (home = os.homedir()) => {
 export const setPushMinutes = (value, home = os.homedir()) => setMinutes('pushMinutes', 'push-minutes', value, home);
 
 // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-// Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/worktree.mjs nodeTests,
+// Hub settings' Priority: whether builders (board/agents.mjs launchAgent) and test suites (board/test-runs.mjs nodeTests,
 // scriptTests) run at normal priority (board/background.mjs). Each is Background unless settings.json says true.
 const normalPriority = (key, route) => ({
   read: (home = os.homedir()) => read(home)[key] === true,

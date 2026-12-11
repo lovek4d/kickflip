@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { land as landWorktree } from './worktree.mjs';
+import { land as landWorktree } from './land.mjs';
 import { calls } from '../shared/fake-gh.mjs';
 import { boardWith, home, at, site, write, read, lines, run, board, wave, question, git, commit, scratchRepo, stubTests, worktree, boardWorktree, land, branches, onOrch, record, itemOf, addEvents } from './board-fixture.mjs';
 

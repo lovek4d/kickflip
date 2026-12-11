@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { holdingTestSlot, moveQueuedLand } from './worktree.mjs';
+import { holdingTestSlot, moveQueuedLand } from './land-queue.mjs';
 import { MAX_LAND_TESTS, readLandTests, setLandTests } from '../shared/hub-settings.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 

@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { backgroundArgv, onPath, testSuiteArgv, userScopes } from './background.mjs';
 import { launchAgent } from './agents.mjs';
-import { nodeTests, repoRun } from './worktree.mjs';
+import { nodeTests, repoRun } from './test-runs.mjs';
 import { setBuildersNormalPriority, setTestsNormalPriority, settingsFile } from '../shared/hub-settings.mjs';
 import { untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -167,7 +167,7 @@ test("on macOS a builder's own test runs take the Test Suites priority, whicheve
   const builder = path.join(dir, 'builder.mjs');
   fs.writeFileSync(builder, `import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { nodeTests, repoRun } from ${url('worktree.mjs')};
+import { nodeTests, repoRun } from ${url('test-runs.mjs')};
 ${probe('builder')}
 const results = [await repoRun({ say: () => {} })(${JSON.stringify(repo)}), await nodeTests(${JSON.stringify(repo)})];
 process.exitCode = results.every((r) => r.ok) ? 0 : 1;

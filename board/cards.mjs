@@ -181,7 +181,7 @@ export async function refuseCites(site, texts) {
 // ticket, then each related card's, either way round, that has one), each in its long form (boardTasks cited,
 // docs/adr/2026-12-08-0800-the-boards-own-lines-and-commits-name-each-ref-in-full.md), cites(message), why the message
 // can't land, and upstream, {tag, title} on a Merge upstream task (fileUpstreamMerge), whose land keeps its merge commit
-// (worktree.mjs landUpstreamMerge), else null.
+// (land.mjs landUpstreamMerge), else null.
 export async function commitRefs(site, key) {
   const { tasks } = await boardTasks(site);
   const card = tasks.find((t) => t.key === key);

@@ -2,8 +2,7 @@
 // The board's commands, apart from the argv that names them: each is [positional args, allowed flags, run], and
 // runCommand checks a call's arguments and flags and runs it. The CLI (bin/board.mjs main) parses argv into a call;
 // the board server's MCP endpoint (mcp.mjs) maps a tool's input onto one. Both print or return the lines it gives.
-// [The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md):
-// a module only some commands use loads when one of them runs.
+// [The board CLI loads only what its command runs](../docs/adr/2026-12-09-2100-the-board-cli-loads-only-what-its-command-runs.md).
 import { readSlack, setSlack, signOffLine } from '../hub/slack.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
@@ -24,7 +23,7 @@ export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
-// store.mjs's modules, runs.mjs and worktree.mjs are one import cycle of about 90 modules. runCommand loads it before
+// store.mjs's modules, runs.mjs and worktree.mjs are one import cycle. runCommand loads it before
 // each command but NO_STORE's, which read no card.
 /** @type {typeof import('./store.mjs')} */ let store;
 /** @type {typeof import('./runs.mjs')} */ let runs;
@@ -451,7 +450,7 @@ export const COMMANDS = {
       const { repo, base } = worktrees.builderRepo(site, { repo: f.repo ?? recorded?.repo });
       const report = site ? await store.testReport(site, key, { phase: 'landing' }) : undefined;
       const tree = { path: recorded?.path ?? worktrees.worktreePath(site, id), branch: recorded?.branch ?? id, repo: path.resolve(repo), base };
-      await worktrees.landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
+      await (await import('./land.mjs')).landInTurn({ ...tree, ref, site, commit: site ? { ...await store.commitRefs(site, key), body: await store.keptPRBody(site, key) } : undefined }, { report });
       if (site) await store.dropPRBody(site, key);
       const { lines } = site ? await store.setItem(site, key, { done: true, text: f.text, ownerStep: f['owner-step'], check: f.check }) : { lines: [] };
       const kept = await worktrees.removeClosedWorktree(tree, tree);
@@ -483,9 +482,10 @@ export const COMMANDS = {
     if (!scripted) say(`testing the ${files.length} test file${files.length === 1 ? '' : 's'} the change adds or edits; the land runs the tests it affects`);
     const card = site ? await store.cardOfWorktree(site, dir) : null;
     const report = card ? await store.testReport(site, card, { phase: 'building' }) : undefined;
-    const runTests = scripted ? worktrees.repoRun({ site, base, say }) : (at, opts) => worktrees.nodeTests(at, { ...opts, files });
+    const { nodeTests, passTests, repoRun } = await import('./test-runs.mjs');
+    const runTests = scripted ? repoRun({ site, base, say }) : (at, opts) => nodeTests(at, { ...opts, files });
     const bumped = card ? Boolean(await runs.landFirst(site, card)) : false;
-    await worktrees.passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
+    await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
   lander: [['file/id'], [], async (site, [key]) => {

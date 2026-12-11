@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
-import { queuedAsks, holdingLandLock, landInTurn } from './worktree.mjs';
+import { queuedAsks, holdingLandLock } from './land-queue.mjs';
+import { landInTurn } from './land.mjs';
 import { landingAlone } from './land-marker.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -247,9 +248,9 @@ test('a land that ends the moment a Merge tap joins it still wakes the joiner', 
 test('lands from separate processes go first in, first out', { timeout: 20000 }, async (t) => {
   const dir = home(t);
   const log = path.join(dir, 'order');
-  const worktree = new URL('./worktree.mjs', import.meta.url).href;
+  const landQueue = new URL('./land-queue.mjs', import.meta.url).href;
   const child = (card) => new Promise((resolve, reject) => {
-    const script = `import(${JSON.stringify(worktree)}).then((m) => m.holdingLandLock(${JSON.stringify(card)}, async () => require('fs').appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(card + '\n')})))`;
+    const script = `import(${JSON.stringify(landQueue)}).then((m) => m.holdingLandLock(${JSON.stringify(card)}, async () => require('fs').appendFileSync(${JSON.stringify(log)}, ${JSON.stringify(card + '\n')})))`;
     const p = spawn(process.execPath, ['-e', script], { env: { ...process.env, HOME: dir }, stdio: 'inherit' });
     p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${card} exited ${code}`))));
   });

@@ -180,7 +180,7 @@
 //   GET  /api/reviewer-people    {slack: null, slackProblem, github: [login], githubProblem?}: what Board settings'
 //                                Reviewers picks from, the repo's collaborators through gh; a Slack member id is typed.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
-//                                a bump moves the card's queued lands first, an unbump back in ask order (worktree.mjs
+//                                a bump moves the card's queued lands first, an unbump back in ask order (land-queue.mjs
 //                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
 //                                card-tag {key, tag, on} is a pick or × in the Tags row, which puts the tag on the card or takes it off
 //                                in its item file with the owner's Tagged or Untagged line and records no event; one
@@ -373,7 +373,9 @@
 // Routes that parse JSON require application/json; /api/upload keeps the file's content type.
 // Claude's replies to event <id> are data/replies/<id>.md, .html (written before markdown replies) or .json, then <id>~2.md, <id>~3.md … (cards.mjs replyFilesOf).
 import { cardNotesOf, lastLogLine, liveFiles, loggedOutCards, outsideData as readOutside, readSnapshot, shownEvents as readShownEvents, tryLogTail, withReply as eventWithReply } from './snapshot.mjs';
-import { builderRepo, git, moveQueuedLand } from './worktree.mjs';
+import { builderRepo } from './worktree.mjs';
+import { git } from './git.mjs';
+import { moveQueuedLand } from './land-queue.mjs';
 import * as runs from './runs.mjs';
 import { readRun } from './run-read.mjs';
 import { fromHost } from './on-host.mjs';

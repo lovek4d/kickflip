@@ -3,14 +3,14 @@
 // kill: `item stall` stops the card's board-launched run and flags the card stalled, and `land stop` stops the card's
 // land, with every process under each, a land's detached suite too (headless.mjs stopRuns). Each marks the card so
 // nothing relaunches the run, writes the stop's words (domain.mjs stoppedWords) as a thread line, and says what it
-// stopped. A bump moves the card's queued lands first (worktree.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
+// stopped. A bump moves the card's queued lands first (land-queue.mjs moveQueuedLand). Each stop takes runner {ps, grace}:
 // the ps that reads the process table (live.mjs ps by default) and the grace headless.mjs stopRuns gives a stopped
 // process before SIGKILL.
 import { BoardError } from './checks.mjs';
 import { cardName, appendMessage, appendStatus } from './cards.mjs';
 import { stopRuns } from './headless.mjs';
 import { bumpCard, isLanding, launchedBuilds, markStalled, markStopped, pidLines, startsBy, stopHeldMerge, stoppedLines, stopProcess } from './runs.mjs';
-import { landLock, landQueue, moveQueuedLand } from './worktree.mjs';
+import { landLock, landQueue, moveQueuedLand } from './land-queue.mjs';
 import { clearStoppedLand, runningLand } from './land-marker.mjs';
 import { orchestratorDid, stoppedWords } from './domain.mjs';
 import { ps as livePs } from '../hub/live.mjs';

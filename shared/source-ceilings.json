@@ -1,8 +1,8 @@
 {
   "bin/kickflip-commands.mjs": 59438,
   "board/asks.mjs": 66400,
-  "board/cards.mjs": 193195,
-  "board/commands.mjs": 55664,
+  "board/cards.mjs": 193191,
+  "board/commands.mjs": 55648,
   "board/domain.mjs": 277465,
   "board/headless.mjs": 68128,
   "board/public/dialogs.js": 54794,
@@ -13,7 +13,6 @@
   "board/questions.mjs": 80559,
   "board/runs.mjs": 165003,
   "board/server.mjs": 166422,
-  "board/worktree.mjs": 73888,
   "hub/hub.mjs": 151490,
   "hub/sessions.mjs": 54260,
   "hub/try.mjs": 70503

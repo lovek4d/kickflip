@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { landInTurn } from './worktree.mjs';
+import { landInTurn } from './land.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 function home(t) {

@@ -7,7 +7,7 @@ import path from 'node:path';
 // process exits, after every test's own cleanup has stopped what used it, or as SIGTERM or SIGINT ends it: the signal is
 // raised again once the dirs are gone, so the process still ends by it unless another listener of the process takes
 // it. A process killed outright leaves its dirs in its test run's own temp folder, which goes with the run
-// (board/worktree.mjs nodeTests; docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md).
+// (board/test-runs.mjs nodeTests; docs/adr/2026-11-22-2345-a-closed-tasks-worktree-goes-and-the-hub-sweeps-what-is-left.md).
 // board/temp-dirs.test.mjs fails a test source that makes a temp dir any other way.
 const made = [];
 // A dir that will not go is named with what is left in it, and the process exits 1.

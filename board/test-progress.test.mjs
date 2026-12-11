@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { nodeTests } from './worktree.mjs';
+import { nodeTests } from './test-runs.mjs';
 import * as store from './store.mjs';
 import { home, at, site, board, lines, launched } from './board-fixture.mjs';
 

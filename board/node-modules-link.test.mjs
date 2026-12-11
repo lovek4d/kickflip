@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { onHome, scratchRepo, git, commit, write } from './board-fixture.mjs';
-import { makeWorktree, onCheckout, passTests, worktreePath } from './worktree.mjs';
+import { makeWorktree, worktreePath } from './worktree.mjs';
+import { onCheckout, passTests } from './test-runs.mjs';
 
 // A repo with node_modules installed and ignored the common way, "node_modules/", which matches a folder only.
 function installedRepo() {
