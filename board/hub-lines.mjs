@@ -137,6 +137,8 @@ export const HUB_LINES = {
   'merge-blocked': { tone: 'blue', mark: BLOCKED, text: ({ blocked }) => fit('Not merged: blocked ', blocked) },
   // Launches, requests and moves.
   pulled: { tone: 'orange', mark: BUILD, text: () => 'Moved to In Progress: slot available' },
+  // docs/adr/2026-12-12-0219-the-owners-build-words-stage-a-task.md: the words item implement staged the task on.
+  'implement-words': { tone: 'orange', mark: BUILD, text: ({ words }) => fit('Implement on your words: “', words, '”') },
   'helper-asked': { tone: 'orange', mark: BUILD, text: ({ agent, writes }) => fit('Asked for helper ', agent, writes ? ', which writes code' : ''), longest: { writes: true } },
   'arch-review': { tone: 'orange', mark: BUILD, text: ({ card }) => fit('Started an architecture review of ', card, '; its report becomes the notes') },
   'prototype-after': { tone: 'blue', mark: PROTOTYPE, text: () => 'Prototype round asked: it moves to prototyping once every question is answered' },

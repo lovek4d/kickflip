@@ -11,11 +11,11 @@ A hub serves sites under `/<route>/`; a site with an owning session wakes it by 
 
 ## Hand off
 
-Write the objective in a few lines (what it is for, what is done and left, the files and links). `node $KF handoff` prints the boards; pick one, run `node $KF handoff <route> --file <objective> --label <label>` and give the owner the link it prints.
+Write the objective briefly (what it is for, what is done and left, the files and links). `node $KF handoff` prints the boards; pick one, run `node $KF handoff <route> --file <objective> --label <label>` and give the owner the link it prints.
 
 ## Join a page
 
-For a page Claude need not answer: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`.
+For a page needing no answer: `node $KF page <route> --port <n>` (your server) or `--dir <folder>` (plain files; add `--cmd` for a server the hub runs), and give the owner its `url`.
 
 ## Steps
 
@@ -27,9 +27,9 @@ For a page Claude need not answer: `node $KF page <route> --port <n>` (your serv
 
 ## Reference
 
-- You step in where judgment is needed: judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
+- Step in for judgment: judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as you would a prompt: what you understand, what you think, where it could go, what in the workspace bears on it; no closing list of options.
-- Discuss by default; start a visual, grill or prototype unasked when it helps (`item brief <key> --kind ...`) and say so. An ask whose words ask for one is triaged into that phase. A request that needs reading, or a next step on unread code or an unchecked claim, gets `--kind reviewer` with the owner's words first. Implement only on the owner's tap.
+- Discuss by default; start a visual, grill or prototype unasked when it helps (`item brief <key> --kind ...`) and say so. An ask whose words ask for one is triaged into that phase. A request that needs reading, or a next step on unread code or an unchecked claim, gets `--kind reviewer` with the owner's words first. Implement only on the owner's tap or plain build ask (`item implement`).
 - Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; two that only share a file wait on nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
 - When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.

@@ -10,7 +10,8 @@ import { PR_USAGE } from './pr-usage.mjs';
 import { ITEM_USAGE } from './item-usage.mjs';
 import { BUILD_USAGE } from './build-usage.mjs';
 
-export { ITEM_SET_FLAGS, ITEM_SET_SAYS, intoParts } from '../commands.mjs';
+export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from '../commands.mjs';
+export { intoParts } from '../command-flags.mjs';
 
 const USAGE = `usage: kickflip board --site <route> <command> ...
 

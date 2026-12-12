@@ -16,7 +16,7 @@ import { BoardError } from './checks.mjs';
 import { readBoardSettings } from './settings.mjs';
 import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
 import { fillRefs, refLink } from '../shared/refs.mjs';
-import { UsageError, checkInputs, flagsOf, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
+import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
 
@@ -472,6 +472,7 @@ export const COMMANDS = {
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
+  'item implement': [['file/id'], ['note'], async (site, [key], f) => (await import('./implement-words.mjs')).implementOnWords(needSite(site, 'item implement'), key, f.note)],
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);
@@ -529,6 +530,7 @@ const SAID = {
   'item notes': async (site, [key], f, { file, heading }) => (f.section === 'triage' ? `${await card(site, key)}: added to its notes' Orchestrator triage in ${file}` : `${await card(site, key)}: notes section "${heading}" added to ${file}`),
   'item triage': async (site, [key], f) => (f['fold-into'] !== undefined ? `${key} folded into ${await card(site, f['fold-into'])}` : `${await card(site, key)}: triaged ${f.phase ?? 'staging'}`),
   'item relate-ask': async (site, [id, key]) => `ask ${id} folded into ${await card(site, key)}`,
+  'item implement': async (site, [key]) => `${await card(site, key)}: staged on the owner's words`,
   'ask unfold': (site, [id]) => `ask ${id} back on a task of its own`,
   'ask move': (site, [id], f) => (f.next !== undefined ? `task ${id} passed on` : `task ${id} moved to /${f.to}`),
   ask: (site, [route], f, { id }) => `asked ${route.includes('/') ? route : `/${route}`}: ${id}`,
@@ -566,7 +568,7 @@ const SAID = {
 const onCard = (site, [key]) => [key];
 const ACTS = {
   'item set': onCard, 'item notes': onCard, 'item recommend': onCard, remind: onCard, 'item brief': onCard, 'item stall': onCard, 'item bump': onCard,
-  'item relate-ask': (site, [, key]) => [key],
+  'item implement': onCard, 'item relate-ask': (site, [, key]) => [key],
   'item triage': (site, [key], f) => (f['fold-into'] !== undefined ? [f['fold-into']] : [key]),
   reply: (site, [id]) => (id.includes('/') ? [id] : []),
   thread: (site, [key], f) => ((f.who ?? 'claude') === 'claude' ? [key] : []),
@@ -583,20 +585,10 @@ const ACTS = {
 const itemTopics = (questions) => [...new Set([questions].flat().map((q) => String(q.topic || '')).filter((t) => t.startsWith('item:') && !t.startsWith('item:ask:')).map((t) => t.slice(5)))];
 const WRITES = {
   'item set': (site, [key], f) => (f.phase === 'ready' && f['from-ask'] !== undefined ? [] : [key]),
-  'item brief': onCard,
+  'item brief': onCard, 'item implement': onCard,
   reply: (site, [id]) => [id],
   thread: (site, [key], f) => ((f.who ?? 'claude') === 'claude' ? [key] : []),
 };
-
-// item split's --into values, each "<title>|<notes file>": the notes file follows the last bar, since a title may hold
-// one. → [{title, notesFrom}]
-export function intoParts(values) {
-  return values.map((value) => {
-    const bar = value.lastIndexOf('|');
-    if (bar < 0) throw new UsageError(`--into takes "<title>|<notes file>", not "${value}"`);
-    return { title: value.slice(0, bar).trim(), notesFrom: value.slice(bar + 1).trim() };
-  });
-}
 
 // The command a call's leading words name: the longest of up to three that is one.
 export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(' ')).find((key) => routeRecord(COMMANDS, key));

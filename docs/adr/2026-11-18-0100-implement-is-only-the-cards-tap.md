@@ -40,3 +40,5 @@ and [an Implement option is only a last-wave closing question](2026-11-17-2100-a
 - The prototype planner posts no Implement ask: a take pick owes a final visual, which ends on the card's Implement.
 
 Amended by docs/adr/2026-12-01-1700-a-grills-last-answer-waits-on-the-orchestrators-review.md: a last answer marks no Implement ask.
+
+Amended by [The owner's build words stage a task](2026-12-12-0219-the-owners-build-words-stage-a-task.md): their plain words asking for a build stage it too.

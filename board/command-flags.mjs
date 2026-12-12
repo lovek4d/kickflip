@@ -85,3 +85,13 @@ export function questionsWithRefs(input, refs) {
   });
   return Array.isArray(input) ? input.map(each) : each(input);
 }
+
+// item split's --into values, each "<title>|<notes file>": the notes file follows the last bar, since a title may hold
+// one. → [{title, notesFrom}]
+export function intoParts(values) {
+  return values.map((value) => {
+    const bar = value.lastIndexOf('|');
+    if (bar < 0) throw new UsageError(`--into takes "<title>|<notes file>", not "${value}"`);
+    return { title: value.slice(0, bar).trim(), notesFrom: value.slice(bar + 1).trim() };
+  });
+}
