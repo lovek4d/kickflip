@@ -201,7 +201,7 @@ ${BoardNewTask.markup()}`,
         if (flushing) return;
         flushing = true;
         try {
-          for (let m = outbox()[0]; m && !m.failed && online && answered && B.alive(); m = outbox()[0]) {
+          for (let m = outbox().find((o) => !o.failed); m && online && answered && B.alive(); m = outbox().find((o) => !o.failed)) {
             if (m.uploads) {
               const up = await BoardAttach.settled(sendBox(m), site);
               if (!B.alive()) return;

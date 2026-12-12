@@ -4381,7 +4381,7 @@ function threadLines(b, key) {
     return `${el.querySelector('.body').textContent.trim()} (${dotted(el.querySelector('.msg-foot').textContent).slice(1).join(' · ')})`;
   });
 }
-test("Reply clears the box and shows the message at once as sending…, its button never waiting; messages go one at a time in order, a failed one reads not sent and holds the ones behind it, Retry resends it under the same send id and X puts its text back in the box, each after a confirm", async () => {
+test("Reply clears the box and shows the message at once as sending…, its button never waiting; messages go one at a time in order, a failed one reads not sent while the ones behind it go on, Retry resends it under the same send id and X puts its text back in the box, each after a confirm", async () => {
   const sends = heldSends();
   const b = boardOnDom({ open: ['w/T1'], board: boardOf([workCard('T1')]), threads: { 'w/T1': [] }, send: sends.send, confirm: true });
   await b.settle();
@@ -4414,8 +4414,11 @@ test("Reply clears the box and shows the message at once as sending…, its butt
   assert.deepEqual(queued(), [['Second', 'not sent']]);
   assert.ok(failed().querySelector(`button[data-resend="${secondId}"]`) && failed().querySelector(`button[data-unsend="${secondId}"]`));
   await send('Third');
-  assert.deepEqual([queued(), b.sent.length], [[['Second', 'not sent'], ['Third', 'sending…']], 2], 'a message behind a failed one waits');
+  assert.deepEqual([queued(), b.sent.length], [[['Second', 'not sent'], ['Third', 'sending…']], 3], 'a message behind a failed one goes on');
   assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)).map((m) => [m.text, Boolean(m.failed)]), [['Second', true], ['Third', false]]);
+  sends.answer(false);
+  await b.settle();
+  assert.deepEqual(queued(), [['Second', 'not sent'], ['Third', 'not sent']]);
 
   b.page.fire(b.root, 'click', { target: failed().querySelector('button[data-resend]') });
   await b.settle();
@@ -4423,9 +4426,7 @@ test("Reply clears the box and shows the message at once as sending…, its butt
   b.server.threads['w/T1'] = [mine(1, 'First'), mine(2, 'Second')];
   sends.answer();
   await b.settle();
-  assert.deepEqual(posted().map(([, text]) => text), ['First', 'Second', 'Second', 'Third']);
-  sends.answer(false);
-  await b.settle();
+  assert.deepEqual(posted().map(([, text]) => text), ['First', 'Second', 'Third', 'Second']);
   assert.deepEqual(queued(), [['Third', 'not sent']]);
   box().value = 'Draft';
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/T1"] button[data-unsend]') });
@@ -8198,11 +8199,14 @@ test("Prototype, Grill and Visual show their line at once as sending…, each bu
   assert.deepEqual(threadLines(b, 'w/A1'), ['Prototype requested · waiting…', 'Ask about the colours (Grill requested · not sent)', 'Visual requested · sending…']);
   assert.deepEqual([waitState(button('button[data-grill]')), waitState(button('button[data-visual]'))], [IDLE, PENDING]);
   assert.equal(b.root.querySelector('.toast').textContent, REFUSED);
+  assert.equal(b.sent.length, 3, 'the Visual behind the failed Grill goes on');
+  sends.answer();
+  await b.settle();
   const grillId = b.sent[1][1].sendId;
   b.page.fire(b.root, 'click', { target: b.root.querySelector(`[data-thread="w/A1"] button[data-resend="${grillId}"]`) });
   await b.settle();
   assert.deepEqual([b.confirms.at(-1), b.sent.at(-1)[0], b.sent.at(-1)[1].sendId], ['Send this message again?', 'grill-more', grillId]);
-  assert.deepEqual(sentNoIds(b), [['prototype-request', { key: 'w/A1' }], ['grill-more', { key: 'w/A1', text: 'Ask about the colours' }], ['grill-more', { key: 'w/A1', text: 'Ask about the colours' }]]);
+  assert.deepEqual(sentNoIds(b).map(([kind]) => kind), ['prototype-request', 'grill-more', 'visual-request', 'grill-more']);
   b.view.unmount();
 });
 
@@ -10786,7 +10790,7 @@ test('the open questions sheet draws the ring of a card a question names in that
 });
 
 // docs/adr/2026-11-30-2305-a-send-is-not-sent-only-once-the-board-holds-nothing-under-its-send-id.md
-test("a reply or an Implement with no answer in 15 s that the board holds ends as sent, never not sent; one it doesn't hold reads not sent, and clears once a load of its thread shows its sendId, the send behind it going", async () => {
+test("a reply or an Implement with no answer in 15 s that the board holds ends as sent, never not sent; one it doesn't hold reads not sent, and clears once a load of its thread shows its sendId, the send behind it going out meanwhile", async () => {
   let send = () => new Promise(() => {});
   const b = boardOnDom({ open: ['w/T1', 'w/T2'], board: boardOf([workCard('T1'), workCard('T2')]), threads: { 'w/T1': [], 'w/T2': [] }, send: (...args) => send(...args) });
   await b.settle();
@@ -10809,13 +10813,10 @@ test("a reply or an Implement with no answer in 15 s that the board holds ends a
   await late();
   assert.deepEqual([threadLines(b, 'w/T2'), notSent('w/T2')], [['Marked as staged · not sent'], true], 'the board holds nothing under it yet');
   await tap('w/T2', 'Behind', 'reply');
-  assert.deepEqual(outbox(), [['build', true], ['Behind', false]], 'the failed Implement holds the reply behind it');
+  assert.deepEqual([outbox(), b.sent.at(-1)[1].text], [[['build', true], ['Behind', false]], 'Behind'], 'the reply goes out behind the failed Implement');
 
-  send = (kind, data, server) => ({ id: 'e9', board: structuredClone(server.board) });
-  const sends = b.sent.length;
   await b.change({ threads: { ...b.server.threads, 'w/T2': [{ ts: '2026-10-30T10:06:00.000Z', who: 'claude', kind: 'command', command: 'staged', request: true, mark: 'Marked as staged', text: 'Marked as staged', sendId: staged }] } });
-  assert.deepEqual([outbox(), notSent('w/T2')], [[], false], "the thread's staged line clears it, and the reply goes");
-  assert.deepEqual(b.sent.slice(sends).map(([, d]) => d.text), ['Behind']);
+  assert.deepEqual([outbox(), notSent('w/T2')], [[['Behind', false]], false], "the thread's staged line clears it");
   b.view.unmount();
 });
 
@@ -10954,5 +10955,82 @@ test("Show more's fetch of older tasks failing reads Couldn’t load. Tap to ret
   b.page.fire(b.root, 'click', { target: more() });
   await b.settle();
   assert.deepEqual([more().textContent, b.root.querySelectorAll('.toast').length], ['Couldn’t load. Tap to retry', 0]);
+  b.view.unmount();
+});
+
+// A page opened from its saved copy is 'fresh' before its first load, so land's first-load resend never ran: a New task and a
+// reply an earlier visit left in the outbox read sending… for as long as the page stayed open.
+for (const answer of [200, 304]) {
+  test(`a page opened from its saved copy resends its outbox when the first load answers ${answer}: a New task and a thread reply both go out`, async () => {
+    const { storage, localStorage } = memoryStorage();
+    const page = fakePage(localStorage);
+    const win = /** @type {any} */ (page.win);
+    win.indexedDB = memoryIndexedDB();
+    const site = 'https://mac.ts.net/board-a';
+    const board = { ...boardOf([workCard('A1', { lane: 'progress' })]), version: 1762400000005 };
+    win.fetch = async (url) => {
+      const u = new URL(url);
+      return { ok: true, status: 200, json: async () => (u.pathname.endsWith('/api/board') ? board : []) };
+    };
+    const left = win.BoardView.create(new page.El(), site);
+    left.mount();
+    await drain(() => left.B.state.threadCache.has('w/A1'), 'the board loads');
+    left.unmount();
+    for (let turn = 0; turn < 50; turn++) await new Promise(setImmediate);
+
+    const outbox = [
+      { sendId: 's-ask', kind: 'ask', text: 'Kept', files: [], fields: { quick: true }, ts: '2026-11-13T11:00:00.000Z' },
+      { sendId: 's-reply', key: 'w/A1', text: 'Reply', files: [], ts: '2026-11-13T11:01:00.000Z' },
+    ];
+    storage.set(OUTBOX, JSON.stringify(outbox));
+    const sent = [];
+    const was = win.ClaudeSite.site;
+    win.ClaudeSite.site = (r) => ({ ...was(r), send: async (kind, data) => { sent.push([kind, data.sendId]); return { id: `e${sent.length}`, board: structuredClone(board) }; } });
+    const changed = answer === 200 ? { ...board, version: 1762400000006 } : board;
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    win.fetch = async (url, opts = {}) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith('/api/board')) {
+        await gate;
+        if (answer === 304 && opts.headers?.['if-none-match']) return { ok: false, status: 304, json: async () => { throw new Error('a 304 has no body'); } };
+        return { ok: true, status: 200, json: async () => structuredClone(changed) };
+      }
+      if (u.pathname.endsWith('/api/sent')) return { ok: true, status: 200, json: async () => ({ recorded: false }) };
+      return { ok: true, status: 200, json: async () => [] };
+    };
+    const { Element } = miniDom(page.Target, win.document);
+    const root = win.document.body.appendChild(new Element('div'));
+    root.innerHTML = win.BoardView.markup({ title: 'A' });
+    const back = win.BoardView.create(root, site);
+    back.mount();
+    await drain(() => root.dataset.board === 'fresh', 'the copy paints');
+    assert.deepEqual(sent, [], 'nothing goes out before the first load');
+    release();
+    await drain(() => sent.length === 2, 'both unsent taps go out');
+    assert.deepEqual(sent, [['ask', 's-ask'], ['item-message', 's-reply']]);
+    back.unmount();
+  });
+}
+
+test("a failed send in the outbox doesn't hold the ones behind it: the second and third go out, the first stays not sent with its Retry", async () => {
+  const sends = heldSends();
+  const b = boardOnDom({ board: boardOf([]), threads: {}, send: sends.send });
+  await b.settle();
+  await askTap(b, 'First', 'quick');
+  await askTap(b, 'Second', 'quick');
+  await askTap(b, 'Third', 'quick');
+  sends.answer(false, 'The board server is restarting. Try again in a moment.');
+  await b.settle();
+  assert.deepEqual(b.sent.map(([, d]) => d.text), ['First', 'Second']);
+  sends.answer();
+  await b.settle();
+  assert.deepEqual(b.sent.map(([, d]) => d.text), ['First', 'Second', 'Third']);
+  sends.answer();
+  await b.settle();
+  const first = b.sent[0][1].sendId;
+  assert.deepEqual(askOut(b).map(([text, state]) => [text, state]).filter(([t]) => t === 'First'), [['First', 'not sent']]);
+  assert.ok(b.root.querySelector(`#newStrip .new-entry[data-send="${first}"] button[data-resend]`));
+  assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)).map((m) => m.text), ['First']);
   b.view.unmount();
 });

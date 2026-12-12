@@ -112,6 +112,7 @@ BoardView.part((B) => {
   // An entry's box as the drawing helpers read it (BoardUI.sentFiles), drawn from the box's files as they are now.
   const uploadsOf = (m) => ({ box: sendBox(m), list: BoardAttach.list(sendBox(m), B.site.root) });
   const queuedFor = (key) => outbox().filter((m) => m.key === key);
+  const unfailed = (key) => queuedFor(key).find((m) => !m.failed);
   const setOutbox = (list) => { store.set('outbox', list); BoardUI.outboxChanged(); };
   const eventOf = (m) => m.kind || 'item-message';
   const bodyOf = (m) => ({ ...(m.key ? { key: m.key } : {}), ...(m.text || !m.kind || m.kind === 'ask' ? { text: m.text } : {}), ...(m.files.length ? { files: m.files } : {}), ...(m.intent ? { intent: m.intent } : {}), ...m.fields, ...(m.version ? { version: m.version } : {}), sendId: m.sendId });
@@ -405,8 +406,8 @@ BoardView.part((B) => {
   // it, and the thread loads with it in place while the next one goes. A send with no answer at all marks the board out
   // of reach (linkDown) and waits, with the ones behind it, for it to come back. One the board answers with an error,
   // or that has no answer in 15 s and the board holds nothing under its sendId (ui.js sendWithin), stays as not sent
-  // and holds the ones behind it until Retry, X or a thread that shows it after all (heldSends),
-  // so the board gets them in the order they were written, and toasts only if the owner tapped it on this page; a tap
+  // until Retry, X or a thread that shows it after all (heldSends), while the ones behind it go on in the order they were
+  // written, and toasts only if the owner tapped it on this page; a tap
   // refused for a card that moved leaves with a toast instead. A card tap's button waits while the tap is in the outbox (ui-snapshot.js tapped), and its card changes lane
   // only with the board's answer; a card tap's change of lane or hold changes the box's send buttons. The New task box's
   // asks (no key) go the same way; the board their answer lands holds each one's own New strip row.
@@ -418,7 +419,7 @@ BoardView.part((B) => {
     if (flushing.has(key)) return;
     flushing.add(key);
     try {
-      for (let m = queuedFor(key)[0]; m && !m.failed && state.link === 'online' && B.alive(); m = queuedFor(key)[0]) {
+      for (let m = unfailed(key); m && state.link === 'online' && B.alive(); m = unfailed(key)) {
         if (m.uploads) {
           const up = await BoardAttach.settled(sendBox(m), B.site.root);
           if (!B.alive()) return;

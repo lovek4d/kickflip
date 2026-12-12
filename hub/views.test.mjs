@@ -1347,6 +1347,12 @@ test("the hub page's New task box sends through the page's outbox: its row leads
   wired.enqueue(undefined, { kind: 'ask', text: 'y' });
   await settle();
   assert.deepEqual([rows(), toasts], [[['y', 'failed']], ['no']], 'an answered error reads not sent and toasts why');
+
+  hub = 'up';
+  posts.length = 0;
+  wired.enqueue(undefined, { kind: 'ask', text: 'z' });
+  await settle();
+  assert.deepEqual([posts.map(([, b]) => /** @type {any} */ (b).text), rows()], [['z'], [['y', 'failed']]], 'a send behind a failed one goes out, the failed one keeping its Retry and X');
 });
 
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md

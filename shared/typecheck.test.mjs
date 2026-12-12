@@ -193,7 +193,7 @@ const CEILINGS = {
   'board/transcript.test.mjs': 2,
   'board/turn-thinking.test.mjs': 4,
   'board/ui.test.mjs': 17,
-  'board/view.test.mjs': 561,
+  'board/view.test.mjs': 560,
   'board/wait-next.test.mjs': 1,
   'board/worktree-staging.test.mjs': 2,
   'board/worktree.mjs': 6,

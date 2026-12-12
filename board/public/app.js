@@ -418,6 +418,11 @@ window.BoardView = (function () {
     if (boot?.route && boot.route !== B.route) boot = null;
     // The open cards' loads of the last land's fillThreads, which the load that landed the board waits for.
     let filling = Promise.resolve();
+    // Whatever an earlier visit left unsent goes out once a load has reached the board, though the page opened from its saved
+    // copy, which is fresh before that load, so land's first is false and a 304 never lands.
+    let resent = false;
+    const resend = () => { resent = true; B.resendOutbox(); B.resendAnswers(); };
+    const resendOnce = () => { if (!resent) resend(); };
     // A failed answer, carried to showDown for BoardUI.downOf.
     const unanswered = (r) => Object.assign(new Error(`board ${r.status}`), { answer: r });
     async function loadBoard({ via = 'poll' } = {}) {
@@ -440,7 +445,7 @@ window.BoardView = (function () {
           .then((r) => (r.status === 304 ? null : r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r))))
           .finally(stopTimer));
         if (board && land(board, load)) threads.push(filling);
-        else if (!board) B.linkUp();
+        else if (!board) { B.linkUp(); resendOnce(); }
         boardIn();
         landed = true;
       } catch (e) {
@@ -526,7 +531,7 @@ window.BoardView = (function () {
       B.linkUp();
       try { render(load); } catch (e) { drawFailed(e); return true; }
       B.heldAsks(state.board);
-      if (first) { B.resendOutbox(); B.resendAnswers(); }
+      if (first) resend(); else resendOnce();
       filling = B.fillThreads({ whole: answer.since === undefined });
       if (answer.since === undefined) B.fillNotes();
       if (!loaded) {
