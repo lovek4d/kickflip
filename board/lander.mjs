@@ -2,7 +2,9 @@
 // [A land started from the CLI runs as a detached lander it follows](../docs/adr/2026-12-10-1530-a-land-started-from-the-cli-runs-as-a-detached-lander-it-follows.md)
 // The commands that can start a land, which takes minutes (a turn's wait, the rebase, the tests it affects), and the
 // lander each runs in: the CLI detached in a process group of its own, its output in a log, so the end of whoever
-// called it (an MCP tool call's timeout, a Bash tool's cap, a closed terminal) leaves the land running.
+// called it (an MCP tool call's timeout, a Bash tool's cap, a closed terminal) leaves the land running. A caller stopped
+// with every process under it (Claude Code's task stop walks them by parent pid) stops the land too: the board finds its
+// landing marker's process gone and says so ([A land stops with its caller, and the board says so](../docs/adr/2026-12-11-0930-a-land-stops-with-its-caller-and-the-board-says-so.md)).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';

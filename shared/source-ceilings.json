@@ -10,7 +10,7 @@
   "board/public/ui.js": 63863,
   "board/public/view-settings.js": 68350,
   "board/questions.mjs": 80540,
-  "board/runs.mjs": 165003,
+  "board/runs.mjs": 164582,
   "board/server.mjs": 166324,
   "hub/hub.mjs": 151490,
   "hub/sessions.mjs": 54260,

@@ -39,6 +39,15 @@ export function runningLand(card) {
   return live(held) ? held : null;
 }
 
+// A land of card whose process is gone without removing its marker, as a land killed with its caller leaves it: the
+// marker {pid, at, merge?}, taken off, or null.
+export function takeStoppedLand(card) {
+  const held = readMarker(markerOf(card));
+  if (!held || live(held)) return null;
+  fs.rmSync(markerOf(card), { force: true });
+  return held;
+}
+
 // After a stop: card's landing marker and the queued asks whose process was one of pids leave, so neither reads as
 // waiting.
 export function clearStoppedLand(card, pids) {

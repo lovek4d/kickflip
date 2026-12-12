@@ -50,6 +50,7 @@ import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
 import { clearStoppedLand, runningLand } from './land-marker.mjs';
+import { closeStoppedLands } from './stopped-lands.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
@@ -766,6 +767,7 @@ export async function tick(site, built, io, due) {
   const pass = { held: false, refused: false };
   // The cards whose run the orchestrator stopped, which nothing relaunches.
   const { stopped } = reviveSets(built);
+  await closeStoppedLands(site, built, io);
   const of = (run) => due.filter((d) => d.run === run);
   // Each launch of run in turn, until one is held.
   const each = (run, launch) => async () => { for (const d of of(run)) { if (await heldNow(site, pass, d)) return; await launch(d); } };
