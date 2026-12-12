@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, listBoards, readManifest, samePath, withManifestLock, writeManifest } from '../hub/boards.mjs';
 import { pauseEnd } from '../shared/usage-gate.mjs';
-import { settingsFile as hubSettingsFile, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault, validMinutes } from '../shared/hub-settings.mjs';
+import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault, validMinutes } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
@@ -314,10 +314,12 @@ export async function fallBackFromLinear() {
   }
   return lines;
 }
-// The CLI's `settings set <name> <value>`; names are the board.json keys with "-" for "_".
+// The CLI's `settings set <name> <value>`; names are the board.json keys with "-" for "_". It refuses every Autonomous
+// switch, which only the owner's tap on a settings page changes (shared/hub-settings.mjs AUTONOMOUS).
 export async function setBoardSetting(site, name, value) {
   const key = String(name).replace(/-/g, '_');
-  const names = ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target', ...TEST_MINUTES_KEYS];
+  if (AUTONOMOUS_KEYS.includes(key)) fail(`${name} is an Autonomous switch, which only the owner changes, in Board settings' Overrides or Hub settings' Autonomous`);
+  const names = ['pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'github_login', 'tickets', 'build_target', ...TEST_MINUTES_KEYS];
   if (!names.includes(key)) fail(`no board setting "${name}"; settings are ${names.map((k) => k.replace(/_/g, '-')).join(', ')}`);
   if (key === 'tickets') {
     let tickets;

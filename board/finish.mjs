@@ -24,6 +24,7 @@ import { checkClose } from './questions.mjs';
 import { itemSources, readJSON, writeJSON } from './files.mjs';
 import { askItem } from './asks.mjs';
 import { readBoardSettings } from './settings.mjs';
+import { allowed } from './autonomous.mjs';
 import { recordedWorktree, checkCallsVerified, landFailed, landingLine, landFirst, testReport, builderFile, isVerified, recordRebase, endFixRun, keptPRBody, dropPRBody } from './runs.mjs';
 import { cardPR } from './card-pr.mjs';
 import { blockWordsOf } from './domain.mjs';
@@ -106,7 +107,7 @@ export async function finishCard(site, key, { text, closing, ownerStep, check, r
   // release): a card its owner step or release holds in In Review isn't landed again, and a reopened card's build,
   // whose landed commit is still its earlier land's, lands.
   const landedBefore = (await loadItem(site, key)).item.landed_sha;
-  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn })), { merge });
+  const ran = await landingAlone(ref, () => refusable(() => landCard(site, key, { tree: { ...tree, title }, ref, base, remote, repo, text, closing, ownerStep, check, onWait, onTurn })), { merge });
   if (!ran.joined) return ran;
   if ((await loadItem(site, key)).item.landed_sha !== landedBefore) return { said: 'landed by the land it joined', lines: [] };
   return finishCard(site, key, { text, closing, ownerStep, check, repo: given, onWait, onTurn, merge, title, resume });
@@ -227,8 +228,8 @@ function syncBase(repo, base) {
   if (!moved.ok) fail(`${base} in ${repo} doesn't fast-forward to origin's (${moved.err}); bring it level with origin/${base} and land again`);
 }
 
-async function landCard(site, key, { tree, ref, base, remote, repo, settings, text, closing, ownerStep, check, onWait, onTurn }) {
-  const go = settings.auto_merge || Boolean((await heldMerge(site, key))?.tapped);
+async function landCard(site, key, { tree, ref, base, remote, repo, text, closing, ownerStep, check, onWait, onTurn }) {
+  const go = await allowed(site, 'merge') || Boolean((await heldMerge(site, key))?.tapped);
   // docs/adr/2026-11-06-0102-a-block-past-todo-bumps-a-build-and-holds-a-land.md
   const blocked = go && blockWordsOf(await shownCard(site, key));
   if (blocked) fail(`${ref} is blocked ${blocked}, so it can't land; it lands once nothing blocks it`);

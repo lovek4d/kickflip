@@ -606,7 +606,7 @@ test('the hub page shows each session\'s remembered rules under its board, escap
   live.paint({ ...data, version: '0.4.2', remembered: [{ session: 's-alone', rules: ['WebSearch'] }] });
   const labels = root.querySelectorAll('.hub-status .label').map((el) => el.textContent);
   assert.equal(data.integrations, integrations);
-  assert.deepEqual(labels.slice(0, 7), ['Usage', 'Board defaults', 'Capacity', 'Priority', 'Health', 'Integrations', 'Boards']);
+  assert.deepEqual(labels.slice(0, 8), ['Usage', 'Board defaults', 'Autonomous', 'Capacity', 'Priority', 'Health', 'Integrations', 'Boards']);
   const label = root.querySelectorAll('.label').find((el) => el.textContent === 'Integrations');
   const group = label.nextSibling;
   assert.deepEqual(group.querySelectorAll('.title').map((el) => el.textContent), ['GitHub', 'Codex', 'Linear', 'Slack', 'Tailnet', 'Notifications']);
@@ -886,7 +886,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   context.AppViews.hub.create(root, '/_hub', {});
   const claude = () => root.querySelectorAll('.usage .u-block')[0];
   const defaults = () => root.querySelector('section.board-defaults');
-  const control = (name) => defaults().querySelector(`[data-model="${name}"]`);
+  const control = (name) => root.querySelector(`[data-model="${name}"]`);
   const selected = (name = 'builders') => control(name).querySelector('button[aria-pressed="true"]').value;
   const desc = (name) => control(name).parentNode.querySelector('.u-share-desc').textContent;
   const submit = (value, name = 'builders') => {
@@ -908,13 +908,20 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.equal(claude().querySelectorAll('.model-label').length, 0, 'Usage keeps no model control');
   assert.equal(root.querySelector('section.usage').nextSibling, defaults());
   assert.equal(defaults().querySelector('h2').textContent, 'Board defaults');
-  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Pull in issues', 'Mirror Linear issues']);
+  assert.deepEqual(defaults().querySelectorAll('.model-label').map((el) => el.textContent), ['Builders', 'Orchestrators', 'Pull in issues', 'Mirror Linear issues']);
+  // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous section, right under
+  // Board defaults, holds the switches that let a board act without the owner's tap.
+  const autonomous = root.querySelector('section.autonomous');
+  assert.equal(defaults().nextSibling, autonomous);
+  assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
+  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets']);
+  assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
   assert.deepEqual(control('builders').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Auto', 'Sonnet']);
   assert.deepEqual(control('orchestrators').querySelectorAll('button').map((b) => b.textContent), ['Opus', 'Sonnet']);
   assert.match(claude().textContent, /^Claude.*5-hour42%/);
-  assert.match(defaults().textContent, /^Board defaultsBuildersOpusAutoSonnetAuto: small tasks get Sonnet, the rest get Opus\.OrchestratorsOpusSonnetEach board’s own session runs on Opus\..*Auto serveOnOffTasks wait for your Serve\./);
+  assert.match(defaults().textContent, /^Board defaultsBuildersOpusAutoSonnetAuto: small tasks get Sonnet, the rest get Opus\.OrchestratorsOpusSonnetEach board’s own session runs on Opus\..*Pull in issues/);
   assert.deepEqual([selected(), selected('orchestrators')], ['auto', 'opus']);
   for (const value of ['opus', 'sonnet', 'auto']) {
     await submit(value);
@@ -949,7 +956,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   assert.deepEqual([posts.at(-1).opts.body.toString(), chosen.length, desc('pull_issues')], ['value=assigned', 1, 'The hub files each open issue assigned to you on a board’s GitHub repo that no task names, as a task to discuss.']);
   // docs/adr/2026-11-19-0602-one-hub-wide-build-cap-boards-take-turns.md: the hub's numbers step from the Capacity
   // section right below Board defaults.
-  assert.equal(defaults().nextSibling, root.querySelector('section.capacity'));
+  assert.equal(root.querySelector('section.autonomous').nextSibling, root.querySelector('section.capacity'));
   const step = async (action, value) => {
     const form = root.querySelector(`.capacity form[action="${action}"]`);
     await listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form, submitter: { name: 'value', value }, preventDefault() {} });

@@ -6,7 +6,7 @@ import { clock, holdLine } from './schedule.mjs';
 import { CHOICES as DURATIONS, FOREVER, durationEnd, endOf } from './duration.mjs';
 import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
-import { BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
+import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
 import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI, slackFailureRate } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
@@ -60,12 +60,18 @@ const BUILDER_WORDS = { opus: 'Opus', sonnet: 'Sonnet', auto: 'Claude' };
 const claudeView = (model) => ({ model, builder: BUILDER_WORDS[model] });
 // docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md
 // The Board defaults section, right under Usage (shared/model-views.mjs): Builders, Orchestrators (orchestrator is
-// push.mjs readOrchestratorModel), then the Auto settings, defaults being hub-settings.mjs readBoardDefaults.
-const boardDefaultsView = (model, orchestrator, defaults) => ({
-  builders: buildersView(model),
-  orchestrators: orchestratorsView(orchestrator),
-  auto: autoViews(defaults),
-});
+// push.mjs readOrchestratorModel), then the Auto settings, defaults being hub-settings.mjs readBoardDefaults; autonomous,
+// the Autonomous section's, right under it
+// ([The Autonomous switches are one permissions seam](../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md)).
+const boardDefaultsView = (model, orchestrator, defaults) => {
+  const views = autoViews(defaults);
+  return {
+    builders: buildersView(model),
+    orchestrators: orchestratorsView(orchestrator),
+    auto: views.filter((v) => !AUTONOMOUS_KEYS.includes(v.name)),
+    autonomous: views.filter((v) => AUTONOMOUS_KEYS.includes(v.name)),
+  };
+};
 
 // sidebar: the /_hub/sidebar.json data, and hub.restart is true while the hub runs older code than its files, for the Hub row's Restart hub; rows: hub.mjs status() rows, whose restart (restart-board.mjs restartable) gives a board its Restart; links: Map of route to linksOf; code: {running, onDisk}, the hub's code hashes
 // (boards.mjs); host: the address the page was loaded from; version: the running hub's package.json version, named in the footer; update: {latest: the newer version npm has or null, auto: the auto update box, clone: whether the hub is a clone, which never pulls, merge: a fork's Merge upstream task for latest, {version, key, href}, or null}; rules: the hub rules; codexShare: push.mjs readCodexShare(codex); claudeModel: push.mjs readClaudeModel; orchestratorModel: push.mjs readOrchestratorModel; boardDefaults: hub-settings.mjs readBoardDefaults; landTests: push.mjs readLandTests; tasksInProgress: hub-settings.mjs readTasksInProgress; serves: hub-settings.mjs readServes; testMinutes: hub-settings.mjs readTestMinutes, these drawn in capacity; buildersNormalPriority, testsNormalPriority: hub-settings.mjs readBuildersNormalPriority and readTestsNormalPriority, drawn in priority;

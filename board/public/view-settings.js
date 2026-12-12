@@ -564,26 +564,9 @@
     // then On and Off, or a setting's own choices, which override it for this board. A tap saves at once through POST
     // api/settings, which writes board.json itself, so it takes effect with no session awake
     // (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md); Hub default posts null. Only a tap
-    // that turns Auto-merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides.
-    const OVERRIDES = [
-      { key: 'auto_build', label: 'Auto serve', sub: () => BoardUI.tryWords(buildKind).autoSub, saved: (on) => BoardUI.tryWords(buildKind).saved(on) },
-      { key: 'auto_review', label: 'Auto review', sub: () => 'Claude reviews teammates’ PRs that touch this board’s work. May use a lot of usage.',
-        saved: (on) => (on ? 'Saved. When idle, Claude reviews incoming PRs that touch this board’s work.' : 'Saved. Claude leaves incoming PRs alone.') },
-      { key: 'auto_merge', label: 'Auto-merge', sub: () => 'Claude merges a PR once it is approved, green and merges cleanly, and lands a build waiting to merge into the base branch.',
-        saved: (on) => (opensPRs() ? (on ? 'Saved. Claude merges approved, green PRs itself.' : 'Saved. Approved, green PRs wait for your Merge.')
-          : on ? 'Saved. Each verified task lands on the base branch by itself.' : 'Saved. Each verified task waits for your Merge.') },
-      // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
-      { key: 'stage_splits', label: 'Automatically stage split tickets', sub: () => 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.',
-        saved: (on) => (on ? 'Saved. Splits of a task you approved land in Todo as staged.' : 'Saved. Splits of a task you approved come in through New.') },
-      // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
-      { key: 'pull_issues', label: 'Pull in issues', choices: ['off', 'assigned', 'all'], sub: () => 'The hub files each open issue on this board’s GitHub repo or Linear project that no task names as a task to discuss. Needs GitHub issues or Linear as the ticket source.',
-        saved: (value) => ({ off: 'Saved. Issues come onto this board only when you add them.', assigned: 'Saved. Open issues assigned to you come in as tasks to discuss.',
-          all: 'Saved. Each open issue no task names comes in as a task to discuss.' })[value] },
-      // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md: shown only while the tickets are in Linear.
-      { key: 'linear_mirror', label: 'Mirror Linear issues', only: () => auto.settings.tickets?.source === 'linear',
-        sub: () => 'Each task’s thread posts to its Linear issue, and every comment there reaches the task as your message does, kickflip named or not.',
-        saved: (on) => (on ? 'Saved. New thread lines post to each task’s Linear issue, and every comment there reaches the task.' : 'Saved. Only Linear comments naming kickflip wake the orchestrator.') },
-    ];
+    // that turns Auto-merge on, or turns Pull in issues on from Off, asks first. The head counts the overrides. The rows
+    // are overrides.js's, the Autonomous switches last under their own head.
+    const OVERRIDES = BoardOverrides.rows({ serveWords: () => BoardUI.tryWords(buildKind), opensPRs, linear: () => auto.settings.tickets?.source === 'linear' });
     const CHOICE_WORDS = { on: 'On', off: 'Off', assigned: 'Assigned only', all: 'All' };
     const choicesOf = (row) => row.choices || ['on', 'off'];
     // A stored value as its choice: on or off for a switch, the word itself for a setting with choices.
@@ -596,7 +579,8 @@
       if (!auto) return;
       const rows = $('#overrideRows');
       if (!rows.querySelector('[data-override]')) {
-        rows.innerHTML = OVERRIDES.map((row) => `<div class="model-control" data-override-row="${row.key}"><span class="model-label">${esc(row.label)}</span>`
+        rows.innerHTML = OVERRIDES.map((row, i) => (row.autonomous && !OVERRIDES[i - 1].autonomous ? '<h2>Autonomous</h2><p class="muted small">What this board does without your tap. Only you change these.</p>' : '')
+          + `<div class="model-control" data-override-row="${row.key}"><span class="model-label">${esc(row.label)}</span>`
           + `<div class="model-seg" role="group" aria-label="${esc(row.label)}">${['default', ...choicesOf(row)].map((v) => `<button type="button" data-override="${row.key}" value="${v}"></button>`).join('')}</div>`
           + `<p class="u-share-desc" data-override-sub="${row.key}"></p><p class="muted small" id="${row.key}Status" role="status"></p></div>`).join('');
       }

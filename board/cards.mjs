@@ -36,7 +36,8 @@ import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { actorNow } from './actor.mjs';
 import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
-import { storedTickets, settingsOf, readBoardSettings, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
+import { allowed } from './autonomous.mjs';
+import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
 import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
@@ -1890,14 +1891,14 @@ export async function relatedKeys(site, key, value, flag) {
 // docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md
 export const UNSOURCED = 'a task you file names where it came from';
 // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: a split of a staged task, one the owner
-// approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (settings.mjs
-// settingsOf stage_splits); otherwise it comes in as an ask through New. parent is the split task's full key.
-const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && (await readBoardSettings(site)).stage_splits;
+// approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (autonomous.mjs
+// allowed); otherwise it comes in as an ask through New. parent is the split task's full key.
+const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
 const ASK_SPLIT = (slug, parent) => `item add ${slug} --ask "<its slice>" --parent ${parent} --split, which triage titles, notes and sorts`;
 async function refuseUnstagedSplit(site, slug, parent) {
   const { phase } = (await loadItem(site, parent)).item;
   if (phase !== 'staging') fail(`${parent} reads ${phase || 'new'}, not staging, so its split files as an ask: ${ASK_SPLIT(slug, parent)}`);
-  if (!(await readBoardSettings(site)).stage_splits) fail(`Automatically stage split tickets is off on this board: ${ASK_SPLIT(slug, parent)}`);
+  if (!(await allowed(site, 'stage-splits'))) fail(`Automatically stage split tickets is off on this board: ${ASK_SPLIT(slug, parent)}`);
 }
 // item add --ask --split of parent, refused while its split files staged.
 export async function refuseAskedSplit(site, slug, parent) {

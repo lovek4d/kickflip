@@ -393,7 +393,7 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', rules: [{ id: 'r1', text: 'Ask first', by: 'owner', at: 'x' }] });
   assert.deepEqual(await board('settings', '--site', 'orch'), { code: 0, out: '{"auto_merge":false,"auto_build":false,"auto_review":false,"stage_splits":true,"pull_issues":"off","linear_mirror":false,"skip_draft":false,"prs":true}\n', err: '' });
   // docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md
-  for (const name of ['auto-merge', 'auto-build', 'auto-review', 'skip-draft']) {
+  for (const name of ['skip-draft']) {
     const before = cfg();
     for (const value of ['on', 'off']) {
       assert.deepEqual(await board('settings', 'set', name, value, '--site', 'orch'), { code: 0, out: `${name} ${value}\n`, err: '' });
@@ -450,8 +450,8 @@ test("settings prints the board's settings as JSON, off when absent, and setting
 
   const bad = [
     [['settings'], 1, /needs --site/],
-    [['settings', 'set', 'auto-merge', 'yes', '--site', 'orch'], 1, /takes on or off/],
-    [['settings', 'set', 'auto-deploy', 'on', '--site', 'orch'], 1, /no board setting "auto-deploy"; settings are auto-merge/],
+    [['settings', 'set', 'skip-draft', 'yes', '--site', 'orch'], 1, /takes on or off/],
+    [['settings', 'set', 'auto-deploy', 'on', '--site', 'orch'], 1, /no board setting "auto-deploy"; settings are pull-issues, /],
     [['settings', 'set', 'auto-merge', '--site', 'orch'], 2, /settings set takes <name> <value>/],
   ];
   for (const [args, code, err] of bad) {
@@ -459,7 +459,7 @@ test("settings prints the board's settings as JSON, off when absent, and setting
     assert.equal(r.code, code, args.join(' '));
     assert.match(r.err, err, args.join(' '));
   }
-  assert.equal(cfg().auto_merge, false);
+  assert.equal(cfg().skip_draft, false);
 });
 
 test("rules add, edit and remove keep a board's rules in its board.json and the hub's in settings.json, and list prints both", async () => {
@@ -974,10 +974,10 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   assert.deepEqual(overridesOf(cfg()), {});
   await assert.rejects(saveBoardDefault('skip_draft', true), /no board default "skip_draft"/);
 
-  // An override is a stored value; default, or null through the API, drops it back to the hub's.
-  assert.deepEqual(await board('settings', 'set', 'auto-merge', 'off', '--site', 'orch'), { code: 0, out: 'auto-merge off\n', err: '' });
+  // An override is a stored value; null through the API drops it back to the hub's.
+  await saveBoardSettings(site('orch'), { auto_merge: false });
   assert.deepEqual([cfg().auto_merge, overridesOf(cfg())], [false, { auto_merge: false }]);
-  assert.deepEqual(await board('settings', 'set', 'auto-merge', 'default', '--site', 'orch'), { code: 0, out: 'auto-merge default (on)\n', err: '' });
+  await saveBoardSettings(site('orch'), { auto_merge: null });
   assert.equal('auto_merge' in cfg(), false);
   assert.equal((await settings()).auto_merge, true);
   const saved = await saveBoardSettings(site('audit'), { auto_merge: null });
@@ -992,10 +992,25 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   const told = eventLog(site('orch')).length;
   assert.deepEqual(await saveBoardDefault('stage_splits', 'off'), ['/orch: stage-splits off', '/audit: stage-splits off']);
   assert.equal((await settings()).stage_splits, false);
-  assert.deepEqual(await board('settings', 'set', 'stage-splits', 'on', '--site', 'orch'), { code: 0, out: 'stage-splits on\n', err: '' });
+  await saveBoardSettings(site('orch'), { stage_splits: true });
   assert.deepEqual([(await settings()).stage_splits, overridesOf(cfg())], [true, { stage_splits: true }]);
-  assert.deepEqual(await board('settings', 'set', 'stage-splits', 'default', '--site', 'orch'), { code: 0, out: 'stage-splits default (off)\n', err: '' });
+  await saveBoardSettings(site('orch'), { stage_splits: null });
+  assert.equal((await settings()).stage_splits, false);
   assert.equal(eventLog(site('orch')).length, told);
+});
+
+// docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: only the owner's tap on a settings page
+// changes an Autonomous switch, so the board's settings command refuses each, on, off and default alike.
+test('settings set refuses every Autonomous switch and leaves board.json as it was', async () => {
+  write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', auto_merge: false });
+  for (const name of ['auto-build', 'auto-review', 'auto-merge', 'stage-splits']) {
+    for (const value of ['on', 'off', 'default']) {
+      const r = await board('settings', 'set', name, value, '--site', 'orch');
+      assert.deepEqual([r.code, r.out], [1, ''], `${name} ${value}`);
+      assert.match(r.err, new RegExp(`^${name} is an Autonomous switch, which only the owner changes, in Board settings' Overrides or Hub settings' Autonomous`, 'm'));
+    }
+  }
+  assert.deepEqual(read(site('orch', 'board.json')), { title: 'Orch', items: 'waves', auto_merge: false });
 });
 
 // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md

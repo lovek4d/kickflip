@@ -185,6 +185,11 @@ export async function setServes(value, home = os.homedir()) {
 // the rest off.
 export const BOARD_DEFAULT_BUILT_INS = { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, pull_issues: 'off', linear_mirror: false };
 export const BOARD_DEFAULT_KEYS = Object.keys(BOARD_DEFAULT_BUILT_INS);
+// [The Autonomous switches are one permissions seam](../docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md):
+// the Board defaults in Hub settings' Autonomous section, each the board.json key that lets the board act on its own,
+// by the action board/autonomous.mjs allowed() names. Only the owner's tap on a settings page changes one.
+export const AUTONOMOUS = { serve: 'auto_build', review: 'auto_review', merge: 'auto_merge', 'stage-splits': 'stage_splits' };
+export const AUTONOMOUS_KEYS = Object.values(AUTONOMOUS);
 // The Board defaults that take a word rather than on or off: each one's words.
 export const BOARD_DEFAULT_CHOICES = { pull_issues: ['off', 'assigned', 'all'] };
 // Whether value is one key can hold.

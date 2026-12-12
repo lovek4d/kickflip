@@ -286,12 +286,11 @@ ${ITEM_USAGE}
   description checked   records that a triage judged the description still right
   description set <text>   writes the description an overnight triage proposed, at most 240 characters, as from
       triage. Only on the owner's Use this on the proposal's question, or their note's words
-  settings set <auto setting> default   drops the board's override of auto-merge, auto-build, auto-review,
-      stage-splits, pull-issues or linear-mirror, so it takes Hub settings' Board default; on or off sets an
-      override
-  settings set stage-splits on|off   Automatically stage split tickets, on by default: on, a split of a staged task
-      files into Todo as staging (item add --title … --parent --split --phase staging); off, it comes in as an ask
-      (item add --ask --split)
+  settings set pull-issues|linear-mirror default   drops the board's override, so it takes Hub settings' Board
+      default; on or off sets an override. Auto-merge, auto-build, auto-review and stage-splits are Autonomous
+      switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
+      split tickets, on by default: on, a split of a staged task files into Todo as staging (item add --title …
+      --parent --split --phase staging); off, it comes in as an ask (item add --ask --split)
   settings set pull-issues off|assigned|all   Pull in issues, off by default: assigned or all, the hub's GitHub poll
       files each open issue (assigned to the owner, or any) on the board's repo, or in its Linear project, that no
       task names as a discussing task, with an issue-pulled event. Only a board whose tickets are GitHub issues or
@@ -303,9 +302,6 @@ ${ITEM_USAGE}
       comment read, and every comment on the issue reaches the task as the owner's message does, kickflip named or
       not; a reply to one posts with the other lines. off, only a comment naming kickflip wakes the orchestrator, and
       only its reply to that comment posts back
-  settings set auto-merge on|off   on: the hub's tick merges an approved PR once CI is green and the merge state is
-      CLEAN. off: the task shows the owner a Merge button, and the board server merges when it is tapped. Board
-      Settings' toggle writes it too
   settings set skip-draft on|off   on: the hub's poll marks a task's draft PR ready for review once its CI passes. off
       (the default): the draft waits in In Review on the owner's review and Ready
   settings set prs on|off   on (the default): a board on GitHub opens a PR for each task. off: no PR; the task lands
@@ -320,16 +316,12 @@ ${ITEM_USAGE}
   settings set github-login <login>   the GitHub account Claude posts as on this board. Its comments carrying <!--
       claude-bridge --> are Claude’s own and dropped; its other comments are the owner’s. Unset, the hub asks gh api
       user. Pass "" to clear it
-  settings set auto-build on|off   on: each push builds its task. Main builds after every merge either way
   settings set build-target <target>|default   the script the hub runs for each task and main: build-<target>, or
       build with default (unset). Board Settings' Build target picks it
   script show <name>   prints the board's kickflip-held script <name>: build, build-<target>, release or test
   script set <name> --file <script>|-   replaces the board's kickflip-held script <name> with the file, mode 0700,
       which from then on runs over the repo's .kickflip/<name>, one copy for every task and main, in the run's
       worktree. No earlier save is kept. A saved build script rebuilds main
-  settings set auto-review on|off   on: while the board is idle and nothing is pulled, the board server sends
-      pr-review {pr, head, repo, title, author, url, touches, asked} for one incoming PR at a time that touches this
-      board's tasks or asks the owner for review. Only on the owner's word
   settings set tickets <json>   the board's ticket source, as Board Settings' Tickets row saves it:
       {"source":"none"}, {"source":"github","account":"<gh login>"} or
       {"source":"linear","workspace","team","project"}. A GitHub account runs the board's issue calls as that gh
