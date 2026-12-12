@@ -1,0 +1,64 @@
+// What an agent posts to a card's thread from a file: a visual agent's page (visual add) and a reviewer's findings
+// (reviewer post). Neither starts or closes a run, so neither lives in runs.mjs.
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { fail, needSite, pageUrl, text } from './checks.mjs';
+import { appendThreadLine, cardName, loadItem, parseKey, threadFile } from './cards.mjs';
+import { markdownPage } from './markdown-page.mjs';
+import { builderFiles, readRecord } from './runs.mjs';
+
+// `visual add <file/id> --file <html or md> --title <t>` (or artifact add, its old name): the visual agent's page,
+// which readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, or a Markdown report drawn into
+// one (markdown-page.mjs), copied to the site's
+// public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
+// → {lines: [the page's site-relative link]}
+/** @param {(page: string) => Promise<void>} [readsCheck] */
+export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
+  needSite(site);
+  const name = text(title, '--title');
+  if (typeof file !== 'string' || !/\.(html|md)$/.test(file)) fail('--file takes the page, an .html file, or a report, a .md file');
+  const source = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
+  if (!source.trim()) fail(`--file ${file} is empty`);
+  const html = file.endsWith('.md') ? markdownPage(source, name) : source;
+  if (file.endsWith('.html')) await readsCheck(path.resolve(file));
+  await loadItem(site, key);
+  const { id } = parseKey(key);
+  const dir = path.join(site, 'public', 'visuals', id);
+  await fs.mkdir(dir, { recursive: true });
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'visual';
+  let page = `${slug}.html`;
+  for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
+  await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
+  const link = `visuals/${id}/${page}`;
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
+  return { lines: [link] };
+}
+
+// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
+// `reviewer post <file/id> --file <findings.json>`: the reviewer's findings, a JSON list of {severity: high|medium|low,
+// at?: "<file>:<line>", text}, as one Reviewer message in the card's thread, most severe first (a stable sort, so the
+// reviewer's order holds within a severity), headed by how many and what it reviewed, its newest reviewer record's target.
+const SEVERITIES = ['high', 'medium', 'low'];
+function finding(f, n) {
+  const name = `finding ${n + 1}`;
+  if (!f || typeof f !== 'object' || !SEVERITIES.includes(f.severity)) fail(`${name} needs severity high, medium or low`);
+  return { severity: f.severity, ...(f.at === undefined ? {} : { at: text(f.at, `${name}'s at`) }), text: text(f.text, `${name}'s text`) };
+}
+export async function postFindings(site, key, { file }) {
+  needSite(site);
+  if (typeof file !== 'string') fail('reviewer post needs --file <findings.json>');
+  const raw = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
+  let list;
+  try { list = JSON.parse(raw); } catch (e) { fail(`--file ${file} isn't JSON: ${e.message}`); }
+  if (!Array.isArray(list)) fail(`--file ${file} holds a JSON list of findings: [{"severity": "high", "at": "<file>:<line>", "text": "<one sentence>"}]`);
+  const findings = list.map(finding).map((f, i) => [f, i]).sort(([a, i], [b, j]) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || i - j).map(([f]) => f);
+  const { source } = await loadItem(site, key);
+  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
+  const target = records.filter((r) => r?.kind === REVIEWER && r.started).sort((a, b) => String(a.started).localeCompare(String(b.started))).at(-1)?.target || 'plan';
+  const n = findings.length;
+  const words = n ? `${n} finding${n === 1 ? '' : 's'} on the ${target}${n > 1 ? ', most severe first' : ''}` : `No findings on the ${target}`;
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: REVIEWER, kind: REVIEWER, text: words, findings });
+  return { lines: [`${await cardName(site, key)}: ${words}, posted in its thread`] };
+}

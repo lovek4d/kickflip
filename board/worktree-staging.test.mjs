@@ -95,6 +95,24 @@ test('an add killed by a signal names it, leaves the real path empty and its sta
   assert.equal(makeWorktree('A1', { repo }).branch, 'A1');
 });
 
+// The hub stops a board server by signalling its process group: the worktree's git leads its own (git.mjs gitApart).
+test("a worktree's git runs in its own process group, outside its caller's", (t) => {
+  const repo = scratchRepo();
+  onHome(t);
+  const bin = path.join(home, 'bin');
+  const groups = path.join(home, 'groups');
+  write(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree add "*) ps -o pgid= -p $$ >> ${groups};; esac\nexec ${spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()} "$@"\n`);
+  fs.chmodSync(path.join(bin, 'git'), 0o755);
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  t.after(() => { process.env.PATH = saved; });
+  makeWorktree('A1', { repo });
+  process.env.PATH = saved;
+  const ours = spawnSync('ps', ['-o', 'pgid=', '-p', String(process.pid)], { encoding: 'utf8' }).stdout.trim();
+  const theirs = fs.readFileSync(groups, 'utf8').trim();
+  assert.ok(theirs && theirs !== ours, `git's group ${theirs}, ours ${ours}`);
+});
+
 test('a leftover branch with no commits and no worktree is remade', (t) => {
   const repo = scratchRepo();
   onHome(t);

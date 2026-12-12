@@ -5,10 +5,15 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
-export function git(cwd, ...args) {
+export const git = (cwd, ...args) => run(cwd, args, {});
+// git in its own process group, so a signal to its caller's group passes it by: the hub's SIGTERM to a board server's
+// group, stopping it for new code, never cuts off the worktree a start is making
+// (docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md).
+export const gitApart = (cwd, ...args) => run(cwd, args, { detached: true });
+function run(cwd, args, options) {
   // core.commentChar=';' keeps a message line starting with # (an older "#N: ..." subject, or a ref wrapped to a line's
   // start): git's default cleanup strips such lines when it rewrites a message.
-  const r = spawnSync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', cwd, '-c', 'core.commentChar=;', ...args], { encoding: 'utf8', ...options });
   return { ok: r.status === 0, out: (r.stdout || '').trim(), err: (r.stderr || r.error?.message || '').trim().split('\n')[0] || killedWords(r) };
 }
 // A git killed by a signal writes nothing: its error is the signal, as node saw it, or as a shell's exit code over 128

@@ -20,7 +20,7 @@
 // agents/<id>.json (or agents/<id>@<agent>.json for each further agent) beside the item file. An item's parent is the key of the card it was spun out of, which makes it a follow-up, and
 // its related the keys of cards it is Related to. Item files are storage only: deps order the cards, and parent and related group
 // them (docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md). domain.mjs decides lanes and card state from what snapshot.mjs reads, for this server and the CLI alike.
-// Every request needs the owner's sign-in cookie (../shared/owner-sign-in.mjs), but a process on this host's AGENT_PATHS,
+// Every request needs the owner's sign-in cookie (../shared/owner-sign-in.mjs), but a process on this host's agent paths (sign-in-paths.mjs agentPath),
 // whose events may be any kind but the owner's (ownerKind), and a read of a file that isn't a page; without it, the
 // sign-in page (401) or 401 {error} (docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md).
 //   GET  /, /settings.html, /questions.html, /notes.html
@@ -444,26 +444,11 @@ import { logsDir, readTail } from '../shared/run-log.mjs';
 import { reviewerPeople } from './reviewer-people.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { collaborators, githubUser } from '../hub/pr-report.mjs';
+import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
-// docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
-// The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
-// sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
-// hub's writes (files.mjs changed, ../hub/boards.mjs appendEvent).
-const AGENT_PATHS = new Set(['GET /_claude/health', 'GET /_claude/needs', 'GET /api/stream', 'GET /api/working', 'POST /_claude/changed', 'POST /_claude/events']);
-// docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md: an agent session's MCP calls, by
-// its role (mcp.mjs), which a process on this host posts with no cookie as it does an event.
-const MCP_PATH = /^\/mcp\/([a-z]+)$/;
 // The taps a board copied under another HOME refuses: Build, Merge and Run (startServer's copy).
 const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
-// A read of a file that may be one of the app's or the site's own, never an API's or an upload; its page, an .html,
-// needs the sign-in still (the static branch refuses it).
-const fileRead = (method, p) => (method === 'GET' || method === 'HEAD') && !/^\/(api|_claude|uploads)(\/|$)/.test(p);
-// The event kinds only the owner's page posts: the owner's taps on a card (domain.mjs TAP_KINDS; a thread message is
-// one when it carries Reply's or Implement's intent, while the hub's Slack intake posts a plain one), a script's Run
-// or Decline, a recommended reply's Dismiss, answers, a held review's Post it or Skip, and the reviewers Save.
-const OWNER_KINDS = new Set([SCRIPT_EVENTS.run, SCRIPT_EVENTS.decline, RECOMMEND_DISMISS, 'owner-answer', 'owner-answers', 'review-answer', 'reviewers']);
-const ownerKind = (kind, body) => OWNER_KINDS.has(kind) || (TAP_KINDS.has(kind) && (kind !== 'item-message' || Boolean(body.intent)));
 
 // docs/adr/2026-11-13-2210-the-board-server-starts-in-process-and-tests-await-settled.md
 // The board server for the site at site, listening on 127.0.0.1:port (0: a port the OS picks) under prefix (/<route>,
@@ -1110,11 +1095,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       if (prefix && (p === prefix || p.startsWith(prefix + '/'))) p = p.slice(prefix.length) || '/';
       // docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md: the board's port is on
       // loopback, where any process reaches it past the hub, so the board checks the sign-in itself. Without the
-      // signed-in device's cookie a request gets only AGENT_PATHS from a process on this host (an event of any kind but
+      // signed-in device's cookie a request gets only the agent paths from a process on this host (an event of any kind but
       // the owner's, ownerKind), and reads of files that aren't pages: the app's code, and the site's own preview files,
       // which a sandboxed preview loads with no cookie.
       const owner = actorNow() === OWNER;
-      if (!owner && !(agentCaller(req) && (AGENT_PATHS.has(`${req.method} ${p}`) || (req.method === 'POST' && MCP_PATH.test(p)))) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
+      if (!owner && !(agentCaller(req) && agentPath(req.method, p)) && !fileRead(req.method, p)) return refuse(req, res, 'signed-out');
       if (p === '/_claude/health') return json(res, 200, { ok: true });
       if (p === '/api/rebuilds') return json(res, 200, rebuilds.summary());
       const mcp = MCP_PATH.exec(p);
@@ -1582,6 +1567,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // The slots this board could fill if every free one fell to it (build-turns.mjs boardCap).
   const cap = (gate) => boardCap({ home, site: here, gate });
   let checkingAuto = null;
+  let stopping = false;
   let autoAgain = false;
   let heldByPause = false;
   // Whether the last tick left a launch due that was refused its claim or failed, whose next try no change of the
@@ -1603,7 +1589,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     return checkingAuto;
   }
   async function runAuto() {
-    if (await copy()) return;
+    if (stopping || await copy()) return;
     // Before the board is read, so a gone planner's line lands now and the card's next brief launches in this pass.
     await runs.closeGone(here, runIo);
     for (const key of Object.keys(await loggedOutCards(await liveFiles(here), home))) await noteLoggedOut(here, key);
@@ -1663,7 +1649,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md: the server's context for runs.mjs, whose
   // launches go through launch, log to the board's audit log, and drop the cached board when they write a card's files.
-  const runIo = { launch, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home };
+  const runIo = { launch, log: logCall, stale: () => { dataVersion++; }, event: (kind, data) => appendEvent(kind, data), home, stopping: () => stopping };
   // A pass that found the board's launches held marks the board held, so the minute check brings in the next pass once
   // it lifts.
   const heldIf = (pass) => { if (pass.held) heldByPause = true; };
@@ -2095,6 +2081,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     track(checkIdle());
   }
   async function close() {
+    stopping = true;
     untell();
     stopGrants();
     await settled();

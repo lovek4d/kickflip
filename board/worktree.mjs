@@ -16,7 +16,8 @@ import { cloneRoot } from '../shared/repos.mjs';
 import { storedPath } from '../bin/install.mjs';
 import { linkNodeModules } from './node-modules-link.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
-import { git, gitAsync } from './git.mjs';
+// A worktree's git runs in its own process group (git.mjs gitApart).
+import { gitApart as git, gitAsync } from './git.mjs';
 
 export const skillRepo = cloneRoot;
 export const worktreesDir = () => path.join(os.homedir(), '.claude', 'kickflip', 'worktrees');

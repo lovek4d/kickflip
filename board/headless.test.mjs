@@ -13,6 +13,7 @@ import { startBoard } from '../shared/start-board.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, visualBrief, VISUAL_SHELL } from './agent-briefs.mjs';
 import { stopAgents, agentMayRun, CONTEXT_CAP, handoffLines, landByBuilder, resumeChoice } from './headless.mjs';
 import { sessionState } from '../shared/run-log.mjs';
+import * as runs from './runs.mjs';
 import { pickBuilder, reviveBuilders } from './runs.mjs';
 import { branchName } from './worktree.mjs';
 import { briefFacts, archiveCards, builderProgress, builderResume, handBackCalls, readArchive, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
@@ -1383,6 +1384,50 @@ test('a pull the board refused, cleared by builder pick before the next pass, is
   assert.equal(newest(), 'refusal-cleared');
   await b.start();
   assert.deepEqual([b.runs.length, b.item('R1').lane], [1, 'progress']);
+});
+
+// The hub stops a board server with SIGTERM for new code (server.mjs close()): a stopping server starts nothing, and a
+// start it cut off is a hold, not a refusal, so the next server's pull takes the task with no builder pick.
+test('a server stopping during a pass starts no further task: it stays ready and unrefused, and the next server pulls it', async (t) => {
+  const tasks = [{ id: 'P1', title: 'feat: first', size: 'large' }, { id: 'P2', title: 'feat: second', size: 'large' }];
+  const b = oneLaunchBoard(t, tasks.map((task) => ({ ...task, phase: 'staging' })));
+  // The stop lands during the first task's launch, as the hub's SIGTERM came 3 s into a pass.
+  const launch = b.launch;
+  let first;
+  b.launch = (...args) => { if (b.runs.length === 0) first.close(); return launch(...args); };
+  first = (await b.start()).board;
+  fs.writeFileSync(path.join(b.data, 'items.json'), JSON.stringify({ items: tasks.map((task) => ({ ...task, phase: 'ready' })) }));
+  await wrote(first, path.join(b.data, 'items.json'));
+  assert.equal(b.runs.length, 1);
+  readyAndUnrefused(b, 'P2');
+  assert.equal(b.thread('P2').filter((m) => m.kind !== 'audit').at(-1).text, 'Start held: the board server was restarting');
+  first.minute();
+  await first.settled();
+  assert.equal(b.runs.length, 1, 'its minute starts nothing either');
+  await b.start();
+  assert.equal(b.runs.length, 2);
+  assert.equal(b.item('P2').lane, 'progress');
+});
+
+test("a start whose worktree's git dies while the server is stopping leaves the task ready and unrefused", async (t) => {
+  const b = oneLaunchBoard(t, [{ id: 'K1', title: 'feat: cut off', lane: 'todo', phase: 'ready', size: 'large' }]);
+  const bin = path.join(b.home, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree add "*) kill -TERM $$;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  t.after(() => { process.env.PATH = saved; });
+  // The stop lands while the start runs: after its first look, before its git's death is read.
+  let looks = 0;
+  const pass = await runs.start(b.site, 't/K1', 'build', { launch: b.launch, stopping: () => looks++ > 0 });
+  process.env.PATH = saved;
+  assert.deepEqual([pass.held, b.runs.length], [true, 0]);
+  readyAndUnrefused(b, 'K1');
+  assert.equal(b.thread('K1').filter((m) => m.kind !== 'audit').at(-1).text, 'Start held: the board server was restarting');
+  await b.start();
+  assert.equal(b.runs.length, 1);
+  assert.equal(b.item('K1').lane, 'progress');
 });
 
 test('a bumped ready task waits for a slot on a busy host when In Progress is at the cap', async (t) => {

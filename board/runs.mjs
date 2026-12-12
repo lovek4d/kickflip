@@ -63,11 +63,10 @@ import { storedPRs } from '../shared/card-prs.mjs';
 import { cardPRRef } from './card-pr.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { DETAIL_CAP, lineFault, ranFor } from './hub-lines.mjs';
-import { BoardError, fail, needSite, optional, pageUrl, text } from './checks.mjs';
+import { BoardError, fail, needSite, optional, text } from './checks.mjs';
 import { actorWord } from './actor.mjs';
 import { appendCommand, appendHold, appendRecord, appendStatus, appendThreadLine, blockerNames, cardName, checkNextDeps, commitRefs, depKey, leftTodo, loadItem, openKeys, parseKey, placeIn, readOwner, readRecords, readThreadLog, recordOwnerTap, setItem, shownCard, threadFile } from './cards.mjs';
 import { briefOn, cardQuestions, clearNext, discuss, dropBrief, hasOpenQuestion, moveOnAnswered, noBrief, resolveAnswered, restoreBrief, setNext, stageImplement, unpickedPrototype } from './questions.mjs';
-import { markdownPage } from './markdown-page.mjs';
 import { excuseChecks } from './ci-fix.mjs';
 import { runNotesDir } from './run-read.mjs';
 import { boardTarget } from './settings.mjs';
@@ -308,7 +307,7 @@ export async function start(site, key, kind, io) {
   io = ioOf(io);
   const pass = { held: false, refused: false };
   if (kind === 'build') {
-    const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull });
+    const started = await startTappedBuild(site, key, (opts) => boardWorktree(site, key.split('/')[1], opts), io.dispatch ?? 'hub', { ...(io.full === undefined ? {} : { full: io.full }), pull: io.pull, stopping: io.stopping });
     await handOff(site, started, io);
     return { held: Boolean(started?.waits), started };
   }
@@ -928,6 +927,7 @@ async function restartStuckBuilds(site, built, io, { home, grace }) {
 // built board's items, read once, and only when a step needs them. Each step's failure is logged and leaves the next to run.
 export async function revive(site, read, io, { boot = false } = {}) {
   io = ioOf(io);
+  if (io.stopping?.()) return;
   let items = null;
   const built = async () => (items ??= await read());
   if (boot) await launchCutOffBuilds(site, io).catch((e) => console.error('Cut-off launch check failed:', e.message));
@@ -1207,8 +1207,12 @@ async function keepPastRun(file, before) {
 // frees. → {key, ref, bumped: [what it waits on], line} (docs/adr/2026-11-05-0802-todo-has-no-queue.md,
 // docs/adr/2026-11-13-1126-the-implementer-limit-counts-cards-in-progress.md).
 // dispatch 'hub' is a pull the board server starts itself, or a resume on a card already In Progress.
-export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false } = {}) {
+export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { full = false, pull = false, stopping = () => false } = {}) {
+  // docs/adr/2026-12-11-1925-a-stopping-board-server-starts-nothing-and-holds-a-start-it-cut-off.md: a stopping server
+  // starts nothing, and a start it cut off is held, not refused.
+  const restarting = () => leaveReady(site, key, 'the board server was restarting');
   try {
+    if (stopping()) return await restarting();
     const { held, blockers, hold } = await tapRefusals(site, key);
     // The owner's Implement lifts their own block to start the build it held, so no block-ended step follows.
     if (held) await recordOwnerTap(site, 'card-hold', { key, hold: false }, { blockEnds: false });
@@ -1227,6 +1231,7 @@ export async function startTappedBuild(site, key, worktree, dispatch = 'tap', { 
     }
   } catch (e) {
     if (!(e instanceof BoardError)) throw e;
+    if (stopping()) return await restarting();
     await appendStatus(site, key, BUILD_REFUSED, { why: e.message, brief: e.brief });
     return null;
   }
@@ -1733,59 +1738,6 @@ export async function isHelper(site, key, agent = 'main') {
 export async function isPlanner(site, key, agent = 'main') {
   const record = await readRecord(await builderFile(site, key, undefined, agent));
   return Boolean(record?.started && !record.done && plans(record));
-}
-
-// `visual add <file/id> --file <html or md> --title <t>` (or artifact add, its old name): the visual agent's page,
-// which readsCheck (render-check.mjs checkVisualReads) refuses unless it reads to its end, or a Markdown report drawn into
-// one (markdown-page.mjs), copied to the site's
-// public/visuals/<card id>/<slug of title>.html, a new name each time, and a visual line in the card's thread linking it.
-// → {lines: [the page's site-relative link]}
-export async function addVisual(site, key, { file, title }, readsCheck = async () => {}) {
-  needSite(site);
-  const name = text(title, '--title');
-  if (typeof file !== 'string' || !/\.(html|md)$/.test(file)) fail('--file takes the page, an .html file, or a report, a .md file');
-  const source = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
-  if (!source.trim()) fail(`--file ${file} is empty`);
-  const html = file.endsWith('.md') ? markdownPage(source, name) : source;
-  if (file.endsWith('.html')) await readsCheck(path.resolve(file));
-  await loadItem(site, key);
-  const { id } = parseKey(key);
-  const dir = path.join(site, 'public', 'visuals', id);
-  await fs.mkdir(dir, { recursive: true });
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'visual';
-  let page = `${slug}.html`;
-  for (let n = 2; existsSync(path.join(dir, page)); n++) page = `${slug}-${n}.html`;
-  await fs.writeFile(path.join(dir, page), html, { flag: 'wx' });
-  const link = `visuals/${id}/${page}`;
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: VISUAL, text: text(name, '--name'), link: pageUrl(link, '--link') });
-  return { lines: [link] };
-}
-
-// docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
-// `reviewer post <file/id> --file <findings.json>`: the reviewer's findings, a JSON list of {severity: high|medium|low,
-// at?: "<file>:<line>", text}, as one Reviewer message in the card's thread, most severe first (a stable sort, so the
-// reviewer's order holds within a severity), headed by how many and what it reviewed, its newest reviewer record's target.
-const SEVERITIES = ['high', 'medium', 'low'];
-function finding(f, n) {
-  const name = `finding ${n + 1}`;
-  if (!f || typeof f !== 'object' || !SEVERITIES.includes(f.severity)) fail(`${name} needs severity high, medium or low`);
-  return { severity: f.severity, ...(f.at === undefined ? {} : { at: text(f.at, `${name}'s at`) }), text: text(f.text, `${name}'s text`) };
-}
-export async function postFindings(site, key, { file }) {
-  needSite(site);
-  if (typeof file !== 'string') fail('reviewer post needs --file <findings.json>');
-  const raw = await fs.readFile(path.resolve(file), 'utf8').catch(() => fail(`--file ${file} can't be read`));
-  let list;
-  try { list = JSON.parse(raw); } catch (e) { fail(`--file ${file} isn't JSON: ${e.message}`); }
-  if (!Array.isArray(list)) fail(`--file ${file} holds a JSON list of findings: [{"severity": "high", "at": "<file>:<line>", "text": "<one sentence>"}]`);
-  const findings = list.map(finding).map((f, i) => [f, i]).sort(([a, i], [b, j]) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || i - j).map(([f]) => f);
-  const { source } = await loadItem(site, key);
-  const records = await Promise.all((await builderFiles(source.dir, parseKey(key).id)).map((f) => readRecord(f)));
-  const target = records.filter((r) => r?.kind === REVIEWER && r.started).sort((a, b) => String(a.started).localeCompare(String(b.started))).at(-1)?.target || 'plan';
-  const n = findings.length;
-  const words = n ? `${n} finding${n === 1 ? '' : 's'} on the ${target}${n > 1 ? ', most severe first' : ''}` : `No findings on the ${target}`;
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: REVIEWER, kind: REVIEWER, text: words, findings });
-  return { lines: [`${await cardName(site, key)}: ${words}, posted in its thread`] };
 }
 
 // docs/adr/2026-11-05-2130-a-restarted-server-launches-the-build-its-pull-left-without-a-builder.md

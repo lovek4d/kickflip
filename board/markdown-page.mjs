@@ -1,4 +1,4 @@
-// A Markdown report as a self-contained visual page (runs.mjs addVisual). The body is drawn by the renderer the board's
+// A Markdown report as a self-contained visual page (thread-posts.mjs addVisual). The body is drawn by the renderer the board's
 // notes use, public/ui-markdown.js, loaded here with the two helpers it takes from the browser's BoardUI.
 // docs/adr/2026-11-18-2345-a-report-for-the-owner-goes-to-a-visual-never-a-local-path.md
 import fs from 'node:fs';
