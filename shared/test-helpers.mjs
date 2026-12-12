@@ -389,7 +389,7 @@ export function sharedChrome() {
       await until(async () => {
         posted = (await tab.cdp('Runtime.evaluate', { expression: `document.getElementById('probe')?.textContent`, returnByValue: true })).result.value;
         return posted;
-      }, 'the page reported its layout', 10000);
+      }, 'the page reported its layout');
       return JSON.parse(posted);
     } finally { await tab.close(); }
   };
