@@ -92,15 +92,34 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
 });
 
 // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
-test("launchAgent with a run gives claude the PermissionDenied hook naming the board's site, the card and the agent", async () => {
+// docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
+test("launchAgent with a run gives claude one --settings: the PermissionDenied hook naming its run, and a builder's allow rules for its own worktree", async () => {
   const dir = tmp('agent-denied-');
+  const port = process.env.KICKFLIP_HUB_PORT;
+  process.env.KICKFLIP_HUB_PORT = '4611';
   try {
     const fake = fakeAgent(dir, 'claude', { stdout: `${JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', cwd: dir })}\n`, stays: true });
     const site = path.join(dir, 'shop');
-    await launchAgent({ kind: 'claude', bin: fake.bin, model: 'opus', cwd: dir, site, prompt: 'Build it.', run: { key: 'w/A1', agent: 'main' }, log: path.join(dir, 'A1.log'), sessionWait: Infinity });
-    const argv = fake.seen().argv;
-    assert.equal(argv[argv.indexOf('--settings') + 1], denialHookSettings(site, 'w/A1', 'main'));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    const worktree = path.join(dir, 'wt');
+    fs.mkdirSync(worktree);
+    const settingsOf = async (role, agent) => {
+      await launchAgent({ kind: 'claude', bin: fake.bin, model: 'opus', cwd: worktree, site, prompt: 'Build it.', role, run: { key: 'w/A1', agent }, log: path.join(dir, `${agent}.log`), sessionWait: Infinity });
+      const argv = fake.seen().argv;
+      assert.equal(argv.filter((a) => a === '--settings').length, 1);
+      return JSON.parse(argv[argv.indexOf('--settings') + 1]);
+    };
+    const real = fs.realpathSync(worktree);
+    const builder = await settingsOf('builder', 'main');
+    assert.deepEqual(builder.hooks, denialHookSettings(site, 'w/A1', 'main').hooks);
+    assert.deepEqual(builder.permissions, { allow: [`Edit(/${real}/**)`, `Read(/${real}/**)`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] });
+    for (const [role, agent] of [['builder', 'fix'], ['planner', 'main'], ['reviewer', 'main'], ['visual', 'main']]) {
+      const settings = await settingsOf(role, agent);
+      assert.deepEqual(settings, denialHookSettings(site, 'w/A1', agent), `a ${role} run as ${agent} is left to auto mode`);
+    }
+  } finally {
+    if (port === undefined) delete process.env.KICKFLIP_HUB_PORT; else process.env.KICKFLIP_HUB_PORT = port;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('launchAgent gives no session id for an agent that exits without one, and rejects when the agent does not start', async () => {

@@ -18,9 +18,9 @@ import { builderFile } from './runs.mjs';
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'permission-denied-hook.mjs');
 const shellWord = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 
-// The --settings a headless Claude agent launches with (agents.mjs launchAgent): the PermissionDenied hook for every
-// tool, naming the board's site folder, the card and the agent, so a denial lands on the agent's own run.
-export const denialHookSettings = (site, key, agent) => JSON.stringify({
+// The settings a headless Claude agent launches with (agents.mjs launchAgent's --settings): the PermissionDenied hook for
+// every tool, naming the board's site folder, the card and the agent, so a denial lands on the agent's own run.
+export const denialHookSettings = (site, key, agent) => ({
   hooks: { PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${HOOK}" ${[site, key, agent].map(shellWord).join(' ')}`, timeout: 15 }] }] },
 });
 

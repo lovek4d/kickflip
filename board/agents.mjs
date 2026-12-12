@@ -18,6 +18,18 @@ function gitCommonDir(cwd) {
   try { return path.resolve(cwd, execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch { return null; }
 }
 
+// docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
+// The allow rules a card's own build (its builder, lander or rebase run: role builder, agent main) launches with in its
+// worktree cwd, so auto mode's check never judges its edits and reads there, its git, or its type-check. Auto mode drops
+// any wildcard node, npx or npm rule as one that bypasses its check, so only the type-check's exact command is here.
+// Any other run, or a call these don't match, stays under auto mode's check.
+// A rule's path is the worktree's real one, with a leading / that marks it absolute.
+function ownWorktreeRules(cwd, role, run) {
+  if (role !== 'builder' || run.agent !== 'main') return {};
+  const files = `/${fs.realpathSync(cwd)}/**`;
+  return { permissions: { allow: [`Edit(${files})`, `Read(${files})`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] } };
+}
+
 const AGENTS = {
   // claude -p in auto mode on model, Opus when none is given, and with resume, in that session, carrying on from it
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its log is one stream-json
@@ -25,13 +37,13 @@ const AGENTS = {
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
   // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent, label}), the
   // card and agent it runs as, which its MCP URL carries, and a PermissionDenied hook that puts auto mode's denials on its run's row
-  // (denials.mjs denialHookSettings).
+  // (denials.mjs denialHookSettings), and for a card's own build, allow rules for its worktree (ownWorktreeRules).
   claude: {
     bin: claudeBin,
-    args: ({ prompt, model = 'opus', resume, site, role, run }) => [
+    args: ({ prompt, model = 'opus', resume, cwd, site, role, run }) => [
       ...(resume ? ['--resume', resume] : []), '-p', prompt,
       ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run)] : []),
-      ...(run ? ['--settings', denialHookSettings(site, run.key, run.agent)] : []),
+      ...(run ? ['--settings', JSON.stringify({ ...denialHookSettings(site, run.key, run.agent), ...ownWorktreeRules(cwd, role, run) })] : []),
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
     session: ADAPTERS.claude.session,

@@ -87,7 +87,7 @@ test('the headless hook takes its site, card and agent from its arguments and it
 });
 
 test("launchAgent's settings give a headless agent the PermissionDenied hook for every tool, naming its run", () => {
-  const settings = JSON.parse(denialHookSettings("/s/it's", 'w/A1', 'main'));
+  const settings = denialHookSettings("/s/it's", 'w/A1', 'main');
   const [{ matcher, hooks: [hook] }] = settings.hooks.PermissionDenied;
   assert.equal(matcher, '*');
   assert.match(hook.command, /permission-denied-hook\.mjs" '\/s\/it'\\''s' 'w\/A1' 'main'$/);
