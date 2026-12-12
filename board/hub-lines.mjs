@@ -36,22 +36,15 @@ export function fit(prefix, free, suffix = '') {
   return `${prefix}${words.slice(0, room - 1).trimEnd()}…${suffix.replace(/^\./, '')}`;
 }
 
-// A denied call in short, at most DENIED_ROOM characters: a Bash command on one line, or a board MCP tool as its
-// command's words and its flags, the task left out since the line sits on it, or any other tool by its name and what it
-// works on (its file, path, URL, pattern or query), the file by its name alone.
+// A denied call, whole: a Bash command as written, a board MCP tool as its command's words, its task and its flags, or
+// any other tool with its input.
 const MCP_TOOL = 'mcp__kickflip__';
-const DENIED_ROOM = 40;
-const TARGETS = ['file_path', 'notebook_path', 'path', 'url', 'pattern', 'query'];
-export function deniedWhat(tool, input) {
-  const flags = () => Object.entries(input ?? {}).filter(([k]) => k !== 'key').map(([k, v]) => (v === true ? `--${k}` : `--${k} ${JSON.stringify(v)}`));
-  const target = () => {
-    const field = TARGETS.find((k) => typeof input?.[k] === 'string');
-    return field === undefined ? [] : [/_path$/.test(field) ? input[field].split('/').pop() : input[field]];
-  };
-  const what = tool === 'Bash' ? String(input?.command ?? '')
-    : String(tool).startsWith(MCP_TOOL) ? [tool.slice(MCP_TOOL.length).replaceAll('_', ' '), ...flags()].join(' ') : [String(tool), ...target()].join(' ');
-  const words = what.replace(/\s+/g, ' ').trim();
-  return words.length > DENIED_ROOM ? `${words.slice(0, DENIED_ROOM - 1).trimEnd()}…` : words;
+export function deniedCall(tool, input) {
+  if (tool === 'Bash') return String(input?.command ?? '');
+  if (!String(tool).startsWith(MCP_TOOL)) return `${tool}\n${JSON.stringify(input, null, 2)}`;
+  const { key, ...rest } = input ?? {};
+  const flags = Object.entries(rest).map(([k, v]) => (v === true ? `--${k}` : `--${k} ${JSON.stringify(v)}`));
+  return [tool.slice(MCP_TOOL.length).replaceAll('_', ' '), ...(key ? [key] : []), ...flags].join(' ');
 }
 
 const HELD = 'Held', RESUMED = 'Resumed', BLOCKED = 'Blocked', FAULT = 'Fault', MOVE = 'move', QUESTIONS = 'questions';
@@ -255,8 +248,9 @@ export const HUB_LINES = {
   'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start implementing: ", brief ?? why) },
   // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: auto mode refused one of an agent's calls
   // (tool and input, its PermissionDenied hook's), for the classifier's reason. A headless agent's run takes these words
-  // as its red status line (denials.mjs recordDenial).
-  'tool-denied': { mark: FAULT, fault: true, detail: ({ tool, input }) => `${tool} ${JSON.stringify(input)}`, text: ({ tool, input, reason }) => fit(`Auto mode denied ${deniedWhat(tool, input)}: `, reason) },
+  // as its red status line, with the same detail (denials.mjs recordDenial). whole: that detail is never cut, so the call
+  // and the reason read in full (detailOf).
+  'tool-denied': { mark: FAULT, fault: true, whole: true, detail: ({ tool, input, reason }) => `${deniedCall(tool, input)}\n\n${reason}`, text: () => 'Auto mode denied action' },
   'planner-unasked': { mark: FAULT, fault: true, detail: ({ kind }) => kind, text: ({ kind }) => `Its ${kind} planner ended without posting ${kind === 'research' ? 'its report' : 'a question'}, so it waits on the orchestrator`, longest: { kind: 'prototype' } },
   'visual-unplaced': { mark: FAULT, fault: true, text: () => 'Its visual agent ended without placing its page, so it waits on the orchestrator' },
   // docs/adr/2026-12-07-1500-a-run-that-dies-mid-work-reads-ended-early-and-its-row-waits-on-the-orchestrator.md
@@ -330,11 +324,14 @@ export const hubText = (line, inputs = {}) => {
   return fillRefs(text, refs);
 };
 // The whole error behind a fault line's short words, kept past BRIEF_LINE_LIMIT up to MESSAGE_LIMIT (its end, where a
-// command's last words sit, when longer); the thread draws it inside a folded section under the line's words.
+// command's last words sit, when longer), or all of it for a kind marked whole; the thread draws it inside a folded
+// section under the line's words.
 export function detailOf(line, inputs = {}) {
   const whole = String(HUB_LINES[line]?.detail?.(inputs) ?? '').trim();
-  return whole.length > MESSAGE_LIMIT ? `…${whole.slice(-(MESSAGE_LIMIT - 1))}` : whole;
+  return whole.length > MESSAGE_LIMIT && !HUB_LINES[line]?.whole ? `…${whole.slice(-(MESSAGE_LIMIT - 1))}` : whole;
 }
+// A run's denial line (kind 'status') as the thread gives it: red, with the detail it folds.
+export const faultOf = (m) => (m.fault ? { fault: true, tone: 'red', ...(m.detail ? { detail: m.detail } : {}) } : {});
 // A stored line's mark and fault from its kind; a kind no longer in the table draws no mark.
 export const hubLineOf = (m) => ({ mark: HUB_LINES[m.line]?.mark || '', fault: Boolean(HUB_LINES[m.line]?.fault), tone: HUB_LINES[m.line]?.fault ? 'red' : HUB_LINES[m.line]?.tone });
 // The thread line kind of every line cards.mjs appendStatus writes.

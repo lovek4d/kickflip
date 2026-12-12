@@ -996,7 +996,7 @@ test("a board session's denial goes on the card it named as a red line and a rec
     assert.deepEqual(await denied('Bash', { command: '.kickflip/release ship 0.9.0 abc' }), { status: 0, out: '' });
     assert.equal(fs.existsSync(refusals), false, 'a switch notes no refusal');
     assert.deepEqual(await denied('mcp__kickflip__item_set', { key: 'shop/S1', done: true }), { status: 0, out: '' });
-    assert.deepEqual(denials().map((m) => m.text), ['Auto mode denied item set --done: auto mode']);
+    assert.deepEqual(denials().map((m) => [m.text, m.detail]), [['Auto mode denied action', 'item set shop/S1 --done\n\nauto mode']]);
     assert.deepEqual(logged().map((e) => [e.key ?? null, e.inputs.tool]), [[null, 'Bash']]);
     assert.deepEqual(recorded().map((m) => m.inputs.tool), ['mcp__kickflip__item_set']);
     assert.equal((await fetch(`${base}/_hub/permission-denied`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"hook_event_name":"PreToolUse"}' })).status, 400);

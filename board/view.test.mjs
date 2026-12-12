@@ -7762,6 +7762,24 @@ test('on desktop the reader sheet opens non-modal over the right pane: a click o
   assert.deepEqual([r.sheet().open, r.sheet().modal], [true, true], 'narrow: modal as before');
 });
 
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
+test("a denial opened in a run's notes stays open as a running run's notes redraw", async () => {
+  const r = readerOnDom('');
+  await r.settle();
+  r.threadIs([r.launch, { ts: '2026-10-30T09:02:00.000Z', who: 'claude', kind: 'status', run: 'r1', fault: true, tone: 'red', text: 'Auto mode denied action', detail: 'git status\n\nUndermining Oversight' }, r.script]);
+  r.tap(r.root.querySelector('[data-thread="w/A1"] a.run-notes'));
+  await r.settle();
+  const fold = () => r.inSheet('.reader-run details.fault-detail');
+  assert.equal(fold().open, false, 'closed until tapped');
+  fold().setAttribute('open', '');
+  r.runNotes.markdown += '- Wrote the test\n';
+  r.page.runTimers(3000);
+  await r.settle();
+  assert.match(r.inSheet('.reader-md').textContent, /Wrote the test/, 'the sheet redrew');
+  assert.equal(fold().open, true);
+  r.view.unmount();
+});
+
 // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md
 test("a run's notes link opens its notes in the reader sheet: its notes log, then its own lines, following the end while it runs with a dot right of the title; scrolled up it stays and a pill counts the new lines, whose tap returns to the end; a Source toggle; and once it ends a closing line and no more reads", async () => {
   const r = readerOnDom('');

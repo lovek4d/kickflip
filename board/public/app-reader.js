@@ -61,14 +61,17 @@ BoardView.part((B) => {
     tools.innerHTML = views + source;
   }
   // html into the body, holding `lines` lines: at the end it follows, scrolled up it stays and counts what came. The
-  // same html again draws nothing, so a read that brought nothing new leaves the body as it is.
+  // same html again draws nothing, so a read that brought nothing new leaves the body as it is. A <details> the reader
+  // opened, such as a denial's, stays open through a redraw, matched by its summary's text.
   function drawFlow(html, lines) {
     if (flow.html === html) return;
     flow.html = html;
     const top = body.scrollTop;
     if (flow.lines !== null && !flow.following && lines > flow.lines) flow.unseen += lines - flow.lines;
     flow.lines = lines;
+    const open = new Set([...body.querySelectorAll('details[open] > summary')].map((s) => s.textContent));
     body.innerHTML = html;
+    for (const s of body.querySelectorAll('details > summary')) if (open.has(s.textContent)) s.parentElement.setAttribute('open', '');
     if (flow.following) toEnd(); else body.scrollTop = top;
     drawFlowTools();
   }

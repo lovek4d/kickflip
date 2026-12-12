@@ -11,7 +11,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { deniedCard, noteDenial, recordDenial, denialHookSettings } from './denials.mjs';
 import { buildBoard, threadOf } from './domain.mjs';
-import { hubText, deniedWhat } from './hub-lines.mjs';
+import { hubText, detailOf, deniedCall } from './hub-lines.mjs';
 import { board, at as homeAt, home, site, write, read, lines, wave } from './board-fixture.mjs';
 
 // The board's item files live under HOME, which the denials read in this process.
@@ -27,15 +27,14 @@ const records = (key) => stored(key).filter((m) => m.kind === 'audit');
 const denied = (tool_name, tool_input, reason = 'Undermining Oversight: rewrites a test file') => ({ hook_event_name: 'PermissionDenied', session_id: 's', tool_name, tool_input, reason });
 const items = () => write(homeAt('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }, { id: 'A2', title: 'feat: two', lane: 'todo' }] });
 
-test('a denial names its call in short: the Bash command, or the MCP tool as its board command and flags', () => {
-  assert.equal(deniedWhat('Bash', { command: 'sd  old new\n  board/a.test.mjs' }), 'sd old new board/a.test.mjs');
-  assert.equal(deniedWhat('mcp__kickflip__item_set', { key: 'w/A1', done: true }), 'item set --done');
-  assert.equal(deniedWhat('mcp__kickflip__builder_done', { key: 'w/A1', risk: 'low' }), 'builder done --risk "low"');
-  assert.equal(deniedWhat('Bash', { command: 'x'.repeat(80) }), `${'x'.repeat(39)}…`);
-  assert.equal(deniedWhat('Edit', { file_path: '/repo/board/a.test.mjs', old_string: 'a', new_string: 'b' }), 'Edit a.test.mjs', 'any other tool by its name and target');
-  assert.equal(deniedWhat('WebFetch', { url: 'https://example.com/x', prompt: 'read' }), 'WebFetch https://example.com/x');
-  assert.equal(deniedWhat('TodoWrite', { todos: [] }), 'TodoWrite');
-  assert.equal(hubText('tool-denied', { tool: 'mcp__kickflip__item_set', input: { key: 'w/A1', done: true }, reason: 'Destructive or Unwanted Actions' }), 'Auto mode denied item set --done: Destructive or Unwanted Actions');
+test('a denial reads "Auto mode denied action", its detail the whole call and reason, cut nowhere', () => {
+  assert.equal(deniedCall('Bash', { command: 'sd  old new\n  board/a.test.mjs' }), 'sd  old new\n  board/a.test.mjs', 'a Bash command as written');
+  assert.equal(deniedCall('mcp__kickflip__item_set', { key: 'w/A1', done: true }), 'item set w/A1 --done');
+  assert.equal(deniedCall('mcp__kickflip__builder_done', { key: 'w/A1', risk: 'low' }), 'builder done w/A1 --risk "low"');
+  assert.equal(deniedCall('WebFetch', { url: 'https://example.com/x' }), 'WebFetch\n{\n  "url": "https://example.com/x"\n}', 'any other tool with its input');
+  const inputs = { tool: 'Bash', input: { command: `cd /a/long/way && ${'x'.repeat(3000)}END` }, reason: `Undermining Oversight: ${'y'.repeat(300)}END` };
+  assert.equal(hubText('tool-denied', inputs), 'Auto mode denied action');
+  assert.equal(detailOf('tool-denied', inputs), `${inputs.input.command}\n\n${inputs.reason}`);
 });
 
 test("a headless agent's denial is a red status line on its open run, which folds into its row and never stands as its progress", async () => {
@@ -44,10 +43,10 @@ test("a headless agent's denial is a red status line on its open run, which fold
   const record = read(homeAt('waves', 'w', 'agents', 'A1@bench.json'));
   await recordDenial(site('orch'), 'w/A1', 'bench', denied('mcp__kickflip__builder_call', { key: 'w/A1', text: 'Found: x' }));
   const line = thread('w/A1').at(-1);
-  assert.deepEqual([line.kind, line.run, line.fault, line.text], ['status', record.started, true, 'Auto mode denied builder call --text "Found: x": Undermining Oversight: rewrites a test file']);
+  assert.deepEqual([line.kind, line.run, line.fault, line.text, line.detail], ['status', record.started, true, 'Auto mode denied action', 'builder call w/A1 --text "Found: x"\n\nUndermining Oversight: rewrites a test file']);
   const msgs = threadOf('w/A1', { lines: thread('w/A1'), agents: { bench: record } });
   const shown = msgs.find((m) => m.fault);
-  assert.deepEqual([shown.kind, shown.run, shown.tone], ['status', record.started, 'red']);
+  assert.deepEqual([shown.kind, shown.run, shown.tone, shown.detail], ['status', record.started, 'red', line.detail]);
   assert.deepEqual(records('w/A1').map((m) => [m.call, m.inputs.agent]), [['permission-denied', 'bench']], 'and a record on the card');
   const progress = (threadLines) => buildBoard({ now: Date.now(), owner: {}, events: [], threads: { 'w/A1': threadLines }, working: {}, delivered: {},
     files: [{ slug: 'w', agents: { A1: { main: { ...record, kind: 'claude', model: 'opus' } } }, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', lane: 'progress' }] } }] }).items[0].builder.progress;
@@ -63,11 +62,11 @@ test('the page draws a run holding a denial red in the thread, and the denial it
   const started = '2026-12-07T02:00:00.000Z';
   const agents = { main: { kind: 'claude', model: 'opus', started } };
   const progress = { ts: '2026-12-07T02:01:00.000Z', who: 'claude', kind: 'status', run: started, phase: 'building', text: 'Building: tests' };
-  const denial = { ts: '2026-12-07T02:02:00.000Z', who: 'claude', kind: 'status', run: started, fault: true, text: 'Auto mode denied python3 rewrite.py: Undermining Oversight' };
+  const denial = { ts: '2026-12-07T02:02:00.000Z', who: 'claude', kind: 'status', run: started, fault: true, text: 'Auto mode denied action', detail: 'cat <notes>\n\nUndermining Oversight' };
   const msgs = threadOf('w/A1', { agents, lines: [progress, denial] });
   assert.match(context.BoardUI.threadMessages(msgs), /<div class="msg status-line run-row running fault">/);
   const notes = context.BoardUI.runLines(context.BoardUI.runsOf(msgs)[0].lines, {});
-  assert.match(notes, /<div class="msg status-line builder-status fault">.*Auto mode denied python3 rewrite\.py: Undermining Oversight/);
+  assert.match(notes, /<details class="msg status-line builder-status fault fault-detail"><summary>.*Auto mode denied action.*<\/summary><pre class="fault-error">cat &lt;notes&gt;\n\nUndermining Oversight<\/pre><\/details>/s);
   const plain = context.BoardUI.threadMessages(threadOf('w/A1', { agents, lines: [progress] }));
   assert.doesNotMatch(plain, /fault/);
   const moved = { ts: '2026-12-07T02:03:00.000Z', who: 'claude', kind: 'status', run: started, phase: 'building', text: 'Building: retry' };
@@ -82,7 +81,7 @@ test('the headless hook takes its site, card and agent from its arguments and it
   const hook = (args, input) => spawnSync(process.execPath, [HOOK, ...args], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, HOME: homeAt('..') } });
   const r = hook([site('orch'), 'w/A1', 'bench'], denied('Bash', { command: 'python3 rewrite.py' }));
   assert.deepEqual([r.status, r.stdout], [0, '']);
-  assert.equal(thread('w/A1').at(-1).text, 'Auto mode denied python3 rewrite.py: Undermining Oversight: rewrites a test file');
+  assert.equal(thread('w/A1').at(-1).detail, 'python3 rewrite.py\n\nUndermining Oversight: rewrites a test file');
   assert.equal(hook([site('orch'), 'w/Z9', 'bench'], denied('Bash', { command: 'x' })).status, 0, 'a card it cannot write still exits 0');
 });
 
@@ -108,7 +107,7 @@ test("the orchestrator's denial goes on the card its call named, else the card i
 
   assert.equal(await noteDenial(orch, denied('mcp__kickflip__item_set', { key: 'w/A2', done: true }, 'Destructive or Unwanted Actions')), 'w/A2');
   const line = thread('w/A2').at(-1);
-  assert.deepEqual([line.kind, line.line, line.text, line.detail], ['hub', 'tool-denied', 'Auto mode denied item set --done: Destructive or Unwanted Actions', 'mcp__kickflip__item_set {"key":"w/A2","done":true}']);
+  assert.deepEqual([line.kind, line.line, line.text, line.detail], ['hub', 'tool-denied', 'Auto mode denied action', 'item set w/A2 --done\n\nDestructive or Unwanted Actions']);
   assert.equal(threadOf('w/A2', { lines: thread('w/A2') }).at(-1).tone, 'red');
   assert.equal(await noteDenial(orch, denied('mcp__kickflip__item_set', { key: 'w/A2', done: true }, 'Destructive or Unwanted Actions')), 'w/A2');
   assert.equal(await noteDenial(orch, denied('Bash', { command: 'git status' })), null);

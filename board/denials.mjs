@@ -12,7 +12,7 @@ import { itemSources, readJSON } from './files.mjs';
 import { appendRecord, appendStatus, appendThreadLine, threadFile } from './cards.mjs';
 import { readActedOn } from './marks.mjs';
 import { turnOf } from './domain.mjs';
-import { hubText } from './hub-lines.mjs';
+import { detailOf, hubText } from './hub-lines.mjs';
 import { builderFile } from './runs.mjs';
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), 'permission-denied-hook.mjs');
@@ -36,7 +36,8 @@ async function auditDenial(site, key, input, more = {}) {
 // A headless agent's denial (input, its hook's): a red status line on its open run, which folds into the run's row.
 export async function recordDenial(site, key, agent, input) {
   const record = await readJSON(await builderFile(site, key, undefined, agent), null);
-  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', wordsOf(input)) });
+  const words = wordsOf(input);
+  await appendThreadLine(threadFile(site, key), { ts: new Date().toISOString(), who: 'claude', kind: 'status', run: record.started, fault: true, text: hubText('tool-denied', words), detail: detailOf('tool-denied', words) });
   await auditDenial(site, key, input, { agent });
 }
 

@@ -111,6 +111,8 @@
   // than the actor field has none.
   const actedBy = (m) => (m.actedBy ? `by ${m.actedBy}` : '');
   const byOf = (m, folded) => [m.by, !folded && actedBy(m)].filter(Boolean).join(' · ') || undefined;
+  // A fault line's detail as its fold's body, or none, and the line draws unfolded.
+  const faultFold = (m) => (m.detail ? `<pre class="fault-error">${esc(m.detail)}</pre>` : undefined);
   // A ticket line (hub-lines.mjs ticket-*) stored before refs, its ticket id in its words: that id links to its issue,
   // the rest reads as text. A ticket line with stored refs draws through linkText like any other line.
   const ticketLine = (m) => { const at = m.text.indexOf(m.ticket.id); return `${escText(m.text.slice(0, at))}${anyLink(m.ticket.url, m.ticket.id)}${escText(m.text.slice(at + m.ticket.id.length))}`; };
@@ -178,13 +180,14 @@
     : m.request ? statusLine(`request${tone(m)}`, (m.state === 'sending' ? SENDING_MARK : statusMark(m.mark || m.text)) + escText(m.text), m.ts, { by: byOf(m, folded), after: m.state && PICK_UP[m.state]?.(m), sendId: m.sendId })
     // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md: the board's
     // own line, its kind's mark and words, red for a fault.
-    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { by: byOf(m, folded), rest: `<pre class="fault-error">${esc(m.detail)}</pre>` })
+    : m.kind === 'hub' && m.detail ? statusLine(`request hub fault-detail${tone(m)}`, statusMark(m.mark) + escText(m.text), m.ts, { by: byOf(m, folded), rest: faultFold(m) })
     : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket && !m.refs ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts, { by: byOf(m, folded) })
     : m.folded ? runRow(m)
-    // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark.
-    : m.kind === 'status' && m.fault ? statusLine('builder-status fault', statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, folded) })
+    // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and
+    // folds its detail, the whole call and reason.
+    : m.kind === 'status' && m.fault ? statusLine(`builder-status fault${m.detail ? ' fault-detail' : ''}`, statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, folded), rest: faultFold(m) })
     : m.kind === 'status' ? statusLine(`builder-status${m.planner ? ' planner' : ''}`, mark(folded ? '' : WORKING_DOT) + linkText(m.text, links), m.ts, { by: byOf(m, folded) })
     // A builder's judgment calls: their posted time, then whether the session verified them and when.
     : m.kind === 'calls' ? statusLine('calls', `${statusMark('judgment calls')}${escText(m.text)}'s judgment calls · ${m.calls.length}`, m.ts, {
