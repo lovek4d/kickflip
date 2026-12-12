@@ -8,10 +8,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tick = () => new Promise((r) => setImmediate(r));
 
+// The board's load limit, opaque here: HubKit only hands it to B.later, which the test fires itself.
+const LOAD_LIMIT = Symbol('load limit');
+
 // HubKit.live in a bare context: pages maps a url to its saved {savedAt, body}; answer() is the hub's reply.
 function setup({ build = 'b1', pages = new Map(), answer }) {
   const status = { textContent: '' };
-  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, on() {}, tick() {} };
+  const B = { $: (s) => (s === '#status' ? status : null), alive: () => true, on(..._args) {}, tick() {}, later: (..._args) => () => {}, loadTimeout: LOAD_LIMIT };
   const context = {
     document: { hidden: false, documentElement: { dataset: { build } } },
     BoardUI: {
@@ -21,8 +24,9 @@ function setup({ build = 'b1', pages = new Map(), answer }) {
         save: async (url, body) => { pages.set(url, { savedAt: new Date().toISOString(), body }); },
       },
     },
-    fetch: async () => answer(),
+    fetch: async (u, o) => answer(o),
     console,
+    AbortController,
   };
   context.globalThis = context;
   vm.createContext(context);
@@ -96,4 +100,24 @@ test('until the live answer is in, every button, checkbox and form submit is hel
   waiting = false;
   assert.equal(tap('click', el('button')), false);
   assert.equal(tap('submit', el()), false);
+});
+
+test("a hub load nothing answers is aborted at the board's load limit, ending as offline so the next load goes out", async () => {
+  const timers = [];
+  const { B, status, HubKit } = setup({
+    answer: (o) => new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new Error('aborted')))),
+  });
+  B.later = (ms, fn) => { timers.push({ ms, fn }); return () => {}; };
+  const painted = [];
+  const linked = [];
+  const load = HubKit.live(B, { url: () => '/u', paint: (d) => painted.push(d), linked: (on) => linked.push(on) });
+  await tick();
+  assert.deepEqual(timers.map((t) => t.ms), [LOAD_LIMIT]);
+  assert.deepEqual(linked, []);
+  timers[0].fn();
+  await tick();
+  assert.deepEqual(linked, [false]);
+  assert.deepEqual(painted, [null]);
+  assert.equal(status.innerHTML, 'offline');
+  assert.equal(typeof load, 'function');
 });

@@ -214,7 +214,6 @@ const CEILINGS = {
   'hub/github.test.mjs': 7,
   'hub/home.mjs': 5,
   'hub/hub-fixture.mjs': 4,
-  'hub/hub-kit-copy.test.mjs': 1,
   'hub/hub-runs.mjs': 3,
   'hub/hub-runs.test.mjs': 2,
   'hub/hub.mjs': 34,

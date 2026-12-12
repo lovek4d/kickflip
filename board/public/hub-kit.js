@@ -26,10 +26,13 @@
     async function load() {
       if (refresh) refresh.disabled = true;
       refresh?.classList.add('spinning');
+      const timeout = new AbortController();
+      const stopTimer = B.later(B.loadTimeout, () => timeout.abort());
       try {
-        const r = await fetch(url(), { cache: 'no-store', headers: { accept: 'application/json' } });
+        const r = await fetch(url(), { cache: 'no-store', signal: timeout.signal, headers: { accept: 'application/json' } });
         if (!r.ok) throw new Error(String(r.status));
         const data = await r.json();
+        stopTimer();
         if (!B.alive()) return;
         at = Date.now();
         globalThis.AppShell?.codeSeen?.(r.headers?.get('x-hub-code'));
@@ -40,6 +43,7 @@
         linked(true);
         if (status) status.textContent = 'now';
       } catch {
+        stopTimer();
         if (!B.alive()) return;
         linked(false);
         if (!loaded && !painted) paint(null);

@@ -111,7 +111,9 @@ window.BoardView = (function () {
     };
     on(root, 'attach-notice', (ev) => toast(ev.detail.text));
     const store = storeFor(route);
-    const B = { root, site, route, store, toast, $, $$, on, every, tick, whileDown, later, sleep, atUnmount, alive: () => alive, own: (off) => (alive ? own(off) : off()) };
+    const B = { root, site, route, store, toast, $, $$, on, every, tick, whileDown, later, sleep, atUnmount,
+      // A load nothing answers gives up after this, so an asleep host reads as out of reach and the next retry asks anew.
+      loadTimeout: 20000, alive: () => alive, own: (off) => (alive ? own(off) : off()) };
     return {
       B,
       start() { alive = true; },
@@ -416,8 +418,6 @@ window.BoardView = (function () {
     if (boot?.route && boot.route !== B.route) boot = null;
     // The open cards' loads of the last land's fillThreads, which the load that landed the board waits for.
     let filling = Promise.resolve();
-    // A load nothing answers gives up after this, so an asleep host reads as out of reach and the next retry asks anew.
-    const LOAD_TIMEOUT = 20000;
     // A failed answer, carried to showDown for BoardUI.downOf.
     const unanswered = (r) => Object.assign(new Error(`board ${r.status}`), { answer: r });
     async function loadBoard({ via = 'poll' } = {}) {
@@ -435,7 +435,7 @@ window.BoardView = (function () {
       let landed = false;
       try {
         const timeout = new AbortController();
-        const stopTimer = B.later(LOAD_TIMEOUT, () => timeout.abort());
+        const stopTimer = B.later(B.loadTimeout, () => timeout.abort());
         const board = await (started?.board || fetch(B.site.url('api/board' + (tag ? '?since=' + encodeURIComponent(tag) : '')), { cache: 'no-store', signal: timeout.signal, ...(tag ? { headers: { 'if-none-match': `"${tag}"` } } : {}) })
           .then((r) => (r.status === 304 ? null : r.ok ? r.json().catch(() => { throw unanswered(r); }) : Promise.reject(unanswered(r))))
           .finally(stopTimer));
