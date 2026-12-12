@@ -619,10 +619,10 @@ test("a run's env option reaches its test files, and the process's own env is le
   fs.mkdirSync(tree, { recursive: true });
   fs.writeFileSync(path.join(tree, 'seen.test.mjs'), `import test from 'node:test';
 import assert from 'node:assert/strict';
-test('sees it', () => assert.equal(process.env.KICKFLIP_UPGRADE_TEST, '1'));
+test('sees it', () => assert.equal(process.env.KICKFLIP_SUITE_RUN_ENV_PROBE, '1'));
 `);
-  assert.equal(process.env.KICKFLIP_UPGRADE_TEST, undefined);
-  const result = await nodeTests(tree, { env: { KICKFLIP_UPGRADE_TEST: '1' } });
+  assert.equal(process.env.KICKFLIP_SUITE_RUN_ENV_PROBE, undefined);
+  const result = await nodeTests(tree, { env: { KICKFLIP_SUITE_RUN_ENV_PROBE: '1' } });
   assert.equal(result.ok, true, JSON.stringify(result.failures));
-  assert.equal(process.env.KICKFLIP_UPGRADE_TEST, undefined);
+  assert.equal(process.env.KICKFLIP_SUITE_RUN_ENV_PROBE, undefined);
 });
