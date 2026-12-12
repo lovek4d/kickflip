@@ -36,6 +36,7 @@ function makeRepo(name) {
   return repo;
 }
 const asks = (dir) => eventLog(dir).filter((e) => e.kind === 'ask');
+const passed = (dir) => eventLog(dir).filter((e) => e.kind === 'suite-passed').map((e) => e.data);
 const failing = { ok: false, pass: 10, fail: 2, failures: ['a > breaks\n  board/a.test.mjs:3:1\n  AssertionError: no'], log: '/logs/land-1.tap', error: 'test runner exited 1' };
 const passing = { ok: true, pass: 12, fail: 0 };
 const eases = async () => {};
@@ -66,6 +67,8 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   assert.deepEqual(seen, ['alpha', 'beta'], 'main as committed, not the folder\'s uncommitted change');
   assert.deepEqual(r.runs.map((x) => [x.route, x.ok]), [['alpha', true], ['beta', false], ['nofolder', false]]);
   assert.equal(asks(sites.alpha.dir).length, 0);
+  assert.deepEqual(passed(sites.alpha.dir), [{ sha: git(path.join(home, 'repos', 'alpha'), 'rev-parse', '--short', 'main'), night: '2026-10-14' }], 'a main that passed tells its board');
+  assert.deepEqual([passed(sites.beta.dir), passed(sites.nofolder.dir)], [[], []], 'a main that failed or couldn\'t run tells its board nothing passed');
   const [filed] = asks(sites.beta.dir);
   assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: 2 of 12 tests failed\./);
   assert.match(filed.data.text, /a > breaks/);
@@ -82,7 +85,7 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   assert.equal(await runNightlySuite({ now: t(4), settings: DEFAULTS, manifest, runTests, eases }), null, 'once a night');
 });
 
-test('boards on one repo and branch run it once, and a clean night reads ok', async () => {
+test('boards on one repo and branch run it once, each hears it passed, and a clean night reads ok', async () => {
   fs.rmSync(suiteStateFile(), { force: true });
   const repo = makeRepo('shared');
   const sites = Object.fromEntries([board('one', repo), board('two', repo)]);
@@ -90,6 +93,7 @@ test('boards on one repo and branch run it once, and a clean night reads ok', as
   const r = await runNightlySuite({ now: t(3), settings: DEFAULTS, manifest: { sites }, runTests: async () => { runs++; return passing; }, eases });
   assert.equal(runs, 1);
   assert.deepEqual(r.runs.map((x) => x.route), ['one']);
+  assert.deepEqual([passed(sites.one.dir).length, passed(sites.two.dir).length], [1, 1], 'each board on the main that passed hears it');
   assert.equal(overnightJobs().find((j) => j.id === 'suite').last.failed, '');
 });
 

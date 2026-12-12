@@ -1,8 +1,9 @@
 // docs/adr/2026-11-15-2300-the-nightly-full-suite-runs-every-boards-main-and-files-a-task-on-failure.md
 // The nightly full suite, an Overnight work job (overnight.mjs): once a night, in the night from the nightly time
 // (schedule.mjs nightAt), the hub runs every board's tests in full on its main (board-repo.mjs mainRefOf), one board at a time, each once
-// the host eases. A main that fails is filed on its board as an ask, a New task its orchestrator triages. Boards on one
-// repo and ref run it once, filing on the first. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
+// the host eases. A main that fails is filed on its board as an ask, a New task its orchestrator triages; a main that
+// passes appends suite-passed {sha, night} to its board, for a board rule that acts on a passing night. Boards on one
+// repo and ref run it once, filing a failure on the first and telling each of them a pass. The night and the last run, {at, runs: [{route, ok, href?, error?}]},
 // are kept in ~/.claude/kickflip/suite-state.json, the night written as the run starts, so a restart never runs it twice.
 import { appendEvent, listBoards, readJSON, saveJSON, suiteStateFile } from './boards.mjs';
 import { boardRepo, mainRefOf } from './board-repo.mjs';
@@ -47,19 +48,28 @@ export async function runNightlySuite({ now = new Date(), settings, manifest, ru
   if (!night) return null;
   saveJSON(suiteStateFile(), { ...state, night });
   const runs = [];
-  const ran = new Set();
+  // Each repo and ref run tonight → its short sha when its main passed, else null.
+  const ran = new Map();
   for (const board of listBoards(manifest)) {
     try {
       const source = boardRepo(board.route, manifest);
       if (!source.repo) throw new Error('it has no repo folder');
       const ref = mainRefOf(source);
       const key = `${source.repo}\0${ref}`;
-      if (ran.has(key)) continue;
-      ran.add(key);
+      if (ran.has(key)) {
+        if (ran.get(key)) await appendEvent(board, 'suite-passed', { sha: ran.get(key), night });
+        continue;
+      }
+      ran.set(key, null);
       await eases();
       const base = source.branch || 'main';
       const run = await onCheckout(source.repo, ref, 'for the nightly suite', async (dir) => ({ sha: git(dir, 'rev-parse', '--short', 'HEAD').out, tests: await runTests(dir, board) }));
-      if (run.tests.ok) { runs.push({ route: board.route, ok: true }); continue; }
+      if (run.tests.ok) {
+        ran.set(key, run.sha);
+        await appendEvent(board, 'suite-passed', { sha: run.sha, night });
+        runs.push({ route: board.route, ok: true });
+        continue;
+      }
       const eventId = await appendEvent(board, 'ask', { text: failureText(base, run.sha, run.tests), asked: { by: 'nightly' } });
       runs.push({ route: board.route, ok: false, href: cardHref(board.route, eventId) });
     } catch (e) {

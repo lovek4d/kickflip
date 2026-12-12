@@ -95,6 +95,8 @@ export const PLAIN = {
   'github-change': (e, { autoMerge = false } = {}) => `${e.data?.prs?.length ?? 0} PRs changed on GitHub: run ${githubTick(autoMerge)}`,
   'review-failed': (e) => `${e.data?.answer === 'skip' ? 'skip' : 'post'} answered on the held review of PR #${e.data?.pr}, but the board could not apply it (${e.data?.error}): ${e.data?.answer === 'skip' ? `review record ${e.data?.pr} --state posted --text <why>` : `fix the cause and review post ${e.data?.pr} --file <review.md> --read-at <time>`}`,
   'arch-review': (e) => `architecture review asked on ${e.data?.key}: review ${e.data?.repo} on ${e.data?.branch} and file the findings`,
+  // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
+  'suite-passed': (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do`,
   rules: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now`,
   'prototype-overdue': (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item brief ${e.data?.key} --kind prototype --file <draft.md>) or clear what holds its launch`,
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md

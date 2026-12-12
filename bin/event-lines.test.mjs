@@ -149,3 +149,10 @@ test("plainLine reads the board's auto-merge setting for a GitHub tick", async (
 test("a broken owner-step check says to fix or drop it and write one thread line saying which", () => {
   assert.equal(ON_CARD['owner-check-broken']('A1', event('owner-check-broken', { key: 'w/A1', error: 'no such repo' })), "A1's owner-step check can't run: no such repo; fix it with item set --check, or drop it with --check \"\", and write one thread line saying which");
 });
+
+// docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
+test("the nightly suite's pass wakes the session, which acts on it only under a board rule", () => {
+  const e = event('suite-passed', { key: 'w/A1', sha: 'abc1234', night: '2026-12-11' });
+  assert.equal(recordOnly(JSON.stringify(e)), false);
+  assert.equal(PLAIN['suite-passed'](e), 'the nightly suite passed on main at abc1234 for the night of 2026-12-11: act on it only where a board rule names a passing night; with none, nothing to do');
+});
