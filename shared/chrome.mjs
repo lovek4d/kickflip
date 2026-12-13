@@ -8,6 +8,7 @@ import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { testSuiteArgv } from '../board/background.mjs';
 
 // Read when used: a test points CHROME at a stand-in for one run.
 export const chromePath = () => process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -51,8 +52,10 @@ async function quit(portFile, exited) {
 async function launchOnce(dir, flags) {
   const env = { ...process.env, HOME: os.userInfo().homedir };
   delete env.CHROME_CRASHPAD_PIPE_NAME;
+  // At normal priority on macOS, whatever the caller's: a Chrome in background priority takes seconds to draw a page.
+  const [command, ...args] = testSuiteArgv([chromePath(), '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, ...flags, 'about:blank'], { normal: true });
   // Its own process group, so stop can end every helper at once; its cwd is the profile, not the caller's worktree.
-  const chrome = spawn(chromePath(), ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', ...NO_HELPERS, ...flags, 'about:blank'],
+  const chrome = spawn(command, args,
     // The account's own home, not a $HOME a caller pointed elsewhere: Chrome's network stack stalls on a home without its keychain.
     { stdio: 'ignore', env, cwd: dir, detached: true });
   running.add(chrome.pid);

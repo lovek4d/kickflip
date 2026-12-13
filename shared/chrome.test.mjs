@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { chromePath, startChrome, sweepOrphanChromes } from './chrome.mjs';
+import { backgroundArgv } from '../board/background.mjs';
 import { tempDir } from './temp-dir.mjs';
 
 const skip = !fs.existsSync(chromePath()) && 'no Chrome';
@@ -22,10 +23,41 @@ test('a started Chrome has no crash helper, none holds the worktree as its cwd, 
     assert.ok(pids.length > 0, 'Chrome runs against the profile');
     const all = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8' });
     assert.ok(!/crashpad_handler|--crash-handler/.test(all.split('\n').filter((l) => l.includes(dir)).join('\n')), 'no crash helper names the profile');
-    const cwds = execFileSync('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', pids.join(',')], { encoding: 'utf8' });
+    // Not execFileSync: lsof exits 1 when a listed helper has exited since pgrep, and still prints the others.
+    const cwds = spawnSync('lsof', ['-a', '-d', 'cwd', '-Fn', '-p', pids.join(',')], { encoding: 'utf8' }).stdout;
+    assert.ok(cwds.includes(dir), 'lsof reads the Chrome processes, whose cwd is the profile');
     assert.ok(!cwds.includes(process.cwd()), 'no Chrome process has its cwd in the worktree');
   } finally { await chrome.stop(); }
   assert.deepEqual(withProfile(dir), [], 'no process of the profile outlives stop');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// docs/adr/2026-11-18-0400-builds-run-at-background-priority.md
+// The starter runs as a builder or a Background test run does. macOS shows a process in background priority at pri 4.
+test('a Chrome started by a process in background priority runs at normal priority', { skip: skip || (process.platform !== 'darwin' && 'only macOS lifts Chrome') }, () => {
+  const dir = fs.realpathSync(tempDir('chrome-priority-'));
+  const code = `import { execFileSync } from 'node:child_process';
+    import { openTab, startChrome } from ${JSON.stringify(new URL('./chrome.mjs', import.meta.url).href)};
+    const chrome = await startChrome(${JSON.stringify(dir)});
+    const tab = await openTab(chrome.port);
+    await tab.cdp('Runtime.evaluate', { expression: '1' });
+    const rows = execFileSync('ps', ['-axo', 'pid=,pri=,command='], { encoding: 'utf8' }).split('\\n').map((row) => row.trim());
+    const pri = (row) => Number(row.split(/\\s+/)[1]);
+    const own = pri(rows.find((row) => row.startsWith(process.pid + ' ')));
+    const chromes = rows.filter((row) => row.includes(${JSON.stringify(`--user-data-dir=${dir}`)}));
+    const renderer = (row) => row.includes('--type=renderer');
+    const renderers = chromes.filter(renderer).map(pri);
+    const others = chromes.filter((row) => !renderer(row)).map(pri);
+    await tab.close();
+    await chrome.stop();
+    console.log(JSON.stringify({ own, renderers, others }));`;
+  const [command, ...args] = backgroundArgv([process.execPath, '--input-type=module', '-e', code]);
+  const { own, renderers, others } = JSON.parse(execFileSync(command, args, { encoding: 'utf8' }));
+  assert.equal(own, 4, 'the starter is in background priority');
+  assert.ok(others.length > 0, 'Chrome runs against the profile');
+  assert.deepEqual(others.filter((n) => n <= 4), [], `the browser and its helpers are out of background priority: ${others}`);
+  // Chrome itself puts a spare or hidden renderer in background priority, so only the tab's has to be out of it.
+  assert.ok(renderers.some((n) => n > 4), `the tab's renderer is out of background priority: ${renderers}`);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -54,7 +86,8 @@ test('a test file ended through process.exit leaves no Chrome behind', { skip },
     await startChrome(${JSON.stringify(dir)}); process.exit(1);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve) => child.once('exit', resolve));
-  assert.deepEqual(withProfile(dir), []);
+  // The exit handler cannot wait for the kernel to reap the group it kills; each pgrep paces the loop.
+  for (let tries = 0; withProfile(dir).length; tries++) assert.ok(tries < 500, 'the Chrome of an exited test file is gone');
 });
 
 test('a test file killed outright leaves a Chrome that the sweep ends', { skip }, async () => {

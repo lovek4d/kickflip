@@ -12,6 +12,8 @@ Several builders, a land's test run and a try serve at once could take enough CP
 
 Each wrapper execs the command, so the process keeps the pid and process group spawn gives it, and what reads or kills a run by pid or group is unchanged. Its children inherit the priority. Going through it: builders, landers, planners and helpers (agents.mjs launchAgent), a land's and a builder's test run (worktree.mjs nodeTests), render checks (render-check.mjs) and try serves (hub/try.mjs). launchAgent checks the agent's binary is there before it spawns, since the wrapper, not the agent, is what spawn starts.
 
+A headless Chrome is the exception (#1634). `startChrome` (shared/chrome.mjs) starts it through `testSuiteArgv`'s normal priority, so on macOS it leaves the background priority of the builder or test run that starts it, which stay in the background themselves. A Chrome that inherits it takes 1–12 s to draw the board page instead of under 0.6 s, and page tests time out; no Chrome launch flag helps. Off macOS Chrome inherits its starter's priority.
+
 A land's `node --test` run starts `max(2, floor(cores / 2))` files at once, two at least where it was one.
 
 Left out: memory caps (Linux `MemoryMax`) and holding new launches under memory pressure. They come in a follow-up only if a measurement shows background priority isn't enough. Docker was weighed and set aside: on macOS it is a Linux VM that takes its RAM up front, needs Claude's login passed in, and runs tests on a different OS than the hub.
