@@ -168,6 +168,14 @@ test("a builder's brief has it stop any process it starts in the background befo
   assert.match(builderBrief(card), /A process you start in the background \(CPU load such as `yes` to reproduce a flake, a server, a watcher\) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached\. builder done refuses while one still runs in your worktree, and names it\./);
 });
 
+// docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md
+test("a build, lander and rebase brief have the agent change files with Edit and Write and redo a refused step, not hand it back", () => {
+  for (const brief of [builderBrief(card), landerBrief({ ...card, why: undefined }), rebaseBrief({ ...card, pr: 3 })]) {
+    assert.match(brief, /Change files only with the Edit and Write tools.*never with python, node, sd, cat, tee, cp or mv in the shell.*stage no script in \/tmp/);
+    assert.match(brief, /redo the step with Edit or Write\. Record a call only when no allowed route exists, and say which step\./);
+  }
+});
+
 // docs/adr/2026-11-14-0600-builders-run-only-their-own-tests-and-the-land-runs-affected-once.md
 test("a builder's brief runs only the tests it writes or changes, as it builds, and leaves the affected set and the rebase to the land", () => {
   const b = 'kickflip board --site shop';

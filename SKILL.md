@@ -5,13 +5,13 @@ description: Hand work to a board, serve a page, or run a board on the kickflip 
 
 # kickflip
 
-A hub serves sites under `/<route>/`; a site with an owning session wakes it by events. [CONTEXT.md](CONTEXT.md) is the glossary, and [docs/reference.md](docs/reference.md) holds install, the tailnet, pages, the prefix rule and how the hub and boards work.
+A hub serves sites under `/<route>/`; a site with an owning session wakes it by events. [CONTEXT.md](CONTEXT.md) is the glossary, and [docs/reference.md](docs/reference.md) holds install, the prefix rule and internals.
 
 `KF=~/.claude/skills/kickflip/bin/kickflip.mjs`, run with `node`. `node $KF help` and `kickflip board --site <route> --help` list every command; read a command's `--help` before its first use.
 
 ## Hand off
 
-Write the objective briefly (what it is for, what is done and left, the files and links). `node $KF handoff` prints the boards; pick one, run `node $KF handoff <route> --file <objective> --label <label>` and give the owner the link it prints.
+Write the objective briefly (what it is for, what is done and left, the files and links). `node $KF handoff` prints the boards; run `node $KF handoff <route> --file <objective> --label <label>` and give the owner its link.
 
 ## Join a page
 
@@ -38,7 +38,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 - Hand a long build or investigation to a builder, and mark your own `item set --working`; run full suites, hubs, screenshots and `land` in the background.
 - Notes are the current understanding: append a dated section as things settle; later sections override.
 - Every write goes through the command's MCP tool (`mcp__kickflip__item_set`) or a bare `kickflip board --site <route> <command>`; hand edits skip the checks.
-- A denied action the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose; nothing the task doesn't need.
+- Edit files with Edit or Write, never the shell; `builder resume` a builder's denied edit, no Run card. Another denied action the owner would want: `thread <key> --script <file> --text "<what and why>"`, never a command in prose.
 - Stop a board run with `builder stop` or `land stop`, never a raw kill.
 - Leave the shared clone's checkout where it is.
 - Only on the owner's word: board settings, `gh pr ready` (adding a missing reviewer with `reviewers add`), a description, moving tasks to a new ticket source, `slack say`, and leave, close or move a board.

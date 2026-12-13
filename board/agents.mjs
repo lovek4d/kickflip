@@ -23,7 +23,7 @@ function gitCommonDir(cwd) {
 // The hooks a Claude agent running as a card's agent launches with, and for a card's own build (its builder, lander or
 // rebase run: role builder, agent main), the allow rules for its worktree cwd and the git guard. The rules let its edits
 // and reads there, its git, and its type-check run without auto mode's check; the guard refuses the git push and the git
-// aimed elsewhere that the git rule would also let through. Auto mode drops any wildcard node, npx or npm rule as one
+// aimed elsewhere that the git rule would also let through, and a shell write to a file, which no rule covers. Auto mode drops any wildcard node, npx or npm rule as one
 // that bypasses its check, so only the type-check's exact command is here. Any other run, or a call these don't match,
 // stays under auto mode's check. A rule's path is the worktree's real one, with a leading / that marks it absolute.
 function runSettings(site, cwd, role, run) {

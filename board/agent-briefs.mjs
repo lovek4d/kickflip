@@ -14,6 +14,9 @@ import { boardCli } from '../shared/board-cli.mjs';
 // What the summary a build's done owes says (runs.mjs recordSummary).
 export const SUMMARY_HINT = 'what you built, in a few plain sentences: what changed for the owner, and what you left out';
 const cli = boardCli;
+// docs/adr/2026-12-13-1340-a-builder-edits-with-edit-and-write-and-the-guard-refuses-shell-writes.md: said in each brief
+// whose run has the worktree's allow rules and guard.
+const EDITS = 'Change files only with the Edit and Write tools (apply_patch in Codex), which your worktree allows: never with python, node, sd, cat, tee, cp or mv in the shell, and stage no script in /tmp; to move code between files, Read it, then Write or Edit each. The shell guard refuses such a write. On that refusal, or an auto mode denial, redo the step with Edit or Write. Record a call only when no allowed route exists, and say which step.';
 const rebase = (base) => `git -c core.commentChar=';' rebase ${base}`;
 // docs/adr/2026-11-09-1100-the-board-owns-a-cards-notes-file.md: the board writes every card's notes; an agent hands it
 // a draft.
@@ -122,6 +125,7 @@ export function builderBrief({ route, key, ref, ticket = null, title, notes, thr
     `Write tests first, and run only the test files you write or change, with \`${b} test --dir ${worktree} --base ${base}\`, as part of building: it runs just those, or the repo's test script whole where it has one. Run no other test set, and don't rebase before you finish: builder done runs the tests your land will run, the repo-wide checks among them, before it hands the task back or lands it, and refuses naming each failing test, so you fix them, commit and run it again; the finish step rebases once and runs the tests your change affects once. Where the repo keeps ADRs, write one named with a timestamp: docs/adr/YYYY-MM-DD-HHMM-<slug>.md.`,
     "A process you start in the background (CPU load such as `yes` to reproduce a flake, a server, a watcher) you stop before the command that started it returns, with a `trap` or an explicit `kill`: never leave one running detached. builder done refuses while one still runs in your worktree, and names it.",
     'A board you copy under another HOME, to test or profile it, runs inert: it pulls, builds, lands and runs nothing and calls no hub, and its Build, Land and Run refuse, saying it is a copy.',
+    EDITS,
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape.`,
     '',
     `To finish, run \`${b} builder done ${key} --risk low|medium|high --summary "${SUMMARY_HINT}" --text "<what you checked>"${fix ? '' : ' --body-file <path>'}\`, picking one risk word.`,
@@ -155,6 +159,7 @@ export function landerBrief({ route, key, ref, ticket = null, title, thread, wor
     ] : []),
     '',
     threadLine(b, key),
+    EDITS,
     `Commit with \`git -c core.commentChar=';' commit -F <file>\`: ${standardWords(ticket)}. Land refuses any other shape, so reword a commit the build left in another.`,
     '',
     `To finish, run ${finishCommand({ route, key })}.`,
@@ -180,6 +185,7 @@ export function rebaseBrief({ route, key, ref, title, thread, worktree, base, pr
     `4. If a conflict or a failing test is past what you can resolve with confidence, run \`git -c core.commentChar=';' rebase --abort\` if a rebase is under way, record it with \`${b} builder call ${key} "Rebase failed in <the files or tests> · <why>"\`, and run the finish step: with the call it hands the task to the orchestrator.`,
     '',
     threadLine(b, key),
+    EDITS,
     '',
     `To finish, run ${finishCommand({ route, key })}, the text saying what you resolved. It runs the tests the change affects once before it pushes the branch to PR #${pr} with --force-with-lease; the PR stays as it is.`,
     `- If it refuses because someone pushed to the branch since your fetch, fetch and rebase again (step 2), then run done again.`,
