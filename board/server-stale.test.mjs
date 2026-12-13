@@ -669,7 +669,7 @@ test('once a day is over the board names the waits that sat over 15 minutes unpi
 });
 
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
-test('an event no task holds stays on the orchestrator list past its wake, wakes again 15 minutes on, never pushes, and leaves once its command records it', async (t) => {
+test('an event no task holds stays on the orchestrator list past its wake, wakes again 15 minutes on, pushes once when stalled, and leaves once its command records it', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'event-waits', Date.parse('2026-11-15T10:00:00Z'));
   idleOff();
   const eventsFile = path.join(dataDir, 'events.jsonl');
@@ -708,9 +708,12 @@ test('an event no task holds stays on the orchestrator list past its wake, wakes
   assert.equal(wakes().length, woken + 1);
   assert.deepEqual(wakes().at(-1).again.filter((w) => ids.has(w.key)).map((w) => [w.key, w.kind]), [['p1', 'pr-review'], ['r1', 'review-failed'], ['a1', 'arch-review'], ['s1', 'slack-question']], 'a re-wake repeats each');
   assert.match(wakes().at(-1).again[0].next, /review post 12/);
+  const tags = () => pushes().map((c) => flag(c, 'tag')).sort();
+  const once = ['stalled-a1', 'stalled-p1', 'stalled-r1', 'stalled-s1'];
+  assert.deepEqual(tags(), once, 'each stalled 15 minutes on');
   clock.advance(15);
   await board.minute();
-  assert.deepEqual(pushes(), [], 'no push 30 minutes on');
+  assert.deepEqual(tags(), once, 'no second push 30 minutes on');
   // review post and review record write reviews.json; the audit task closes with no findings; slack answer appends
   // slack-handled.
   put(reviewsFile, JSON.stringify({ 12: { number: 12, head: 'aaa', state: 'posted', text: 'Fine', at: iso(clock.at + 1000) }, 13: { ...held[13], state: 'posted', at: iso(clock.at + 1000) } }));

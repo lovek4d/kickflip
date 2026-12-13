@@ -282,11 +282,10 @@
 //                                each still waiting 15 minutes on from its last wake, or an hour once picked up
 //                                (domain.mjs waitsStep), and each wait that clears, or opens picked up, appends
 //                                waits-history {opened, cleared}, and the first check of a new day appends long-waits
-//                                {day, waits} naming the last day's waits 15 minutes or more unpicked; a card whose
-//                                wait has been open N minutes (Hub settings' Push after N minutes) pushes "<ref>
-//                                stalled for N minutes" once, tagged stalled-<key> and closed once none of its waits is
-//                                that old (checkWaits, domain.mjs stalledStep), checked on every board change and each
-//                                minute
+//                                {day, waits} naming the last day's waits 15 minutes or more unpicked; a wait open N
+//                                minutes (Hub settings' Push after N minutes) pushes "<ref> stalled for N minutes"
+//                                once a card or wait, tagged stalled-<key> (stalled-pushes.mjs), checked on every board
+//                                change and each minute
 //                                With Hub settings' Idle notification on, a board strictly idle for those N minutes
 //                                (domain.mjs strictlyIdle) pushes "<board> idle for N minutes" once per idle stretch,
 //                                checked on every board change and each minute, tracked in data/idle.json (checkIdle)
@@ -391,13 +390,14 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, stalledStep, owedSince, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
 import { hubText } from './hub-lines.mjs';
 import { withdraw } from '../hub/push.mjs';
+import { pushStalled } from './stalled-pushes.mjs';
 import { closeSync, existsSync, mkdirSync, openSync, realpathSync } from 'node:fs';
 import { PROTOTYPE_TEMPLATE, STAGE_TEMPLATE, SANDBOX, SANDBOX_MODULE, esc, prototypePage, prototypeStage, versionOf } from './prototype-page.mjs';
 import { launchAgent } from './agents.mjs';
@@ -419,7 +419,7 @@ import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
 import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, remove, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
-import { boardAt, listenState, sessionBusy, linksOf, deafPushed } from '../hub/boards.mjs';
+import { boardAt, listenState, sessionBusy, linksOf } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
 import { joinOf } from '../hub/sessions.mjs';
 import { pendingFor, shown } from '../hub/prompts.mjs';
@@ -1874,7 +1874,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // reading the event lines alone misses no wait. It appends at most one record-only waits-history {opened, cleared}
   // too: the waits that joined already picked up, and each that left, with when it was picked up and cleared, which
   // board.mjs waits history audits. The re-wake is the orchestrator's reminder; a card stalled on it pushes the owner
-  // (pushStalled). Each owner's-last-word wait that ends appends a line to
+  // (stalled-pushes.mjs). Each owner's-last-word wait that ends appends a line to
   // data/limbo-waits-<day>.jsonl (domain.mjs ownerWordEnds), one file per local day (shared/retention.mjs). Checked on every board change and each minute; a check asked for while one runs runs again after it.
   let checkingWaits = null;
   let waitsAgain = false;
@@ -1929,26 +1929,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     if (step.added.length || step.again.length) await appendEvent('orchestrator-waits', { opened: waking, again: step.again });
     const quiet = step.opened.filter((w) => w.picked);
     if (quiet.length || step.cleared.length) await appendEvent('waits-history', { opened: quiet, cleared: step.cleared });
-    await pushStalled(cardWaits);
-  }
-
-  // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md
-  // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
-  // data/stalled-pushes.json {<key>: owed}: the cards stalled on the orchestrator at the last check (domain.mjs
-  // stalledStep). A card turning stalled pushes "<ref> stalled for N minutes", N Hub settings' Push after N minutes, with
-  // its title, opening the card, tagged stalled-<key>, --now, and not while the hub's not-listening push covers the board (hub/boards.mjs
-  // deafPushed); a card no longer stalled drops its queued push, or closes the one sent (hub/push.mjs withdraw).
-  async function pushStalled(waits) {
-    const file = path.join(data, 'stalled-pushes.json');
-    const previous = await readJSON(file, null);
-    const minutes = readPushMinutes(home);
-    const step = stalledStep(previous, waits, now(), { minutes, covered: deafPushed(route) });
-    for (const w of step.push) {
-      await sendOwnPush({ kind: 'reminder', title: `${w.ref} stalled for ${minutes} minutes`, body: w.title, url: `/${route}/#selectedCard=${encodeURIComponent(w.key)}`, tag: `stalled-${w.key}`, now: true },
-        { key: w.key, reason: `Its ${w.kind} wait has waited on the orchestrator ${minutes} minutes.`, inputs: { kind: w.kind, since: w.since, owed: owedSince(w), minutes } });
-    }
-    if (step.close.length) await withdraw(step.close.map((key) => `stalled-${key}`), route);
-    if (JSON.stringify(step.state) !== JSON.stringify(previous)) await writeJSON(file, step.state, { told: false });
+    await pushStalled(current, { data, home, route, now: now(), items: built.items, send: sendOwnPush });
   }
 
   // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md

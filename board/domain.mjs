@@ -3061,10 +3061,10 @@ export function longWaitsLine({ day, waits }) {
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md,
 // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
-// One check of the cards stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: owed} (null before
-// the first check), and waits, the cards' orchestrator waits (orchestratorWaits): a card is stalled while one of its
+// One check of what has stalled on the orchestrator, for state, data/stalled-pushes.json {<key>: owed} (null before
+// the first check), and waits, all orchestrator waits: a key (a card, or a wait with none) is stalled while one of its
 // waits other than limbo has been owed (owedSince) minutes, Hub settings' Push after N minutes; a wait in another's
-// hands counts for nothing. A card that turns stalled pushes once, from its longest-owed such wait, unless covered (the
+// hands counts for nothing. A key that turns stalled pushes once, from its longest-owed such wait, unless covered (the
 // hub's not-listening push covers the board), when it is recorded unpushed; it closes once none of its waits has been
 // owed that long. The first check records what is stalled without pushing.
 // → {state, push: [wait], close: [key]}

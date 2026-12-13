@@ -11,7 +11,7 @@
   "board/public/view-settings.js": 68350,
   "board/questions.mjs": 80540,
   "board/runs.mjs": 164582,
-  "board/server.mjs": 165580,
+  "board/server.mjs": 163985,
   "hub/hub.mjs": 151490,
   "hub/sessions.mjs": 54260,
   "hub/try.mjs": 70503

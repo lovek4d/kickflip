@@ -1,5 +1,7 @@
 # An event with no task waits on the orchestrator until acted on
 
+Amended by [every wait on the orchestrator pushes the owner once stalled](2026-12-12-2318-every-wait-on-the-orchestrator-pushes-the-owner-once-stalled.md): a stalled event wait pushes.
+
 #769 (hub/T-392), split from T-299 ("should the orchestrator work from a queue so the app never waits on it?"). The owner: "Nothing is lost or forgotten", and an event with no card should stay queued: "Yes: each waits until its command runs". A task's events already wait through its card's orchestrator wait, and an overnight triage through `triageWaitOf`. Four kinds counted as handled once the watcher printed them, so a session that died mid-turn dropped them: `pr-review`, `review-answer`, `arch-review` and `slack-question`.
 
 - **The waits.** `domain.mjs eventWaits` reads them from the event log, in event order, each keyed by its event id with its kind as the wait's kind. `board/server.mjs stepWaits` lists them on `data/orchestrator-waits.json` after the cards' waits and the triage, so they share `waitsStep`'s wake, its 15-minute re-wake, and the wait list each wake prints.
