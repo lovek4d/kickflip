@@ -1,11 +1,13 @@
 // A script the orchestrator offers in a thread and the owner runs with a held Run
 // (docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md): its hash, which a run names so
-// a page drawn from other text can't run it, and the run itself.
+// a page drawn from other text can't run it, the run itself and the runner the server starts for it.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nodeBin } from '../bin/install.mjs';
 import { heard } from './heard.mjs';
 import { logsDir } from '../shared/run-log.mjs';
 
@@ -60,6 +62,18 @@ export function runScript({ body, cwd, log, timeoutMs = SCRIPT_TIMEOUT, cutoff, 
       finish(code ?? 128 + (os.constants.signals[signal] || 0));
     });
   });
+}
+
+// Starts the runner of card key's offered script id on the board at site, detached in cwd, the board's repo folder
+// (bin/script-run.mjs), so a restart of the server doesn't stop it; the runner posts its script-result event when it
+// ends. The script's body, the bytes the server checked against the approved hash, goes to the runner over stdin, so
+// the runner reads no file or thread line a later write could change. → the child process
+export function startScriptRunner(site, key, id, cwd, body) {
+  const child = spawn(nodeBin(), [fileURLToPath(new URL('./bin/script-run.mjs', import.meta.url)), site, key, id, cwd], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  child.stdin.on('error', () => {});
+  child.stdin.end(body);
+  child.unref();
+  return child;
 }
 
 // The runner's own pid, which bin/script-run.mjs writes when it starts and the server's minute check reads to see

@@ -6,10 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startBoard } from '../shared/start-board.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
-import { startScriptRunner } from './server.mjs';
 import { appendMessage } from './store.mjs';
 import { ownerActions, ACTION_KIND } from './domain.mjs';
-import { runScript, scriptSha, OUTPUT_CAP, SCRIPT_LIMIT } from './scripts.mjs';
+import { runScript, scriptSha, startScriptRunner, OUTPUT_CAP, SCRIPT_LIMIT } from './scripts.mjs';
 import { plainLine, recordOnly } from '../bin/event-lines.mjs';
 
 // docs/adr/2026-11-14-2359-the-orchestrator-offers-a-script-and-the-owner-holds-run.md

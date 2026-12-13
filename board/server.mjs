@@ -439,24 +439,13 @@ import { reviewWaits } from '../shared/skills.mjs';
 import { boardRepo, mainRefOf } from '../hub/board-repo.mjs';
 import { compareAToZ } from '../shared/a-to-z.mjs';
 import { deleteScript, kickflipScripts, listBuildTargets, listKickflipTargets, listRepoScripts, scriptHomeOf, writeScript } from './build-script.mjs';
-import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha } from './scripts.mjs';
+import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
 import { reviewerPeople } from './reviewer-people.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
 import { collaborators, githubUser } from '../hub/pr-report.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
-// Starts the runner of card key's offered script id on the board at site, detached in cwd, the board's repo folder
-// (bin/script-run.mjs), so a restart of the server doesn't stop it; the runner posts its script-result event when it
-// ends. The script's body, the bytes the server checked against the approved hash, goes to the runner over stdin, so
-// the runner reads no file or thread line a later write could change. → the child process
-export function startScriptRunner(site, key, id, cwd, body) {
-  const child = spawn(nodeBin(), [path.join(template, 'bin', 'script-run.mjs'), site, key, id, cwd], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
-  child.stdin.on('error', () => {});
-  child.stdin.end(body);
-  child.unref();
-  return child;
-}
 // docs/adr/2026-11-18-1200-the-owner-signs-in-with-a-link-that-sets-a-device-cookie.md
 // The paths a process on this host gets with no sign-in cookie, as `<method> <path>`: the hub's probes, needs and
 // sidebar stream, the watcher's stop hook's working list (hooks-plugin/hooks/watcher-stop.mjs), and the CLI's and the
