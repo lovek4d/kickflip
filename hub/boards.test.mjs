@@ -770,14 +770,17 @@ test('a board whose stopped session the hub can start is asleep, then starting o
 });
 
 test("the handshake sends a ping without a push; the board shows its checklist until the session's watcher answers the ping", async () => {
-  // The hub's own session check may push that Shop's session didn't come back meanwhile; the handshake pushes nothing.
-  const handshakePushes = () => pushes().filter((p) => p.tag !== 'resume-shop');
-  const before = handshakePushes().length;
+  const before = device.received.length;
   const r = await cli(path.join(SKILL, 'bin', 'kickflip.mjs'), ['handshake', 'shop']);
   assert.equal(r.status, 0, r.stderr);
   const { ping } = JSON.parse(r.stdout);
   assert.deepEqual(events('shop', 'ping').map((e) => [e.id, e.data.title]), [[ping, 'Shop']]);
-  assert.equal(handshakePushes().length, before);
+  // The hub's clock may push at any moment, so only a push the ping could cause counts: the one for an event waiting
+  // on Shop (checkListening), or one naming the ping.
+  const forPing = (p) => p.tag === 'deaf-shop' || JSON.stringify(p).includes(ping);
+  assert.deepEqual(device.received.slice(before).filter(forPing), []);
+  // It does match the push the hub sent for the event waiting on Shop as this file began.
+  assert.ok(device.received.slice(0, before).some(forPing));
   assert.deepEqual((await api('shop')).setup, { events: false, github: true });
   const { ackPing } = await import('../board/store.mjs');
   await assert.rejects(ackPing(site('shop'), 'e-shop'), /no ping event "e-shop"/);
