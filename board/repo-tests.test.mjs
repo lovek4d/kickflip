@@ -111,6 +111,31 @@ test("a test script with no limit given runs to Hub settings' Test time limit, r
   assert.deepEqual(r.hung, { after: '20 minutes', files: ['.kickflip/test'] });
 });
 
+// docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md
+test("a board's own test minutes bound its test script, the land's for a land and the nightly's for the nightly, and an unset one takes the hub's", async (t) => {
+  const dir = home(t);
+  await setTestMinutes(20, dir);
+  const repo = repoWith(dir, 'app', { '.kickflip/test*': '#!/bin/sh\nexec sleep 300\n' });
+  const site = tempDir('repo-tests-site-');
+  const hungAfter = async (board, suite) => {
+    fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(board));
+    const manual = manualClock();
+    let cutoffSet;
+    const set = new Promise((resolve) => { cutoffSet = resolve; });
+    const setOnManual = manual.setTimeout; // the run's cutoff is set on the manual clock, which advance moves
+    const clock = { ...manual, setTimeout: (...a) => { const timer = setOnManual(...a); cutoffSet(); return timer; } };
+    const run = repoRun({ site, base: 'main', say: () => {}, suite })(repo, { clock });
+    await set;
+    manual.advance(240 * 60_000);
+    return (await run).hung.after;
+  };
+  const board = { test_minutes_land: 30, test_minutes_nightly: 60 };
+  assert.equal(await hungAfter(board), '30 minutes');
+  assert.equal(await hungAfter(board, 'nightly'), '60 minutes');
+  assert.equal(await hungAfter({ test_minutes_land: 30 }, 'nightly'), '20 minutes');
+  assert.equal(await hungAfter({ test_minutes_land: 7 }), '20 minutes', 'a value the setting refuses reads as unset');
+});
+
 test("a repo with no test script and no test files refuses to land, naming where its script goes; a stub that exits 0 opts out and says so", async (t) => {
   const dir = home(t);
   const repo = repoWith(dir, 'site', { 'page.txt': 'hi\n' });

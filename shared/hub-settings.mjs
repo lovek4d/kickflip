@@ -97,9 +97,10 @@ export async function setLandTests(value, home = os.homedir()) {
 // docs/adr/2026-12-04-1930-hub-settings-set-the-test-time-limit-and-test-script-priority.md
 // Test time limit: the minutes a land's test run goes with no test finishing, or a board's test script runs at all,
 // before it is cut off (board/test-runs.mjs nodeTests, scriptTests), 5 to 240 in steps of 5, TEST_MINUTES unless
-// settings.json says otherwise.
+// settings.json says otherwise. A board's own test minutes take its test script's place
+// ([A board sets its own test script limits](../docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md)).
 export const TEST_MINUTES = 15;
-const validMinutes = (value) => Number.isInteger(value) && value >= 5 && value <= 240 && value % 5 === 0;
+export const validMinutes = (value) => Number.isInteger(value) && value >= 5 && value <= 240 && value % 5 === 0;
 export const readTestMinutes = (home = os.homedir()) => {
   const stored = read(home).testMinutes;
   return validMinutes(stored) ? stored : TEST_MINUTES;

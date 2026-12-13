@@ -39,9 +39,10 @@ function failureText(base, sha, tests) {
 const cardHref = (route, eventId) => `/${route}/#selectedCard=${encodeURIComponent(`ask:${eventId}`)}`;
 
 // Runs the night's suite when it is due and Nightly full suite is on. runTests(dir, board) is the board's repo's whole
-// run (board/test-runs.mjs repoRun with no base: its test script handed nothing, else every node test file), in its turn with
+// run (board/test-runs.mjs repoRun with no base: its test script handed nothing, under the board's nightly minutes, else every
+// node test file), in its turn with
 // the lands' test runs (landTurn), with KICKFLIP_UPGRADE_TEST=1 for kickflip's upgrade test (bin/upgrade.test.mjs); eases() waits out a busy host. → {night, runs}, or null when nothing was due
-export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = (dir, board) => landTurn((turn) => repoRun({ site: board.dir, say: () => {} })(dir, { ...turn, env: { KICKFLIP_UPGRADE_TEST: '1' } }), { say: () => {} }), eases = () => untilHostEases({ say: () => {} }) }) {
+export async function runNightlySuite({ now = new Date(), settings, manifest, runTests = (dir, board) => landTurn((turn) => repoRun({ site: board.dir, suite: 'nightly', say: () => {} })(dir, { ...turn, env: { KICKFLIP_UPGRADE_TEST: '1' } }), { say: () => {} }), eases = () => untilHostEases({ say: () => {} }) }) {
   if (!overnightOn('suite')) return null;
   const state = readJSON(suiteStateFile(), {});
   const night = suiteDue(now, settings, state);

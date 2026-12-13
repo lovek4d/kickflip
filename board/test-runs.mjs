@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BoardError } from './checks.mjs';
-import { readLandTests, readTestMinutes, readTestsNormalPriority } from '../shared/hub-settings.mjs';
+import { readLandTests, readTestMinutes, readTestsNormalPriority, validMinutes } from '../shared/hub-settings.mjs';
 import { nodeBin } from '../bin/install.mjs';
 import { affectedTests, ownTests } from './affected.mjs';
 import { sweepOrphanChromes } from '../shared/chrome.mjs';
@@ -186,15 +186,16 @@ function saveLog(output, left, extension) {
 // docs/adr/2026-11-21-2310-a-land-runs-its-repos-own-test-script.md
 // A repo's tests as passTests' runTests, for a run in a worktree or checkout: the board's test script, found as its
 // release script is (build-script.mjs scriptFileOf: the board in site's scripts/test, else the run's `.kickflip/test`), run
-// whole and handed base when there is one; else nodeRun, the node test files the change since base affects
+// whole and handed base when there is one, under limit, else the board's own minutes for suite, land (a land, a PR push,
+// `board.mjs test`) or nightly, read as the run starts (scriptLimit); else nodeRun, the node test files the change since base affects
 // (affectedRun), or every one with no base; else a refusal naming where the script goes. A script that exits 0 having
 // run nothing opts a repo out.
-/** @param {{site: any, base?: string, say?: any, limit?: any, nodeRun?: any}} opts */
-export const repoRun = ({ site, base, say = console.log, limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
+/** @param {{site?: any, base?: string, say?: any, suite?: 'land' | 'nightly', limit?: any, nodeRun?: any}} opts */
+export const repoRun = ({ site, base, say = console.log, suite = 'land', limit, nodeRun = base ? affectedRun(base, say) : (dir, opts) => nodeTests(dir, opts) }) => (dir, opts = {}) => {
   const file = scriptFileOf(site, 'test', dir);
   if (fs.existsSync(file)) {
     say(`testing with ${testShown(site)}${base ? `, handed ${base}` : ''}`);
-    return scriptTests(dir, { site, file, args: base ? [base] : [], limit, ...opts });
+    return scriptTests(dir, { site, file, args: base ? [base] : [], limit: limit ?? scriptLimit(site, suite), ...opts });
   }
   if (!testFiles(dir).length) {
     const name = path.basename(path.dirname(git(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir').out));
@@ -202,6 +203,14 @@ export const repoRun = ({ site, base, say = console.log, limit, nodeRun = base ?
   }
   return nodeRun(dir, opts);
 };
+// The board's own minutes for its test script in suite, land or nightly, in ms: board.json's test_minutes_<suite>
+// (settings.mjs settingsOf), else Hub settings' Test time limit
+// ([A board sets its own test script limits](../docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md)).
+function scriptLimit(site, suite) {
+  const file = site && path.join(site, 'board.json');
+  const minutes = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8'))[`test_minutes_${suite}`] : undefined;
+  return validMinutes(minutes) ? minutes * 60 * 1000 : runLimit();
+}
 // How a run's lines name the board's test script.
 const testShown = (site) => (scriptHomeOf(site, 'test') === 'kickflip' ? 'scripts/test in kickflip' : '.kickflip/test');
 const SCRIPT_LINES = 20;
