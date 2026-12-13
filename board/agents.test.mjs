@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { launchAgent } from './agents.mjs';
-import { denialHookSettings } from './denials.mjs';
+import { denialHookSettings, guardedHookSettings } from './denials.mjs';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -93,7 +93,7 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
 
 // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
 // docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
-test("launchAgent with a run gives claude one --settings: the PermissionDenied hook naming its run, and a builder's allow rules for its own worktree", async () => {
+test("launchAgent with a run gives claude one --settings: the PermissionDenied hook naming its run, and a builder's allow rules and git guard for its own worktree", async () => {
   const dir = tmp('agent-denied-');
   const port = process.env.KICKFLIP_HUB_PORT;
   process.env.KICKFLIP_HUB_PORT = '4611';
@@ -110,7 +110,7 @@ test("launchAgent with a run gives claude one --settings: the PermissionDenied h
     };
     const real = fs.realpathSync(worktree);
     const builder = await settingsOf('builder', 'main');
-    assert.deepEqual(builder.hooks, denialHookSettings(site, 'w/A1', 'main').hooks);
+    assert.deepEqual(builder.hooks, guardedHookSettings(site, 'w/A1', 'main', real).hooks);
     assert.deepEqual(builder.permissions, { allow: [`Edit(/${real}/**)`, `Read(/${real}/**)`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] });
     for (const [role, agent] of [['builder', 'fix'], ['planner', 'main'], ['reviewer', 'main'], ['visual', 'main']]) {
       const settings = await settingsOf(role, agent);

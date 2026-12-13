@@ -6,35 +6,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { gitCall, shellCommands } from '../../shared/shell-commands.mjs';
 
 const WORKTREES = path.join(os.homedir(), '.claude', 'kickflip', 'worktrees') + path.sep;
 
-// Each simple command of a line, as its words with leading VAR=value, sudo, command and exec dropped. Quoted text
-// stays one word, so `echo "git push"` has no push command.
-function commands(line) {
-  const out = [];
-  let words = [], word = '', quote = null, started = false;
-  const endWord = () => { if (started) words.push(word); word = ''; started = false; };
-  const endCommand = () => { endWord(); while (/^[A-Za-z_]\w*=/.test(words[0]) || ['sudo', 'command', 'exec', 'xargs'].includes(words[0])) words.shift(); if (words.length) out.push(words); words = []; };
-  for (const c of line) {
-    if (quote) { if (c === quote) quote = null; else word += c; }
-    else if (c === '"' || c === "'") { quote = c; started = true; }
-    else if (/\s/.test(c) && c !== '\n') endWord();
-    else if (';&|\n()'.includes(c)) endCommand();
-    else { word += c; started = true; }
-  }
-  endCommand();
-  return out;
-}
-
-function refusal([name, ...args]) {
+function refusal({ words }) {
+  if (!words) return null;
+  const [name, ...args] = words;
   if (name === 'pkill' || name === 'killall') return `${name} can hit other cards' runs`;
   if (name === 'kill' && args.some((a, i) => a === '0' || a === '--' || (i > 0 && /^-\d+$/.test(a)))) return 'a kill of a process group can hit other cards\' runs';
-  if (name === 'git') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += ['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[i]) ? 2 : 1;
-    if (args[i] === 'push') return 'git push';
-  }
+  if (name === 'git' && gitCall(words).sub === 'push') return 'git push';
   return null;
 }
 
@@ -42,7 +23,7 @@ process.stdout.on('error', () => {});
 try {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
   if (input.hook_event_name === 'PreToolUse' && input.tool_name === 'Bash' && (input.cwd + path.sep).startsWith(WORKTREES)) {
-    const what = commands(String(input.tool_input?.command)).map(refusal).find(Boolean);
+    const what = shellCommands(String(input.tool_input?.command)).map(refusal).find(Boolean);
     if (what) console.log(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny',
       permissionDecisionReason: what === 'git push'

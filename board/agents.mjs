@@ -7,7 +7,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
-import { denialHookSettings } from './denials.mjs';
+import { denialHookSettings, guardedHookSettings } from './denials.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
@@ -19,15 +19,21 @@ function gitCommonDir(cwd) {
 }
 
 // docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
-// The allow rules a card's own build (its builder, lander or rebase run: role builder, agent main) launches with in its
-// worktree cwd, so auto mode's check never judges its edits and reads there, its git, or its type-check. Auto mode drops
-// any wildcard node, npx or npm rule as one that bypasses its check, so only the type-check's exact command is here.
-// Any other run, or a call these don't match, stays under auto mode's check.
-// A rule's path is the worktree's real one, with a leading / that marks it absolute.
-function ownWorktreeRules(cwd, role, run) {
-  if (role !== 'builder' || run.agent !== 'main') return {};
-  const files = `/${fs.realpathSync(cwd)}/**`;
-  return { permissions: { allow: [`Edit(${files})`, `Read(${files})`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] } };
+// docs/adr/2026-12-12-2215-a-builders-push-and-git-outside-its-worktree-are-refused.md
+// The hooks a Claude agent running as a card's agent launches with, and for a card's own build (its builder, lander or
+// rebase run: role builder, agent main), the allow rules for its worktree cwd and the git guard. The rules let its edits
+// and reads there, its git, and its type-check run without auto mode's check; the guard refuses the git push and the git
+// aimed elsewhere that the git rule would also let through. Auto mode drops any wildcard node, npx or npm rule as one
+// that bypasses its check, so only the type-check's exact command is here. Any other run, or a call these don't match,
+// stays under auto mode's check. A rule's path is the worktree's real one, with a leading / that marks it absolute.
+function runSettings(site, cwd, role, run) {
+  if (role !== 'builder' || run.agent !== 'main') return denialHookSettings(site, run.key, run.agent);
+  const worktree = fs.realpathSync(cwd);
+  const files = `/${worktree}/**`;
+  return {
+    ...guardedHookSettings(site, run.key, run.agent, worktree),
+    permissions: { allow: [`Edit(${files})`, `Read(${files})`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] },
+  };
 }
 
 const AGENTS = {
@@ -37,13 +43,13 @@ const AGENTS = {
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
   // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent, label}), the
   // card and agent it runs as, which its MCP URL carries, and a PermissionDenied hook that puts auto mode's denials on its run's row
-  // (denials.mjs denialHookSettings), and for a card's own build, allow rules for its worktree (ownWorktreeRules).
+  // (denials.mjs denialHookSettings), and for a card's own build, its worktree's allow rules and git guard (runSettings).
   claude: {
     bin: claudeBin,
     args: ({ prompt, model = 'opus', resume, cwd, site, role, run }) => [
       ...(resume ? ['--resume', resume] : []), '-p', prompt,
       ...(role ? [...mcpArgs(boardAt(site)?.route ?? path.basename(site), role, undefined, run)] : []),
-      ...(run ? ['--settings', JSON.stringify({ ...denialHookSettings(site, run.key, run.agent), ...ownWorktreeRules(cwd, role, run) })] : []),
+      ...(run ? ['--settings', JSON.stringify(runSettings(site, cwd, role, run))] : []),
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
     session: ADAPTERS.claude.session,

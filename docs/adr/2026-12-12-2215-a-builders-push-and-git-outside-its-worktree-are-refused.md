@@ -1,0 +1,11 @@
+# A builder's push and git outside its worktree are refused
+
+A card's own build launches with `Bash(git:*)` so its git skips auto mode's check ([A builder edits and runs git in its worktree without auto mode's check](2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md)). A Bash rule matches the command, not where it runs, so `git push` and `git -C <another repo>` ran unchecked too. The owner chose to land the rule and add a guard next.
+
+- **A PreToolUse hook on Bash, on the same launches.** `board/agents.mjs` `runSettings` gives the main builder run `board/builder-git-guard.mjs` beside the rules, in the one `--settings`. It refuses `git push`, and any git aimed outside the worktree: by `-C`, `--git-dir`, `--work-tree`, `GIT_DIR`, `GIT_WORK_TREE`, or the folder the shell is in after a `cd`. Paths are compared by their real ones, so a symlink out is outside.
+- **A folder only the shell could name is refused.** `git -C "$dir"` gives the guard nothing to compare, so the reason asks for the plain path. `~`, `$HOME`, `$PWD` and `$(pwd)` are read.
+- **The refusal shows as a denied action.** A hook's deny fires no PermissionDenied hook, so the guard records it itself (`board/denials.mjs` `recordDenial`): the same red "Auto mode denied action" line and audit record, its detail the call and the guard's reason ([A denial reads "Auto mode denied action" and folds the whole call](2026-12-12-1110-a-denial-reads-auto-mode-denied-action-and-folds-the-whole-call.md)).
+- **One reading of a Bash line.** `shared/shell-commands.mjs` splits a line into its commands for this guard and for the plugin's ([A builder guard refuses git push and broad kills in builder sessions](2026-11-14-0720-a-builder-guard-refuses-push-and-broad-kills.md)), which still refuses a push in every worktree session, helpers among them, without a line on the thread. Heredoc bodies and comments are no commands, so a commit message written in a heredoc can name `git push`.
+- **It guards against slips, not evasion.** A push from inside a script or a program the builder runs is not seen.
+
+Considered: `ask` or `deny` permission rules for push, which refuse with no PermissionDenied hook, so nothing shows on the thread, and match no folder.

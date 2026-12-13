@@ -32,6 +32,7 @@ test('everything else passes: commits, git add in every form, a kill of one pid,
   for (const command of [
     'git add -A', 'git add .', 'git add a.mjs', "git -c core.commentChar=';' commit -F msg", 'git status', 'git pull',
     'kill 1234', 'kill -9 1234', 'echo "git push"', 'rg pkill', 'git log --grep push', 'node board.mjs builder done x --text "no git push"',
+    "cat > msg <<'EOF'\ngit push\nEOF", 'git status # git push',
   ]) assert.equal(run(command), null, command);
 });
 
