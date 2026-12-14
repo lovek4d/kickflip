@@ -141,7 +141,8 @@ export const storedTickets = (value) => { try { return value ? ticketSource(valu
 // A board's settings in board.json (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): auto_merge,
 // auto_build, auto_review, stage_splits
 // (docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md), auto_close
-// ([The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)), pull_issues, off, assigned or all
+// ([The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)), auto_implement
+// ([Auto implement stages any task the orchestrator judges ready](../docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md)), pull_issues, off, assigned or all
 // (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md) and linear_mirror
 // (docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md), each the board's override when board.json sets it, else defaults, Hub
 // settings' Board defaults (docs/adr/2026-11-22-0130-the-auto-settings-are-hub-defaults-a-board-can-override.md), skip_draft, off when
@@ -158,7 +159,7 @@ export const settingsOf = (cfg, board, defaults = readBoardDefaults()) => {
   const tickets = storedTickets(cfg?.tickets);
   const auto = (k) => (boardDefaultValue(k, cfg?.[k]) ? cfg[k] : defaults[k]);
   return { auto_merge: auto('auto_merge'), auto_build: auto('auto_build'), auto_review: auto('auto_review'),
-    stage_splits: auto('stage_splits'), auto_close: auto('auto_close'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
+    stage_splits: auto('stage_splits'), auto_close: auto('auto_close'), auto_implement: auto('auto_implement'), pull_issues: auto('pull_issues'), linear_mirror: auto('linear_mirror'), skip_draft: cfg?.skip_draft === true, prs: board?.hub ? cfg?.prs === true : cfg?.prs !== false,
     ...(tickets ? { tickets } : {}), ...(validGithubLogin(cfg?.github_login) ? { github_login: cfg.github_login } : {}),
     ...(validBuildTarget(cfg?.build_target) ? { build_target: cfg.build_target } : {}),
     ...Object.fromEntries(TEST_MINUTES_KEYS.filter((k) => validMinutes(cfg?.[k])).map((k) => [k, cfg[k]])) };
@@ -255,13 +256,13 @@ export async function refuseSecondProposal(site, title) {
 // listBoards entry or hub/board-repo.mjs boardRepo's answer, settings settingsOf's.
 export const opensPRs = (board, settings) => Boolean(board?.github) && (!board.local || board.hub === true) && settings.prs;
 
-// changes {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, stage_splits?: boolean | null, auto_close?: boolean | null,
+// changes {auto_merge?: boolean | null, auto_build?: boolean | null, auto_review?: boolean | null, stage_splits?: boolean | null, auto_close?: boolean | null, auto_implement?: boolean | null,
 // pull_issues?: off | assigned | all | null (null drops the override, so the board takes the hub's Board default),
 // linear_mirror?: boolean | null, pull_issues_since?: now | null (now marks the pull to take only issues opened from now, null takes every open one), skip_draft?: boolean, prs?: boolean, tickets?: source, github_login?: login | null, build_target?: target | null, test_minutes_land?: minutes | null, test_minutes_nightly?: minutes | null} → {file, settings, changed}; changed lists the keys whose value moved.
 // PRs off on a board on GitHub that builds from its shared clone needs its Push main switch on, since each land there
 // then pushes main (permissions.mjs pushMain).
 export async function saveBoardSettings(site, changes) {
-  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'auto_close', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target', ...TEST_MINUTES_KEYS], 'the settings');
+  onlyKeys(changes, ['auto_merge', 'auto_build', 'auto_review', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'pull_issues_since', 'linear_mirror', 'skip_draft', 'prs', 'tickets', 'github_login', 'build_target', ...TEST_MINUTES_KEYS], 'the settings');
   if (!Object.keys(changes).length) fail('the settings name nothing to change');
   changes = { ...changes };
   for (const [k, v] of Object.entries(changes)) {

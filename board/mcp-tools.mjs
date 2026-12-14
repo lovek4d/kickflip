@@ -490,10 +490,10 @@ export const TOOLS = {
     args: ['key'], properties: { key: KEY },
   }),
   land_queue: tool('land queue', "Prints the host's land queue in order: the land running, then each waiting, \"(bumped)\" on a bumped one.", { read: true }),
-  item_implement: tool('item implement', "Stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build (a conditional one too: set the block first with item_set). Writes a thread line with the words and an audit record. Refuses a note that doesn't quote their message there, and a task already staged, ready or past Todo.", {
+  item_implement: tool('item implement', "Stages a Todo task as the owner's Implement tap does, on their words on it plainly asking for a build (note; a conditional one too: set the block first with item_set), or with no note, only while the owner has Auto implement on, any task you judge ready. Writes a thread line and an audit record. Refuses a note that doesn't quote their message there, and a task already staged, ready or past Todo; with no note, also one with an open question.", {
     args: ['key'],
-    properties: { key: KEY, note: TEXT("the owner's words on the task that ask for the build, quoted exactly") },
-    required: ['key', 'note'],
+    properties: { key: KEY, note: TEXT("the owner's words on the task that ask for the build, quoted exactly; leave out to stage on Auto implement") },
+    required: ['key'],
   }),
   item_bump: tool('item bump',"Bumps the task's land ahead of every land not bumped, as the owner's Bump does, without stopping the one running.", {
     args: ['key'], properties: { key: KEY },

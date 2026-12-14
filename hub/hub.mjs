@@ -109,7 +109,7 @@
 //   /_hub/settings/codex POST value=auto|always|off → /_hub/api/hub's JSON, or 400 {error}, or 409 {error} with the
 //                     fix while Codex isn't installed or logged in, checked afresh
 //   /_hub/settings/claude-model POST value=opus|auto|sonnet, Builders → /_hub/api/hub's JSON, or 400 {error}
-//   /_hub/settings/auto-build|-review|-merge|-close|stage-splits POST value=on|off, a Board default
+//   /_hub/settings/<an Autonomous switch> POST value=on|off, a Board default
 //                     (board/settings.mjs saveBoardDefault) → /_hub/api/hub's JSON, or 400 {error}
 //   /_hub/settings/pull-issues POST value=off|assigned|all [from=now|all], Pull in issues' Board default, from the backlog
 //                     ask's answer when it turned on (docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md)

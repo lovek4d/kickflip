@@ -857,8 +857,8 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   let refused = false;
   const now = t(19);
   const reading = { at: now.toISOString(), five_hour: { used_percentage: 42, resets_at: t(20).toISOString(), state: 'live' }, seven_day: null };
-  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, pull_issues: 'off', linear_mirror: false } };
-  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/auto-close': 'auto_close', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
+  const saved = { claudeModel: 'auto', orchestratorModel: 'opus', landTests: 1, tasksInProgress: 5, serves: 10, boardDefaults: { auto_build: false, auto_review: false, auto_merge: false, stage_splits: true, auto_close: false, auto_implement: false, pull_issues: 'off', linear_mirror: false } };
+  const AUTO = { '/auto-build': 'auto_build', '/auto-review': 'auto_review', '/auto-merge': 'auto_merge', '/stage-splits': 'stage_splits', '/auto-close': 'auto_close', '/auto-implement': 'auto_implement', '/pull-issues': 'pull_issues', '/linear-mirror': 'linear_mirror' };
   const chosen = [];
   const hub = (claude = reading) => plain(hubView({ now, st: status(now, DEFAULTS), rows: [], codexShare: 'off', codex: USABLE, ...saved,
     sidebar: { pause: CALM_GATE, sites: [], hub: {}, notifications: {}, total: 0, usage: { claude, codex: null } } }));
@@ -914,7 +914,7 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   const autonomous = root.querySelector('section.autonomous');
   assert.equal(defaults().nextSibling, autonomous);
   assert.equal(autonomous.querySelector('h2').textContent, 'Autonomous');
-  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close']);
+  assert.deepEqual(autonomous.querySelectorAll('.model-label').map((el) => el.textContent), ['Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto implement']);
   assert.match(autonomous.textContent, /Only you change these, here or in a board’s Board settings, which can override each\.$/);
   assert.deepEqual([control('builders').getAttribute('aria-label'), control('builders').getAttribute('action')], ['Builders', '/_hub/settings/claude-model']);
   assert.deepEqual([control('orchestrators').getAttribute('aria-label'), control('orchestrators').getAttribute('action')], ['Orchestrators', '/_hub/settings/orchestrator-model']);
@@ -944,6 +944,10 @@ test("the hub page's Board defaults section, right under Usage, opens with Build
   await submit('off', 'stage_splits');
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('stage_splits'), desc('stage_splits')],
     ['/_hub/settings/stage-splits', 'value=off', 'off', 'Each split of a task you approved comes in as an ask through New, which the orchestrator sorts.']);
+  // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md: off until the owner turns it on.
+  assert.deepEqual([selected('auto_implement'), desc('auto_implement')], ['off', 'A task is staged only on your Implement or your build words, and staged splits.']);
+  await submit('on', 'auto_implement');
+  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString(), selected('auto_implement')], ['/_hub/settings/auto-implement', 'value=on', 'on']);
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md: Off, Assigned only or All; turning it
   // on from Off asks with the count, and posts the answer as from; a change between on words asks nothing.
   assert.deepEqual(control('pull_issues').querySelectorAll('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')]), [['Off', 'true'], ['Assigned only', 'false'], ['All', 'false']]);

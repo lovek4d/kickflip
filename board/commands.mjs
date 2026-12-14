@@ -472,7 +472,7 @@ export const COMMANDS = {
     await passTests(dir, { say, runTests, outcome: 'fix them and run board.mjs test again', report, bumped });
   }],
   'item bump': [['file/id'], [], async (site, [key]) => (await stop()).bump(needSite(site, 'item bump'), key)],
-  'item implement': [['file/id'], ['note'], async (site, [key], f) => (await import('./implement-words.mjs')).implementOnWords(needSite(site, 'item implement'), key, f.note)],
+  'item implement': [['file/id'], ['note'], async (site, [key], f) => (await import('./implement-words.mjs')).implementItem(needSite(site, 'item implement'), key, f.note)],
   lander: [['file/id'], [], async (site, [key]) => {
     if (!site) throw new UsageError('lander needs --site <route>');
     await runs.restartLander(site, key);
@@ -530,7 +530,7 @@ const SAID = {
   'item notes': async (site, [key], f, { file, heading }) => (f.section === 'triage' ? `${await card(site, key)}: added to its notes' Orchestrator triage in ${file}` : `${await card(site, key)}: notes section "${heading}" added to ${file}`),
   'item triage': async (site, [key], f) => (f['fold-into'] !== undefined ? `${key} folded into ${await card(site, f['fold-into'])}` : `${await card(site, key)}: triaged ${f.phase ?? 'staging'}`),
   'item relate-ask': async (site, [id, key]) => `ask ${id} folded into ${await card(site, key)}`,
-  'item implement': async (site, [key]) => `${await card(site, key)}: staged on the owner's words`,
+  'item implement': async (site, [key], f, { by }) => `${await card(site, key)}: staged ${by}`,
   'ask unfold': (site, [id]) => `ask ${id} back on a task of its own`,
   'ask move': (site, [id], f) => (f.next !== undefined ? `task ${id} passed on` : `task ${id} moved to /${f.to}`),
   ask: (site, [route], f, { id }) => `asked ${route.includes('/') ? route : `/${route}`}: ${id}`,

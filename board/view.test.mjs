@@ -511,7 +511,7 @@ test("the board's Settings and Notes views, mounted then unmounted, leave no lis
 // dom: a mini-dom.mjs root that parses what the view draws, for a test that reads inside it.
 // overrides and defaults are the board's Auto overrides and the hub's Board defaults, off unless given, which the
 // server's settings answer carries, its settings taking the override else the default.
-const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'auto_close', 'pull_issues', 'linear_mirror'];
+const AUTO_KEYS = ['auto_build', 'auto_review', 'auto_merge', 'stage_splits', 'auto_close', 'auto_implement', 'pull_issues', 'linear_mirror'];
 function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}, routes = {}, ctx = {}, dom = false } = {}) {
   const page = fakePage(memoryStorage().localStorage);
   const Element = dom && miniDom(page.Target, page.win.document).Element;
@@ -588,7 +588,7 @@ test("Board Settings' collapsed Overrides group counts the board's overrides in 
   assert.equal($('#overrides').tagName, 'DETAILS');
   assert.equal($('#overrides').open, false, 'collapsed');
   assert.equal($('#overrides summary').textContent, 'Overrides · 1');
-  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close']);
+  assert.deepEqual(s.root.querySelectorAll('#overrideRows .model-label').map((l) => l.textContent), ['Pull in issues', 'Mirror Linear issues', 'Auto serve', 'Auto review', 'Auto-merge', 'Automatically stage split tickets', 'Close', 'Auto implement']);
   // docs/adr/2026-12-12-1107-the-autonomous-switches-are-one-permissions-seam.md: the Autonomous switches come last,
   // under their own head, which sits right above Auto serve.
   const head = $('#overrideRows h2');

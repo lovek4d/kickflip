@@ -25,4 +25,7 @@
   // [The Close switch lets the orchestrator mark a task Done](../../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
   { key: 'auto_close', autonomous: true, label: 'Close', sub: () => 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
     saved: (on) => (on ? 'Saved. The orchestrator may mark a task Done.' : 'Saved. Only your Done closes a task.') },
+  // docs/adr/2026-12-14-1010-auto-implement-stages-any-task-the-orchestrator-judges-ready.md
+  { key: 'auto_implement', autonomous: true, label: 'Auto implement', sub: () => 'The orchestrator stages any task it judges ready, without your Implement.',
+    saved: (on) => (on ? 'Saved. The orchestrator stages the tasks it judges ready.' : 'Saved. Tasks wait for your Implement.') },
 ];
