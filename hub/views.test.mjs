@@ -193,6 +193,10 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
         pushMinutes = Number(opts.body.get('value'));
         return { ok: true, json: async () => data() };
       }
+      if (url === '/_hub/settings/slack-retry') {
+        slack = { answered_at: now.toISOString() };
+        return { ok: true, json: async () => data() };
+      }
       if (url === '/_hub/settings/hub-pause') {
         const choice = opts.body.get('pause');
         pausedUntil = choice === 'off' ? null : durationEnd(now, choice);
@@ -468,6 +472,19 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.match(data().slack.sub, /^Slack connector not found · 2 of 40 runs failed in 24 hours \(5%\)\. /);
   slack = { ...slack, runs: [] };
   assert.equal(data().slack.sub.split('. ')[0], 'Slack connector not found', 'no runs logged, no rate');
+  assert.equal(data().slack.retry, false, 'two failures poll at the usual pace, so there is nothing to retry');
+
+  // While the poll is backed off the pane says when it tries next, with Retry, which posts and paints the answer.
+  slack = { failed_at: t(9, 55).toISOString(), down_since: t(9).toISOString(), pushed_at: t(9, 10).toISOString(), error: 'not-found', misses: 5 };
+  assert.deepEqual([data().slack.retry, data().slack.sub.split('. ')[0]], [true, 'Slack connector not found · next try 10:03am']);
+  live.paint(data());
+  const retry = slackSlot.querySelector('.slack-status form[action="/_hub/settings/slack-retry"]');
+  assert.equal(retry.querySelector('button').textContent, 'Retry');
+  await fire(root, 'submit', { target: retry, submitter: retry.querySelector('button') });
+  await settle();
+  assert.equal(posts.at(-1).url, '/_hub/settings/slack-retry');
+  assert.match(slackSlot.querySelector('.slack-status').textContent, /Answers/);
+  assert.equal(slackSlot.querySelector('.slack-status form'), null);
 });
 
 test("the hub page lists Boards and Pages apart with each site's health and links, and says what the hub runs, polls and holds", () => {

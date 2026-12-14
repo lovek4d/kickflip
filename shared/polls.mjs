@@ -47,7 +47,7 @@ export const POLLS = Object.freeze([
     every: DAY, cadence: NIGHTLY, runs: 'Hub', where: 'hub/slack.mjs' },
 
   // Slack
-  { id: 'slack-poll', group: 'slack', name: 'Slack poll', what: 'One headless Haiku call through Claude’s Slack connector, every minute and at once when something new waits to post: posts every reply, link, digest and reaction owed, as written, and reads new @kickflip asks in your DMs and the replies in Slack-filed tasks’ threads and the day threads; here or away, whatever GitHub’s points. Each 15 s tick checks for something new to post.',
+  { id: 'slack-poll', group: 'slack', name: 'Slack poll', what: 'One headless Haiku call through Claude’s Slack connector, every minute and at once when something new waits to post: posts every reply, link, digest and reaction owed, as written, and reads new @kickflip asks in your DMs and the replies in Slack-filed tasks’ threads and the day threads; here or away, whatever GitHub’s points. Each 15 s tick checks for something new to post. While the connector answers not-found or refused, it calls less and less often, down to every 15 minutes, until one reaches Slack or Retry on Hub › Slack is tapped.',
     ...on('quarter', 1), cadence: '1 min', runs: 'Hub', where: 'hub/hub.mjs' },
 
   // Sessions and prompts

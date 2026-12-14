@@ -4,6 +4,7 @@ import os from 'node:os';
 import { withFileLock } from './locks.mjs';
 import { readSettings } from './push.mjs';
 import { readOrchestratorModel } from '../shared/hub-settings.mjs';
+import { SLACK_EVERY } from './schedule.mjs';
 
 const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
 const fileOf = () => path.join(os.homedir(), '.claude', 'kickflip', 'slack.json');
@@ -86,18 +87,34 @@ function slackParts(now) {
   }).formatToParts(now).map(({ type, value }) => [type, value]));
 }
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-// ~/.claude/kickflip/slack-call.json {answered_at?, read_at?, failed_at?, error?}: how the hub's Slack calls go, which
-// Hub › Integrations › Slack shows: answered_at, the last call the connector answered; read_at, the last that read the
-// owner's DMs; failed_at and error, the last that failed, kept until one answers again; down_since, the first failure
-// since a call answered, and pushed_at, when that outage was pushed: both cleared by an answer.
+// ~/.claude/kickflip/slack-call.json {answered_at?, read_at?, failed_at?, error?, down_since?, pushed_at?, misses?}: how
+// the hub's Slack calls go, which Hub › Integrations › Slack shows: answered_at, the last call the connector answered;
+// read_at, the last that read the owner's DMs; failed_at and error, the last that failed, kept until one answers again;
+// down_since, the first failure since a call answered, pushed_at, when that outage was pushed, and misses, the calls
+// since then that answered unreachable: all three cleared by an answer.
 const callFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'slack-call.json');
-// → {answered_at?, read_at?, failed_at?, error?}
+// → the status above
 export const slackStatus = (home) => read(callFile(home));
-// Records a call: {at, read} when it answered, read when it read the DMs; {at, error} when it failed. → the status.
-export function recordSlackCall({ at, read: readDMs, error }) {
+// Records a call: {at, read} when it answered, read when it read the DMs; {at, error, miss?} when it failed, miss when it
+// counts toward the backoff. → the status.
+/** @param {{ at: string, read?: boolean, error?: string, miss?: boolean }} call */
+export function recordSlackCall({ at, read: readDMs, error, miss }) {
   const was = slackStatus();
-  return writeCallStatus(error ? { ...was, failed_at: at, error, down_since: was.down_since || at }
+  return writeCallStatus(error ? { ...was, failed_at: at, error, down_since: was.down_since || at, ...(miss ? { misses: (was.misses || 0) + 1 } : {}) }
     : { answered_at: at, ...(readDMs ? { read_at: at } : was.read_at ? { read_at: was.read_at } : {}) });
+}
+// [The Slack poll backs off while the connector is unreachable](../docs/adr/2026-12-14-1338-the-slack-poll-backs-off-while-the-connector-is-unreachable.md)
+export const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
+const BACKOFF_AFTER = 3;
+const SLOWEST_MS = 15 * 60 * 1000;
+// → when the backed-off poll next calls, a time in ms, or null while it calls at the usual pace. An outage not yet
+// pushed is called again no later than its push is due.
+export function slackNextTry({ misses = 0, failed_at, down_since, pushed_at }) {
+  if (misses < BACKOFF_AFTER) return null;
+  const last = Date.parse(failed_at);
+  const due = last + Math.min(SLACK_EVERY * 2 ** (misses - BACKOFF_AFTER + 1), SLOWEST_MS);
+  const pushDue = Date.parse(down_since) + DOWN_PUSH_AFTER_MS;
+  return !pushed_at && pushDue > last ? Math.min(due, pushDue) : due;
 }
 // Records that the outage in progress was pushed at `at`.
 export const recordSlackPush = (at) => writeCallStatus({ ...slackStatus(), pushed_at: at });

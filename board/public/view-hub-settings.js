@@ -1,7 +1,8 @@
 // HubSettings: summary rows open centred settings modals ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)), using
 // settingsView's words from GET /_hub/api/settings. Linear's key and Slack open the same modal from the button on their Integrations rows (view-hub.js),
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
-// says how Claude's Slack connector answers the hub, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
+// says how Claude's Slack connector answers the hub, with Retry, posting to /_hub/settings/slack-retry, while the Slack poll
+// is backed off, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
 // Idle notification's, which posts to /_hub/settings/idle-notification, and Push after N minutes' stepper, which posts
 // to /_hub/settings/push-minutes. The Reminders row
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
@@ -193,7 +194,8 @@
           }
           const s = last.slack;
           B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
-            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`, wrap: true })}</div>`;
+            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`, wrap: true,
+            trail: s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn">Retry</button></form>' : '' })}</div>`;
         } else if (active === 'devices') {
           content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
         } else if (active === 'closed') {

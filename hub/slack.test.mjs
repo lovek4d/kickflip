@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
 import { readinessRows } from './readiness.mjs';
+import { clock } from './schedule.mjs';
 import { setOrchestratorModel } from '../shared/hub-settings.mjs';
 
 test("the digest's day opens at the review digest time, the Mac's time read in the Slack timezone, on weekdays only", () => {
@@ -59,6 +60,23 @@ test("the hub serves Hub › Slack's PR state emoji and signature, the standard 
   assert.equal(readSignOff(), 'skateboard');
   const bad = await pick('state=reviewing&emoji=tada');
   assert.deepEqual([bad.status, (await bad.json()).error], [400, 'Unknown PR state reviewing']);
+});
+
+test("Hub › Slack's Retry calls the connector at once while the poll is backed off, and answers the settings view", async (t) => {
+  write(path.join(kf(), 'manifest.json'), { version: 1, sites: {} });
+  // A claude that answers that it has no Slack tools.
+  const claude = kf('fake-claude');
+  fs.writeFileSync(claude, `#!/bin/sh\necho '{"structured_output":{"unreachable":"not-found","sent":[],"failed":[],"asks":[],"threads":[]}}'\n`, { mode: 0o755 });
+  const before = process.env.KICKFLIP_CLAUDE;
+  process.env.KICKFLIP_CLAUDE = claude;
+  t.after(() => { if (before === undefined) delete process.env.KICKFLIP_CLAUDE; else process.env.KICKFLIP_CLAUDE = before; });
+  const failedAt = new Date().toISOString();
+  for (let n = 0; n < 4; n++) recordSlackCall({ at: failedAt, error: 'not-found', miss: true });
+  const { base } = await inProcessHub(t);
+  const view = await (await fetch(`${base}/_hub/settings/slack-retry`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' } })).json();
+  assert.deepEqual([view.slack.retry, view.slack.sub.startsWith('Slack connector not found · next try ')], [true, true]);
+  assert.equal(slackState().runs.length, 1, 'one call');
+  assert.equal(slackStatus().misses, 4, 'a failed Retry leaves the backoff where it was');
 });
 
 test('every message the hub sends ends with an italic “_- written by Claude Opus :skateboard:_” line by default, the Orchestrators model and the signature picked in Hub › Slack', async () => {
@@ -142,6 +160,12 @@ test("Hub › Integrations › Slack reads the connector's calls: not reached ye
   }
   recordSlackCall({ at: '2026-11-02T17:03:00.000Z', read: true });
   assert.deepEqual([row().ready, slackStatus().error], [true, undefined]);
+  // While the poll is backed off the row says when it tries next.
+  for (let minute = 4; minute < 7; minute++) recordSlackCall({ at: `2026-11-02T17:0${minute}:00.000Z`, error: 'not-found', miss: true });
+  const tries = new Date('2026-11-02T17:08:00.000Z');
+  assert.equal(row().missing, `Slack connector not found · next try ${clock(tries, new Date('2026-11-02T17:00:00Z'))}`);
+  recordSlackCall({ at: '2026-11-02T17:08:00.000Z', read: true });
+  assert.equal(slackStatus().misses, undefined, 'an answer ends the backoff');
   // docs/adr/2026-12-10-1300-each-slack-connector-run-logs-one-line.md: the runs logged in the last 24 hours read as a
   // failure rate after it; a run older than that counts for none.
   const runRow = () => readinessRows({ slack: slackState() }, { now: Date.parse('2026-11-02T18:00:00Z') })[0];

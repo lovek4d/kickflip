@@ -289,7 +289,7 @@ test("a call the connector can't answer reads red with why at once, is pushed on
   assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1);
   assert.equal((await slackOwed({ boards })).sends.length, 1, 'the send stays owed');
   delete p.world.unreachable;
-  await p.tick();
+  await p.tick(480);
   assert.deepEqual(Object.keys(slackStatus()).sort(), ['answered_at', 'read_at']);
   assert.deepEqual([p.world.messages.map((m) => m.text), (await slackOwed({ boards })).sends], [[`hello${SIGN}`], []]);
 });
@@ -362,6 +362,86 @@ test('an outage that spans a restart pushes once, at 10 minutes from its first f
   assert.equal(p.pushes.length, 1, 'once per outage, across a restart');
   assert.equal(p.lines.filter((l) => l.includes('the connector call failed')).length, 1, 'the log line on the first failure only');
   assert.ok(slackStatus().down_since && slackStatus().pushed_at);
+});
+
+// [The Slack poll backs off while the connector is unreachable](../docs/adr/2026-12-14-1338-the-slack-poll-backs-off-while-the-connector-is-unreachable.md)
+// A poll whose connector answers unreachable → {p, minutes(n)}: minutes(n) ticks n more minutes and returns the
+// minutes, counted from the first failed call at 0, at which a call was made.
+async function gone(word = 'not-found') {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  p.world.unreachable = word;
+  await p.poll.run();
+  let minute = 0;
+  const minutes = async (n) => {
+    const called = [];
+    for (let i = 0; i < n; i++) {
+      minute++;
+      if (await p.tick()) called.push(minute);
+    }
+    return called;
+  };
+  return { p, minutes };
+}
+
+test('an unreachable connector is called less and less often, down to every 15 minutes, and is still pushed at 10', async () => {
+  for (const word of ['not-found', 'refused']) {
+    fs.rmSync(path.join(home, '.claude', 'kickflip', 'slack-call.json'), { force: true });
+    const { p, minutes } = await gone(word);
+    assert.deepEqual(await minutes(10), [1, 2, 4, 8, 10], word);
+    assert.equal(p.pushes.length, 1, 'pushed ten minutes after the first failure');
+    assert.deepEqual(await minutes(50), [25, 40, 55], word);
+  }
+});
+
+test('a backed-off poll starts no call for a new send or after a restart before it is due, and one answer brings back the minute', async () => {
+  const { p, minutes } = await gone();
+  await minutes(4);
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  assert.equal(await p.tick(15), null, 'a new send waits');
+  const again = slackPoll(/** @type {any} */ ({ boards: () => boards, log: () => {}, clock: () => p.at.now, call: p.connector.call, listening: () => false }));
+  assert.equal(await again.run(), null, 'a restart keeps the backoff');
+  delete p.world.unreachable;
+  p.at.now += 4 * 60_000;
+  assert.ok(await p.poll.run(), 'the next due call');
+  assert.equal(p.world.messages.at(-1).text.split('\n')[0], 'hello');
+  assert.ok(await p.tick(), 'and every minute again');
+  assert.ok(await p.tick());
+});
+
+test('Retry calls at once; a retry that fails leaves the backoff where it was, and one that answers ends it', async () => {
+  const { p, minutes } = await gone();
+  assert.deepEqual(await minutes(8), [1, 2, 4, 8]);
+  p.at.now += 60_000;
+  assert.ok(await p.poll.run({ retry: true }), 'at once, at minute 9');
+  assert.equal(p.connector.calls.length, 6);
+  assert.equal(slackStatus().misses, 5);
+  // The wait is the same 8 minutes, from the retry: the push's 10-minute mark comes first, then 15.
+  assert.equal(await p.tick(30), null);
+  assert.ok(await p.tick(30), 'minute 10');
+  delete p.world.unreachable;
+  assert.ok(await p.poll.run({ retry: true }));
+  assert.equal(slackStatus().misses, undefined);
+  assert.ok(await p.tick(), 'the usual minute');
+});
+
+test('a call that throws neither counts toward the backoff nor ends it, and a send that fails in Slack counts nothing', async () => {
+  let thrown = false;
+  const connector = poller();
+  const p = poller({ call: async (batch) => { if (thrown) throw new Error('claude -p failed'); return connector.connector.call(batch); } });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  connector.world.failing = [(await slackOwed({ boards: anyBoards })).sends[0].id];
+  await p.poll.run();
+  assert.equal(slackStatus().misses, undefined);
+  delete connector.world.failing;
+  connector.world.unreachable = 'not-found';
+  await p.tick(); await p.tick(); await p.tick();
+  assert.equal(slackStatus().misses, 3);
+  thrown = true;
+  p.at.now += 120_000;
+  assert.ok(await p.poll.run());
+  assert.equal(slackStatus().misses, 3);
 });
 
 // An outage pushed through push.mjs itself, to a fake device: → {p, device, flush()}, flush() sending what the queue

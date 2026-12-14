@@ -134,9 +134,7 @@
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
-//   /_hub/api/slack-emoji GET Hub › Slack's reaction emoji and signature line (views.mjs prEmojiView)
-//   /_hub/settings/slack-emoji POST state=approved|merged|closed|signature, emoji=<name>, empty for the default
-//                     (slack.mjs setPREmoji, setSignOff) → /_hub/api/slack-emoji's JSON, or 400 {error}
+//   /_hub/api/slack-emoji, /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
 //                     → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
@@ -267,7 +265,7 @@ import { readCodexShare, setCodexShare, readClaudeModel, setClaudeModel, readOrc
 import { ownerTracker } from './presence.mjs';
 import { POLL_MS, answerOf, expired, pendingFor, promptRecord, pushOf, readPrompts, updatePrompts, shown, pruneRemembered, rememberRules, rememberedAnswer, rememberedFor } from './prompts.mjs';
 import { hold, heldUntil, holdLine, checkEvery, nextCheckAt } from './schedule.mjs';
-import { capital, hubView, settingsView, prEmojiView, SNOOZE_REFUSED } from './views.mjs';
+import { capital, hubView, settingsView, SNOOZE_REFUSED } from './views.mjs';
 import { caffeinate, setKeepAwake, awakeOn, awakeUnsupported } from './awake.mjs';
 import { endOf } from './duration.mjs';
 import { nodeBin } from '../bin/install.mjs';
@@ -328,8 +326,9 @@ import { sendDue, listReminders, cancelReminder } from './reminders.mjs';
 import { POLLS, CLOCKS, dueOn } from '../shared/polls.mjs';
 import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
-import { slackState, readPREmoji, setPREmoji, readSignOff, setSignOff, signOffLine } from './slack.mjs';
+import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
+import { slackRoutes } from './slack-routes.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -1375,9 +1374,8 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
   };
 
-  const slackEmojiData = async () => prEmojiView({ picks: readPREmoji(), signOff: readSignOff(), line: signOffLine() });
-
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
+  const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log });
 
   async function hubRoute(req, res, url) {
     const send = (code, type, body, extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(body); };
@@ -1744,14 +1742,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (p === '/_hub/api/slack-emoji' && req.method === 'GET') return sendJSON(200, await slackEmojiData());
-    if (p === '/_hub/settings/slack-emoji' && req.method === 'POST') {
-      const f = new URLSearchParams(await readBody(req, 4 * 1024));
-      const signature = f.get('state') === 'signature';
-      try { await (signature ? setSignOff(f.get('emoji') || '') : setPREmoji(f.get('state'), f.get('emoji') || '')); } catch (e) { return sendJSON(400, { error: e.message }); }
-      log(`slack: ${signature ? 'sign-off' : `${f.get('state')} PR`} emoji ${f.get('emoji') ? `set to ${f.get('emoji')}` : 'back to its default'}`);
-      return sendJSON(200, await slackEmojiData());
-    }
+    if (await slackRoute(req, res, p, json, sendJSON)) return;
     if (p === '/_hub/api/issue-backlog' && req.method === 'GET') {
       const mode = url.searchParams.get('mode');
       if (!['assigned', 'all'].includes(mode)) return sendJSON(400, { error: 'mode takes assigned or all' });

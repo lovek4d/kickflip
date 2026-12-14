@@ -4,7 +4,9 @@
 // threads, the reviewers' day threads), runs the call, records each send it posted, and then files the asks it found,
 // routing them at once, copies the replies onto their tasks and hears the day threads. The hub runs it on its 15 s
 // clock (shared/polls.mjs slack-poll): a run goes once SLACK_EVERY has passed since the last began, give or take a tick,
-// so every minute at any time of day; and at once, on any tick, when something new waits to post. One
+// so every minute at any time of day; and at once, on any tick, when something new waits to post. While the connector
+// keeps answering unreachable the calls back off (slack.mjs slackNextTry), a new send waiting with the rest, until one
+// answers; Hub › Slack's Retry calls at once. One
 // run at a time: a run asked for while one runs joins it, so no post goes twice. A run whose call fails records why,
 // which Hub › Integrations › Slack shows, and a connector that has failed every call for DOWN_PUSH_AFTER_MS since a working
 // one is pushed, once per outage (its start and push live in the stored call status, so a restart doesn't repeat it): the claude.ai Slack server answers not-found while it is still connecting, so one
@@ -12,7 +14,7 @@
 // is dropped, so an outage over before the queue flushes sends nothing; one already shown closes.
 import { deliver, withdraw as withdrawPush } from './push.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
-import { recordSlackCall, recordSlackPush, recordSlackRun, slackStatus } from './slack.mjs';
+import { DOWN_PUSH_AFTER_MS, recordSlackCall, recordSlackPush, recordSlackRun, slackNextTry, slackStatus } from './slack.mjs';
 import { slackConnector, SLACK_UNREACHABLE } from './slack-connector.mjs';
 import { slackOwed, sendShape } from './slack-out.mjs';
 import { askReads, fileSlackAsks, followReads, followSlackAsks } from './slack-intake.mjs';
@@ -46,11 +48,11 @@ async function recordSends(sends, answer) {
   return { posted, failed, dropped };
 }
 
-const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 const CONNECTOR_TAG = 'slack-connector';
 // boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer; push and withdraw are push.mjs's
 // deliver and withdraw. Each part's failures log at most hourly. → {run}: run() starts a run when one is due and
-// returns it, the running one while one runs, else null; a run resolves to {at, posted, filed, copied, heard, failed: [why], dropped, error?: why the call failed}.
+// returns it, the running one while one runs, else null; run({retry: true}) starts one though none is due, and an
+// unreachable answer to it leaves the backoff where it was. A run resolves to {at, posted, filed, copied, heard, failed: [why], dropped, error?: why the call failed}.
 export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, withdraw = withdrawPush, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
@@ -60,7 +62,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
   // (docs/adr/2026-12-10-1215-a-slack-send-handed-again-is-looked-for-before-it-posts.md).
   let handed = new Map();
   let loggedAt = 0;
-  async function runOnce(now) {
+  async function runOnce(now, retry) {
     const result = { at: now.toISOString(), posted: [], filed: [], skipped: [], copied: [], heard: [], failed: [], dropped: [] };
     const all = boards();
     const owed = await slackOwed({ boards: all, now, listening });
@@ -72,10 +74,10 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     handed = new Map(owed.sends.map((s) => [s.id, handed.get(s.id) || since]));
     const shaped = owed.sends.map((s) => (s.react || handed.get(s.id) === since ? sendShape(s) : { ...sendShape(s), since: handed.get(s.id) }));
     // A failed call records why, and is pushed once it has failed for DOWN_PUSH_AFTER_MS.
-    async function down(error) {
+    async function down(error, { unreachable = false } = {}) {
       result.error = error;
       const wasDown = slackStatus().down_since;
-      const status = recordSlackCall({ at: now.toISOString(), error });
+      const status = recordSlackCall({ at: now.toISOString(), error, miss: unreachable && !retry });
       if (!wasDown) log(`slack: the connector call failed: ${error}`);
       if (!status.pushed_at && now.getTime() - Date.parse(status.down_since) >= DOWN_PUSH_AFTER_MS) {
         recordSlackPush(now.toISOString());
@@ -95,7 +97,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     result.posted = sent.posted;
     result.failed.push(...sent.failed);
     result.dropped = sent.dropped;
-    if (answer.unreachable) return down(answer.unreachable);
+    if (answer.unreachable) return down(answer.unreachable, { unreachable: true });
     const pushed = slackStatus().pushed_at;
     recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
     if (pushed) {
@@ -119,8 +121,8 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     }
     return result;
   }
-  async function runLogged(now) {
-    const result = await runOnce(now);
+  async function runLogged(now, retry) {
+    const result = await runOnce(now, retry);
     for (const line of result.posted) log(`slack: posted ${line}`);
     for (const line of result.dropped) log(`slack: gave up on ${line}`);
     for (const line of result.filed) log(`slack: @kickflip from ${line}, routed`);
@@ -134,14 +136,19 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     return result;
   }
   return {
-    async run() {
+    async run({ retry = false } = {}) {
       if (running) return running;
       const now = new Date(clock());
       const fresh = async () => (await slackOwed({ boards: boards(), now, listening })).sends.some((s) => !handed.has(s.id));
-      if (startedAt && now - startedAt < SLACK_EVERY - CLOCKS.quarter && !(await fresh().catch(() => false))) return null;
+      if (!retry) {
+        const next = slackNextTry(slackStatus());
+        if (next !== null) {
+          if (now.getTime() < next - CLOCKS.quarter) return null;
+        } else if (startedAt && now - startedAt < SLACK_EVERY - CLOCKS.quarter && !(await fresh().catch(() => false))) return null;
+      }
       if (running) return running;
       startedAt = now.getTime();
-      running = runLogged(now).finally(() => { running = null; });
+      running = runLogged(now, retry).finally(() => { running = null; });
       return running;
     },
   };
