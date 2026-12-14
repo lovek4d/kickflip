@@ -235,7 +235,7 @@ ${ITEM_USAGE}
       reply in that thread on its next Slack call, ending the orchestrator's wait on it. Refuses a message, anyone's,
       that names no kickflip
   slack skip <eventId>   ends the orchestrator's wait on a slack-question that needs no answer, such as a thanks,
-      posting nothing
+      posting nothing; given a send's id from slack owed, drops that send so it never posts
   slack say <reviewer> --text <t>   queues the words, signed off, at most 250 characters, for the hub's next Slack
       call: in the reviewer's day thread for today once it is open, else their DM; only on the owner's explicit ask
   slack link <pr> --to <reviewer>   queues the PR's message, the one PR layout (ticket, title linking the PR, +N/-M ·

@@ -326,7 +326,7 @@ export function fakeConnector(world) {
     const failed = [];
     const posted = new Map();
     for (const s of batch.sends) {
-      if (world.failing?.includes(s.id)) { failed.push({ id: s.id, error: 'channel_not_found' }); continue; }
+      if (world.failing?.includes(s.id)) { failed.push({ id: s.id, error: world.error || 'channel_not_found' }); continue; }
       if (s.react) {
         if (!world.reactions.some((r) => r.channel === s.react.channel && r.ts === s.react.ts && r.name === s.react.name)) world.reactions.push({ ...s.react });
         sent.push({ id: s.id, channel: s.react.channel, ts: s.react.ts });

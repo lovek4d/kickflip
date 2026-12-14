@@ -438,8 +438,13 @@ export async function slackThread(site, eventId) {
   return { lines };
 }
 
-// `slack skip`: a slack-question that needs no answer, such as a thanks, recorded handled with nothing posted.
+// `slack skip`: a slack-question that needs no answer, such as a thanks, recorded handled with nothing posted. Given an
+// owed send's id, as slack owed prints it, gives that send up instead (hub/slack-out.mjs skipSend).
 export async function slackSkip(site, eventId) {
+  if (/^(q-|(reply|status|react|link|digest):)/.test(eventId)) {
+    const { skipSend } = await import('../hub/slack-out.mjs');
+    return { lines: [`dropped ${await skipSend(eventId).catch((e) => fail(e.message))}; it won’t be sent`] };
+  }
   const q = await slackQuestion(site, eventId);
   await slackHandled(site, eventId, 'skip');
   return { lines: [`no reply to ${q.reviewer}'s day thread`] };

@@ -22,7 +22,7 @@ import { isSignedOff, readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
-import { recordPost } from '../board/outside-posts.mjs';
+import { recordDropped, recordPost } from '../board/outside-posts.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
 import { boardPosts, filedSlackAsks, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
@@ -137,18 +137,20 @@ export async function followSlackAsks({ follows, threads }) {
 // task) post into its Slack thread as the owner, signed off, in the order written, and nothing else posts there: telling
 // the asker where the task stands is the orchestrator's call. Replies post as Slack mrkdwn
 // (slack.mjs slackMrkdwn). A thread's replies go one per call, in order, so a failed one holds back the thread's later
-// ones. Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost): a posted reply is
+// ones until it is given up (slack-out.mjs).Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost): a posted reply is
 // stamped with the time Slack gave it and its permalink, and a failure writes one fault line on the card until it goes.
-// → the sends, as slack-out.mjs takes them
-export async function replySends(boards = listBoards()) {
+// gone: the ids given up, which the thread's next reply passes. → the sends, as slack-out.mjs takes them
+export async function replySends(boards = listBoards(), gone = new Set()) {
   const sends = [];
   const domain = readSlack().slack_domain;
   for (const board of boards) {
     for (const thread of await slackOutbox(board.dir)) {
-      const [reply] = thread.replies;
+      const idOf = (r) => `reply:${board.route}:${thread.key}:${r.name}`;
+      const reply = thread.replies.find((r) => !gone.has(idOf(r)));
+      if (!reply) continue;
       const post = { key: thread.key, source: 'slack', what: 'a reply', reply: reply.name };
       sends.push({
-        id: `reply:${board.route}:${thread.key}:${reply.name}`, what: `${board.route} ${thread.key}: a reply`,
+        id: idOf(reply), what: `${board.route} ${thread.key}: a reply`,
         channel: thread.channel, thread_ts: thread.thread_ts, text: slackMrkdwn(reply.text),
         record: async ({ ts }) => {
           await markSlackPost(board.dir, reply.name, ts);
@@ -156,6 +158,7 @@ export async function replySends(boards = listBoards()) {
           await recordPost(board.dir, { ...post, link }, new Date(Number(ts) * 1000));
         },
         fail: (error) => recordPost(board.dir, { ...post, error }),
+        drop: (error) => recordDropped(board.dir, { ...post, error }),
       });
     }
   }
@@ -171,7 +174,8 @@ export async function statusSends(boards = listBoards(), listening = (board) => 
   const sends = [];
   for (const board of boards) {
     for (const r of await slackStatusDue(board.dir, { emojis, listening: () => listening(board) })) {
-      sends.push({ id: `status:${board.route}:${r.channel}:${r.ts}:${r.emoji}`, what: `${board.route} ${r.key}: :${r.emoji}:`, react: { channel: r.channel, ts: r.ts, name: r.emoji }, record: () => recordSlackStatus(board.dir, r) });
+      sends.push({ id: `status:${board.route}:${r.channel}:${r.ts}:${r.emoji}`, what: `${board.route} ${r.key}: :${r.emoji}:`, react: { channel: r.channel, ts: r.ts, name: r.emoji }, record: () => recordSlackStatus(board.dir, r),
+        drop: (error) => recordDropped(board.dir, { key: r.key, source: 'slack', what: `a :${r.emoji}: reaction`, error }) });
     }
   }
   return sends;

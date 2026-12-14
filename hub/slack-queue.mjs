@@ -2,8 +2,7 @@
 // ~/.claude/kickflip/slack-queue.json {sends: [{id, at, what, channel, thread_ts?, text} | {id, at, what, react:
 // {channel, ts, name}}]}: the Slack sends each posted once by the hub's next Slack call: the router's answers, intake's
 // received reaction, and an orchestrator's slack answer, slack say and slack link (whose link: {site, pr, reviewer}
-// names the PR link it records once posted). A send leaves the queue once posted; one that failed stays, with its error,
-// and goes again next call.
+// names the PR link it records once posted). A send leaves the queue once posted or given up (slack-out.mjs).
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -18,7 +17,5 @@ export async function queueSlack(send) {
   return id;
 }
 export const queuedSlack = async () => (await readJSON(queueFile(), {})).sends || [];
-// Drops a posted send from the queue.
+// Drops a send from the queue.
 export const dropQueued = (id) => editJSON(queueFile(), (all) => { all.sends = (all.sends || []).filter((s) => s.id !== id); });
-// Keeps a failed send's error on it.
-export const failQueued = (id, error) => editJSON(queueFile(), (all) => { for (const s of all.sends || []) if (s.id === id) s.error = error; });

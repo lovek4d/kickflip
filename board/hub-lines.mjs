@@ -273,6 +273,8 @@ export const HUB_LINES = {
   // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md):
   // a post's first failure, where it went and why (outside-posts.mjs recordPost).
   'post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: (post) => fit(`Couldn't post ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
+  // A post given up, so it never goes (outside-posts.mjs recordDropped).
+  'post-dropped': { mark: FAULT, fault: true, detail: ({ error }) => error, text: (post) => fit(`Gave up posting ${post.what} to ${placeOf(post)}: `, post.error), longest: POST },
   // No longer written: post-failed took its place. It stays so threads written before still render.
   'slack-post-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ what, error }) => fit(`Couldn't post ${what} to its Slack thread, retrying each poll: `, error), longest: { what: 'its end line' } },
   'slack-follow-failed': { mark: FAULT, fault: true, detail: ({ error }) => error, text: ({ error }) => fit("Can't read its Slack thread, replies may be missing: ", error) },

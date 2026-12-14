@@ -12,10 +12,12 @@ const home = tempDir('slack-poll-');
 process.env.HOME = home;
 const { slackPoll } = await import('./slack-poll.mjs');
 const { slackStatus } = await import('./slack.mjs');
-const { slackOwed, recordSent } = await import('./slack-out.mjs');
+const { slackOwed, recordSent, skipSend } = await import('./slack-out.mjs');
 const store = await import('../board/store.mjs');
 const { queueSlackReply, slackThread, slackAnswer, slackTask, slackSay, slackLink } = await import('../board/slack-store.mjs');
-const { queuedSlack } = await import('./slack-queue.mjs');
+const { queuedSlack, queueSlack } = await import('./slack-queue.mjs');
+const { SLACK_TRIES } = await import('./slack-failures.mjs');
+const { runCommand } = await import('../board/commands.mjs');
 
 const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
@@ -463,4 +465,115 @@ test('a connector call that throws logs a line with outcome error and why', asyn
   await p.poll.run();
   const [line] = runLines();
   assert.deepEqual([line.outcome, line.error, line.done], ['error', 'timed out', 0]);
+});
+
+// A board with no reviewers and a poll that has made its first call. → the poll
+async function quietPoll() {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  await p.poll.run();
+  return p;
+}
+// The connector sends handed over every call, as their ids.
+const handedIds = (p) => p.connector.calls.flatMap((c) => c.sends.map((s) => s.id));
+
+test('a send that keeps failing is tried SLACK_TRIES times, then dropped from the queue with one log line', async () => {
+  const p = await quietPoll();
+  const id = await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  p.world.failing = [id];
+  for (let i = 0; i < SLACK_TRIES + 3; i++) await p.tick();
+  assert.equal(handedIds(p).length, SLACK_TRIES);
+  assert.deepEqual(await queuedSlack(), []);
+  assert.deepEqual(p.lines.filter((l) => l.includes('gave up')), [`slack: gave up on a test: channel_not_found`]);
+});
+
+for (const error of ['message_not_found', 'already_reacted']) {
+  test(`a send answered ${error} is dropped at once`, async () => {
+    const p = await quietPoll();
+    const id = await queueSlack({ what: ':eyes: on a message', react: { channel: 'D2', ts: '1.0', name: 'eyes' } });
+    Object.assign(p.world, { failing: [id], error: `An API error occurred: ${error}` });
+    await p.tick();
+    await p.tick();
+    assert.deepEqual([handedIds(p), await queuedSlack()], [[id], []]);
+  });
+}
+
+test("a failure while the connector can't reach Slack doesn't count against the send", async () => {
+  const p = await quietPoll();
+  const id = await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  Object.assign(p.world, { failing: [id], unreachable: 'refused', postsFirst: true });
+  for (let i = 0; i < SLACK_TRIES + 1; i++) await p.tick();
+  assert.deepEqual((await queuedSlack()).map((s) => s.id), [id]);
+});
+
+// A task filed from Bob's Slack message. → that message's ts
+function slackFiled(p, item) {
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', ...item }] });
+  const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
+  addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
+    routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
+  return asked;
+}
+const taskLines = () => fs.readFileSync(path.join(site, 'data', 'threads', 'items__T-1.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.kind === 'hub').map((l) => [l.line, l.text]);
+// The test's boards and runCommand's site, as the typed signatures won't take them.
+const anyBoards = /** @type {any} */ (boards);
+const onSite = /** @type {any} */ ({ site });
+
+test("a task reply that is given up writes one more line on its task, and the thread's next reply then goes", async () => {
+  const p = poller();
+  const asked = slackFiled(p, { lane: 'todo', phase: 'discussing' });
+  for (const words of ['Looking.', 'Fixed.']) {
+    const written = await store.writeReply(site, 'ea', words);
+    await queueSlackReply(site, written.queued.key, written.queued.name, written.queued.thread);
+  }
+  p.world.failing = ['reply:orch:items/T-1:ea'];
+  p.world.error = 'message_not_found';
+  await p.poll.run();
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(taskLines(), [
+    ['post-failed', "Couldn't post a reply to its Slack thread: message_not_found"],
+    ['post-dropped', 'Gave up posting a reply to its Slack thread: message_not_found'],
+  ]);
+  assert.deepEqual(p.world.messages.filter((m) => m.thread_ts === asked && m.user === 'U0').map((m) => m.text), [`Fixed.${SIGN}`]);
+});
+
+test("a task's status reaction that can't find its message is given up once, with one line on the task, and not re-derived", async () => {
+  const p = poller();
+  const asked = slackFiled(p, { lane: 'done' });
+  write(path.join(site, 'data', 'slack-threads.json'), { reactions: { [`D2:${asked}`]: [{ kind: 'received', name: 'eyes' }] } });
+  const id = `status:orch:D2:${asked}:white_check_mark`;
+  Object.assign(p.world, { failing: [id], error: 'message_not_found' });
+  await p.poll.run();
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(handedIds(p), [id]);
+  assert.deepEqual(taskLines(), [['post-dropped', 'Gave up posting a :white_check_mark: reaction to its Slack thread: message_not_found']]);
+});
+
+test("a digest header given up takes its link reply with it, so the link never posts outside a thread", async () => {
+  const p = poller();
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }], risk: 'low' }] });
+  setPRs({ 'o/r#1': pr() });
+  await p.poll.run();
+  const [header] = (await slackOwed({ boards: anyBoards, now: new Date(START + 60_000) })).sends;
+  Object.assign(p.world, { failing: [header.id], error: 'message_not_found' });
+  await p.tick();
+  await p.tick();
+  await p.tick();
+  assert.deepEqual([p.connector.calls.slice(2).flatMap((c) => c.sends), p.world.messages], [[], []]);
+});
+
+test('slack skip drops an owed send by its id, a queued one or a status reaction, and says so', async () => {
+  const p = poller();
+  const asked = slackFiled(p, { lane: 'done' });
+  write(path.join(site, 'data', 'slack-threads.json'), { reactions: { [`D2:${asked}`]: [{ kind: 'received', name: 'eyes' }] } });
+  const queued = await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
+  const status = `status:orch:D2:${asked}:white_check_mark`;
+  assert.deepEqual(await runCommand('slack skip', [queued], {}, onSite), ['dropped a test; it won’t be sent']);
+  assert.equal(await skipSend(status, { boards: anyBoards }), 'orch items/T-1: :white_check_mark:');
+  assert.deepEqual([await queuedSlack(), (await slackOwed({ boards: anyBoards })).sends], [[], []]);
+  assert.deepEqual(taskLines(), [['post-dropped', 'Gave up posting a :white_check_mark: reaction to its Slack thread: skipped by hand']]);
+  await assert.rejects(runCommand('slack skip', [queued], {}, onSite), /nothing owed to Slack has id/);
 });

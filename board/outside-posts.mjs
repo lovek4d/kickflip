@@ -39,5 +39,18 @@ export async function recordPost(site, { key, source, what, ticket, pr, reply, l
   return failed ? appendStatus(site, key, 'post-failed', { ...post, error: String(error) }) : appendStatus(site, key, 'post-cleared', post);
 }
 
+// Records that a post of recordPost's was given up: one post-dropped line, and its standing failure is over, so the next
+// post there writes its own.
+/** @param {string} site @param {{key: string, source: string, what: string, ticket?: any, pr?: any, error: any}} post */
+export async function recordDropped(site, { key, source, what, ticket, pr, error }) {
+  const post = { source, what, ticket, pr };
+  const id = hubText('post-cleared', post);
+  await editJSON(fileOf(site), (all) => {
+    delete all.failing?.[key]?.[id];
+    if (all.failing?.[key] && !Object.keys(all.failing[key]).length) delete all.failing[key];
+  });
+  return appendStatus(site, key, 'post-dropped', { ...post, error: String(error) });
+}
+
 // The posted stamps of the replies that went, by reply file name.
 export const postedStamps = async (site) => (await readJSON(fileOf(site), {})).posted || {};

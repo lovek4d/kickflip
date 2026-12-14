@@ -310,8 +310,8 @@ export const TOOLS = {
     properties: { event: TEXT('the slack-question\'s event id'), text: TEXT('the answer, 250 characters at most') },
     required: ['event', 'text'],
   }),
-  slack_skip: tool('slack skip', 'Ends the wait on a slack-question that needs no answer, such as a thanks, posting nothing.', {
-    args: ['event'], properties: { event: TEXT('the slack-question\'s event id') },
+  slack_skip: tool('slack skip', 'Ends the wait on a slack-question that needs no answer, such as a thanks, posting nothing; or drops a stuck send so it never posts.', {
+    args: ['event'], properties: { event: TEXT('the slack-question\'s event id, or a send\'s id from slack_owed') },
   }),
   slack_say: tool('slack say', "Queues words, signed off, for a reviewer: in their day thread once it is open, else their DM. Only on the owner's explicit ask.", {
     args: ['reviewer'],

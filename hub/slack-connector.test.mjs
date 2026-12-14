@@ -33,6 +33,13 @@ test('the prompt carries each text exactly, and reads no DMs before intake has a
   assert.match(slackPrompt({ sends: [], reads: { asks_since: null, threads: [] } }), /Read no direct messages/);
 });
 
+test("a react item only reacts, and no send's log label reaches the connector to be posted", () => {
+  const prompt = slackPrompt({ ...batch, sends: [{ id: 's', what: 'paddock-web wave/T-67: :white_check_mark:', react: { channel: 'D1', ts: '1.0', name: 'white_check_mark' } }] });
+  assert.ok(!prompt.includes('paddock-web'));
+  assert.match(prompt, /never post a message for a "react" item/);
+  assert.match(prompt, /post nothing in its place/);
+});
+
 test("a send handed with since is first looked for where it goes, from that ts, and recorded rather than posted when it is there", () => {
   const prompt = slackPrompt({ ...batch, sends: [{ ...batch.sends[0], since: '1792800000.000000' }] });
   assert.match(prompt, /For each item with "since".*at or after Slack ts "since".*exactly its text once leading and trailing whitespace is trimmed.*record that message in "sent"/s);

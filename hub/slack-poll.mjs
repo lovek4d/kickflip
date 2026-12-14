@@ -23,10 +23,12 @@ import { CLOCKS } from '../shared/polls.mjs';
 const ERROR_LOG_MS = 60 * 60_000;
 
 // Each send's record runs in the order the call posted them; a reply's thread_of is read as the thread_ts its header
-// got. → {posted: [what], failed: [why]}
+// got. A failure counts against its send only when the call reached Slack. → {posted: [what], failed: [why],
+// dropped: [each send this call gave up, with why]}
 async function recordSends(sends, answer) {
   const posted = [];
   const failed = [];
+  const dropped = [];
   const byId = new Map(sends.map((s) => [s.id, s]));
   const at = new Map(answer.sent.map((r) => [r.id, r]));
   for (const r of answer.sent) {
@@ -39,16 +41,16 @@ async function recordSends(sends, answer) {
     const send = byId.get(f.id);
     if (!send) continue;
     failed.push(`posting ${send.what}: ${f.error}`);
-    try { await send.fail?.(f.error); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
+    try { if (await send.fail(f.error, { counts: !answer.unreachable })) dropped.push(`${send.what}: ${f.error}`); } catch (e) { failed.push(`recording ${send.what}'s failure: ${e.message}`); }
   }
-  return { posted, failed };
+  return { posted, failed, dropped };
 }
 
 const DOWN_PUSH_AFTER_MS = 10 * 60 * 1000;
 const CONNECTOR_TAG = 'slack-connector';
 // boards() → listBoards()'s boards; log(line); call(batch) → the connector's answer; push and withdraw are push.mjs's
 // deliver and withdraw. Each part's failures log at most hourly. → {run}: run() starts a run when one is due and
-// returns it, the running one while one runs, else null; a run resolves to {at, posted, filed, copied, heard, failed: [why], error?: why the call failed}.
+// returns it, the running one while one runs, else null; a run resolves to {at, posted, filed, copied, heard, failed: [why], dropped, error?: why the call failed}.
 export function slackPoll({ boards, log, clock = Date.now, call = slackConnector, push = deliver, withdraw = withdrawPush, route = drainRoutes, listening }) {
   let running = null;
   let startedAt = 0;
@@ -59,7 +61,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
   let handed = new Map();
   let loggedAt = 0;
   async function runOnce(now) {
-    const result = { at: now.toISOString(), posted: [], filed: [], skipped: [], copied: [], heard: [], failed: [] };
+    const result = { at: now.toISOString(), posted: [], filed: [], skipped: [], copied: [], heard: [], failed: [], dropped: [] };
     const all = boards();
     const owed = await slackOwed({ boards: all, now, listening });
     result.failed.push(...owed.failed);
@@ -92,6 +94,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
     const sent = await recordSends(owed.sends, answer);
     result.posted = sent.posted;
     result.failed.push(...sent.failed);
+    result.dropped = sent.dropped;
     if (answer.unreachable) return down(answer.unreachable);
     const pushed = slackStatus().pushed_at;
     recordSlackCall({ at: now.toISOString(), read: reads.asks_since !== null });
@@ -119,6 +122,7 @@ export function slackPoll({ boards, log, clock = Date.now, call = slackConnector
   async function runLogged(now) {
     const result = await runOnce(now);
     for (const line of result.posted) log(`slack: posted ${line}`);
+    for (const line of result.dropped) log(`slack: gave up on ${line}`);
     for (const line of result.filed) log(`slack: @kickflip from ${line}, routed`);
     for (const line of result.skipped) log(`slack: @kickflip not filed, ${line}`);
     for (const line of result.copied) log(`slack: copied a reply onto ${line}`);
