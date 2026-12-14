@@ -119,6 +119,45 @@ test("the orchestrator's reply to a woken Linear comment posts back on its issue
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
 });
 
+// [The poll passes over a ticket comment by the id the board records](../docs/adr/2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md)
+const prOpened = async (dir) => {
+  const { commentTicket } = await import('./tickets.mjs');
+  const source = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Backend Audit' };
+  const line = await commentTicket(source, { ticket: 'ENG-1' }, { lead: 'PR opened', title: 'feat: one', url: 'https://github.com/o/r/pull/3' }, { site: dir });
+  assert.equal(line.kind, 'ticket-commented');
+};
+
+test("the board's own PR-opened comment on a Linear issue is not heard back as the owner's message", async (t) => {
+  const b = await linearBoard(t, 'lin-pr', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'progress' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  await prOpened(b.dir);
+  assert.equal(b.world.issues['ENG-1'].comments.length, 1);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual([b.woken(), b.thread('lin-pr/T-1')], [[], []]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
+});
+
+test('a ticket comment posted while the poll is reading is not heard back either', async (t) => {
+  const b = await linearBoard(t, 'lin-pr-mid', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'progress' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  const real = globalThis.fetch;
+  let posted = false;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (!posted && String(init?.body).includes('comments(first')) {
+      posted = true;
+      await prOpened(b.dir);
+    }
+    return real(url, init);
+  });
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted during the poll');
+  assert.deepEqual(b.woken(), []);
+});
+
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
 test("a Linear reply that fails writes one red line on its task, not the hub's log; the post that goes clears it and stamps the reply", async (t) => {
   const b = await linearBoard(t, 'lin-fail', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);

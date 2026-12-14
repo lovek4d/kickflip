@@ -325,7 +325,7 @@ async function afterPush(site, key, repo, base, { release, commit, fastForwarded
   const github = boardRepo(boardAt(site).route).github;
   if (github) {
     const subject = git(repo, 'log', '-1', '--format=%s', commit).out;
-    const posted = await commentTicket(await boardSource(site), (await loadItem(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { repo: github });
+    const posted = await commentTicket(await boardSource(site), (await loadItem(site, key)).item, { lead: `Landed on ${base}`, title: subject, url: `https://github.com/${github}/commit/${commit}` }, { site, repo: github });
     if (posted) lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   // One line on the task for the push: whether this land fast-forwarded base, and a release that shipped.
@@ -421,7 +421,7 @@ async function sendForReview(site, key, { path: dir, branch, base, title: given,
   // The PR is announced on the card's ticket once, when this finish opened it, not when it found one already open.
   if (created.status === 0) {
     const { item } = await loadItem(site, key);
-    const posted = await commentTicket(await boardSource(site), item, { lead: 'PR opened', title, url: `https://github.com/${github}/pull/${number}` }, { repo: github });
+    const posted = await commentTicket(await boardSource(site), item, { lead: 'PR opened', title, url: `https://github.com/${github}/pull/${number}` }, { site, repo: github });
     if (posted) set.lines.push(wordsOf((await appendStatus(site, key, posted.kind, posted.inputs)).line));
   }
   return { said: `draft PR #${number} opened`, lines: set.lines };

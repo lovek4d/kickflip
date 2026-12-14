@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';
-import { until } from '../shared/test-helpers.mjs';
+import { fakeLinear, linearWorld, until } from '../shared/test-helpers.mjs';
 import { opensPRs, settingsOf } from './store.mjs';
 import { fakeGh, writeLimit, writeOpen, calls } from '../shared/fake-gh.mjs';
 import { clock } from '../hub/schedule.mjs';
-import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard } from './board-fixture.mjs';
+import { boardWith, home, at, site, write, read, run, board, wave, git, commit, scratchRepo, boardWorktree as worktree, land, branches, onOrch, launched, record, itemOf, threadOf, remoteBoard, onHome } from './board-fixture.mjs';
 
 // builder done on a board whose cards open PRs or push to a remote: GitHub boards, a task's own PR base, PR bodies,
 // rebased PRs, and the hub board's Merge and PR modes. board-builder-done.test.mjs keeps the finish, verify and Merge tap.
@@ -227,6 +227,31 @@ test("opening a card's draft PR comments it on the card's GitHub ticket once, th
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal((await b('builder', 'done', 'w/A1', '--summary', 'Again.', '--text', 'Checked.')).code, 0);
   assert.equal(calls(ghDir).filter((a) => a[1] === 'comment').length, 1);
+});
+
+// [The poll passes over a ticket comment by the id the board records](../docs/adr/2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md)
+test("opening a card's draft PR records the id of the comment it posts on the card's Linear ticket, for the poll to pass over", async (t) => {
+  const ghDir = path.join(home, 'gh');
+  remoteBoard(() => ({ github: 'owner/project' }));
+  const world = linearWorld();
+  world.issues['ENG-7'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: null };
+  const server = await fakeLinear(world).serve();
+  t.after(() => server.close());
+  write(at('kickflip', 'secrets.json'), { linear: { key: world.key, workspace: 'Acme', url_key: 'acme', viewer: world.viewer } });
+  onHome(t);
+  const { saveBoardSettings } = await import('./store.mjs');
+  await saveBoardSettings(site('orch'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
+  const env = { PATH: `${fakeGh(ghDir)}:${process.env.PATH}`, KICKFLIP_LINEAR_URL: server.url };
+  const b = (...args) => boardWith(['--site', 'orch', ...args], env);
+  write(at('waves', 'w', 'wave.json'), { ...wave(), items: wave().items.map((i) => (i.id === 'A1' ? { ...i, ticket: 'ENG-7' } : i)) });
+  launched('orch', 'w/A1');
+  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  const r = await b('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked.', '--title', 'feat(board): the work');
+  assert.equal(r.code, 0, r.err);
+  const [comment, ...more] = world.issueComments;
+  assert.ok(comment.body.startsWith('PR opened: [') && !more.length);
+  assert.deepEqual(read(site('orch', 'data', 'linear-comments.json')).posted, [comment.id]);
 });
 
 // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md

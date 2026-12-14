@@ -7,6 +7,7 @@ import { runRepo, validateGithub } from '../hub/repos.mjs';
 import { signed } from '../hub/pr-report.mjs';
 import { savedClient } from './linear.mjs';
 import { ticketRef } from '../shared/refs.mjs';
+import { markLinearCommented } from '../board/linear-store.mjs';
 
 const refuse = (message) => { throw Object.assign(new Error(message), { status: 400 }); };
 // A board's ticket source: GitHub issues, Linear, or none, which returns null; with none every card is a task
@@ -91,7 +92,7 @@ async function issueRunner(source, run) {
 // - words(id) → {title, body, url} of the ticket;
 // - read(id) → {open, assignee: 'mine', 'none' or 'other'}, plus what move needs;
 // - assign(id) to the owner;
-// - comment(id, body) posts a comment;
+// - comment(id, body) posts a comment; Linear's records it on the board at ctx.site, for its comment poll to pass over;
 // - move(id, issue, target) → {state} it moved to, {} for a close with no state name, or null when the ticket is
 //   there or past it, or the source has no state for target. A wontdo target closes the ticket as not planned (GitHub)
 //   or moves it to a canceled state (Linear).
@@ -152,7 +153,7 @@ const PROVIDERS = {
     targets: ['started', 'review', 'done', 'wontdo'],
     followsPRs: true,
     unreached: { link: 'Hub has no Linear key, so this board can’t create Linear tickets; add it in Hub › Integrations › Linear, or pick another ticket source.', move: 'Hub has no Linear key' },
-    open(source, { linearFetch }) {
+    open(source, { linearFetch, site }) {
       const linear = savedClient({ fetch: linearFetch });
       if (!linear) return null;
       const me = linear.saved.viewer?.id;
@@ -172,7 +173,7 @@ const PROVIDERS = {
           return { ...issue, open: !['completed', 'canceled'].includes(issue.state.type), assignee: !issue.assignee ? 'none' : issue.assignee === me ? 'mine' : 'other' };
         },
         assign: (id) => linear.assignIssue(id, me),
-        comment: (id, body) => linear.commentIssue(id, body),
+        comment: async (id, body) => markLinearCommented(site, await linear.commentIssue(id, body)),
         async move(id, issue, target) {
           const state = await linear.moveIssue(issue, target);
           return state ? { state } : null;
@@ -239,14 +240,15 @@ export async function moveTicket(source, item, target, ctx = {}) {
 }
 
 // A card's PR, or its commit landed on main, is announced once on its ticket, whoever the ticket is assigned to: a
-// comment of one line, "<lead>: [<title>](<url>)" (docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md). → {kind, inputs} of the status line
-// (board/hub-lines.mjs ticket-commented or ticket-failed), or null when the card has no ticket in the source. Never throws.
-export async function commentTicket(source, item, { lead, title, url }, { repo, run = runRepo, linearFetch } = {}) {
+// comment of one line, "<lead>: [<title>](<url>)" (docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md). site is
+// the card's board. → {kind, inputs} of the status line (board/hub-lines.mjs ticket-commented or ticket-failed), or null
+// when the card has no ticket in the source. Never throws.
+export async function commentTicket(source, item, { lead, title, url }, { site, repo = undefined, run = runRepo, linearFetch = undefined }) {
   const ticket = item.ticket;
   if (!source || !ticket || !ticketIn(source, ticket)) return null;
   const provider = PROVIDERS[source.source];
   try {
-    const calls = await provider.open(source, { repo, run, linearFetch });
+    const calls = await provider.open(source, { site, repo, run, linearFetch });
     if (!calls) throw new Error(provider.unreached.move);
     await calls.comment(ticket, `${lead}: [${title}](${url})`);
     return { kind: 'ticket-commented', inputs: ticketInputs(source, ticket, repo) };

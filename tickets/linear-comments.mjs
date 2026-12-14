@@ -8,8 +8,10 @@
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
-// lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted by the ids
-// it recorded. The owner's own comment on an issue clears each recommended reply waiting on a comment there
+// lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted, and the
+// ticket comments the board posted, by the ids recorded
+// ([The poll passes over a ticket comment by the id the board records](../docs/adr/2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md)).
+// The owner's own comment on an issue clears each recommended reply waiting on a comment there
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
 // the same query hears every subscribed session's tickets and projects, a board and a session each a listener with its
@@ -84,14 +86,14 @@ async function boardHearing(board, linear, now) {
   if (!tasks.length) return null;
   const since = await linearHeard(board.dir);
   if (!since) { await markLinearHeard(board.dir, now); return null; }
-  const posted = await linearPosted(board.dir);
   const me = linear.saved.viewer?.id;
   return {
     projects: [linearProject(board).project], tickets: [], since, failed: `${board.route}: could not write a Linear comment onto its task`,
     mark: (at) => markLinearHeard(board.dir, at),
     async heard(c) {
       const task = tasks.find((t) => t.ticket === c.issue);
-      if (posted.has(c.id)) return markLinearReadBack(board.dir, c.id);
+      // Read after the comments are: the board records a ticket comment from its own process, at any time.
+      if ((await linearPosted(board.dir)).has(c.id)) return markLinearReadBack(board.dir, c.id);
       if (!task) return;
       // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
       // their name, as anyone's do. An integration's (no author) is a line that wakes no one.

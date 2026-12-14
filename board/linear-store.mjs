@@ -3,7 +3,8 @@
 // createdAt of the newest comment the hub has read on the board's Linear issues (tickets/linear-comments.mjs
 // hearIssueComments); replies {"<reply file name>": {key, issue, posted_at?}}, each orchestrator reply to a woken Linear
 // comment, in the order written, for the hub to post on its issue, with posted_at once it has; posted, the ids of the
-// comments the hub posted and hasn't yet read back, which the hearing passes over; and mirror {since, at: {<task key>:
+// comments the hub posted, and the ticket comments the board posted, that the hub hasn't yet read back, which the
+// hearing passes over; and mirror {since, at: {<task key>:
 // ts}}, while Mirror Linear issues is on, when the hub first saw it on and the newest thread line it copied per task
 // ([A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)).
 // Its files are written through files.mjs.
@@ -26,12 +27,15 @@ export async function linearOutbox(site) {
   return Promise.all(Object.entries(replies).filter(([, r]) => !r.posted_at)
     .map(async ([name, r]) => ({ name, key: r.key, issue: r.issue, text: await fs.readFile(path.join(site, 'data', 'replies', `${name}.md`), 'utf8') })));
 }
+const addPosted = (all, id) => { all.posted = [...(all.posted || []), id]; };
 export const markLinearPosted = (site, name, id) => editJSON(fileOf(site), (all) => {
   all.replies[name].posted_at = new Date().toISOString();
-  all.posted = [...(all.posted || []), id];
+  addPosted(all, id);
 });
+// The board posted comment id on a task's ticket (tickets/tickets.mjs commentTicket).
+export const markLinearCommented = (site, id) => editJSON(fileOf(site), (all) => addPosted(all, id));
 
-// The ids of the comments the hub posted and hasn't read back.
+// The ids of the comments the hub and the board posted and the hub hasn't read back.
 export const linearPosted = async (site) => new Set((await read(site)).posted || []);
 // Drops id, a posted comment the hearing has read back.
 export const markLinearReadBack = (site, id) => editJSON(fileOf(site), (all) => { all.posted = (all.posted || []).filter((p) => p !== id); });
@@ -43,5 +47,5 @@ export const markMirrorSince = (site, at) => editJSON(fileOf(site), (all) => { a
 // Task key's thread lines up to ts are on its issue, by comment id.
 export const markMirrored = (site, key, ts, id) => editJSON(fileOf(site), (all) => {
   all.mirror.at[key] = ts;
-  all.posted = [...(all.posted || []), id];
+  addPosted(all, id);
 });
