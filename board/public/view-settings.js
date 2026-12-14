@@ -2,7 +2,7 @@
 // Saving reviewers sends a `reviewers` event {add: [{name, slack_user, github}], remove: [name]}; the server writes both
 // itself and the list redraws from its answer. Add takes a reviewer's name and Slack member id, typed, or picked from the Slack
 // members the server lists when it has them (GET api/reviewer-people), then a GitHub login guessed from the name or typed,
-// and stays off until a member and a login are there. Tickets save on each change, and Done, ✕,
+// and stays off until a member and a login are there. External tickets save on each change, and Done, ✕,
 // Escape and the backdrop wait for that save to land before closing. An unsaved edit marks [data-dirty], and the shell
 // asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
@@ -53,8 +53,8 @@
   <div id="scriptsList"></div>
   <form id="scriptAdd" class="row script-add"><label class="muted small" for="scriptTarget">build-</label><input id="scriptTarget" placeholder="target" autocomplete="off" spellcheck="false"><button type="submit">Add build target</button></form>
   <p class="muted small" id="scriptAddStatus" role="status"></p>
-  <h2>Tickets</h2>
-  <p class="muted small">Every task on this board has a ticket from here. A new task gets a new ticket unless you name one.</p>
+  <h2>External tickets</h2>
+  <p class="muted small">Every task on this board is a board task, T-1, T-2…, whatever is picked. External tickets gives each one a Linear or GitHub issue as well.</p>
   <form id="ticketsForm" class="tk-section"><div id="boardTickets">Loading…</div></form>
   <p class="muted small" id="ticketsStatus" role="status"></p>
   <div id="landingSection" hidden>
@@ -340,9 +340,8 @@
     let repo = {}, closeRepo = () => {};
     let tickets, savedTickets, savingTickets = null, ticketsTouched = false;
     // Landing shows on a board on GitHub that builds from its shared clone and on the hub board, which builds from its
-    // folder, starts on Merge and opens PRs on Draft PR or Ready PR; any other local board never opens PRs. Its choice is
-    // the board's prs and skip_draft settings read together: Draft PR, prs on and skip_draft off; Ready PR, both on;
-    // Merge, prs off. Reviewers show only while cards open PRs
+    // folder, starts on Merge and opens PRs on Draft PR or Ready PR; any other local board never opens PRs. Reviewers show
+    // only while cards open PRs
     // (docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md).
     const LANDING = {
       draft: { set: { prs: true, skip_draft: false }, sub: 'Each task opens a draft PR and waits for you to mark it ready for review.', saved: 'Saved. Each task opens a draft PR.' },

@@ -1129,8 +1129,6 @@ main > * { transition: opacity .25s ease; }
 .lk-over, .lk-over > main { display: contents; }
 
 .tk-section { margin: 10px 0; }
-/* The Tickets source row's live state (dialogs.js ticketsControl keyState). */
-.tk-status { margin: 8px 0 0; font-size: 13px; }
 .tk-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--chip); }
 .tk-seg button { min-width: 0; min-height: 44px; padding: 6px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
 :is(.tk-seg, .model-seg) button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
@@ -1143,20 +1141,6 @@ main > * { transition: opacity .25s ease; }
 .model-seg button { min-width: 0; min-height: 44px; padding: 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
 .landing-seg button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px; text-align: center; }
 .landing-seg .sub { font-weight: 400; opacity: .8; line-height: 1.25; }
-.tk-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 560px) { .tk-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
-.tk-field { display: block; min-width: 0; }
-.tk-grid + .tk-field { margin-top: 8px; }
-.tk-field > span { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; }
-.tk-field :is(select, input), .tk-new input { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; box-sizing: border-box;
-  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; }
-.tk-new { display: flex; gap: 6px; margin-top: 8px; }
-.tk-new input { flex: 1; min-width: 0; font-size: 16px; }
-.tk-detail > p { margin: 8px 0; }
-.tk-static .sub { display: block; margin-top: 2px; }
-
-#newBoardSheet .tk-detail .who { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; margin: 6px 0; background: var(--panel); }
-
 .try-spin { display: inline-block; width: 10px; height: 10px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: try-spin .8s linear infinite; flex: none; }
 @keyframes try-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .try-spin { animation: none; } }
@@ -1174,7 +1158,6 @@ button[aria-busy="true"], button[aria-busy="true"]:disabled, .ask-actions .icon[
 .thread-more[aria-busy="true"] { text-decoration: none; }
 button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto 0; }
 .try-spin.tap-beside { width: 12px; height: 12px; border-width: 2px; margin: 0 8px 0 auto; color: var(--muted); }
-.tk-field > span > .try-spin.tap-beside { margin: 0 0 0 6px; vertical-align: -2px; }
 @media (prefers-reduced-motion: reduce) {
   :is(button[aria-busy="true"], .sb-update-row[aria-busy="true"] .sb-go)::after { animation: none; }
 }

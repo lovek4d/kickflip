@@ -4,150 +4,6 @@
 // the front window's active one. hold is their second mode, for an action a tap must not set off. Load before any page
 // script that asks.
 (function () {
-  // linear: Hub's /_hub/api/linear answer, else loadLinear() fetches it once Linear is the source. Linear is picked only
-  // while Hub's key works; tapping it without one opens Hub's key modal over the page (linear-key.js,
-  // docs/adr/2026-11-02-1712-a-board-picks-linear-only-while-hubs-key-works.md). A New board's "New project…" reads as
-  // new_project, which the hub creates on Start; Board Settings creates it with createProject. change(value, valid,
-  // {loaded, typing}) follows each change: loaded when only Linear's lists arrived, typing while a text field is being typed in.
-  // GitHub issues needs repo(), the board's GitHub owner/name: without one, as on a board whose repo is another git
-  // remote, it can't be picked and says why (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
-  // With keyState(), Hub's /_hub/api/settings `linear`, as Board Settings passes it, the source row reads its live state
-  // as a status word (docs/adr/2026-11-04-0227-every-new-card-gets-a-ticket-in-the-boards-current-source.md).
-  function ticketsControl(root, { value = { source: 'none' }, repo = () => '', title = () => '', linear = null, loadLinear, isNew = false, change = () => {}, createProject, keyState } = {}) {
-    const { esc } = BoardUI;
-    const draft = { ...value };
-    let creating = false, createError = '', destroyed = false, asking = false, noGithub = false, key = null;
-    const works = () => Boolean(linear?.set && !linear.refused);
-    const keyWorks = () => Boolean(key?.set && !key.refused);
-    const keyWord = () => (keyWorks() ? 'linear key saved' : key.refused ? 'Linear refused the key' : 'no Linear key');
-    const statusWord = () => (draft.source === 'linear' && keyWorks() ? 'linear · connected' : `${draft.source} · ${keyWord()}`);
-    function status() {
-      if (!key) return '';
-      const on = draft.source === 'linear' && keyWorks();
-      return `<div class="tk-status${on ? ' on' : ''}" data-tk-status role="status">${BoardUI.iconText('dot', on ? 'green' : 'grey', statusWord())}</div>`;
-    }
-    async function load() {
-      linear = { loading: true };
-      render();
-      linear = await loadLinear().catch((e) => ({ set: true, error: e.message || 'Is the host awake?' }));
-    }
-    const workspace = () => linear?.url_key ?? linear?.workspace ?? draft.workspace;
-    const newName = () => (draft.newName ?? title()).trim();
-    const ready = () => works() && !linear.error;
-    const read = () => draft.source === 'none' ? { source: 'none' }
-      : draft.source === 'github' ? { source: 'github', ...(draft.account ? { account: draft.account } : {}) }
-      : !ready() ? { source: 'linear', workspace: draft.workspace, team: draft.team, project: draft.project }
-      : draft.project === '__new' && isNew ? { source: 'linear', workspace: workspace(), team: draft.team, new_project: newName() }
-      : { source: 'linear', workspace: workspace(), team: draft.team, project: draft.project };
-    const valid = () => draft.source === 'none' ? true
-      : draft.source === 'github' ? Boolean(repo())
-      : Boolean(ready() && draft.team && draft.project && (draft.project !== '__new' || (isNew && newName())));
-    const pickDefaults = () => {
-      if (draft.source !== 'linear' || !ready()) return;
-      if (!linear.teams?.some((t) => t.key === draft.team)) draft.team = linear.teams?.[0]?.key;
-      if (draft.project === '__new' || linear.projects?.some((p) => p.id === draft.project && p.team === draft.team)) return;
-      draft.project = isNew ? '__new' : linear.projects?.find((p) => p.team === draft.team)?.id;
-    };
-    // A board already on Linear whose Hub key is missing or refused keeps its source and shows why.
-    function needsKey() {
-      const why = linear.refused ? 'Linear refused Hub’s key' : 'Hub has no Linear key';
-      return `<p class="muted small" role="status">${why}, so this board can’t list Linear’s teams or create issues there.</p><p><button type="button" data-tk-key>Add Hub’s Linear key</button></p>`;
-    }
-    function linearDetail() {
-      if (!linear || linear.loading) return '<p class="muted small" role="status">Loading Linear…</p>';
-      if (!works()) return needsKey();
-      if (linear.error) return `<p class="muted small" role="alert">Couldn’t list Linear’s teams: ${esc(linear.error)}</p>`;
-      const project = linear.projects?.find((p) => p.id === draft.project);
-      const team = esc(draft.team || '');
-      const note = draft.project === '__new'
-        ? (isNew ? `<p class="muted small">Start creates the project in the ${team} team on Linear.</p>` : `<p class="muted small">Creates the project in the ${team} team on Linear.</p>`)
-        : `<p class="muted small">A task gets a ${team} issue in ${esc(project?.name || draft.project || '')}, in the ${esc(linear.workspace || workspace())} workspace from Hub’s key, when it goes ready to build. Its badge opens it in Linear.</p>`;
-      return `<div class="tk-grid"><label class="tk-field"><span>Team</span><select data-tk="team">${(linear.teams || []).map((t) => `<option value="${esc(t.key)}"${t.key === draft.team ? ' selected' : ''}>${esc(t.key)} · ${esc(t.name)}</option>`).join('')}</select></label><label class="tk-field"><span>Project</span><select data-tk="project">${(linear.projects || []).filter((p) => p.team === draft.team).map((p) => `<option value="${esc(p.id)}"${p.id === draft.project ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new"${draft.project === '__new' ? ' selected' : ''}>New project…</option></select></label></div>${draft.project === '__new' ? `<div class="tk-new"><input data-tk="newName" value="${esc(draft.newName ?? title())}" aria-label="New Linear project name" placeholder="Project name" maxlength="80" autocomplete="off">${isNew ? '' : `<button type="button" data-tk-create${creating ? BoardUI.BUSY : ''}>Create</button>`}</div>` : ''}${createError ? `<p class="muted small" role="alert">${esc(createError)}</p>` : ''}${note}`;
-    }
-    function render() {
-      const off = !repo();
-      const segment = `<div class="tk-seg" role="group" aria-label="Ticket source">${[['linear', 'Linear'], ['github', 'GitHub issues'], ['none', 'None']].map(([source, name]) => `<button type="button" data-tk-source="${source}" aria-pressed="${draft.source === source}"${source === 'github' && off ? ' aria-disabled="true"' : ''}>${name}</button>`).join('')}</div>`;
-      const why = `<p class="muted small" role="status">GitHub issues need a repo on GitHub, and ${isNew ? 'the repo chosen above' : 'this board’s repo'} isn’t on GitHub.</p>`;
-      let detail;
-      if (draft.source === 'github' && off) detail = why;
-      else if (draft.source === 'none') detail = '<p class="muted small">Every task is numbered T-1, T-2… on this board, with no ticket. Its badge reads Task.</p>';
-      else if (draft.source === 'github') detail = `<div class="who tk-static"><span>Issues in ${esc(repo())}<span class="muted small sub">${isNew ? 'The repo chosen above' : 'The board’s repo, set above'}. A task opens an issue there${draft.account ? ` as gh account ${esc(draft.account)}` : ''} when it goes ready to build; its badge then reads #41.</span></span></div>`;
-      else detail = linearDetail();
-      root.innerHTML = `${status()}${segment}<div class="tk-detail">${noGithub && off && draft.source !== 'github' ? why : ''}${detail}</div>`;
-      if (draft.source === 'linear' && ready()) {
-        root.querySelector('[data-tk="team"]').value = draft.team || '';
-        root.querySelector('[data-tk="project"]').value = draft.project || '';
-      }
-    }
-    // Linear is checked again on each tap until Hub's key works, so a key added elsewhere counts.
-    async function pickLinear() {
-      if (asking || linear?.loading) return;
-      const before = draft.source;
-      draft.source = 'linear';
-      if (!ready()) await load();
-      if (destroyed) return;
-      if (!works()) {
-        draft.source = before;
-        render();
-        asking = true;
-        const added = await LinearKey.open();
-        asking = false;
-        if (destroyed || !added) return;
-        if (keyState) key = await keyState().catch(() => key);
-        if (destroyed) return;
-        draft.source = 'linear';
-        await load();
-        if (destroyed) return;
-      }
-      pickDefaults();
-      render(); root.querySelector('[data-tk-source="linear"]').focus(); change(read(), valid());
-    }
-    const click = async (e) => {
-      if (e.target.closest('[data-tk-create]')) {
-        const name = newName();
-        if (!name || creating || !createProject) return;
-        creating = true; createError = ''; render();
-        try {
-          const made = await createProject(draft.team, name);
-          const byName = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-          linear.projects = [...(linear.projects || []), made].sort((a, b) => byName.compare(a.name, b.name));
-          draft.project = made.id;
-          delete draft.newName;
-        } catch (error) { createError = error.message || 'Could not create the project.'; }
-        creating = false;
-        render(); change(read(), valid());
-        return;
-      }
-      if (e.target.closest('[data-tk-key]')) { pickLinear(); return; }
-      const button = e.target.closest('[data-tk-source]');
-      if (!button) return;
-      noGithub = button.dataset.tkSource === 'github' && !repo();
-      if (noGithub) { render(); root.querySelector('[data-tk-source="github"]').focus(); return; }
-      if (button.dataset.tkSource === 'linear') { pickLinear(); return; }
-      draft.source = button.dataset.tkSource;
-      render(); root.querySelector(`[data-tk-source="${draft.source}"]`).focus(); change(read(), valid());
-    };
-    const input = (e) => {
-      const field = e.target.dataset.tk;
-      if (!field || (e.type === 'input' && e.target.tagName === 'SELECT')) return;
-      draft[field] = e.target.value;
-      if (field === 'team') draft.project = isNew ? '__new' : linear.projects?.find((p) => p.team === draft.team)?.id;
-      if (field === 'team' || field === 'project') { createError = ''; render(); }
-      change(read(), valid(), { typing: e.type === 'input' });
-    };
-    root.addEventListener('click', click);
-    root.addEventListener('input', input);
-    root.addEventListener('change', input);
-    render();
-    if (draft.source === 'linear' && !linear) load().then(() => { if (destroyed) return; pickDefaults(); render(); change(read(), valid(), { loaded: true }); });
-    // Without an answer the row has no status word.
-    if (keyState) keyState().then((state) => { if (destroyed) return; key = state; render(); }, () => {});
-    return { read, valid, render, nameChanged() {
-        const field = root.querySelector('[data-tk="newName"]');
-        if (field && draft.newName === undefined) field.value = title();
-      },
-      destroy() { destroyed = true; root.removeEventListener('click', click); root.removeEventListener('input', input); root.removeEventListener('change', input); } };
-  }
   // docs/adr/2026-11-22-2330-a-sheets-height-follows-rotation-from-css.md
   // A sheet's height is CSS's 100dvh, which follows rotation and ignores the keyboard. iOS keeps fixed elements on
   // the layout viewport, so --kb, the part of it covered by the keyboard, lifts the sheet's content above it.
@@ -397,7 +253,7 @@
       }
       start.disabled = sending || !(draft.github || draft.remote || draft.folder) || !draft.branch || !draft.name.trim() || !draft.purpose.trim() || !tickets?.valid();
       say(sending || !start.disabled ? '' : !draft.branch ? 'Waiting for the branch list.' : !draft.name.trim() ? 'Name the board to start.'
-        : !draft.purpose.trim() ? 'Add a description to start.' : 'Finish Tickets to start.');
+        : !draft.purpose.trim() ? 'Add a description to start.' : 'Finish External tickets to start.');
     }
     // The hub's repos and recent sources, which every source field reads; fresh asks gh again.
     async function loadRepos(fresh = false) {
@@ -463,10 +319,10 @@
       sync();
     }
     const detailFields = () => `<label class="nb-field"><span>Name</span><input name="name" type="text" value="${esc(draft.name)}" required maxlength="60" autocomplete="off"></label><label class="nb-field"><span>Description</span><input name="purpose" type="text" value="${esc(draft.purpose)}" required maxlength="240" autocomplete="off"><span class="nb-help">Used by the hub for request routing</span></label>`;
-    // The Tickets control, above the last of the details' notes.
+    // The External tickets picker (tickets-control.js), above the last of the details' notes.
     function mountTickets() {
-      content.querySelectorAll('.nb-next')[content.querySelectorAll('.nb-next').length - 1].insertAdjacentHTML('beforebegin', '<div class="nb-field tk-section" role="group" aria-labelledby="nbTicketsLabel"><span id="nbTicketsLabel">Tickets</span><span class="nb-help">Where this board’s tasks get their tickets. You can change it in Board settings.</span><div data-board-tickets></div></div>');
-      tickets = ticketsControl(content.querySelector('[data-board-tickets]'), { value: draft.tickets, linear, loadLinear: async () => (linear = await request('/_hub/api/linear')),
+      content.querySelectorAll('.nb-next')[content.querySelectorAll('.nb-next').length - 1].insertAdjacentHTML('beforebegin', '<div class="nb-field tk-section" role="group" aria-labelledby="nbTicketsLabel"><span id="nbTicketsLabel">External tickets</span><span class="nb-help">Every task is a board task, T-1, T-2…, whatever is picked. External tickets gives each one a Linear or GitHub issue as well. You can change it in Board settings.</span><div data-board-tickets></div></div>');
+      tickets = BoardDialogs.ticketsControl(content.querySelector('[data-board-tickets]'), { value: draft.tickets, linear, loadLinear: async () => (linear = await request('/_hub/api/linear')),
         repo: () => draft.github, title: () => draft.name.trim(), isNew: true, change(value) { draft.tickets = value; sync(); } });
     }
     // Step 2 for a repo: where it is cloned, its branch, and the board's details.
@@ -788,5 +644,5 @@
       el.querySelector('[data-choose]')?.focus({ preventScroll: true });
     });
   }
-  globalThis.BoardDialogs = { confirm, notice, hold, HOLD_MS, choose, fitSheet, focusField, repoSheet, branchSheet, ticketsControl };
+  globalThis.BoardDialogs = { confirm, notice, hold, HOLD_MS, choose, fitSheet, focusField, repoSheet, branchSheet };
 })();

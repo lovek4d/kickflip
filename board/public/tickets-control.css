@@ -1,0 +1,31 @@
+/* The External tickets picker (tickets-control.js): one list of choices, the picked row's detail inside it. */
+.tk-status { margin: 8px 0 0; font-size: 13px; }
+.tk-list { margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); overflow: hidden; }
+.tk-item + .tk-item { border-top: 1px solid var(--line); }
+.tk-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; box-sizing: border-box; border: 0; border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.tk-row[aria-disabled="true"] { opacity: .5; }
+.tk-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.tk-ico { width: 20px; height: 20px; flex: none; }
+.tk-words { flex: 1; min-width: 0; }
+.tk-words b { font-size: 14px; font-weight: 600; }
+.tk-means { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
+.tk-row[aria-pressed="true"] b { color: var(--accent); }
+.tk-dot { flex: none; display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid var(--muted); border-radius: 50%; }
+.tk-row[aria-pressed="true"] > .tk-dot { border-color: var(--accent); }
+.tk-row[aria-pressed="true"] > .tk-dot::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+.tk-detail { padding: 4px 12px 12px 44px; background: var(--chip); }
+.tk-detail > :first-child { margin-top: 8px; }
+.tk-detail p { margin: 6px 0 0; }
+.tk-detail .who.tk-static { margin: 8px 0 0; }
+.tk-static .sub { display: block; margin-top: 2px; }
+#newBoardSheet .tk-detail .who { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); }
+.tk-grid { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 560px) { .tk-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
+.tk-field { display: block; min-width: 0; }
+.tk-grid + .tk-field { margin-top: 8px; }
+.tk-field > span { display: block; margin: 0 0 4px; font-size: 12px; font-weight: 600; }
+.tk-field :is(select, input), .tk-new input { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; box-sizing: border-box;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; }
+.tk-new { display: flex; gap: 6px; margin-top: 8px; }
+.tk-new input { flex: 1; min-width: 0; font-size: 16px; }
+.tk-field > span > .try-spin.tap-beside { margin: 0 0 0 6px; vertical-align: -2px; }

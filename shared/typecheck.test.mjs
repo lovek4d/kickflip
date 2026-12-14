@@ -125,7 +125,7 @@ const CEILINGS = {
   'board/public/app.js': 30,
   'board/public/attach.js': 17,
   'board/public/col-resize.js': 4,
-  'board/public/dialogs.js': 132,
+  'board/public/dialogs.js': 78,
   'board/public/drafts.js': 12,
   'board/public/hub-kit.js': 12,
   'board/public/linear-key.js': 13,

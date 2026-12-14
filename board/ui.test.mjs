@@ -501,10 +501,10 @@ test("a failed start's sheet names it, shows its error or the 15-minute wait, wh
     tickets: { source: 'github' }, error: 'claude --bg failed (1): <Not signed in>' };
   const sheet = ui.failedStart(failed, { home: '/Users/you', now });
   assert.match(sheet, /<h2 id="failedStartTitle">Firm &lt;ware&gt; failed to start<\/h2>/);
-  assert.equal(text(sheet), 'Firm <ware> failed to start ✕ claude --bg failed (1): <Not signed in> Repo ~/dev/.repos/acme/firmware Branch release/next Tickets GitHub issues Asked 3 min ago Dismiss Retry');
+  assert.equal(text(sheet), 'Firm <ware> failed to start ✕ claude --bg failed (1): <Not signed in> Repo ~/dev/.repos/acme/firmware Branch release/next External tickets GitHub issues Asked 3 min ago Dismiss Retry');
   assert.match(sheet, /<button type="button" class="primary" data-failed-retry>Retry<\/button>/);
-  for (const [tickets, label] of [[{ source: 'github' }, 'GitHub issues'], [{ source: 'github', account: 'octo' }, 'GitHub issues · octo'], [{ source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' }, 'Linear · ENG']]) {
-    assert.ok(ui.failedStart({ ...failed, tickets }, { now }).includes(`<dt>Tickets</dt><dd>${label}</dd>`), label);
+  for (const [tickets, label] of [[{ source: 'github' }, 'GitHub issues'], [{ source: 'github', account: 'octo' }, 'GitHub issues · octo'], [{ source: 'linear', workspace: 'acme', team: 'ENG', project: 'p1' }, 'Linear · ENG'], [{ source: 'none' }, 'None']]) {
+    assert.ok(ui.failedStart({ ...failed, tickets }, { now }).includes(`<dt>External tickets</dt><dd>${label}</dd>`), label);
   }
   const timedOut = { ...failed, error: undefined, askedAt: ago(0.5) };
   assert.match(text(ui.failedStart(timedOut, { now })), /failed to start ✕ Its clone didn't finish within 15 minutes\. Repo .* Asked just now Dismiss Retry$/);
@@ -512,7 +512,7 @@ test("a failed start's sheet names it, shows its error or the 15-minute wait, wh
   assert.doesNotMatch(text(ui.failedStart({ ...timedOut, askedAt: ago(90) }, { now })), /min ago|just now/);
   const started = ui.failedStart({ route: 'cli', title: 'CLI', repo: clone, askedAt: ago(20), failed: true }, { now });
   assert.match(text(started), /Repo \S+ Asked 20 min ago Dismiss$/);
-  assert.doesNotMatch(started, /Branch|Tickets|data-failed-retry/);
+  assert.doesNotMatch(started, /Branch|External tickets|data-failed-retry/);
   const course = ui.failedStart({ route: 'rust', title: 'Rust', repo: '/Users/you/.claude/kickflip/pages/rust', course: true, askedAt: ago(50), failed: true }, { home: '/Users/you', now });
   assert.equal(text(course), "Rust failed to start ✕ Its session didn't answer within 45 minutes. Repo ~/.claude/kickflip/pages/rust Asked 50 min ago Dismiss");
 });

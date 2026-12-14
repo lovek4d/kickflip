@@ -1,5 +1,5 @@
-// Hub's token slot for Linear's key. The Hub settings modal for Linear mounts it, and the Tickets
-// control (dialogs.js) opens Linear's over Board settings or New board when Linear is tapped without a working key
+// Hub's token slot for Linear's key. The Hub settings modal for Linear mounts it, and the External tickets
+// picker (tickets-control.js) opens Linear's over Board settings or New board when Linear is tapped without a working key
 // (docs/adr/2026-11-02-1712-a-board-picks-linear-only-while-hubs-key-works.md). A token saves on paste, change or Enter
 // through POST /_hub/settings/<kind>, which checks it with the service; state is hub/views.mjs settingsView's `<kind>`.
 (function () {

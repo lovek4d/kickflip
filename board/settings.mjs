@@ -270,7 +270,7 @@ export async function saveBoardSettings(site, changes) {
       // None is stored as no tickets key (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
       try { changes.tickets = ticketSource(v) ?? undefined; } catch (e) { fail(e.message); }
       if (changes.tickets?.source === 'linear' && !linearWorks()) fail(LINEAR_NEEDS_KEY);
-      // Issues need a repo on GitHub, as Board Settings' Tickets row shows (dialogs.js ticketsControl).
+      // Issues need a repo on GitHub, as Board Settings' External tickets picker shows (tickets-control.js ticketsControl).
       const board = changes.tickets?.source === 'github' && site ? listBoards().find((b) => samePath(b.dir, site)) : null;
       if (board && !board.github) fail('GitHub issues need the board’s repo on GitHub, and this board’s repo isn’t; pick none or linear');
     }

@@ -23,7 +23,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 }
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
-  'dialogs.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
+  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
@@ -990,7 +990,8 @@ test("Board Settings opens with Pause board: the snooze picker's chips, Forever 
 // docs/adr/2026-11-05-0200-landing-is-one-choice-draft-pr-ready-pr-or-merge.md
 test('Board Settings shows Landing above Overrides only on a GitHub board that builds from its shared clone or the hub board, with Reviewers while it opens PRs, its choice read from prs and skip_draft', async () => {
   const markup = fakePage(memoryStorage().localStorage).win.AppViews.settings.markup({}, {});
-  assert.ok(markup.indexOf('<h2>Landing</h2>') > markup.indexOf('<h2>Tickets</h2>') && markup.indexOf('<h2>Landing</h2>') < markup.indexOf('<h2>Overrides'));
+  assert.ok(markup.indexOf('<h2>Landing</h2>') > markup.indexOf('<h2>External tickets</h2>') && markup.indexOf('<h2>Landing</h2>') < markup.indexOf('<h2>Overrides'));
+  assert.match(markup, /Every task on this board is a board task, T-1, T-2…, whatever is picked\. External tickets gives each one a Linear or GitHub issue as well\./);
   assert.deepEqual([...markup.matchAll(/data-landing="(\w+)"/g)].map((m) => m[1]), ['draft', 'ready', 'merge']);
   assert.doesNotMatch(markup, /id="prs"|id="skipDraft"/);
   const cases = [
@@ -2715,6 +2716,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     page.fire(form, 'input', { target: field('name') });
     page.fire(form, 'input', { target: field('purpose') });
     const control = sheet.querySelector('[data-board-tickets]');
+    assert.match(sheet.textContent, /External ticketsEvery task is a board task, T-1, T-2…, whatever is picked\. External tickets gives each one a Linear or GitHub issue as well\. You can change it in Board settings\./);
     const pressed = () => control.querySelector('[aria-pressed="true"]').dataset.tkSource;
     assert.equal(pressed(), 'none');
     assert.match(control.textContent, /Every task is numbered T-1, T-2… on this board, with no ticket/);
@@ -2763,7 +2765,7 @@ test('New board chooses a searchable repo before board details, defaults its bra
     let failedSheet = openFailed();
     assert.equal(failedSheet.open, true);
     assert.equal(failedSheet.querySelector('h2').textContent, 'Backend audit failed to start');
-    assert.match(failedSheet.textContent, /Not logged in.*Branch\s*release\/next.*Tickets\s*Linear · ENG/s);
+    assert.match(failedSheet.textContent, /Not logged in.*Branch\s*release\/next.*External tickets\s*Linear · ENG/s);
     const tapSheet = (sel) => page.fire(failedSheet, 'click', { target: failedSheet.querySelector(sel) });
     tapSheet('[data-failed-retry]');
     const sheetButton = (sel) => failedSheet.querySelector(sel);
@@ -3362,6 +3364,39 @@ test('the shared Tickets control shows Linear teams and projects with a supplied
   project.value = 'p1'; page.fire(root, 'change', { target: project });
   assert.equal(control.valid(), true);
   assert.deepEqual(JSON.parse(JSON.stringify(control.read())), { source: 'linear', workspace: 'another', team: 'ENG', project: 'p1' });
+  control.destroy();
+});
+
+test('the External tickets picker is one list of Linear, GitHub issues and None, each with its mark and meaning, the picked row holding its detail and a repo off GitHub giving its reason on the GitHub row', () => {
+  const page = repoPage(true);
+  const root = new page.Element('div');
+  let github = 'o/r';
+  const changes = [];
+  const control = page.win.BoardDialogs.ticketsControl(root, { value: { source: 'none' }, repo: () => github, change: (value) => changes.push(value.source) });
+  const list = () => root.querySelector('.tk-list');
+  const rows = () => [...root.querySelectorAll('[data-tk-source]')];
+  const item = (source) => root.querySelector(`[data-tk-item="${source}"]`);
+  const detailIn = () => ['linear', 'github', 'none'].filter((source) => item(source).querySelector('.tk-detail'));
+  assert.deepEqual([list().getAttribute('role'), list().getAttribute('aria-label')], ['group', 'External tickets']);
+  assert.deepEqual(rows().map((row) => [row.dataset.tkSource, row.querySelector('b').textContent, row.querySelector('.tk-means').textContent, row.getAttribute('aria-pressed')]), [
+    ['linear', 'Linear', 'Each task gets a Linear issue in a team and project.', 'false'],
+    ['github', 'GitHub issues', 'Each task opens an issue in this board’s repo.', 'false'],
+    ['none', 'None', 'Board tasks only, no external ticket.', 'true'],
+  ]);
+  assert.ok(rows().every((row) => row.querySelector('svg.tk-ico[aria-hidden="true"]')), 'each row draws a mark');
+  assert.deepEqual(detailIn(), ['none']);
+  page.fire(root, 'click', { target: rows()[1] });
+  assert.deepEqual([detailIn(), changes], [['github'], ['github']]);
+  assert.match(item('github').textContent, /Issues in o\/r/);
+  github = '';
+  control.render();
+  assert.equal(rows()[1].getAttribute('aria-disabled'), 'true');
+  assert.equal(rows()[1].querySelector('.tk-means').textContent, 'Needs a repo on GitHub.');
+  assert.match(item('github').querySelector('[role="status"]').textContent, /this board’s repo isn’t on GitHub/);
+  page.fire(root, 'click', { target: rows()[2] });
+  assert.deepEqual(detailIn(), ['github', 'none'], 'the reason stays on its row');
+  page.fire(root, 'click', { target: rows()[1] });
+  assert.deepEqual([rows()[1].getAttribute('aria-pressed'), changes], ['false', ['github', 'none']]);
   control.destroy();
 });
 
