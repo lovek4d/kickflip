@@ -136,13 +136,14 @@ export const TOOLS = {
   prototype_rm: tool('prototype rm', 'Drops a prototype\'s record, keeping its take files; refuses while an open question links it.', {
     args: ['topic'], properties: { topic: TEXT('the prototype\'s topic') },
   }),
-  item_set: tool('item set', "Edits a task: its phase, title, links, blocks, tags, PRs, size and model. It never closes a task: Done is the owner's tap, and reply with close waits for it. A task has no status: the board moves its lane. phase ready refuses a task not staging or ready, one with an open question, and one without size or notes. kickflip board --site <route> item set --help has every flag and refusal.", {
+  item_set: tool('item set', "Edits a task: its phase, title, links, blocks, tags, PRs, size and model. With the Close switch on, done marks it Done; off, Done is the owner's tap, and reply with close waits for it. A task has no status: the board moves its lane. phase ready refuses a task not staging or ready, one with an open question, and one without size or notes. kickflip board --site <route> item set --help has every flag and refusal.", {
     args: ['key'],
     properties: {
       key: KEY,
       phase: TEXT('a Todo task\'s phase: ready, discussing, grilling, prototyping or researching; never staging'),
       title: TEXT('renames the task'),
-      text: TEXT('with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
+      done: FLAG('mark it Done while the Close switch is on: takes text, and nothing else but ref'),
+      text: TEXT('with done, its closing line; with phase ready on a re-check, what you re-checked; with from-ask, the item\'s first line'),
       ref: REF,
       next: TEXT('its Next; "" clears it. On a landed task, what is left: it waits In Review on it'),
       'clear-next': FLAG('clear its Next'),

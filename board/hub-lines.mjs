@@ -217,6 +217,8 @@ export const HUB_LINES = {
   'already-merged': { tone: 'green', mark: DONE, text: ({ prs, many }) => fit(`PR${many ? 's' : ''} `, prs, ` ${many ? 'were' : 'was'} already merged`), longest: { prs: [PR, PR], many: true } },
   'ask-moved-closed': { tone: 'green', mark: DONE, text: ({ board }) => fit('Closed: its ask moved to ', board) },
   'handed-closed': { tone: 'green', mark: DONE, text: ({ route, ref }) => fit('Closed: handed to ', `/${route} · ${ref}`) },
+  // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
+  'switch-closed': { tone: 'green', mark: DONE, text: () => 'Marked Done with the Close switch on' },
   'check-passed': { tone: 'green', mark: DONE, text: ({ found }) => fit('Check passed: ', found) },
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md, linking the run.
   'release-published': { tone: 'green', mark: DONE, text: ({ version, target }) => `Published ${version}${target ? ` to ${target}` : ''}`, longest: { version: VERSION, target: 'npm' } },

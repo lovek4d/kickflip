@@ -22,4 +22,7 @@
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md
   { key: 'stage_splits', autonomous: true, label: 'Automatically stage split tickets', sub: () => 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.',
     saved: (on) => (on ? 'Saved. Splits of a task you approved land in Todo as staged.' : 'Saved. Splits of a task you approved come in through New.') },
+  // [The Close switch lets the orchestrator mark a task Done](../../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
+  { key: 'auto_close', autonomous: true, label: 'Close', sub: () => 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
+    saved: (on) => (on ? 'Saved. The orchestrator may mark a task Done.' : 'Saved. Only your Done closes a task.') },
 ];

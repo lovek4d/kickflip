@@ -19,7 +19,6 @@ import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
 import { PR_COMMANDS } from './pr-commands.mjs';
-
 export { BOOLEAN, UsageError } from './command-flags.mjs';
 export { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './item-set-flags.mjs';
 
@@ -177,6 +176,7 @@ export const COMMANDS = {
     await store.refuseUnborn(site, f.text);
     const refs = refsWith(f, [f.text, f.title]);
     if (site && [f.phase, f.title, f.ticket, f['new-ticket']].some((v) => v !== undefined)) await store.refuseUnreadEdit(site, key);
+    if (f.done) return (await import('./switch-close.mjs')).closeOnSwitch(site, key, f, options);
     // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: --tag and --untag are the card's tags alone, set
     // before the rest of the call's changes.
     if (f.tag !== undefined || f.untag !== undefined) {

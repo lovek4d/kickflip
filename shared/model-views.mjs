@@ -48,6 +48,11 @@ const AUTO = {
     on: 'When the orchestrator splits a task you approved, each split lands in Todo as staged, skipping New.',
     off: 'Each split of a task you approved comes in as an ask through New, which the orchestrator sorts.',
   }],
+  // [The Close switch lets the orchestrator mark a task Done](../docs/adr/2026-12-14-0230-the-close-switch-lets-the-orchestrator-mark-a-task-done.md)
+  auto_close: ['Close', {
+    on: 'The orchestrator marks a task Done without your tap, with a thread line saying so.',
+    off: 'Only your Done closes a task.',
+  }],
   // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md
   pull_issues: ['Pull in issues', {
     off: 'Issues come onto a board only when you add them.',

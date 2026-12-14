@@ -2,7 +2,12 @@
 // note and triage tasks.
 export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item file. A task has no status: it stores its lane, which a build's
       start, a handover and a block move, and the board server moves the rest, each with a thread line; --status is
-      refused. No flag closes a task: Done is the owner's tap alone, and reply --close waits for it
+      refused. Only --done closes a task, and only while the Close switch is on; otherwise Done is the owner's tap, and
+      reply --close waits for it
+    [--done --text <t>]   marks the task Done with <t> as its closing line, then a line naming the Close switch and a
+      record on the task (audit <key>). Takes --ref and no other flag. Only the orchestrator, while the Close switch is
+      on (Board settings' Overrides, else Hub settings' Autonomous). Refused on a task already Done, one the owner
+      reopened, one with an open question, one waiting on the owner's step or a release, and while an agent runs on it
     [--next <t> | --clear-next]   an empty --next "" clears it, as --clear-next does naming another unfinished task
       requires it in --blocked-by. A close clears it. One set on a landed or closed task is
       what is left: the task waits in In Review on it until the owner's Done or --clear-next, the tasks it blocked

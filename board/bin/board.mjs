@@ -273,10 +273,10 @@ ${ITEM_USAGE}
       is "every <n>m|h" (at least 15m; the first fire comes at once) or "at HH:MM [daily|weekdays|mon,wed,…]"
   schedule set <id> [--cadence <c>] [--text <t>]   rewords it or changes its cadence, which counts from now
   schedule rm <id>   refuses an id the board doesn't have
-  settings   the board's settings as JSON; auto-merge, auto-build, auto-review, stage-splits, pull-issues and
-      linear-mirror are the board's override, else Hub settings' Board default; other flags default off, optional
+  settings   the board's settings as JSON; auto-merge, auto-build, auto-review, stage-splits, auto-close, pull-issues
+      and linear-mirror are the board's override, else Hub settings' Board default; other flags default off, optional
       settings appear when set: {"auto_merge": false, "auto_build": false, "auto_review": false,
-      "stage_splits": true, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true,
+      "stage_splits": true, "auto_close": false, "pull_issues": "off", "linear_mirror": false, "skip_draft": false, "prs": true,
       "github_login": "owner"}
   description   the board's description as JSON, from the hub's manifest, which the router routes requests by:
       {"description", "source": "new-board"|"triage"|"settings"|"", "at", "checked", "proposal"}: checked is when a
@@ -287,8 +287,8 @@ ${ITEM_USAGE}
   description set <text>   writes the description an overnight triage proposed, at most 240 characters, as from
       triage. Only on the owner's Use this on the proposal's question, or their note's words
   settings set pull-issues|linear-mirror default   drops the board's override, so it takes Hub settings' Board
-      default; on or off sets an override. Auto-merge, auto-build, auto-review and stage-splits are Autonomous
-      switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
+      default; on or off sets an override. Auto-merge, auto-build, auto-review, stage-splits and auto-close are
+      Autonomous switches, which only the owner changes in Board or Hub settings: settings set refuses them. Automatically stage
       split tickets, on by default: on, a split of a staged task files into Todo as staging (item add --title …
       --parent --split --phase staging); off, it comes in as an ask (item add --ask --split)
   settings set pull-issues off|assigned|all   Pull in issues, off by default: assigned or all, the hub's GitHub poll
