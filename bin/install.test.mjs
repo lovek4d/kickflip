@@ -255,7 +255,7 @@ test('plugin keeps builder-stop and runs the Codex share hook for both events th
   fs.mkdirSync(bin);
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
   const auth = path.join(home, '.codex', 'auth.json');
-  const said = { auto: /builder pick <key>.*Opus builders take over until it resets/, always: /builder pick <key>.*pause that work until the usage-reset probe answers/ };
+  const said = { auto: /builder pick <key>.*start the kind it picks.*Opus builders take over until it resets/, always: /builder pick <key>.*start the kind it picks.*pause that work until the usage-reset probe answers/ };
   for (const event of ['UserPromptSubmit', 'SessionStart']) {
     const { command } = plugin.hooks[event][0].hooks[0];
     assert.match(command, /\$HOME\/\.claude\/skills\/kickflip\//);
@@ -276,6 +276,8 @@ test('plugin keeps builder-stop and runs the Codex share hook for both events th
           assert.equal(result.stdout.split('\n').length, 2);
           assert.match(result.stdout, share === 'auto' ? /^The hub's Codex setting is auto: run as codex-share auto\. / : /^The hub's Codex setting is always on: run as codex-share on\. /);
           assert.match(result.stdout, said[share], `${usable} ${mode}`);
+          // kickflip ships no codex-share skill (docs/reference.md), so the line points to no file of one.
+          assert.doesNotMatch(result.stdout, /SKILL\.md/);
         }
       }
     }
