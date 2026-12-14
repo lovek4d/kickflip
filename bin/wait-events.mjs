@@ -310,7 +310,7 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
   const [route, session] = process.argv.slice(2);
   if (!route || !session) { console.error('usage: wait-events.mjs <route> <session-id>'); process.exit(2); }
   const parents = [process.ppid, parentOf(process.ppid)];

@@ -157,6 +157,16 @@ test('a link line says to fix what is yours and tell the owner the rest; a hando
 
 const WATCHER = new URL('./wait-events.mjs', import.meta.url).pathname;
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+// The skill is installed as a symlink (~/.claude/skills/kickflip), so argv[1] is the link and import.meta.url the file.
+test('the watcher starts when launched through a symlink to the skill', (t) => {
+  const link = path.join(tempDir('linked-skill-'), 'kickflip');
+  fs.symlinkSync(fileURLToPath(new URL('..', import.meta.url)), link);
+  const r = spawnSync(process.execPath, [path.join(link, 'bin', 'wait-events.mjs')], { encoding: 'utf8' });
+  assert.equal(r.stderr, 'usage: wait-events.mjs <route> <session-id>\n');
+  assert.equal(r.status, 2);
+});
+
 // A home with one board `shop` owned by session s1, its events file and cursor at 0.
 function shop(t) {
   const home = tempDir('orphan-watch-');
