@@ -1,0 +1,90 @@
+// A card's top right and its "…" menu: the owner's next glyph, the lit bell, a bumped card's chevron, the "…", and the
+// menu's items, with the links the menu's Linked narrows to. Needs ui.js and ui-enums.js; load it before ui-cards.js.
+(function () {
+  const { esc, iconText, ACTION_KIND, SENDING } = globalThis.BoardUI;
+
+  // A card's top right holds one bare orange glyph for the owner's next, before its "…", following the card's action (the
+  // action flag): Implement while the orchestrator's offer is open (the action is Tap Implement), which confirms, then sends
+  // the card's build (app-cards.js confirmTap); else Done's check when the action is close (its owner step or a published
+  // release among them, docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), which confirms, then sends card-done
+  // (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md,
+  // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md).
+  const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
+  const IMPLEMENT = glyph('<path d="M8 5v14l11-7z"/>');
+  const ownerNext = (it) => {
+    const sending = (act) => (it.sending?.includes(act) ? SENDING : '');
+    const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
+    // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
+    const action = it.action ?? it.resolved;
+    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
+    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${action.step}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
+    return '';
+  };
+
+  // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
+  // A card's links, both ways (domain.mjs linkCards): its Parent and Children, which carry follow-ups, its Related to,
+  // the cards it waits on (blockers) and the cards it blocks.
+  const linksOf = (it) => [it.parent, ...(it.children || []), ...(it.related || []), ...(it.blockers || []), ...(it.blocks || [])].filter(Boolean).map((l) => l.key);
+  const hasLinks = (it) => linksOf(it).length > 0;
+  // The keys of root's chain, root included: its direct links, one hop. byKey maps a key to the card held; a link to a
+  // card not held is in the chain.
+  function linkedKeys(byKey, root) {
+    const card = byKey.get(root);
+    return new Set([root, ...(card ? linksOf(card) : [])]);
+  }
+  // The "…" at a card's top right, opening its menu (cardMenu); a card whose menu would be empty has none.
+  const DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+  const moreButton = (it) => `<button type="button" class="ghost icon card-more" data-card-menu="${esc(it.key)}" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${DOTS}</button>`;
+  // docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md
+  // A bumped card's orange double chevron, between the lit bell and the "…", and the icon of the menu's Bump and Unbump.
+  // Its tap, like the menu's Unbump, sends card-unbump {key} with no confirm (app-cards.js).
+  const CHEVRONS = iconText('chevrons-up', 'current', '');
+  const bumpAttrs = (key, bumped, sending) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}${sending ? SENDING : ''}`;
+  const UNBUMP_WORDS = 'Bumped · tap to unbump';
+  const bumpButton = (it) => (it.bumpedAt ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, it.sending?.includes('bump'))} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${CHEVRONS}</button>` : '');
+  // A card's Bump, an item of its "…" menu: app-cards.js sends card-bump {key} with no confirm, and on a bumped card
+  // Unbump sends card-unbump {key}
+  // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
+  // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
+  // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
+  const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped, sending)}>${CHEVRONS}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
+  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
+  // A task's reminder (its remindWhen) as a lit bell on its card row, before the "…": blue and filled, labelled with the
+  // one event an orchestrator's reminder waits on, bare for the owner's bell (every-stage), which pushes at every stage. Its
+  // tap (app-cards.js) sends card-bell {key, on: false}, taking off whichever it is. A card with none draws no bell.
+  const BELL = iconText('bell', 'current', '');
+  const BELL_EVENTS = { done: "when it's done", 'needs-you': 'when it needs you' };
+  const bellButton = (it) => {
+    if (!it.remindWhen) return '';
+    const label = BELL_EVENTS[it.remindWhen];
+    const words = `Bell on${label ? ` · ${label}` : ''} · tap to cancel`;
+    return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
+  };
+  // The menu's Notify me sets the owner's bell on a card not Done; on a card with a reminder it reads checked, Stop
+  // notifying me, and takes it off as the lit bell does.
+  const bellItem = (it) => {
+    if (it.lane === 'done' && !it.remindWhen) return '';
+    const on = Boolean(it.remindWhen);
+    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
+  };
+  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
+  // (bellItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
+  const LINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+  // While the board is narrowed to this card's chain (narrowed is app-search.js linkedTo), the item reads on and its
+  // tap ends the narrowing, as Unbump undoes Bump.
+  const linkedItem = (key, narrowed) => {
+    const on = narrowed?.key === key;
+    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-linked="${esc(key)}"${on ? ' data-on' : ''}>${LINK}<span>Linked</span></button>`;
+  };
+  function cardMenu(it, narrowed = null) {
+    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
+    return bump + bellItem(it) + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
+  }
+  function cardActions(it) {
+    const buttons = ownerNext(it) + bellButton(it) + bumpButton(it) + (cardMenu(it) ? moreButton(it) : '');
+    return `<div class="ask-actions">${buttons}</div>`;
+  }
+
+  Object.assign(globalThis.BoardUI, { linkedKeys, hasLinks, cardMenu, cardActions, cardBumpItem, LINK });
+})();

@@ -382,19 +382,18 @@ a.hub { display: inline-flex; flex: none; }
 .ask-actions { float: right; display: flex; gap: 2px; margin: -6px -6px 0 8px; }
 .ask-actions .icon { padding: 6px; color: var(--muted); }
 .ask-actions .icon:disabled { opacity: .35; }
-.ask-actions .icon.bumped { color: var(--color-notice); opacity: 1; }
-.ask-actions .icon.bumped svg { fill: currentColor; }
-.ask-actions .icon.owner-done { color: var(--color-notice); }
 /* docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md: a lit bell is info for the owner,
-   blue and filled; an orchestrator's reminder names its one event beside it. */
-.ask-actions .icon.card-bell { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
-.ask-actions .icon.card-bell .it-i svg { width: 18px; height: 18px; fill: currentColor; }
+   blue and filled; an orchestrator's reminder names its one event beside it. A bumped card's chevron is orange. */
+.ask-actions .icon.card-bell, .ask-actions .icon.card-bump { color: var(--color-info); display: inline-flex; align-items: center; gap: 4px; }
+.ask-actions .icon.card-bump, .ask-actions .icon.owner-done { color: var(--color-notice); }
+.ask-actions .icon .it-i svg { width: 18px; height: 18px; }
+.ask-actions .icon.card-bell svg { fill: currentColor; }
 .card-bell-label { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .ask-actions .icon.card-more[aria-expanded="true"] { background: var(--chip); color: var(--text); }
-/* A work card's "…" always shows on touch screens; with a hover pointer it shows only while the header is hovered,
-   the card is bumped or its menu is open */
+/* A work card's "…" always shows on touch screens; with a hover pointer only while the header is hovered or its
+   menu is open */
 @media (hover: hover) {
-  .item button[data-card-menu]:not(.bumped, [aria-expanded="true"]) { opacity: 0; }
+  .item button[data-card-menu]:not([aria-expanded="true"]) { opacity: 0; }
   .item > summary:hover button[data-card-menu] { opacity: 1; }
 }
 /* docs/adr/2026-11-18-0300-every-popup-opens-through-one-seam.md: a popup (popup.js) is a manual popover in the top
@@ -410,7 +409,8 @@ a.hub { display: inline-flex; flex: none; }
 .card-menu button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .card-menu button:hover, .card-menu button:focus-visible { background: var(--chip); }
 .card-menu button svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
-.card-menu button[data-bumped] svg, .card-menu button[data-on] svg { color: var(--color-notice); fill: currentColor; }
+.card-menu button[data-bumped] svg { color: var(--color-notice); }
+.card-menu button[data-on] svg { color: var(--color-notice); fill: currentColor; }
 .card-menu button[data-card-bell][data-on] svg { color: var(--color-info); }
 details.item.linked-root > summary { box-shadow: inset 3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 /* A working dot (ui.js WORKING_DOT) is the orange one unless its line sets a colour, which the dot then takes: the

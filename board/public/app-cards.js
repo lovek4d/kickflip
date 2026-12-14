@@ -389,7 +389,7 @@ BoardView.part((B) => {
   // what counts, not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-confirm], button[data-recommend-dismiss]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm], button[data-recommend-dismiss]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
@@ -484,7 +484,7 @@ BoardView.part((B) => {
   });
 
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
-  // A card's "…" opens its menu (ui-cards.js cardMenu), a popup (popup.js) under the "…" or above it when there is no
+  // A card's "…" opens its menu (ui-card-actions.js cardMenu), a popup (popup.js) under the "…" or above it when there is no
   // room below; the "…" again, a tap anywhere else, Esc or a scroll outside it closes it, and so does picking an item.
   // The open menu's card (menuKey) is kept in memory: a repaint redraws the menu from the card as the outbox has it, and
   // closes it once the card's "…" is gone.
@@ -646,7 +646,7 @@ BoardView.part((B) => {
   });
   B.on(document, 'scroll', (ev) => { if (!$('#cardMenu').contains(ev.target)) closeCardMenu(); }, { capture: true, passive: true });
 
-  // A card's Bump bumps it, or its Unbump unbumps it, with no confirm
+  // A card's Bump bumps it, and its Unbump or its chevron unbumps it, with no confirm
   // (docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md). It goes through the card's outbox, so its line shows
   // in the card's thread, sending…, until the board has it, and the card moves as its answer lands
   // (docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md,

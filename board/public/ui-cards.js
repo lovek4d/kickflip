@@ -1,6 +1,7 @@
-// Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js, ui-progress-bar.js and ui-try.js.
+// Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
+// ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, thinkingLine, withCount, counted, PAUSED, badge, cardBumpItem, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, thinkingLine, withCount, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -489,77 +490,6 @@
     return `<div class="hub-view"><div class="dur-chips" role="group" aria-labelledby="holdTitle"><div class="dur-choices">${chips}</div>`
       + `<div class="dur-custom"><span class="btn quiet" aria-hidden="true">Custom</span><input type="datetime-local" data-hold-at="${esc(key)}" required aria-label="Custom block until a date and time"></div></div></div>`;
   }
-  // A card's top right holds one bare orange glyph for the owner's next, before its "…", following the card's action (the
-  // action flag): Implement while the orchestrator's offer is open (the action is Tap Implement), which confirms, then sends
-  // the card's build (app-cards.js confirmTap); else Done's check when the action is close (its owner step or a published
-  // release among them, docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md), which confirms, then sends card-done
-  // (docs/adr/2026-11-04-0158-a-card-whose-code-landed-stays-in-review-while-an-owner-step-remains.md,
-  // docs/adr/2026-11-24-2330-a-cards-top-right-offers-the-owners-next-in-one-tap.md).
-  const glyph = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
-  const CHECK = glyph('<path d="M20 6 9 17l-5-5"/>');
-  const IMPLEMENT = glyph('<path d="M8 5v14l11-7z"/>');
-  const ownerNext = (it) => {
-    const sending = (act) => (it.sending?.includes(act) ? BoardUI.SENDING : '');
-    const button = (attrs, label, title, icon) => `<button type="button" class="ghost icon owner-done" ${attrs} aria-label="${label}" title="${esc(title)}">${icon}</button>`;
-    // A tapped action the page cleared while its tap sends (ui-snapshot.js tapped) keeps its glyph, disabled.
-    const action = it.action ?? it.resolved;
-    if (action?.kind === ACTION_KIND.implement) return button(`data-confirm="implement" data-key="${esc(it.key)}"${sending('build')}`, 'Implement', 'Implement', IMPLEMENT);
-    if (action?.kind === ACTION_KIND.close) return button(`data-confirm="finish" data-key="${esc(it.key)}"${sending('finish')}`, 'Done', action.step ? `Done: ${action.step}` : it.release?.state === 'published' ? `Done: published ${it.release.version}` : 'Done', CHECK);
-    return '';
-  };
-
-  // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md
-  // A card's links, both ways (domain.mjs linkCards): its Parent and Children, which carry follow-ups, its Related to,
-  // the cards it waits on (blockers) and the cards it blocks.
-  const linksOf = (it) => [it.parent, ...(it.children || []), ...(it.related || []), ...(it.blockers || []), ...(it.blocks || [])].filter(Boolean).map((l) => l.key);
-  const hasLinks = (it) => linksOf(it).length > 0;
-  // The keys of root's chain, root included: its direct links, one hop. byKey maps a key to the card held; a link to a
-  // card not held is in the chain.
-  function linkedKeys(byKey, root) {
-    const card = byKey.get(root);
-    return new Set([root, ...(card ? linksOf(card) : [])]);
-  }
-  // The "…" at a card's top right, opening its menu (cardMenu), filled orange while the card is bumped; a card whose menu
-  // would be empty has none.
-  const DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
-  const moreButton = (it) => `<button type="button" class="ghost icon card-more${it.bumpedAt ? ' bumped' : ''}" data-card-menu="${esc(it.key)}" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="${it.bumpedAt ? 'Bumped · More' : 'More'}">${DOTS}</button>`;
-  // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
-  // A task's reminder (its remindWhen) as a lit bell on its card row, before the "…": blue and filled, labelled with the
-  // one event an orchestrator's reminder waits on, bare for the owner's bell (every-stage), which pushes at every stage. Its
-  // tap (app-cards.js) sends card-bell {key, on: false}, taking off whichever it is. A card with none draws no bell.
-  const BELL = globalThis.BoardUI.iconText('bell', 'current', '');
-  const BELL_EVENTS = { done: "when it's done", 'needs-you': 'when it needs you' };
-  const bellButton = (it) => {
-    if (!it.remindWhen) return '';
-    const label = BELL_EVENTS[it.remindWhen];
-    const words = `Bell on${label ? ` · ${label}` : ''} · tap to cancel`;
-    return `<button type="button" class="ghost icon card-bell" data-card-bell="${esc(it.key)}" data-on aria-label="${esc(words)}" title="${esc(words)}">${BELL}${label ? `<span class="card-bell-label">${esc(label)}</span>` : ''}</button>`;
-  };
-  // The menu's Notify me sets the owner's bell on a card not Done; on a card with a reminder it reads checked, Stop
-  // notifying me, and takes it off as the lit bell does.
-  const bellItem = (it) => {
-    if (it.lane === 'done' && !it.remindWhen) return '';
-    const on = Boolean(it.remindWhen);
-    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-card-bell="${esc(it.key)}"${on ? ' data-on' : ''}>${BELL}<span>${on ? 'Stop notifying me' : 'Notify me'}</span></button>`;
-  };
-  // A card's menu (app-cards.js opens it): Bump or Unbump when it can be bumped, Notify me or Stop notifying me
-  // (bellItem), then Linked when it has links, which narrows the board to its chain (app-search.js showLinked).
-  const LINK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
-  // While the board is narrowed to this card's chain (narrowed is app-search.js linkedTo), the item reads on and its
-  // tap ends the narrowing, as Unbump undoes Bump.
-  const linkedItem = (key, narrowed) => {
-    const on = narrowed?.key === key;
-    return `<button type="button" role="${on ? 'menuitemcheckbox' : 'menuitem'}"${on ? ' aria-checked="true"' : ''} data-linked="${esc(key)}"${on ? ' data-on' : ''}>${LINK}<span>Linked</span></button>`;
-  };
-  function cardMenu(it, narrowed = null) {
-    const bump = it.bumpable ? cardBumpItem(it.key, Boolean(it.bumpedAt), it.sending?.includes('bump')) : '';
-    return bump + bellItem(it) + (hasLinks(it) ? linkedItem(it.key, narrowed) : '');
-  }
-  function cardActions(it) {
-    const buttons = ownerNext(it) + bellButton(it) + (cardMenu(it) ? moreButton(it) : '');
-    return `<div class="ask-actions">${buttons}</div>`;
-  }
-
   // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md
   // The New strip above the lanes. Its entries: each ask the orchestrator has yet to ingest (a card still isNew, which
   // no lane draws), and each one ingested since its card was last read, into a card of its own (the card's ingested) or
@@ -801,5 +731,5 @@
       <div class="list">${list}${fold}</div></details>`;
   }
 
-  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, linkedKeys, hasLinks, cardMenu, LINK, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
+  Object.assign(globalThis.BoardUI, { shownWait, markHtml, prChips, commitChip, prName, ticketChip, REVIEW, reviewAge, reviewChips, actionWords, mergeButton, builderLine, BUILD_PHASES, phaseStrip, phaseMotion, unreadCount, heldUntilWords, holdPicker, workLines, RISK_TONES, newEntries, noOpenTasks, newStrip, askLine, reviewLane, searchWords, cardMatches, FILTER_BOXES, filterHides, filterOnly, filterCounts, filterShowsOnly, filterWords, marked, tagChips, boardTags, searchAddChip, addHits, tagHits, tagRow, relatedRow, linkHits, UNTIL, blockedRow, blockHits });
 })();

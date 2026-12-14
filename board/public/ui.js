@@ -183,15 +183,8 @@
   };
   const mark = (inner = '') => `<span class="mark" aria-hidden="true">${inner}</span>`;
   const statusMark = (words) => mark(MARK_ICONS[words] || '');
-  const BUMP = icon('<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>');
   // Deletes an ask in the New strip; app-asks.js handles [data-withdraw].
   const withdrawButton = (id) => `<button class="ghost icon" data-withdraw="${esc(id)}" aria-label="Delete" title="Delete">${TRASH}</button>`;
-  // A card's Bump, an item of its "…" menu (ui-cards.js cardMenu): app-cards.js sends card-bump {key} with no confirm,
-  // and on a bumped card, whose "…" is filled orange, Unbump sends card-unbump {key}
-  // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
-  // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
-  // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
-  const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}${sending ? SENDING : ''}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
   // A working dot beats on every pulse's one clock; an agent's dot is still. Both take their line's colour.
   const WORKING_DOT = globalThis.BoardUI.iconText('pulse', 'current', '');
   const AGENT_DOT = globalThis.BoardUI.iconText('dot', 'current', '');
@@ -968,6 +961,6 @@
     ...globalThis.BoardUI,
     LINK_ARROW, aloneHref, escText, onBackdrop, outsideBox, closeSheet, openSheet, focusIn, paneShows, focusLeftPane, pushPage, popPage, isTopSheet, openSheets, anchored, opening, opensOver, tappedIn, cutClose, swipeToDismiss, swipeVerdict,
     esc, record, time, ago, lasted, since, clock, etaLine, cardTime, replyBody, setHTML, clamped, closeDetails, BUSY, SENDING, waitOn, pending, fetchJSON, RESTARTING, restartNotice, downOf, downLanding, drawLanding, copyNote, SEND_LIMIT_MS, sendWithin, heldAt,
-    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, cardBumpItem, workingLine, thinkingLine, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
+    attachments, attachButton, dropZone, sendButton, keyedSend, pendingFiles, uploadTiles, sentFiles, protoButton, grillButton, visualButton, reviewButton, requestRow, requestShown, keyedRequest, requestOf, requestWords, mark, statusMark, MARK_ICONS, WORKING_DOT, AGENT_DOT, withdrawButton, workingLine, thinkingLine, withCount, counted, recount, PAUSED, BADGE_TONES, badge,
   };
 })();

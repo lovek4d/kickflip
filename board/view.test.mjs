@@ -22,7 +22,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'hub-kit.js', 'linear-key.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -5209,7 +5209,7 @@ test("a card's Done asks in the page's own confirm card, never the browser's, an
 });
 
 // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md: the bump sits in the card's "…" menu.
-test("every bumpable card, closed or open, carries the \"…\" at its top right and no bump in its button rows; its menu's Bump sends card-bump with no confirm, and on a bumped card the \"…\" is filled and the menu's Unbump sends card-unbump", async () => {
+test("every bumpable card, closed or open, carries the \"…\" at its top right and no bump in its button rows; its menu's Bump sends card-bump with no confirm, and a bumped card's chevron or its menu's Unbump sends card-unbump without opening the card", async () => {
   const cards = [
     workCard('T1', { bumpable: true, bumpedAt: '2026-10-30T09:00:00.000Z' }),
     workCard('T2', { bumpable: true, bumpedAt: '2026-10-30T08:00:00.000Z' }),
@@ -5222,7 +5222,8 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
   const card = (key) => b.root.querySelector(`details.item[data-key="${key}"]`);
   const more = (key) => card(key).querySelector('summary .ask-actions button[data-card-menu]');
   const icon = (key) => bumpItem(b, key);
-  assert.deepEqual(Object.fromEntries(cards.map((c) => [c.key, more(c.key) ? [icon(c.key)?.textContent ?? null, more(c.key).classList.contains('bumped')] : null])), {
+  const chevron = (key) => card(key).querySelector('summary .ask-actions button.card-bump');
+  assert.deepEqual(Object.fromEntries(cards.map((c) => [c.key, more(c.key) ? [icon(c.key)?.textContent ?? null, Boolean(chevron(c.key))] : null])), {
     'w/T1': ['Unbump', true], 'w/T2': ['Unbump', true], 'w/T3': ['Bump', false], 'w/P1': ['Unbump', true], 'w/H1': [null, false],
   });
   for (const key of ['w/T1', 'w/T3', 'w/H1']) assert.equal(card(key).querySelector('.detail .actions [data-card-bump]'), null, key);
@@ -5232,8 +5233,12 @@ test("every bumpable card, closed or open, carries the \"…\" at its top right 
   await b.settle();
   b.page.fire(b.root, 'click', { target: icon('w/T2') });
   await b.settle();
+  const wasOpen = card('w/P1').open;
+  b.page.fire(b.root, 'click', { target: chevron('w/P1') });
+  await b.settle();
+  assert.equal(card('w/P1').open, wasOpen, 'the chevron does not open the card');
   assert.deepEqual(b.confirms, []);
-  assert.deepEqual(sentNoIds(b), [['card-bump', { key: 'w/T3' }], ['card-unbump', { key: 'w/T2' }]]);
+  assert.deepEqual(sentNoIds(b), [['card-bump', { key: 'w/T3' }], ['card-unbump', { key: 'w/T2' }], ['card-unbump', { key: 'w/P1' }]]);
 });
 
 // docs/adr/2026-12-02-1240-tags-and-related-to-share-one-search-add-chip.md
@@ -5491,14 +5496,15 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
   const b = boardOnDom({ open: ['w/T1', 'w/T3'], board: boardOf([T1, T2, T3]), threads: { 'w/T1': [], 'w/T3': [] }, send: sends.send, confirm: true });
   await b.settle();
   const order = () => b.root.querySelectorAll('.lane[data-lane="todo"] details.item').map((el) => el.dataset.key);
-  // The card's "…", filled while bumped (docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
   const icon = (key) => b.root.querySelector(`details.item[data-key="${key}"] button[data-card-menu]`);
+  // docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md
+  const chevron = (key) => b.root.querySelector(`details.item[data-key="${key}"] summary button.card-bump`);
   const rows = () => ['w/T3', 'w/T1'].flatMap((key) => threadLines(b, key).filter((line) => / · (sending…|not sent)/.test(line)).map((line) => `${key} ${line}`));
   assert.deepEqual(order(), ['w/T1', 'w/T2', 'w/T3']);
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T3') });
   await b.settle();
-  assert.deepEqual([order(), icon('w/T3').classList.contains('bumped'), rows()], [['w/T1', 'w/T2', 'w/T3'], false, ['w/T3 Bumped to top of lane · sending…']]);
+  assert.deepEqual([order(), Boolean(chevron('w/T3')), rows()], [['w/T1', 'w/T2', 'w/T3'], false, ['w/T3 Bumped to top of lane · sending…']]);
   assert.equal(b.root.querySelectorAll('#newStrip .new-entry[data-send]').length, 0, 'no New strip row');
   assert.deepEqual(waitState(bumpItem(b, 'w/T3')), [true, false, null]);
   b.page.fire(b.root, 'click', { target: icon('w/T3') });
@@ -5506,21 +5512,21 @@ test("a bump or unbump goes through the card's outbox: its menu item is disabled
   b.server.board = boardOf([{ ...T3, bumpedAt: '2026-10-30T10:00:00.000Z' }, T1, T2]);
   sends.answer();
   await b.settle();
-  assert.deepEqual([order(), icon('w/T3').classList.contains('bumped'), rows()], [['w/T3', 'w/T1', 'w/T2'], true, []]);
+  assert.deepEqual([order(), Boolean(chevron('w/T3')), rows()], [['w/T3', 'w/T1', 'w/T2'], true, []]);
   assert.equal(boardGets(b), loads);
 
   b.page.fire(b.root, 'click', { target: bumpItem(b, 'w/T1') });
   await b.settle();
-  assert.deepEqual([waitState(icon('w/T1')), icon('w/T1').classList.contains('bumped')], [IDLE, true]);
+  assert.deepEqual([waitState(icon('w/T1')), chevron('w/T1').disabled], [IDLE, true], 'the chevron stays, disabled, while its unbump sends');
   sends.answer(false, 'Couldn’t write the event: the board folder is read-only.');
   await b.settle();
-  assert.deepEqual([order(), icon('w/T1').classList.contains('bumped'), rows()], [['w/T3', 'w/T1', 'w/T2'], true, ['w/T1 Unbumped · not sent']]);
+  assert.deepEqual([order(), chevron('w/T1').disabled, rows()], [['w/T3', 'w/T1', 'w/T2'], false, ['w/T1 Unbumped · not sent']]);
   assert.deepEqual(waitState(bumpItem(b, 'w/T1')), IDLE, 'a send that failed brings the menu item back');
   b.page.fire(b.root, 'click', { target: icon('w/T1') });
   assert.match(b.root.textContent, /Couldn’t write the event: the board folder is read-only\./);
   b.page.fire(b.root, 'click', { target: b.root.querySelector('[data-thread="w/T1"] button[data-unsend]') });
   await b.settle();
-  assert.deepEqual([b.confirms.at(-1), icon('w/T1').classList.contains('bumped'), rows()], ['Dismiss “Unbumped”?', true, []]);
+  assert.deepEqual([b.confirms.at(-1), Boolean(chevron('w/T1')), rows()], ['Dismiss “Unbumped”?', true, []]);
   assert.deepEqual(sentNoIds(b), [['card-bump', { key: 'w/T3' }], ['card-unbump', { key: 'w/T1' }]]);
   b.view.unmount();
 });
@@ -10301,7 +10307,7 @@ test('a card\'s "…" opens its menu: Bump or Unbump when it can be bumped, Noti
   await b.open('T-601');
   assert.deepEqual([b.items(), b.more('T-601').getAttribute('aria-expanded')], [null, 'false'], 'the "…" again closes it');
   await b.open('T-612');
-  assert.deepEqual([b.items(), b.more('T-612').classList.contains('bumped')], [['Unbump', 'Notify me'], true]);
+  assert.deepEqual([b.items(), Boolean(b.root.querySelector('details.item[data-key="w/T-612"] summary button.card-bump'))], [['Unbump', 'Notify me'], true]);
   await b.open('T-598');
   assert.deepEqual(b.items(), ['Linked'], 'Done: not bumpable');
   await b.open('T-33');
