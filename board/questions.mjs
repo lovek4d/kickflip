@@ -742,14 +742,13 @@ export async function discuss(site, key) {
   await writeJSON(source.file, itemFile);
   await appendCommand(site, key, { command: 'discussing' });
 }
-// The owner's words from a thread message, text then any attached files, as one notes body, or '' when it carried none.
+// A thread message's text then attached files, as one notes body, or ''.
 const messageWords = ({ text: said, files }) => [String(said || '').trim(), ...(Array.isArray(files) ? files : []).map((f) => `Attached: ${f?.path || f?.name || f}`)].filter(Boolean).join('\n');
 
 // docs/adr/2026-11-15-0110-an-implement-tap-stops-the-card-s-planners-and-stages-it.md
-// An Implement wins over whatever is in flight on the card: each open planner record (grill, prototype, visual) closes,
-// its owed briefs and its questions not yet resolved go, the last as "Skipped: you
-// tapped Implement", which also ends their prototype chains (domain.mjs noTakePicked). → the closed planners' {pid, at},
-// for the board server to stop.
+// An Implement wins over whatever is in flight on the card: open planner records close, owed briefs and unresolved
+// questions go ("Skipped: you tapped Implement"), and every prototype chain ends (domain.mjs noTakePicked).
+// → the closed planners' {pid, at}, for the board server to stop.
 async function endPlanners(site, key) {
   const { source, item } = await loadItem(site, key);
   const now = new Date().toISOString();
@@ -763,6 +762,11 @@ async function endPlanners(site, key) {
   const { owner, asked } = await cardQuestions(site, key);
   const unresolved = asked.filter((q) => q.state !== 'resolved').map((q) => q.id);
   if (unresolved.length) await markResolved(site, owner, unresolved, IMPLEMENT_SKIPPED);
+  // A note's unpicked round is resolved already: mark it moot.
+  if (await unpickedPrototype(site, key)) {
+    for (const q of owner.items) if (q.topic === `item:${key}`) q.moot_at = now;
+    await writeJSON(ownerFile(site), owner);
+  }
   const { source: file, itemFile, item: card } = await loadItem(site, key);
   if (card.briefs) {
     delete card.briefs;
@@ -771,9 +775,8 @@ async function endPlanners(site, key) {
   return stopped;
 }
 
-// An Implement message on a Todo card, in the board server before its event: a card the owner blocked, or that waits on a task,
-// stays blocked (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md); its planners end (endPlanners); its words stay in the thread; and it is staged in Todo.
-// → the planners it closed, for the board server to stop.
+// An Implement on a Todo card, before its event: it ends the card's planners (endPlanners) and stages it; a blocked card
+// stays blocked (docs/adr/2026-11-16-1030-implement-stages-a-blocked-card-and-keeps-the-block.md). → the closed planners.
 export async function stageImplement(site, key, message) {
   await clearOwnerWait(site, key);
   const stopped = await endPlanners(site, key);

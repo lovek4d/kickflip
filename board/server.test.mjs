@@ -212,7 +212,7 @@ test("an owner answer that picks no take on a card's prototype says so in its ev
     assert.deepEqual([last().kind, last().data.prototype_again], ['owner-answer', true]);
     await board.settled();
     const card = (await (await fetch(`${base}/api/board`)).json()).items.find((i) => i.key === 't/P1');
-    assert.deepEqual([card.phase, card.next, card.buildable], ['prototyping', 'Prototype again', false]);
+    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype again']);
     // The card owes the orchestrator its next round's brief, the note its ask even when it reads as a question; the board
     // launches the round from the brief (docs/adr/2026-11-12-0600-every-planner-launches-from-the-orchestrators-brief.md).
     const p1 = () => JSON.parse(fs.readFileSync(path.join(site, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'P1');
@@ -269,7 +269,7 @@ test("a prototype request on a question keeps its note and pick on the event and
     assert.deepEqual([b.owner.map((q) => [q.id, q.state]), b.ownerTopics.find((t) => t.id === 'item:t/R1').open], [[['where', 'requested']], 0]);
     assert.deepEqual(b.ownerTopics.find((t) => t.id === 'item:t/R1').round, { n: 1, state: 'making' });
     const card = b.items.find((i) => i.key === 't/R1');
-    assert.deepEqual([card.phase, card.next, card.buildable], ['prototyping', 'Prototype again', false]);
+    assert.deepEqual([card.phase, card.next], ['prototyping', 'Prototype again']);
 
     // The round drawn for it still links back to the question it was asked on.
     const { lines } = await addPrototype(site, { topic: 'where', title: 'Search', takes: ['A:Above'] });

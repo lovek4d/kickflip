@@ -1323,7 +1323,9 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   const takes = { id: 'p1', topic: 'item:w/A1', question: 'Which take?', url: 'prototype-x.html?q=p1', options: [{ id: 'A', label: 'One' }, { id: 'B', label: 'Two' }] };
   const answer = (n, choice, note) => ({ id: `a${n}`, ts: `2026-10-23T10:0${n}:00Z`, kind: 'owner-answer', data: { id: 'p1', choice, note }, reply: null });
   const unpicked = card({ owner: { items: [takes] }, events: [answer(1, 'A', ''), answer(2, null, 'Neither: try a darker moon')] });
-  assert.deepEqual([one(unpicked).lane, one(unpicked).buildable, one(unpicked).next, one(unpicked).action, one(unpicked).phase], ['todo', false, PROTOTYPE_AGAIN, null, 'prototyping']);
+  assert.deepEqual([one(unpicked).lane, one(unpicked).next, one(unpicked).action, one(unpicked).phase], ['todo', PROTOTYPE_AGAIN, null, 'prototyping']);
+  // Its phase keeps the pull off it even where the stored one reads ready.
+  assert.equal(one(card({ item: { phase: 'ready' }, owner: { items: [takes] }, events: [answer(2, null, 'Neither')] })).phase, 'prototyping');
   const picked = card({ owner: { items: [takes] }, events: [answer(2, null, 'Neither'), answer(3, 'B', 'but with the moon on the left')] });
   assert.deepEqual([one(picked).buildable, one(picked).next, one(picked).phase], [true, null, 'new']);
   // A prototype request on any of the card's questions is its newest input the same way, until the next round's pick
@@ -1331,7 +1333,7 @@ test("an unstarted Todo card that waits on nothing from the owner can Build, a b
   const plain = { id: 'q0', topic: 'item:w/A1', question: 'Where?', options: [{ id: 'A', label: 'Top' }], resolved: 'Prototype requested', resolved_at: '2026-10-23T10:04:01Z' };
   const request = { id: 'r4', ts: '2026-10-23T10:04:00Z', kind: 'prototype-request', data: { key: 'w/A1', question: 'q0', note: 'on a phone', choice: 'A' }, reply: null };
   const asked = card({ owner: { items: [plain, takes] }, events: [answer(3, 'B', ''), request] });
-  assert.deepEqual([one(asked).buildable, one(asked).next, one(asked).phase], [false, PROTOTYPE_AGAIN, 'prototyping']);
+  assert.deepEqual([one(asked).next, one(asked).phase], [PROTOTYPE_AGAIN, 'prototyping']);
   // The request's round is a question naming q0 in round_of, so its pick settles q0's chain.
   const round = { ...takes, round_of: 'q0', round: 1 };
   const next = card({ owner: { items: [plain, round] }, events: [request, answer(5, 'B', '')] });

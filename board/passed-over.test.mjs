@@ -42,6 +42,17 @@ test('no wait for a card the pull rightly leaves: no slot free, a triage holds i
   assert.deepEqual(step([todo('w/T1', { refusal: 'refused' })]), { seen: {}, waits: [] }, 'a standing refusal is the refused wait');
 });
 
+test('a task readied while its prototype round had no take picked waits naming the round, rather than being skipped silently', () => {
+  const items = [todo('w/T1', { storedPhase: 'ready', phase: 'prototyping', unpicked: true })];
+  const first = passedOverStep({}, items, { cap: 3, gate, now: t0 });
+  assert.deepEqual(first.waits, []);
+  const [wait] = passedOverStep(first.seen, items, { cap: 3, gate, now: later(PASSED_OVER_AFTER) }).waits;
+  assert.deepEqual([wait.key, wait.kind], ['w/T1', 'passed-over']);
+  assert.match(wait.next, /no take picked/);
+  const held = passedOverStep(first.seen, [{ ...items[0], blocked: true }], { cap: 3, gate, now: later(PASSED_OVER_AFTER) });
+  assert.deepEqual(held.waits, [], 'a blocked task waits on its block');
+});
+
 test('the seen times last between checks in data/passed-over.json', async () => {
   const data = tempDir('passed-over-');
   const items = [todo('w/T1')];

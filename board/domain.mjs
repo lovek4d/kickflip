@@ -676,10 +676,9 @@ const asking = (it) => Boolean(it.questions && it.questions.state !== 'resolved'
 const ASKING = new Set([ACTION_KIND.pick, ACTION_KIND.questions]);
 
 // docs/adr/2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build.md
-// The open card's Build: on a work card still unstarted in Todo, blocked by the owner or not, that waits on nothing from the owner and
-// has a take picked on its prototypes (noTakePicked). On a card an unfinished dep blocks, the tap bumps it
-// (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
-const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.action && !it.unpicked;
+// The open card's Build: on a work card still unstarted in Todo, blocked by the owner or not, that waits on nothing from the owner.
+// On a card an unfinished dep blocks, the tap bumps it (docs/adr/2026-11-05-0802-todo-has-no-queue.md).
+const buildableOf = (it) => it.kind === 'work' && it.lane === 'todo' && !it.action;
 
 // docs/adr/2026-11-03-0504-a-prototype-pick-is-the-builds-go.md
 // Whether an answer choosing choice on question q (an owner.json item) is a card's prototype answer that picks none of

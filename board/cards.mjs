@@ -1109,7 +1109,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     if (blockers.length) fail(`${key} is blocked by ${blockers.join(', ')}; start it once ${blockers.length === 1 ? 'that is' : 'those are'} done`);
     if (item.blocked_until) fail(`${key} is blocked until ${item.blocked_until}; start it once that holds and the block is cleared with --blocked-until ""`);
   }
-  const unpicked = start && site ? await unpickedPrototype(site, key) : null;
+  const unpicked = (start || phase === 'ready') && site ? await unpickedPrototype(site, key) : null;
   if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
   const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
   const lastLine = done ?closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
@@ -1281,7 +1281,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (left) await postHeldLinks(site, key);
   const resolved = await resolve();
   // docs/adr/2026-11-01-1813-an-answered-question-stops-waiting-once-claude-acts-on-its-card.md
-  // Ready checked that the notes name every answered question, so it resolves them as item notes does.
+  // Ready resolves the answered questions, as item notes does.
   if (phase === 'ready' && site) resolved.push(...await resolveAnswered(site, key, "Recorded in the task's notes"));
   if (start) resolved.push(...await resolveAnswered(site, key, 'Acted on: build started'));
   // A message line keeps the words' placeholders with their refs; a command line and the notes get them written out.
