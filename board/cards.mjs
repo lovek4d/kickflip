@@ -17,14 +17,16 @@ import { builderRepo } from './worktree.mjs';
 import { reviseQueued, pushKindError } from '../hub/push.mjs';
 import { AT_RE } from '../hub/duration.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
-import { resolveTicket, ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
-import { citeFault, renderCites, shortRefFault } from './cites.mjs';
+import { ticketWords, ticketIn, ticketNamed, ticketTarget, moveTicket, ticketInputs, cardIdOf } from '../tickets/tickets.mjs';
+import { citeFault, shortRefFault } from './cites.mjs';
 import { fillRefs, isRef, longForm, refLink, refsFault, ticketRef } from '../shared/refs.mjs';
 import { validateBranch } from '../hub/repos.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
+import { assignTicket, closeSplitTicket, ticketShared } from './task-ticket.mjs';
+import { dropPR } from './card-pr.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
@@ -979,7 +981,7 @@ const RISKS = ['low', 'medium', 'high'];
 // step remains (docs/adr/2026-11-04-2308-an-owner-step-can-carry-a-code-check.md). risk is the builder's judgment of its
 // change, low, medium or high, which builder done records and the PR's Slack link shows (slack-store.mjs prLink). replyOn (--reply-on)
 // is the orchestrator's reply on a card this call links or unlinks while its owner waits on that reply (replyFirst).
-async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
+async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status, clearStatus, done, splitInto, merged, landed, start, pulled, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, state, block, unblock, deps, blockedUntil, blockReason, parent, split: splitOfParent, related, relate, unrelate, install, installSha, installLabel, clearInstall, title, size, model, force, text: said, refs = [], closing, who, command, ownerStep, ownerDone, ownerClosed, check, finishAsk, triaged, release, landedTree, tapLine }, options) {
   if (status !== undefined || clearStatus) fail(`--status${clearStatus ? ' and --clear-status are' : ' is'} gone: a task's lane is stored and moves itself. A task ends with reply --close, which waits for the owner's Done`);
   if (merged) done = true;
   if (related !== undefined && (relate !== undefined || unrelate !== undefined)) fail('pass --related, or --relate and --unrelate, not both');
@@ -999,7 +1001,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (typeof next === 'string' && !next.trim()) [next, clearNext] = [undefined, true];
   const hold = holdOf({ block, unblock });
   const built = installOf({ install, installSha, installLabel, clearInstall });
-  if ([done, start, handBack, nothingLanded, next, clearNext, pr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
+  if ([done, start, handBack, nothingLanded, next, clearNext, pr, unpr, pushed, base, mergeReady, ghSince, fromAsk, phase, hold, deps, blockedUntil, blockReason, parent, related, relate, unrelate, built, title, size, model, ticket, newTicket, ownerStep, check, risk].every((v) => v === undefined || v === false)) fail('nothing to set: pass --next, --clear-next, --pr, --unpr, --pushed, --base, --gh-since, --from-ask, --phase, --blocked, --unblocked, --blocked-by, --blocked-until, --block-reason, --parent, --related, --relate, --unrelate, --install, --clear-install, --title, --size, --model, --ticket, --new-ticket or --check');
   const ask = fromAsk === undefined ? undefined : await checkAsk(site, fromAsk);
   if (ask) await refuseMoved(site, ask);
   if (ask) await refuseFiled(site, ask, key);
@@ -1131,6 +1133,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }
   if (start) delete item.nothing_landed_at;
   if (pr !== undefined) addPRs(item, pr, boardRepoOf(site, itemFile));
+  const dropped = unpr === undefined ? null : dropPR(key, item, unpr, boardRepoOf(site, itemFile));
+  // A card In Review on nothing now goes back to Todo.
+  const unreviewed = dropped && item.lane === 'review' && !hasPR(item) && !item.pushed && !item.merge_ready;
   // docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md
   if (pushed !== undefined) {
     if (!listBoards().find((b) => samePath(b.dir, needSite(site)))?.remote) fail('--pushed is for a board whose repo is a plain git remote; on GitHub, open a PR and pass --pr');
@@ -1210,7 +1215,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   // docs/adr/2026-11-03-0237-an-in-progress-card-always-has-a-builder-line-or-a-next.md: a build's start goes with its record.
   // docs/adr/2026-11-19-1200-clearing-a-next-hands-the-card-to-the-restart.md: clearing a Next is the way to the restart.
   // A close, which moves the card to Done below, clears its Next and owes none.
-  if (!owedBefore && !start && !done && !clearNext && owesNext(item, records)) fail(`that leaves ${key} In Progress with nothing building and no Next; pass --next "<what happens next>"`);
+  if (!owedBefore && !start && !done && !clearNext && !unreviewed && owesNext(item, records)) fail(`that leaves ${key} In Progress with nothing building and no Next; pass --next "<what happens next>"`);
   // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md: a block on a card In
   // Progress keeps it there, and asks its running build, the board's or a session's, to pause at its next stopping
   // point (requestPause); one already landing lands, since land refuses a blocked card.
@@ -1235,19 +1240,19 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     // after this move, in place of a move line.
     moveTo('progress', pulled ? null : 'a build started');
     pulledMoved = Boolean(pulled) && item.lane_at !== laneAtBefore;
-  }
+  } else if (unreviewed) moveTo('todo', `PR ${placed(prRefOf(dropped, repo))} taken off`);
   // A Next the closing call passes is set at the close, so it is left on the card.
   if (done && next !== undefined) item.next_at = item.closed_at;
   // docs/adr/2026-11-10-1600-tickets-are-made-at-ready.md: a card going ready with no ticket gets one, on a board with a source.
   const madeAtReady = phase === 'ready' && !item.ticket && ticket === undefined && !newTicket && Boolean(site && await boardSource(site));
   if (madeAtReady) newTicket = true;
-  if (newTicket && item.ticket) fail(`${key} already has ticket ${item.ticket}`);
+  if (newTicket && item.ticket && !await ticketShared(site, source.file, item)) fail(`${key} already has ticket ${item.ticket}`);
   const linking = ticket !== undefined || newTicket;
-  if (linking) await assignTicket(site, itemFile, item, ticket, options, source.dir);
+  if (linking) await assignTicket(site, itemFile, item, ticket, options, source);
   // The ticket stays open while the card waits on its owner step or its release, while another open card on any board
   // shares it, and when the card closed on a PR closed unmerged.
   // The ticket is already closed when the card closed on its issue closing upstream.
-  const keepsTicket = done && (item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, { file: source.file, id: item.id }, item.ticket, repo));
+  const keepsTicket = done && (split || item.owner_step || item.release || ['prs-closed', 'issue-closed'].includes(closing?.[0]) || await sharedOpen(site, { file: source.file, id: item.id }, item.ticket, repo));
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: a
   // pulled task closed with no build behind it closes its issue as not planned.
   const wontdo = Boolean(item.ticket_pulled) && !merged && !landed && !item.landed_sha && !records.some((r) => r && builds(r)) && !item.branch && !hasPR(item) && !item.pushed && !item.merge_ready;
@@ -1333,6 +1338,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
     resolved.push(...lines, fillRefs(line.text, line.refs));
   }
   if (target) await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? target : null);
+  if (done && !split) await closeSplitTicket(site, item, { ...options, repo });
   return { file: source.file, lines: [...unblocked.map((k) => `unblocked: ${k}`), ...resolved] };
 }
 
@@ -1908,6 +1914,7 @@ export const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes 
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
 async function copyGates(site, item) {
   const { gates } = (await loadItem(site, item.parent)).item;
+  item.split = true;
   if (gates) item.gates = { ...gates };
 }
 // The cards words name, [{key, name}] in board order: by T-<n>, GH-<n> or another id of that shape, #<ticket>, or
@@ -2141,22 +2148,6 @@ export async function builderModel(site, key) {
   return records.sort((a, b) => String(b.started).localeCompare(String(a.started)))[0]?.model;
 }
 
-// Links ticket, or makes one from the card's title and body (its notes file, else body), in the board's source, setting
-// item.ticket, and ticket_created when kickflip made it. A board with no source has no tickets, so its cards stay tasks
-// (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md). The one way a ticket is made or linked
-// (board/ticket-paths.test.mjs).
-async function assignTicket(site, itemFile, item, ticket, options, dir, body) {
-  const source = (await boardSource(site)) || fail(NO_SOURCE);
-  try {
-    body ??= ticket === undefined && item.plan ? await fs.readFile(await planPath(dir, item.plan), 'utf8') : item.notes || '';
-    // A made ticket's body leaves the board, so the notes' task keys go as their external forms (cites.mjs renderCites).
-    if (ticket === undefined && site) body = renderCites((await boardTasks(site)).tasks, body);
-    const r = await resolveTicket(source, { ticket, title: item.title, body, repo: boardRepoOf(site, itemFile) }, options);
-    item.ticket = r.ticket;
-    if (r.created) item.ticket_created = true; else delete item.ticket_created;
-  } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }
-}
-const NO_SOURCE = 'this board has no ticket source, so its tasks get no tickets; pick GitHub issues or Linear in Board settings first';
 // The next task's id, T-<n> past the highest on the board, its Done archive included, so a key is never reused. Run under
 // the tickets lock (ticketWrite).
 // A card dropped from its item file (dropCard) leaves its number there as last_task.
@@ -2384,7 +2375,7 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   const named = id === undefined ? null : ticketNamed(await boardSource(site), id);
   if (named && ticket !== undefined && ticketNamed(await boardSource(site), ticket) !== named) fail(`--ticket ${ticket} is not the ticket ${id} names`);
   if (named && newTicket) fail(`${id} names ticket ${named}, so --new-ticket would make another; drop --new-ticket`);
-  if (ticket !== undefined || newTicket || named) await assignTicket(site, itemFile, item, ticket ?? named ?? undefined, options, source.dir, body);
+  if (ticket !== undefined || newTicket || named) await assignTicket(site, itemFile, item, ticket ?? named ?? undefined, options, source, body);
   if (id === undefined && item.ticket) {
     item.id = cardIdOf(item.ticket);
     if (itemFile.items.some((it) => it.id === item.id)) fail(`item file "${slug}" already has an item "${item.id}"; link ${item.ticket} with item add ${slug}/<id> --ticket ${item.ticket}`);

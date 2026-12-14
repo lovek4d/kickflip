@@ -30,6 +30,8 @@ test('the client reads the viewer and teams, creates projects and issues, and fi
   const byName = await client.createIssue({ team: 'ENG', project: 'backend audit', title: 'Second' });
   assert.deepEqual([byId.identifier, world.issues[byId.identifier].input], ['ENG-102', { teamId: 'team-eng', projectId: 'proj-audit', title: 'Rate limits', description: 'Why' }]);
   assert.equal(world.issues[byName.identifier].input.projectId, 'proj-audit');
+  const sub = await client.createIssue({ team: 'ENG', project: 'proj-audit', title: 'A slice', description: 'Its part', assignee: null, parent: byId.identifier });
+  assert.equal(world.issues[sub.identifier].input.parentId, `issue-${byId.identifier}`, "a sub-issue names its parent by the parent's id");
   await assert.rejects(client.createIssue({ team: 'ENG', project: 'Nope', title: 'x' }), /no project Nope/);
   await assert.rejects(client.createIssue({ team: 'ZZZ', project: 'x', title: 'x' }), /no team ZZZ/);
   assert.deepEqual(await client.issue('ENG-102'), { identifier: 'ENG-102', team: 'ENG', assignee: null, state: { id: 's-todo', name: 'Todo', type: 'unstarted' }, project: null });

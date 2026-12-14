@@ -26,6 +26,8 @@ export interface Item {
   size?: string;
   risk?: string;
   parent?: string;
+  /** a split of its Parent (item split, --parent --split): its ticket is part of the Parent's, which closes with its last slice */
+  split?: boolean;
   deps?: string[];
   related?: string[];
   tags?: string[];

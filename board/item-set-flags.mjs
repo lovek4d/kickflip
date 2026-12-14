@@ -6,6 +6,7 @@ export const ITEM_SET_SAYS = {
   next: (f) => (f.next.trim() ? 'next line set' : 'next line cleared'),
   'clear-next': () => 'next line cleared',
   pr: (f) => `PR #${f.pr}`,
+  unpr: (f) => `PR #${String(f.unpr).replace(/^#/, '')} taken off`,
   pushed: (f) => `pushed ${f.pushed}`,
   base: (f) => (f.base ? `base ${f.base}` : "base cleared, the board's"),
   'gh-since': (f) => `GitHub read to ${f['gh-since']}`,
@@ -39,7 +40,7 @@ export const ITEM_SET_SAYS = {
   ref: null,
   working: (f) => (f.working.trim() ? `working: ${f.working.trim()}` : 'working cleared'),
 };
-export const ITEM_SET_FLAGS = ['done', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', 'working', '...ref'];
+export const ITEM_SET_FLAGS = ['done', 'status', 'clear-status', 'next', 'clear-next', '...pr', 'unpr', 'pushed', 'base', 'gh-since', 'from-ask', 'phase', 'state', 'blocked', 'unblocked', 'notes-file', 'plan', 'blocked-by', 'blocked-until', 'block-reason', 'parent', 'related', 'relate', 'unrelate', 'tag', 'untag', 'install', 'install-sha', 'install-label', 'clear-install', 'title', 'size', 'model', 'ticket', 'new-ticket', 'text', 'owner-step', 'check', 'reply-on', 'working', '...ref'];
 const unsaid = ITEM_SET_FLAGS.map((flag) => flag.replace('...', '')).filter((flag) => !(flag in ITEM_SET_SAYS));
 if (unsaid.length) throw new Error(`item set takes ${unsaid.map((flag) => `--${flag}`).join(', ')} but ITEM_SET_SAYS does not name it`);
 

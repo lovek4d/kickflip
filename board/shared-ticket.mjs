@@ -5,7 +5,7 @@ import { boardConfig, itemSources, readJSON } from './files.mjs';
 import { boardRepoOf, storedTickets } from './settings.mjs';
 import { builtCards } from './snapshot.mjs';
 
-// The open cards on the board at dir that carry a ticket: {file, id, ticket, url}, url its issue's (ticketBadge).
+// The open cards on the board at dir that carry a ticket: {file, id, key, ticket, url}, url its issue's (ticketBadge).
 async function openTicketCards(dir) {
   const source = storedTickets((await boardConfig(dir)).tickets);
   const built = await builtCards(dir);
@@ -15,10 +15,15 @@ async function openTicketCards(dir) {
     for (const it of itemFile?.items || []) {
       const card = built.get(`${s.slug}/${it.id}`);
       if (!it.ticket || !card || card.finished) continue;
-      out.push({ file: s.file, id: it.id, ticket: it.ticket, url: ticketBadge(source, it.ticket, { repo: boardRepoOf(dir, itemFile) })?.url });
+      out.push({ file: s.file, id: it.id, key: `${s.slug}/${it.id}`, ticket: it.ticket, url: ticketBadge(source, it.ticket, { repo: boardRepoOf(dir, itemFile) })?.url });
     }
   }
   return out;
+}
+
+// The key of another open card on site than card {file, id} that carries ticket, else undefined.
+export async function holderOf(site, card, ticket) {
+  return (await openTicketCards(site)).find((c) => !(c.id === card.id && samePath(c.file, card.file)) && c.ticket === ticket)?.key;
 }
 
 // Whether another open card carries ticket, the ticket of the card {file, id} on site in repo: a card on site with the
@@ -28,7 +33,7 @@ async function openTicketCards(dir) {
 export async function sharedOpen(site, card, ticket, repo) {
   if (!ticket) return false;
   const other = (c) => !(c.id === card.id && samePath(c.file, card.file));
-  if ((await openTicketCards(site)).some((c) => other(c) && c.ticket === ticket)) return true;
+  if (await holderOf(site, card, ticket)) return true;
   const url = ticketBadge(storedTickets((await boardConfig(site)).tickets), ticket, { repo })?.url;
   if (!url) return false;
   for (const board of listBoards().filter((b) => !samePath(b.dir, site))) {

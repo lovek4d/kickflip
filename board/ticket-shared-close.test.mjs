@@ -17,7 +17,9 @@ test('a done card leaves a ticket another open card shares, and the last card to
   const waveFile = site('audit', 'data', 'items.json');
   write(waveFile, { ...read(waveFile), repo: 'o/r' });
   ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
-  for (const id of ['S1', 'S2']) assert.equal(await cli('item', 'add', `audit/${id}`, '--phase', 'grilling', '--relate', 'audit/A1', '--title', `feat: ${id}`, '--ticket', '#50'), 0);
+  assert.equal(await cli('item', 'add', 'audit/S1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: S1', '--ticket', '#50'), 0);
+  // A link is refused while another open task holds the ticket, so S2 shares it as a card from before that did.
+  write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'S2', title: 'feat: S2', lane: 'todo', phase: 'grilling', ticket: '#50' }] });
   const closes = () => gh.filter((argv) => argv[1] === 'close');
   const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^ticket-/.test(m.line ?? ''));
   assert.equal(await close('S1', 'Done.'), 0);

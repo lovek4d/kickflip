@@ -14,6 +14,9 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
       free; refused once the owner's own Done closed the task, until their Reopen
     [--pr <n> | --pr <owner/repo#n>]...   adds a PR to the task, a bare number in the board's repo; repeatable, and
       never replaces one. Each PR gets its own badge and polling; the least-ready decides the task's lane
+    [--unpr <n> | --unpr <owner/repo#n>]   takes a PR off the task, one the hub found on its branch for the wrong
+      task; a task left In Review on nothing goes back to Todo. Give a task sharing its ticket one of its own with
+      --new-ticket first, or the hub finds the PR on its branch again
     [--pushed <branch>]   on a board whose repo is a plain git remote (no GitHub): the task's branch is pushed there,
       so it waits In Review on the owner's merge. Push it first (git push origin <branch>). The hub's repo fetch moves
       it to Done once the branch is merged into the board's branch or gone from the remote. Moves it to In Review as
@@ -41,7 +44,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--blocked | --unblocked] blocks or unblocks the task on the owner's words; the board server records the
       owner's own Block and Unblock taps, a timed Block included. A later --blocked/--unblocked overrides a tap
     [--ticket <id> | --new-ticket]   links a ticket in the board’s source, or makes one there from the title and
-      notes; the key stays
+      notes; the key stays. A ticket is one open task's, so one another open task holds is refused; --new-ticket on a
+      task sharing its ticket gives it one of its own, part of the shared one
     [--title <t>]   renames the task
     [--check "<name> <args>"]   adds or changes the code check on the task's owner step, as builder done --check takes
       it, clearing a broken mark; --check "" removes it. Refused on a task with no owner step

@@ -87,8 +87,9 @@ async function issueRunner(source, run) {
 
 // The ticket providers, one per source. open(source, ctx) → the source's calls, or null when it can't be reached
 // (unreached says why, to a link and to a move):
-// - link(id) → the stored id of an existing ticket; create({title, body}) → the stored id of a new one, assigned to
-//   the owner;
+// - link(id) → the stored id of an existing ticket; create({title, body, parent}) → the stored id of a new one,
+//   assigned to the owner, part of the ticket parent when one is given: a GitHub issue whose body opens "Part of #n.",
+//   a Linear sub-issue;
 // - words(id) → {title, body, url} of the ticket;
 // - read(id) → {open, assignee: 'mine', 'none' or 'other'}, plus what move needs;
 // - assign(id) to the owner;
@@ -125,7 +126,7 @@ const PROVIDERS = {
           if (issue.number !== n) refuse('GitHub returned a different issue.');
           return inRepo(issue.url, n);
         },
-        create: async ({ title, body }) => inRepo((await call(['issue', 'create', '--repo', repo, '--title', title, '--body', signed(body), '--assignee', '@me'])).trim()),
+        create: async ({ title, body, parent }) => inRepo((await call(['issue', 'create', '--repo', repo, '--title', title, '--body', signed(parent ? `Part of ${parent}.\n\n${body}` : body), '--assignee', '@me'])).trim()),
         words: async (id) => JSON.parse(await call(['issue', 'view', id.slice(1), '--repo', repo, '--json', 'title,body,url'])),
         async read(id) {
           const issue = JSON.parse(await call(['issue', 'view', id.slice(1), '--repo', repo, '--json', 'state,assignees']));
@@ -165,7 +166,7 @@ const PROVIDERS = {
           if (issue.team !== source.team) refuse(`${id} is in Linear's ${issue.team} team, not ${source.team}.`);
           return issue.identifier;
         },
-        create: async ({ title, body }) => (await refused(() => linear.createIssue({ team: source.team, project: source.project, title, description: body, assignee: me }))).identifier,
+        create: async ({ title, body, parent }) => (await refused(() => linear.createIssue({ team: source.team, project: source.project, title, description: body, assignee: me, parent }))).identifier,
         words: (id) => linear.issueWords(id),
         async read(id) {
           const issue = await linear.issue(id);
@@ -184,13 +185,13 @@ const PROVIDERS = {
 };
 
 // → {ticket, created}: links ticket, or makes one when it is undefined, assigned to the owner (board/cards.mjs keeps created
-// as ticket_created, which moveTicket counts as the owner's). A source that can't be reached is refused, so a card
-// never goes with a ticket it couldn't make
+// as ticket_created, which moveTicket counts as the owner's), part of the ticket parent when one is given. A source
+// that can't be reached is refused, so a card never goes with a ticket it couldn't make
 // (docs/adr/2026-11-04-0227-every-new-card-gets-a-ticket-in-the-boards-current-source.md).
-export async function resolveTicket(source, { ticket, title, body = '', repo }, { run, linearFetch } = {}) {
+export async function resolveTicket(source, { ticket, title, body = '', repo, parent }, { run, linearFetch } = {}) {
   const provider = PROVIDERS[source.source];
   const calls = (await provider.open(source, { repo, run, linearFetch })) || refuse(provider.unreached.link);
-  if (ticket === undefined) return { ticket: await calls.create({ title, body }), created: true };
+  if (ticket === undefined) return { ticket: await calls.create({ title, body, parent }), created: true };
   return { ticket: await calls.link(ticket), created: false };
 }
 

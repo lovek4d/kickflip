@@ -343,7 +343,7 @@ test('every write that adds to an items list is a known one, and a ticket comes 
   }
   assert.deepEqual(found, KNOWN, 'a new write adds to an items list: if it makes a task, key it as createItem does (cards.mjs), then list it in KNOWN');
   // fileTicket makes a ticket for another board's project or repo, which no task here carries.
-  assert.deepEqual([...callers.resolveTicket].sort(), ['board/cards.mjs assignTicket', 'tickets/tickets.mjs fileTicket']);
+  assert.deepEqual([...callers.resolveTicket].sort(), ['board/task-ticket.mjs assignTicket', 'tickets/tickets.mjs fileTicket']);
   assert.deepEqual([...callers.assignTicket].sort(), ['board/cards.mjs changeItem', 'board/cards.mjs createItem']);
   const create = bodyOf(fs.readFileSync(path.join(root, 'board/cards.mjs'), 'utf8'), 'createItem');
   assert.ok(create.indexOf('assignTicket(') >= 0 && create.indexOf('assignTicket(') < create.indexOf('itemFile.items.push('), 'createItem links or makes the ticket before it adds the task');

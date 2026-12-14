@@ -161,11 +161,12 @@ export function fakeLinear(world) {
     const reads = [...query.matchAll(/(h\d+): issue\(id: "([^"]+)"\) \{ history\(first: (\d+), after: "(\d+)"\)/g)];
     if (reads.length) return ok(Object.fromEntries(reads.map(([, alias, id, first, after]) => [alias, { history: historyPage(world.issues[id], Number(first), after) }])));
     if (query.includes('issue(id')) {
-      const issue = world.issues[variables.id];
+      const identifier = variables.id;
+      const issue = world.issues[identifier];
       if (!issue) return [200, { errors: [{ message: 'Entity not found: Issue', extensions: { type: 'not found' } }] }];
       const team = teamOf((t) => t.key === issue.team);
       const { id, name, type } = stateOf(team, issue.state);
-      return ok({ issue: { identifier: variables.id, title: issue.title || variables.id, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${variables.id}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee, name: issue.assigneeName || issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
+      return ok({ issue: { id: `issue-${identifier}`, identifier, title: issue.title || identifier, description: issue.description ?? null, url: `https://linear.app/${world.org.urlKey}/issue/${identifier}`, team: { key: team.key }, assignee: issue.assignee ? { id: issue.assignee, name: issue.assigneeName || issue.assignee } : null, state: { id, name, type }, project: projectNamed(issue.project) } });
     }
     if (query.includes('history(first')) {
       // An issue's updatedAt: its newest creation, change or comment.

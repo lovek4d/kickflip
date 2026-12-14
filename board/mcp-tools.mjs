@@ -149,6 +149,7 @@ export const TOOLS = {
       'clear-next': FLAG('clear its Next'),
       'clear-status': FLAG('clear an old stored status'),
       pr: LIST('a PR to add, a number in the board\'s repo or owner/repo#<n>; never replaces one'),
+      unpr: TEXT('a PR to take off, one the hub found on its branch for the wrong task'),
       pushed: TEXT('on a plain-git board: the branch already pushed, so it waits In Review'),
       base: TEXT('the branch its PR targets instead of the board\'s; "" clears it'),
       'gh-since': TEXT('the last handled GitHub event, an ISO UTC time'),

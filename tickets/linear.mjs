@@ -96,10 +96,12 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
       if (!d.projectCreate.success) throw new LinearError('Linear did not create the project.');
       return { ...d.projectCreate.project, team: t.key };
     },
-    // project is the source's project, by id or name; assignee a user id the issue is assigned to. → {identifier, url}
-    async createIssue({ team: teamKey, project, title, description, assignee }) {
+    // project is the source's project, by id or name; assignee a user id the issue is assigned to; parent the TEAM-n it
+    // is a sub-issue of. → {identifier, url}
+    async createIssue({ team: teamKey, project, title, description, assignee, parent }) {
       const t = await team(teamKey);
-      const input = { teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}) };
+      const parentId = parent && (await call('query($id: String!) { issue(id: $id) { id } }', { id: parent })).issue.id;
+      const input = { teamId: t.id, projectId: projectOf(t, project).id, title, ...(description ? { description } : {}), ...(assignee ? { assigneeId: assignee } : {}), ...(parentId ? { parentId } : {}) };
       const d = await call('mutation($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { identifier url } } }', { input });
       if (!d.issueCreate.success) throw new LinearError('Linear did not create the issue.');
       return d.issueCreate.issue;

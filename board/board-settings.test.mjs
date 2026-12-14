@@ -38,11 +38,13 @@ test('tickets link or are made in the board source through the CLI and an inject
   const out = [], err = [], calls = [];
   t.mock.method(console, 'log', (...args) => out.push(args.join(' ')));
   t.mock.method(console, 'error', (...args) => err.push(args.join(' ')));
+  // Each issue made is the next number from #42.
+  let made = 41;
   const cli = (...args) => main(withNotes(['--site', 'audit', ...args]), { run: async (cmd, argv) => {
     calls.push([cmd, argv]);
     const repo = argv[argv.indexOf('--repo') + 1];
     if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ number: 41, url: `https://github.com/${repo}/issues/41`, title: 'Issue 41', body: '' }) };
-    return { status: 0, stdout: `https://github.com/${repo}/issues/42\n` };
+    return { status: 0, stdout: `https://github.com/${repo}/issues/${++made}\n` };
   } });
   assert.equal(await cli('item', 'add', 'audit/B2', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: two', '--ticket', 'INT-19'), 1);
   assert.match(err.at(-1), /this board has no ticket source/);
@@ -75,16 +77,18 @@ test('tickets link or are made in the board source through the CLI and an inject
     ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'From ask', '--body', signed('Asked why'), '--assignee', '@me']],
     ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: another follow', '--body', signed('Notes.'), '--assignee', '@me']],
   ]);
-  assert.equal(read(waveFile).items.at(-1).ticket, '#42');
+  assert.equal(read(waveFile).items.at(-1).ticket, '#45');
   assert.equal(await cli('item', 'set', 'audit/F6', '--next', 'Then this'), 0);
   assert.equal(out.at(-1), '#41: next line set');
   assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: ten', '--notes', 'From the source', '--new-ticket'), 0);
   assert.deepEqual(calls.at(-1), ['gh', ['issue', 'create', '--repo', 'o/r', '--title', 'feat: ten', '--body', signed('From the source'), '--assignee', '@me']]);
-  assert.equal(out.at(-1), '#42 added as audit/GH-42');
-  assert.deepEqual(['id', 'ticket', 'ticket_created'].map((k) => read(waveFile).items.at(-1)[k]), ['GH-42', '#42', true]);
+  assert.equal(out.at(-1), '#46 added as audit/GH-46');
+  assert.deepEqual(['id', 'ticket', 'ticket_created'].map((k) => read(waveFile).items.at(-1)[k]), ['GH-46', '#46', true]);
+  // A card keyed GH-47 that never linked #47 holds the id the next made ticket names.
+  write(waveFile, { ...read(waveFile), items: [...read(waveFile).items, { id: 'GH-47', title: 'feat: an old card', lane: 'todo' }] });
   const items = read(waveFile).items.length;
   assert.equal(await cli('item', 'add', 'audit', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: eleven', '--new-ticket'), 1);
-  assert.equal(err.at(-1), 'item file "audit" already has an item "GH-42"; link #42 with item add audit/<id> --ticket #42');
+  assert.equal(err.at(-1), 'item file "audit" already has an item "GH-47"; link #47 with item add audit/<id> --ticket #47');
   assert.equal(read(waveFile).items.length, items);
   const before = fs.readFileSync(waveFile, 'utf8');
   for (const response of [{ status: 1, stderr: 'No such issue' }, { status: 0, stdout: JSON.stringify({ number: 41, url: 'https://github.com/other/repo/issues/41' }) }]) {
