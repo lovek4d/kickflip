@@ -78,13 +78,22 @@ window.BoardAttach = (function () {
     xhr.onload = () => {
       let body = null;
       try { body = JSON.parse(xhr.responseText); } catch {}
-      if (xhr.status === 200 && body) { p.status = 'done'; p.file = body; }
+      if (xhr.status === 200 && body) { p.status = 'done'; p.file = body; showStored(site, p); }
       else if (xhr.status === 413) Object.assign(p, { status: 'error', error: OVER, final: true });
       else { p.status = 'error'; p.error = (body && body.error) || 'Upload failed'; }
       paint(p.box, site);
     };
     xhr.onerror = () => { p.status = 'error'; p.error = 'Upload failed'; paint(p.box, site); };
     xhr.send(file);
+  }
+
+  // A file the server stored as another type, a HEIC as a PNG, is drawn from its upload: not every browser can draw the
+  // picked one.
+  function showStored(site, p) {
+    const { name, type, url } = p.file;
+    if (!type || type === p.type || !isImageType(type)) return;
+    if (p.preview) URL.revokeObjectURL(p.preview);
+    Object.assign(p, { name, type, preview: `${site}/${url}` });
   }
 
   const retryable = (p) => p.status === 'error' && !p.final;

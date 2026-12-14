@@ -25,7 +25,7 @@ import { withFileLock } from './locks.mjs';
 import { claudeBin, inherited } from './sessions.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
-import { copyUpload } from '../board/asks.mjs';
+import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
 import { dayFilesOf } from '../shared/retention.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';

@@ -2,7 +2,6 @@
 // handing off an ask, a board's asks to other boards, replies to events (writeReply), and the session's reviews of
 // incoming PRs. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
-import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, filedFromOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
 import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
@@ -21,7 +20,8 @@ import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
-import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { copyUpload } from './uploads.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -504,25 +504,6 @@ async function askNotNew(site, eventId, events) {
   const started = items.find(({ it }) => hasPR(it) || leftTodo(it) || it.answered_at || it.phase === 'discussing');
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
-}
-
-// A copy of an upload in another site's data/uploads under a fresh stored name, or the file's name alone when this
-// site no longer has it, so the other board never shows a broken link.
-export async function copyUpload(from, to, f) {
-  const file = /^uploads\/([\w.-]+)$/.exec(f?.url || '')?.[1];
-  const src = STORED.test(file || '') ? path.join(uploadsDir(from), file) : null;
-  if (!src || !(await fs.stat(src).then((s) => s.isFile(), () => false))) return { name: String(f?.name || file || 'file') };
-  await fs.mkdir(path.dirname(uploadMeta(to, 'x')), { recursive: true });
-  const safe = file.replace(/^\d+-/, '');
-  let name;
-  for (let t = Date.now(); ; t++) {
-    name = `${t}-${safe}`;
-    const copied = await fs.copyFile(src, path.join(uploadsDir(to), name), fsConstants.COPYFILE_EXCL).then(() => true, (e) => (e.code === 'EEXIST' ? false : Promise.reject(e)));
-    if (copied) break;
-  }
-  const meta = await readJSON(uploadMeta(from, file), null);
-  if (meta) await writeJSON(uploadMeta(to, name), meta);
-  return { ...f, url: `uploads/${name}`, path: path.join(uploadsDir(to), name) };
 }
 
 // An ask the orchestrator filed stays its words when it moves: the one it arrives as is its orchestrator's, from route.

@@ -1,9 +1,9 @@
-// Cards: a board's item files and each card in them, its thread (status lines, messages, uploads, the owner's reads and
+// Cards: a board's item files and each card in them, its thread (status lines, messages, the owner's reads and
 // pushes), its lane, phase, deps, links and PRs, the one write that changes a card (setItem) and the one that adds one
 // (addItem), merges, and the Done archive. A site is a directory under ~/.claude/kickflip/sites; `site` null means a
 // board over ~/.claude/waves alone. Written through files.mjs (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import fs from 'node:fs/promises';
-import { createReadStream, existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { nodeBin } from '../bin/install.mjs';
@@ -340,74 +340,6 @@ export function markRead(site, keys, marks = {}) {
   });
   readWrites = write.catch(() => {});
   return write;
-}
-
-export const UPLOAD_LIMIT = 20 * 1024 * 1024;
-export const uploadsDir = (site) => path.join(site, 'data', 'uploads');
-export const uploadMeta = (site, file) => path.join(uploadsDir(site), '.meta', `${file}.json`);
-export const STORED = /^\d+-[\w.-]+$/;
-const MIME = /^[\w.+-]+\/[\w.+-]+$/;
-const tooLarge = () => Object.assign(new BoardError(`a file can be at most ${UPLOAD_LIMIT / 1024 / 1024} MB`), { status: 413 });
-
-// Streams body (an async iterable of chunks) to data/uploads/<ms>-<safe name>. Past UPLOAD_LIMIT bytes it
-// removes the partial file and throws a BoardError with status 413. → {name, url, path, type, size}
-export async function saveUpload(site, body, { name, type, length }) {
-  needSite(site);
-  if (length > UPLOAD_LIMIT) throw tooLarge();
-  const shown = String(name || '').trim().slice(0, 200) || 'file';
-  const safe = path.basename(shown).replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '').slice(-80) || 'file';
-  const mime = String(type || '').split(';')[0].trim().toLowerCase();
-  const kind = MIME.test(mime) ? mime : 'application/octet-stream';
-  await fs.mkdir(path.dirname(uploadMeta(site, 'x')), { recursive: true });
-  let file, handle;
-  for (let t = Date.now(); !handle; t++) {
-    file = `${t}-${safe}`;
-    handle = await fs.open(path.join(uploadsDir(site), file), 'wx').catch((e) => (e.code === 'EEXIST' ? null : Promise.reject(e)));
-  }
-  const full = path.join(uploadsDir(site), file);
-  let size = 0;
-  try {
-    for await (const chunk of body) {
-      size += chunk.length;
-      if (size > UPLOAD_LIMIT) throw tooLarge();
-      await handle.write(chunk);
-    }
-  } catch (e) {
-    await handle.close();
-    await fs.rm(full, { force: true });
-    throw e;
-  }
-  await handle.close();
-  await writeJSON(uploadMeta(site, file), { name: shown, type: kind, size, at: new Date().toISOString() });
-  return { name: shown, url: `uploads/${file}`, path: full, type: kind, size };
-}
-
-// A stored upload by its file name under data/uploads, or null for any other name. → {path, name, type, size}
-export async function readUpload(site, file) {
-  if (!STORED.test(file || '')) return null;
-  const full = path.join(uploadsDir(site), file);
-  const st = await fs.stat(full).catch(() => null);
-  if (!st?.isFile()) return null;
-  const meta = await readJSON(uploadMeta(site, file), {});
-  return { path: full, name: meta.name || file, type: MIME.test(meta.type || '') ? meta.type : 'application/octet-stream', size: st.size };
-}
-
-// Scriptable types run sandboxed, so an uploaded page or SVG can't act as the site.
-const SCRIPTABLE = /^(text\/html|image\/svg\+xml|application\/(xhtml\+)?xml|text\/xml)$/;
-// Answers a GET or HEAD for a site's stored upload, the file name under its data/uploads: 404 for any other name.
-export async function sendUpload(req, res, site, file) {
-  const u = await readUpload(site, file);
-  if (!u) { res.writeHead(404).end(); return; }
-  res.writeHead(200, {
-    'content-type': u.type.startsWith('text/') ? `${u.type}; charset=utf-8` : u.type,
-    'content-length': u.size,
-    'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(u.name)}`,
-    'cache-control': 'private, max-age=86400',
-    'x-content-type-options': 'nosniff',
-    ...(SCRIPTABLE.test(u.type) ? { 'content-security-policy': 'sandbox' } : {}),
-  });
-  if (req.method === 'HEAD') { res.end(); return; }
-  createReadStream(u.path).pipe(res);
 }
 
 // board: an answer another board's orchestrator wrote (answerBoardAsk), who naming that board's route.

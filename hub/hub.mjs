@@ -307,7 +307,7 @@ import { serveFiles } from './files.mjs';
 import { upgrader } from './upgrade.mjs';
 import { forkOf, upstreamMerger } from './upstream-merge.mjs';
 import { restarter } from './self-restart.mjs';
-import { saveUpload, sendUpload } from '../board/cards.mjs';
+import { saveUpload, sendUpload } from '../board/uploads.mjs';
 import { HUB as HUB_ACTOR, actAs } from '../board/actor.mjs';
 import { draftOf, readDrafts, saveDraft } from '../board/drafts.mjs';
 import { REQUESTS } from '../board/requests.mjs';

@@ -73,6 +73,18 @@ test('dragging files over a composer marks it dragging until the drag leaves it 
   assert.equal(p.dragging(), true, 'a new drag after a drop counts from zero');
 });
 
+test('a file the server stored as another type, a HEIC as a PNG, shows as the stored one', () => {
+  const p = attachPage();
+  // A browser that doesn't know HEIC gives it no type, so its chip starts as a plain file's.
+  p.fire(p.box, 'drop', p.drag(['Files'], [p.file('shot.heic', '')]));
+  const up = p.uploads[0].xhr;
+  Object.assign(up, { status: 200, responseText: JSON.stringify({ name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' }) });
+  up.onload();
+  const [chip] = p.composer.querySelectorAll('[data-files] .pfile');
+  assert.equal(chip.getAttribute('title'), 'shot.png');
+  assert.equal(chip.querySelector('img').getAttribute('src'), '/board-a/uploads/1-shot.png');
+});
+
 test('a dropped file uploads to its site like a picked one and shows its chip under the box', () => {
   const p = attachPage();
   p.fire(p.box, 'dragenter', p.drag(['Files']));
