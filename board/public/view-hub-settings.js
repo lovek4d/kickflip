@@ -188,9 +188,10 @@
         } else if (active === 'slack') {
           // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: how Claude's Slack
           // connector answers the hub (hub/views.mjs slackWords), then the reactions and signature (slack-emoji.js).
-          if (!emojiSlot) {
+          if (emojiSlot) emojiSlot.set(last.slackEmoji);
+          else {
             content.innerHTML = '<div class="slack-status"></div><div class="slack-emoji"></div>';
-            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'));
+            emojiSlot = SlackEmoji.mount(B.$('.slack-emoji'), { view: last.slackEmoji, saved: (view) => { last.slackEmoji = view; } });
           }
           const s = last.slack;
           B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),

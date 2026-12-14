@@ -6,6 +6,7 @@ import { miniDom } from '../board/mini-dom.mjs';
 import { DEFAULTS, hold, flushAt } from './schedule.mjs';
 import { durationEnd } from './duration.mjs';
 import { hubView, settingsView, siteHealth, prEmojiView } from './views.mjs';
+import { STANDARD_EMOJI } from './slack.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { usageGate } from '../shared/usage-gate.mjs';
 
@@ -139,7 +140,9 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let idleNotification = true;
   let pushMinutes = 15;
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
-  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, pausedUntil, overnight, reminders, idleNotification, pushMinutes });
+  let picks = {};
+  const slackEmoji = () => ({ picks, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
+  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, idleNotification, pushMinutes });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -174,7 +177,10 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
         linear = opts.body.has('remove') ? { set: false } : opts.body.get('key') === 'bad' ? { set: true, refused: true } : { set: true, workspace: 'Acme', url_key: 'acme' };
         return { ok: true, json: async () => data() };
       }
-      if (url === '/_hub/api/slack-emoji') return { ok: true, json: async () => prEmojiView({ picks: {}, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' }) };
+      if (url === '/_hub/settings/slack-emoji') {
+        picks = { ...picks, [opts.body.get('state')]: opts.body.get('emoji') };
+        return { ok: true, json: async () => prEmojiView(slackEmoji()) };
+      }
       if (url === '/_hub/settings/notifications') {
         const choice = opts.body.get('snooze');
         const end = choice === 'off' ? null : durationEnd(now, choice);
@@ -205,7 +211,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       return { ok: false, json: async () => ({}) };
     },
   });
-  for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'slack-emoji.js', 'router.js', 'view-hub-settings.js']) {
+  for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   context.HubKit.live = (B, options) => { live = options; };
@@ -452,10 +458,23 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Slack');
   const slackSlot = root.querySelector('.setting-content');
   assert.match(slackSlot.querySelector('.slack-status').textContent, /Not reached yet\. The hub reaches Slack through Claude’s Slack connector, once a minute/);
-  assert.equal(slackSlot.querySelector('input'), null, 'no token to paste');
-  await settle();
+  assert.equal(slackSlot.querySelector('.slack-status input'), null, 'no token to paste');
+  // The emoji rows are there as the pane opens, from the settings data.
+  assert.doesNotMatch(slackSlot.textContent, /Loading/);
+  assert.equal(posts.some((p) => p.url.includes('slack-emoji')), false);
   assert.deepEqual(slackSlot.querySelectorAll('.slack-emoji .se-row .title').map((t) => t.textContent), ['Approved', 'Merged', 'Closed', 'Received', 'Thinking', 'Waiting on owner', 'Done', 'Signature']);
   assert.match(slackSlot.querySelector('.slack-emoji h2').textContent, /^Reactions and signature$/);
+  // A saved name is still there when the pane reopens, before any refresh, and a refresh brings a name set elsewhere.
+  const emoji = (kind) => root.querySelector(`[data-se="${kind}"]`);
+  emoji('approved').value = 'tada';
+  await fire(root.querySelector('.slack-emoji'), 'focusout', { target: emoji('approved') });
+  await settle();
+  await B.openSettings({ hash: '#linear' });
+  await B.openSettings({ hash: '#slack' });
+  assert.equal(emoji('approved').value, ':tada:');
+  picks = { ...picks, merged: 'rocket' };
+  live.paint(data());
+  assert.equal(emoji('merged').value, ':rocket:');
   slack = { answered_at: t(9).toISOString(), failed_at: t(9, 30).toISOString(), error: 'not signed in' };
   assert.deepEqual([data().slack.refused, data().slack.down, data().slack.sub.split('. ')[0]], [true, 'doesn’t answer', 'not signed in']);
   slack = { ...slack, error: 'not-found' };
@@ -1399,8 +1418,8 @@ test("Hub › Slack's emoji rows: each PR state's reaction and the signature, wi
     ['done', 'Done', 'white_check_mark', ''],
     ['signature', 'Signature', 'skateboard', ''],
   ]);
-  assert.ok(has.standard.some((e) => e.name === 'white_check_mark' && e.char === '✅'));
-  assert.ok(has.rows.every((r) => has.standard.some((e) => e.name === r.standard)), 'every default previews');
+  assert.ok(STANDARD_EMOJI.some((e) => e.name === 'white_check_mark' && e.char === '✅'));
+  assert.ok(has.rows.every((r) => STANDARD_EMOJI.some((e) => e.name === r.standard)), 'every default previews');
   // A custom name keeps its name; a pick that is the default's own name is the default.
   assert.deepEqual(rows(prEmojiView({ picks: { approved: 'tada', closed: 'x' }, signOff: 'ship_it', line: '_- written by Claude Opus :ship_it:_' })).filter((r) => r[3]), [
     ['approved', 'Approved', 'white_check_mark', 'tada'],

@@ -44,7 +44,7 @@ test("the hub serves Hub › Slack's PR state emoji and signature, the standard 
   write(path.join(kf(), 'manifest.json'), { version: 1, sites: {} });
   const { base } = await inProcessHub(t);
   const names = (view) => view.rows.map((r) => r.name || r.standard);
-  const view = await (await fetch(`${base}/_hub/api/slack-emoji`)).json();
+  const { slackEmoji: view } = await (await fetch(`${base}/_hub/api/settings`)).json();
   assert.match(view.note, /ends with the signature, “_- written by Claude Opus :skateboard:_”/);
   assert.deepEqual([names(view), 'customs' in view, 'warning' in view], [['white_check_mark', 'large_purple_circle', 'x', 'eyes', 'thinking_face', 'raised_hand', 'white_check_mark', 'skateboard'], false, false]);
   const pick = (body) => fetch(`${base}/_hub/settings/slack-emoji`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body });

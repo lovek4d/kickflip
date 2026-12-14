@@ -20,25 +20,24 @@ function page({ picks: start = {}, offline = false } = {}) {
   const calls = [];
   let picks = start;
   let held = null;
+  const viewOf = (/** @type {Record<string, string>} */ { signature, ...prPicks }) => JSON.parse(JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard', line: `_- written by Claude Opus :${signature || 'skateboard'}:_` })));
   const context = vm.createContext({
     document, URLSearchParams,
     fetch: async (url, opts = {}) => {
       calls.push({ url, body: opts.body?.toString() ?? null });
       if (offline) throw new Error('offline');
-      if (url === '/_hub/settings/slack-emoji') {
-        await held?.promise;
-        const kind = opts.body.get('state');
-        const name = opts.body.get('emoji');
-        if (name && !/^[a-z0-9_+'-]+$/.test(name)) return { ok: false, json: async () => ({ error: 'emoji must be an emoji name such as white_check_mark' }) };
-        const { [kind]: _, ...rest } = picks;
-        picks = name ? { ...rest, [kind]: name } : rest;
-      }
-      const { signature, ...prPicks } = picks;
-      const view = JSON.stringify(prEmojiView({ picks: prPicks, signOff: signature || 'skateboard', line: `_- written by Claude Opus :${signature || 'skateboard'}:_` }));
-      return { ok: true, json: async () => JSON.parse(view) };
+      assert.equal(url, '/_hub/settings/slack-emoji', 'the only request is a save');
+      await held?.promise;
+      const kind = opts.body.get('state');
+      const name = opts.body.get('emoji');
+      if (name && !/^[a-z0-9_+'-]+$/.test(name)) return { ok: false, json: async () => ({ error: 'emoji must be an emoji name such as white_check_mark' }) };
+      const { [kind]: _, ...rest } = picks;
+      picks = name ? { ...rest, [kind]: name } : rest;
+      const view = viewOf(picks);
+      return { ok: true, json: async () => view };
     },
   });
-  for (const file of ['ui-hub.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+  for (const file of ['ui-hub.js', 'standard-emoji.js', 'slack-emoji.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
   const settle = () => new Promise((r) => setImmediate(r));
   let prevented = 0;
   const fire = async (target, type, extra = {}) => {
@@ -55,17 +54,18 @@ function page({ picks: start = {}, offline = false } = {}) {
   // Holds every save from here until the returned release is called.
   const hold = () => { held = Promise.withResolvers(); return async () => { held.resolve(); held = null; await settle(); await settle(); }; };
   const error = () => root.querySelector('.flash.error')?.textContent ?? null;
-  const mount = async () => { const m = context.SlackEmoji.mount(root); await settle(); return m; };
-  return { root, calls, listeners, mount, row, field, see, type, leave, key, posts, hold, error, prevented: () => prevented };
+  const saved = [];
+  const mount = () => context.SlackEmoji.mount(root, { view: viewOf(start), saved: (v) => saved.push(v) });
+  return { root, calls, listeners, mount, row, field, see, type, leave, key, posts, hold, error, saved, viewOf, prevented: () => prevented };
 }
 
 const KINDS = ['approved', 'merged', 'closed', 'received', 'thinking', 'waiting', 'done', 'signature'];
 
 test("Hub › Slack's emoji rows are each a title, a plain text field and a preview: a default row empty with its standard name as placeholder, a custom name previewed as ?", async () => {
   const p = page({ picks: { merged: 'git_merged', thinking: 'hourglass' } });
-  const mounted = p.mount();
-  await mounted;
-  assert.deepEqual(p.calls.map((c) => c.url), ['/_hub/api/slack-emoji']);
+  p.mount();
+  assert.deepEqual(p.calls, [], 'the rows draw at once, with no request');
+  assert.doesNotMatch(p.root.textContent, /Loading/);
   assert.equal(p.root.querySelector('h2').textContent, 'Reactions and signature');
   assert.deepEqual(p.root.querySelectorAll('.se-row').map((r) => r.dataset.seRow), KINDS);
   assert.deepEqual(p.root.querySelectorAll('.se-row .title').map((t) => t.textContent), ['Approved', 'Merged', 'Closed', 'Received', 'Thinking', 'Waiting on owner', 'Done', 'Signature']);
@@ -174,10 +174,48 @@ test('saves go out one at a time, and an answer leaves alone what was typed sinc
   assert.equal(p.field('closed').value, ':fire:');
 });
 
-test('a load that fails says so, and destroy takes the listeners off', async () => {
-  const off = page({ offline: true });
-  const mounted = await off.mount();
-  assert.equal(off.error(), 'Could not load the emoji. Is the host awake?');
+test('with the host asleep the rows still show, only a save fails, and destroy takes the listeners off', async () => {
+  const off = page({ offline: true, picks: { approved: 'rocket' } });
+  const mounted = off.mount();
+  assert.equal(off.field('approved').value, ':rocket:');
+  assert.equal(off.error(), null);
+  await off.type('approved', 'tada');
+  await off.leave('approved');
+  assert.equal(off.error(), 'Could not save. Is the host awake?');
+  assert.deepEqual(off.saved, []);
   mounted.destroy();
   assert.equal(off.listeners.length, 0);
+});
+
+test('a save hands on the rows it answered with, even after the rows are gone', async () => {
+  const p = page();
+  const mounted = p.mount();
+  const release = p.hold();
+  await p.type('approved', 'tada');
+  await p.leave('approved');
+  mounted.destroy();
+  await release();
+  assert.deepEqual(p.saved.map((v) => v.rows[0].name), ['tada']);
+});
+
+test('newer rows update the untouched fields and their note in place, and leave a typed, refused or saving one alone', async () => {
+  const p = page();
+  const mounted = p.mount();
+  const merged = p.field('merged');
+  await p.type('closed', 'typing');
+  await p.type('done', 'No Way');
+  await p.leave('done');
+  mounted.set(p.viewOf({ approved: 'rocket', merged: 'tada', closed: 'fire', done: 'star', signature: 'ship' }));
+  assert.equal(p.field('merged'), merged);
+  assert.deepEqual([p.field('approved').value, merged.value, p.see('merged')[0]], [':rocket:', ':tada:', '🎉']);
+  assert.deepEqual([p.field('closed').value, p.field('done').value], ['typing', 'No Way']);
+  assert.match(p.root.querySelector('.note').textContent, /:ship:/);
+
+  const release = p.hold();
+  await p.type('approved', 'tada');
+  await p.leave('approved');
+  mounted.set(p.viewOf({ approved: 'star' }));
+  assert.equal(p.field('approved').value, 'tada', 'a save out wins over older rows');
+  await release();
+  assert.equal(p.field('approved').value, ':tada:');
 });

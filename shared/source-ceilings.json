@@ -12,7 +12,7 @@
   "board/questions.mjs": 80532,
   "board/runs.mjs": 160788,
   "board/server.mjs": 162382,
-  "hub/hub.mjs": 151490,
+  "hub/hub.mjs": 150586,
   "hub/sessions.mjs": 54260,
   "hub/try.mjs": 70503
 }

@@ -8,7 +8,7 @@ import { siteIcon } from './icons.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { AUTONOMOUS_KEYS, BOARD_DEFAULT_BUILT_INS, MAX_LAND_TESTS, MAX_SERVES, MAX_TASKS_IN_PROGRESS, TEST_MINUTES, PUSH_MINUTES } from '../shared/hub-settings.mjs';
 import { autoViews, buildersPriorityView, buildersView, orchestratorsView, testSuitesPriorityView } from '../shared/model-views.mjs';
-import { PR_EMOJI, SIGN_OFF_DEFAULT, STANDARD_EMOJI, slackFailureRate, slackNextTry } from './slack.mjs';
+import { PR_EMOJI, SIGN_OFF_DEFAULT, slackFailureRate, slackNextTry } from './slack.mjs';
 import { SLACK_UNREACHABLE } from './slack-connector.mjs';
 
 export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -133,7 +133,8 @@ const snoozedUntil = (n, now) => (n.on ? endOf(n.snoozed_until, now) : null);
 // overnight is overnight.mjs overnightJobs, the Overnight work modal's job rows.
 // pausedUntil is Pause hub's end, a Date or FOREVER, or null while it is off
 // (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md): its picker is the snooze picker's.
-export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] }, idleNotification = true, pushMinutes = PUSH_MINUTES }) {
+// slackEmoji is prEmojiView's input, the emoji picks Hub › Slack's rows draw from as it opens.
+export function settingsView({ now, st, rules = [], linear = { set: false }, slack = {}, slackEmoji = { picks: {}, signOff: SIGN_OFF_DEFAULT, line: '' }, pausedUntil = null, overnight = [], reminders = { boards: [], timed: [] }, idleNotification = true, pushMinutes = PUSH_MINUTES }) {
   const s = st.settings;
   const n = s.notifications;
   const until = snoozedUntil(n, now);
@@ -160,6 +161,7 @@ export function settingsView({ now, st, rules = [], linear = { set: false }, sla
     rules,
     linear: linearWords(linear),
     slack: slackWords(slack, now),
+    slackEmoji: prEmojiView(slackEmoji),
   };
 }
 
@@ -202,9 +204,8 @@ function slackWords(slack, now) {
 // docs/adr/2026-12-04-1300-slack-emoji-are-typed-into-plain-text-fields.md
 const EMOJI_TITLES = { approved: 'Approved', merged: 'Merged', closed: 'Closed', received: 'Received', thinking: 'Thinking', waiting: 'Waiting on owner', done: 'Done', signature: 'Signature' };
 // What Hub › Slack shows for the PR states' and task statuses' reactions (hub/slack.mjs PR_EMOJI) and the signature, the sign-off line's
-// emoji: a row each with its default's name and the name picked over it, empty at the default; then the standard emoji
-// a row's preview knows, and the note quotes the signature line. picks: readPREmoji's; signOff: readSignOff's; line:
-// signOffLine's.
+// emoji: a row each with its default's name and the name picked over it, empty at the default; the note quotes the
+// signature line. picks: readPREmoji's; signOff: readSignOff's; line: signOffLine's.
 export function prEmojiView({ picks, signOff, line }) {
   const kinds = { ...PR_EMOJI, signature: { standard: SIGN_OFF_DEFAULT } };
   const chosen = { ...picks, signature: signOff };
@@ -215,7 +216,6 @@ export function prEmojiView({ picks, signOff, line }) {
     label: 'Reactions and signature',
     note: `One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature, “${line}”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.`,
     rows,
-    standard: STANDARD_EMOJI,
   };
 }
 

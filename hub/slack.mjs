@@ -5,6 +5,7 @@ import { withFileLock } from './locks.mjs';
 import { readSettings } from './push.mjs';
 import { readOrchestratorModel } from '../shared/hub-settings.mjs';
 import { SLACK_EVERY } from './schedule.mjs';
+import '../board/public/standard-emoji.js';
 
 const fields = ['self_dm', 'owner_slack_user', 'slack_domain', 'timezone'];
 const fileOf = () => path.join(os.homedir(), '.claude', 'kickflip', 'slack.json');
@@ -186,16 +187,8 @@ export function prEmojis() {
   return Object.fromEntries(Object.keys(PR_EMOJI).filter((kind) => !STATUS_KINDS.includes(kind)).map((kind) => [kind, picks[kind] || PR_EMOJI[kind].standard]));
 }
 
-// The standard emoji kickflip knows the character of: Hub › Slack previews a typed name from them, and GitHub's
-// signature is drawn from them.
-export const STANDARD_EMOJI = [
-  ['white_check_mark', '✅'], ['heavy_check_mark', '✔️'], ['large_purple_circle', '🟣'], ['x', '❌'], ['robot_face', '🤖'], ['skateboard', '🛹'], ['+1', '👍'], ['tada', '🎉'],
-  ['rocket', '🚀'], ['sparkles', '✨'], ['fire', '🔥'], ['100', '💯'], ['star', '⭐'], ['eyes', '👀'], ['clap', '👏'], ['raised_hands', '🙌'],
-  ['ship', '🚢'], ['checkered_flag', '🏁'], ['large_green_circle', '🟢'], ['large_blue_circle', '🔵'], ['large_orange_circle', '🟠'],
-  ['red_circle', '🔴'], ['white_circle', '⚪'], ['no_entry', '⛔'], ['no_entry_sign', '🚫'], ['octagonal_sign', '🛑'], ['wastebasket', '🗑️'],
-  ['lock', '🔒'], ['hourglass', '⌛'], ['heart', '❤️'], ['purple_heart', '💜'], ['green_heart', '💚'],
-  ['thinking_face', '🤔'], ['raised_hand', '✋'],
-].map(([name, char]) => ({ name, char }));
+// The standard emoji, the list the page loads too (board/public/standard-emoji.js).
+export const STANDARD_EMOJI = globalThis.STANDARD_EMOJI;
 // docs/adr/2026-12-10-1519-the-signature-names-the-model-in-an-italic-line.md
 // The signature's words: “_- written by Claude <family> <emoji>_”, whole in italics so the dash never reads as a list
 // dot, the family that of Hub settings' Orchestrators model, read on each post.

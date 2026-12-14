@@ -134,7 +134,7 @@
 //   /_hub/settings/linear POST key=<Linear personal API key>, checked with Linear and saved, as refused if Linear
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
-//   /_hub/api/slack-emoji, /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
+//   /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
 //                     → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
@@ -328,7 +328,7 @@ import { pollsPage } from './polls-page.mjs';
 import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey, savedClient } from '../tickets/linear.mjs';
 import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
-import { slackRoutes } from './slack-routes.mjs';
+import { slackEmoji, slackRoutes } from './slack-routes.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -1371,7 +1371,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), idleNotification: readIdleNotification(), pushMinutes: readPushMinutes() }), closed: closedBoards() };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
