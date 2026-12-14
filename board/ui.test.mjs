@@ -2081,21 +2081,21 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.deepEqual(lines(workLines({ ...blocked, blockedBy: [], next: 'Answer 1 question', questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } })),
     ['INT-3 Five', 'Next: Answer 1 question', '1 open item']);
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md: no bumped badge; a bumped card carries an orange
-  // double chevron before its "…" (docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md).
+  // up arrow before its "…" (docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md).
   const laneSince = ago(2);
   const waiting = { ...workCard, lane: 'todo', deps: ['S2'], blockedBy: [{ key: 'site/S2', ref: 'INT-2' }], bumpable: true, bumpedAt: ago(1), ownerBlock: { until: null }, laneSince,
     questions: { open: 1, first: 'q1' }, action: { kind: 'questions', url: 'questions.html#q1', label: 'Answer 1 question' } };
   assert.deepEqual(lines(workLines(waiting, { unread: 1 })), ['ENG-1 Five', 'Next: Waiting for PR reviewers', 'repo#7 ● Jamie ●', `${ui.cardTime(laneSince)} · blocked · blocked by INT-2`, '1 open item · 1 new message']);
   const more = /<button type="button" class="ghost icon card-more" data-card-menu="w\/B5" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">/;
   assert.match(workLines(waiting), more);
-  assert.match(workLines(waiting), /<button type="button" class="ghost icon card-bump" data-card-bump="w\/B5" data-bumped aria-label="Bumped · tap to unbump" title="Bumped · tap to unbump"><span class="it it-current"><span class="it-i it-chevrons-up"[^]*?<\/button><button type="button" class="ghost icon card-more"/);
-  assert.match(workLines({ ...waiting, remindWhen: 'done' }), /card-bell[^]*card-bump[^]*card-more/, 'the bell, then the chevron, then the "…"');
-  assert.match(workLines({ ...waiting, sending: ['bump'] }), /class="ghost icon card-bump"[^>]* disabled /, 'the chevron waits out its own send');
+  assert.match(workLines(waiting), /<button type="button" class="ghost icon card-bump" data-card-bump="w\/B5" data-bumped aria-label="Bumped · tap to unbump" title="Bumped · tap to unbump"><span class="it it-current"><span class="it-i it-arrow-to-bar"[^]*?<path d="M5 3h14"\/><path d="m18 13-6-6-6 6"\/><path d="M12 7v14"\/>[^]*?<\/button><button type="button" class="ghost icon card-more"/);
+  assert.match(workLines({ ...waiting, remindWhen: 'done' }), /card-bell[^]*card-bump[^]*card-more/, 'the bell, then the arrow, then the "…"');
+  assert.match(workLines({ ...waiting, sending: ['bump'] }), /class="ghost icon card-bump"[^>]* disabled /, 'the arrow waits out its own send');
   assert.doesNotMatch(workLines(waiting), /disabled|data-confirm="bump"/);
   assert.match(workLines({ ...waiting, bumpedAt: null }), more);
   assert.doesNotMatch(workLines({ ...waiting, bumpedAt: null }), /data-card-bump|card-bump/);
-  assert.match(ui.cardMenu(waiting), /data-card-bump="w\/B5" data-bumped><span class="it it-current"><span class="it-i it-chevrons-up"/);
-  assert.match(ui.cardMenu({ ...waiting, bumpedAt: null }), /data-card-bump="w\/B5"><span class="it it-current"><span class="it-i it-chevrons-up"/);
+  assert.match(ui.cardMenu(waiting), /data-card-bump="w\/B5" data-bumped><span class="it it-current"><span class="it-i it-arrow-to-bar"/);
+  assert.match(ui.cardMenu({ ...waiting, bumpedAt: null }), /data-card-bump="w\/B5"><span class="it it-current"><span class="it-i it-arrow-to-bar"/);
   // The card an ask became, once sorted, reads as any task: Task where its ticket would be, and no asked line.
   const fromAsk = { kind: 'work', key: 'w/T-3', id: 'T-3', ref: 'T-3', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true };
   assert.deepEqual(lines(workLines(fromAsk)), ['T-3 Fix it', 'thinking…']);

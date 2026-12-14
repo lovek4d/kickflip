@@ -1,4 +1,4 @@
-// A card's top right and its "…" menu: the owner's next glyph, the lit bell, a bumped card's chevron, the "…", and the
+// A card's top right and its "…" menu: the owner's next glyph, the lit bell, a bumped card's up arrow, the "…", and the
 // menu's items, with the links the menu's Linked narrows to. Needs ui.js and ui-enums.js; load it before ui-cards.js.
 (function () {
   const { esc, iconText, ACTION_KIND, SENDING } = globalThis.BoardUI;
@@ -37,18 +37,18 @@
   const DOTS = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
   const moreButton = (it) => `<button type="button" class="ghost icon card-more" data-card-menu="${esc(it.key)}" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">${DOTS}</button>`;
   // docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md
-  // A bumped card's orange double chevron, between the lit bell and the "…", and the icon of the menu's Bump and Unbump.
+  // A bumped card's orange up arrow, between the lit bell and the "…", and the icon of the menu's Bump and Unbump.
   // Its tap, like the menu's Unbump, sends card-unbump {key} with no confirm (app-cards.js).
-  const CHEVRONS = iconText('chevrons-up', 'current', '');
+  const BUMP = iconText('arrow-to-bar', 'current', '');
   const bumpAttrs = (key, bumped, sending) => `data-card-bump="${esc(key)}"${bumped ? ' data-bumped' : ''}${sending ? SENDING : ''}`;
   const UNBUMP_WORDS = 'Bumped · tap to unbump';
-  const bumpButton = (it) => (it.bumpedAt ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, it.sending?.includes('bump'))} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${CHEVRONS}</button>` : '');
+  const bumpButton = (it) => (it.bumpedAt ? `<button type="button" class="ghost icon card-bump" ${bumpAttrs(it.key, true, it.sending?.includes('bump'))} aria-label="${UNBUMP_WORDS}" title="${UNBUMP_WORDS}">${BUMP}</button>` : '');
   // A card's Bump, an item of its "…" menu: app-cards.js sends card-bump {key} with no confirm, and on a bumped card
   // Unbump sends card-unbump {key}
   // (docs/adr/2026-10-29-1639-a-card-that-hasnt-started-can-be-bumped.md,
   // docs/adr/2026-11-03-0301-build-on-a-blocked-card-queues-it.md,
   // docs/adr/2026-11-17-1100-a-cards-menu-narrows-the-board-to-its-chain.md).
-  const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped, sending)}>${CHEVRONS}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
+  const cardBumpItem = (key, bumped, sending = false) => `<button type="button" role="menuitem" ${bumpAttrs(key, bumped, sending)}>${BUMP}<span>${bumped ? 'Unbump' : 'Bump'}</span></button>`;
   // docs/adr/2026-11-26-2300-a-bell-on-a-card-pushes-at-every-stage-of-its-task.md
   // A task's reminder (its remindWhen) as a lit bell on its card row, before the "…": blue and filled, labelled with the
   // one event an orchestrator's reminder waits on, bare for the owner's bell (every-stage), which pushes at every stage. Its

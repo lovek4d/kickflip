@@ -4,7 +4,7 @@ import fs from 'node:fs';
 
 const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
 
-// docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md: the chevron holds the bump, so the "…" of a
+// docs/adr/2026-12-14-1240-a-bumped-card-shows-an-orange-double-chevron.md: the up arrow holds the bump, so the "…" of a
 // bumped card hides like any card's.
 test("a card header's \"…\" shows only while the header is hovered or its menu is open, not while it holds focus", () => {
   const block = css.match(/@media \(hover: hover\) \{\n([^}]*\}[^}]*\})\n\}/s)?.[1] ?? '';
