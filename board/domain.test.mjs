@@ -828,8 +828,10 @@ test('a message marked working shows on its thread and card until Claude replies
   const working = { m1: '2026-10-23T10:01:00Z', a1: '2026-10-23T08:01:00Z' };
   // The ask is its own card, T-1, which counts its working mark.
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'A1', title: 'One' }, { id: 'T-1', title: 'Hi', from_ask: 'a1' }] } }];
-  const at = (events, lines = {}) => {
-    const b = buildBoard({ fromWaves: false, files, events, threads: lines, working });
+  // The card reads working while it is the orchestrator's topic (topic.test.mjs); its line releases it.
+  const topic = { key: 'w/A1', since: '2026-10-23T10:01:00Z' };
+  const at = (events, lines = {}, held = topic) => {
+    const b = buildBoard({ fromWaves: false, files, events, threads: lines, working, topic: held });
     return { card: b.items.find((i) => i.key === 'w/A1').working, count: b.working, msgs: threadOf('w/A1', { lines: lines['w/A1'] || [], events, working }) };
   };
   const marked = at([ask, msg('m1', '2026-10-23T10:00:00Z'), msg('m2', '2026-10-23T10:05:00Z')]);
@@ -838,9 +840,9 @@ test('a message marked working shows on its thread and card until Claude replies
   const status = at([ask, msg('m1', '2026-10-23T10:00:00Z')], { 'w/A1': [{ ts: '2026-10-23T10:03:00Z', who: 'claude', kind: 'status', text: 'Running tests' }] });
   assert.deepEqual(status.msgs.map(({ kind, state }) => [kind, state]), [['item-message', 'working'], ['status', undefined]]);
   assert.equal(status.card, true);
-  const later = at([ask, msg('m1', '2026-10-23T10:00:00Z')], { 'w/A1': [{ ts: '2026-10-23T10:03:00Z', who: 'claude', text: 'Done.' }] });
+  const later = at([ask, msg('m1', '2026-10-23T10:00:00Z')], { 'w/A1': [{ ts: '2026-10-23T10:03:00Z', who: 'claude', text: 'Done.' }] }, null);
   assert.deepEqual([later.msgs[0].state, later.card, later.count], ['answered', false, 1]);
-  const replied = at([{ ...ask, reply: { html: 'Hello' } }, msg('m1', '2026-10-23T10:00:00Z', { reply: { html: 'On it' } })]);
+  const replied = at([{ ...ask, reply: { html: 'Hello' } }, msg('m1', '2026-10-23T10:00:00Z', { reply: { html: 'On it' } })], {}, null);
   assert.deepEqual([replied.msgs[0].state, replied.card, replied.count], ['replied', false, 0]);
   const count = (events, extra = {}) => buildBoard({ fromWaves: false, files, events, working: { ...working, g1: '2026-10-23T10:01:00Z', q1: '2026-10-23T10:01:00Z' }, ...extra }).working;
   assert.equal(count([msg('g1', '2026-10-23T10:00:00Z', { data: { key: 'gone/G1', text: 'g1' } })]), 0);
@@ -852,29 +854,29 @@ test('a message marked working shows on its thread and card until Claude replies
   assert.deepEqual(threadOf('w/A1', { events: [msg('m2', '2026-10-23T10:05:00Z')], agents }).map(({ kind, state }) => [kind, state]), [['item-message', 'waiting'], ['agent', undefined], ['agent', undefined]]);
 });
 
-// docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md
-// A working mark reads working only while the session that picked it up listens; a session that stops listening and
-// doesn't come back leaves the message and the New ask reading waiting, and the mark comes back with the session.
-test('a message marked working reads waiting while its session does not listen, and carries when it was marked', () => {
+// docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md
+// A message picked up reads working when its card's topic reading isn't named (the build's own reading), waiting when
+// its card isn't the topic, and working from the topic's since on it.
+test('a message marked working reads waiting off the topic, and from when the topic was taken on it', () => {
   const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'm1' }, reply: null };
   const working = { m1: '2026-10-23T10:01:00Z' };
   assert.deepEqual(threadOf('w/A1', { events: [msg], working }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:01:00Z']]);
-  assert.deepEqual(threadOf('w/A1', { events: [msg], working, listening: true }).map(({ state }) => state), ['working']);
-  assert.deepEqual(threadOf('w/A1', { events: [msg], working, listening: false }).map(({ state, since }) => [state, since]), [['waiting', undefined]]);
-  const answered = threadOf('w/A1', { events: [msg], working, listening: false, clearedAt: '2026-10-23T10:05:00Z' });
+  assert.deepEqual(threadOf('w/A1', { events: [msg], working, topic: { since: '2026-10-23T10:02:00Z', background: false } }).map(({ state, since }) => [state, since]), [['working', '2026-10-23T10:02:00Z']]);
+  assert.deepEqual(threadOf('w/A1', { events: [msg], working, topic: null }).map(({ state, since }) => [state, since]), [['waiting', undefined]]);
+  const answered = threadOf('w/A1', { events: [msg], working, topic: null, clearedAt: '2026-10-23T10:05:00Z' });
   assert.equal(answered[0].state, 'answered');
 });
 
-test("withHub reads a card and its New ask waiting once the session stops listening, and leaves the shared build's pulls alone", () => {
+test("withHub reads the topic in the background and its New ask waiting once the session stops listening, and leaves the shared build's pulls alone", () => {
   const ask = { id: 'a1', ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null };
   const files = [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'Hi', from_ask: 'a1' }] } }];
-  const built = buildBoard({ fromWaves: false, files, events: [ask], working: { a1: '2026-10-23T08:01:00Z' } });
+  const built = buildBoard({ fromWaves: false, files, events: [ask], working: { a1: '2026-10-23T08:01:00Z' }, topic: { key: 'w/T-1', since: '2026-10-23T08:02:00Z' } });
   const card = (b) => b.items.find((i) => i.key === 'w/T-1');
   assert.deepEqual([card(built).working, card(built).ask.state, card(built).ask.since], [true, 'working', '2026-10-23T08:01:00Z']);
   assert.deepEqual([card(withHub(built, { listen: 'listening' })).working, card(withHub(built, { listen: 'listening' })).ask.state], [true, 'working']);
   for (const listen of ['asleep', 'deaf']) {
     const shown = card(withHub(built, { listen }));
-    assert.deepEqual([shown.working, shown.ask.state, shown.ask.since], [false, 'waiting', undefined], listen);
+    assert.deepEqual([shown.working, shown.background, shown.ask.state, shown.ask.since], [true, true, 'waiting', undefined], listen);
   }
   assert.equal(card(built).ask.state, 'working', 'the shared build is not changed');
   assert.deepEqual(built.workingOn.map((w) => w.id), ['a1']);
@@ -897,13 +899,14 @@ test("a card's own ask reads answered once the card has a phase, so a readied Qu
   const ask = { id: 'a1', ts: '2026-10-23T08:00:00Z', kind: 'ask', data: { text: 'Hi' }, reply: null };
   const msg = { id: 'm1', ts: '2026-10-23T08:30:00Z', kind: 'item-message', data: { key: 'w/T-1', text: 'more' }, reply: null };
   const working = { a1: '2026-10-23T08:01:00Z', m1: '2026-10-23T08:31:00Z' };
-  const built = (events, phase) => buildBoard({ fromWaves: false, events, working, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', from_ask: 'a1', ...(phase ? { phase } : {}) }] } }] });
+  const built = (events, phase, topic = { key: 'w/T-1', since: '2026-10-23T08:31:00Z' }) => buildBoard({ fromWaves: false, events, working, topic, files: [{ slug: 'w', itemFile: { items: [{ id: 'T-1', title: 'feat: hi', from_ask: 'a1', ...(phase ? { phase } : {}) }] } }] });
   const card = (b) => b.items.find((i) => i.key === 'w/T-1');
   const unsorted = built([ask]);
   assert.equal(card(unsorted).working, true, 'a New task keeps working');
-  const ready = built([ask], 'ready');
+  const ready = built([ask], 'ready', null);
   assert.deepEqual([card(ready).working, pullOf(ready.items).pullable.includes('w/T-1')], [false, true]);
-  assert.equal(card(built([ask], 'grilling')).working, false);
+  assert.equal(card(built([ask], 'grilling', null)).working, false);
+  assert.equal(pullOf(built([ask], 'ready').items).pullable.includes('w/T-1'), true, 'the topic pulls once ready');
   const both = built([ask, msg], 'ready');
   // docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md: T-175 sat ready behind a working mark.
   assert.deepEqual([card(both).working, pullOf(both.items).pullable.includes('w/T-1')], [true, true], 'a later message still works, and the ready card pulls');
@@ -941,8 +944,8 @@ test("a build's summary is a Builder message at its finish, directly above its j
 });
 
 const askAt = (id, ts, extra = {}) => ({ id, ts, kind: 'ask', data: { text: `${id} first line\nmore` }, reply: null, ...extra });
-function askBoard(events, { working = {}, items = [{ id: 'A1', title: 'One', lane: 'progress' }], agents = {}, now = Date.parse('2026-10-23T12:00:00Z') } = {}) {
-  return buildBoard({ fromWaves: false, now, files: [{ slug: 'w', agents, itemFile: { items } }], events, working });
+function askBoard(events, { working = {}, items = [{ id: 'A1', title: 'One', lane: 'progress' }], agents = {}, now = Date.parse('2026-10-23T12:00:00Z'), topic = null } = {}) {
+  return buildBoard({ fromWaves: false, now, files: [{ slug: 'w', agents, itemFile: { items } }], events, working, topic });
 }
 
 test("a task Claude answered with an open question waits in In Review on its Done, its open question still counted, until it is closed", () => {
@@ -971,7 +974,7 @@ test('a new task is a New card in Todo with no action while it waits or works, w
     { id: 'T-1', title: 'a1 first line', from_ask: 'a1' }, { id: 'T-2', title: 'a2 first line', from_ask: 'a2' },
     { id: 'T-3', title: 'a3 first line', from_ask: 'a3', answered_at: '2026-10-23T08:05:00Z' },
     { id: 'T-4', title: 'a4 first line', from_ask: 'a4', answered_at: '2026-10-23T07:30:00Z', lane: 'done', closed_at: '2026-10-23T07:50:00Z' }];
-  const b = buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [{ slug: 'w', itemFile: { items } }], events: asks, threads, working: { a2: '2026-10-23T10:01:00Z' } });
+  const b = buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), files: [{ slug: 'w', itemFile: { items } }], events: asks, threads, working: { a2: '2026-10-23T10:01:00Z' }, topic: { key: 'w/T-2', since: '2026-10-23T10:01:00Z' } });
   const cards = b.items.filter((i) => i.fromAsk).map((i) => [i.key, i.lane, i.ref, Boolean(i.isNew), i.ask?.state ?? null, i.working, i.action?.kind ?? null]);
   assert.deepEqual(cards, [
     ['w/T-3', 'review', 'T-3', false, null, false, 'close'],
@@ -1012,7 +1015,7 @@ test("an ask that became work or was folded into a card has no row of its own: t
   const shot = { name: 'shot.png', url: 'uploads/1-shot.png', type: 'image/png' };
   const ask = askAt('a1', '2026-10-23T09:00:00Z', { data: { text: 'Fix the header', files: [shot] } });
   const items = [{ id: 'A1', title: 'Header spacing', lane: 'progress', from_ask: 'a1' }];
-  const b = askBoard([ask, askAt('a2', '2026-10-23T10:00:00Z')], { items, agents: runningBuilders('A1'), working: { a1: '2026-10-23T09:01:00Z' } });
+  const b = askBoard([ask, askAt('a2', '2026-10-23T10:00:00Z')], { items, agents: runningBuilders('A1'), working: { a1: '2026-10-23T09:01:00Z' }, topic: { key: 'w/A1', since: '2026-10-23T09:01:00Z' } });
   assert.deepEqual(b.items.map((i) => [i.key, i.lane, i.title, i.working]), [['w/A1', 'progress', 'Header spacing', true]]);
   assert.deepEqual([b.moved, b.unfiled], [{ 'ask:a1': 'w/A1' }, ['a2']]);
   assert.equal(b.working, 1);
@@ -1117,7 +1120,7 @@ test("the owner's reply on a Done ask's card, sent on the card or the ask's old 
     const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key, text: 'One more thing' }, reply: null };
     const msgs = threadOf('w/T-1', { events: [ask, msg], working, fromAsk: 'a1' });
     assert.deepEqual(msgs.map(({ eventId, state }) => [eventId, state]), [['a1', 'replied'], ['m1', 'working']]);
-    const b = askBoard([ask, msg], { working, items });
+    const b = askBoard([ask, msg], { working, items, topic: { key: 'w/T-1', since: working.m1 } });
     const item = b.items.find((i) => i.key === 'w/T-1');
     assert.deepEqual([item.lane, item.reopened, item.working, item.threadCount, b.working], ['done', false, true, 2, 1]);
   }
@@ -1814,7 +1817,7 @@ test('a card lists each unfinished dep it is blocked by, a Done one none; one on
   const owner = { items: ['INT-18', 'INT-19'].map((id) => ({ id: `q${id}`, topic: `item:site/${id}`, question: '?', options: [], resolved: 'Picked.', resolved_at: '2026-10-23T10:00:00Z' })) };
   const finished = (kind) => ({ main: { label: 'Opus', kind, started: '2026-10-23T09:00:00Z', done: '2026-10-23T09:30:00Z' } });
   const agents = { ...runningBuilders('S11', 'INT-15'), 'INT-20': finished('prototype'), 'INT-27': finished('opus'), 'INT-28': finished('opus') };
-  const b = buildBoard({ fromWaves: false, owner, events, working, prototypes, files: [{ slug: 'site', agents, itemFile: { internal: true, items } }] });
+  const b = buildBoard({ fromWaves: false, owner, events, working, prototypes, topic: { key: 'site/INT-22', since: '2026-10-23T09:01:00Z' }, files: [{ slug: 'site', agents, itemFile: { internal: true, items } }] });
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual(card('INT-15').blockedBy, [{ key: 'site/INT-14', ref: 'INT-14', lane: 'todo' }, { key: 'site/S11', ref: 'S11', lane: 'progress' }]);
   assert.equal(card('INT-15').lane, 'progress');
@@ -2146,7 +2149,7 @@ test('a staging card stays in Todo waiting on the orchestrator, and is neither p
   const card = (id) => b.items.find((i) => i.id === id);
   assert.deepEqual([card('S1').lane, card('S1').staging, card('S1').ready, card('S1').next, card('S1').stagedAt], ['todo', true, false, null, at(1)]);
   const { next: stagingNext, ...staging } = card('S1').waits[0];
-  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null, held: null });
+  assert.deepEqual(staging, { kind: 'staging', since: at(1), owed: at(1), picked: null });
   assert.match(stagingNext, /^Judge the staged task against the whole board, .*for a discussed task first fold what was agreed into a Build notes section with item notes; .*then item set --phase ready --size <small\|large> --text "<what you checked>", or --phase grilling or prototyping for another round, or researching for a task with no code to change \(research, benchmarks, audits\), which never goes ready; where its notes answer a split question Split as proposed, file the split instead$/);
   assert.deepEqual([card('R1').staging, card('R1').ready, card('R1').waits], [false, true, []]);
   assert.deepEqual(pullOf(b.items).pullable, ['w/R1']);
@@ -2184,7 +2187,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, held: null, next: `Write the ${name} brief: item brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
@@ -3083,7 +3086,7 @@ test('the board lists each card idle on the orchestrator, Todo then In Progress,
   const both = built({ items: [{ id: 'T1', title: 'Todo', phase: 'ready' }, { id: 'P1', title: 'Building', lane: 'progress' }], threads: { 'w/T1': refused['w/A1'] },
     agents: { P1: handed.A1 } });
   assert.deepEqual(orchestratorWaits(both).map((w) => w.key), ['w/T1', 'w/P1']);
-  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, held: null, next: orchestratorWaits(both)[1].next });
+  assert.deepEqual(both.items.find((i) => i.key === 'w/P1').waits[0], { kind: 'calls', since: at, owed: at, picked: null, next: orchestratorWaits(both)[1].next });
   assert.equal(both.items.find((i) => i.key === 'w/P1').waitFacts, undefined, 'the facts stay off the task');
 });
 
@@ -3560,12 +3563,12 @@ test('a card lists every wait it has on the orchestrator, so one never hides ano
 test("a message's working ends at the orchestrator's next command on its card or the card's close, as at a Claude line, and an earlier one leaves it", () => {
   const msg = { id: 'm1', ts: '2026-10-23T10:00:00Z', kind: 'item-message', data: { key: 'w/A1', text: 'Send it' }, reply: null };
   const working = { m1: '2026-10-23T10:01:00Z' };
-  const card = (item = {}, actedOn = {}, events = [msg], watcher = null) => buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), events, working, actedOn, watcher,
-    files: [{ slug: 'w', itemFile: { items: [{ id: 'A1', title: 'feat: one', ...item }] } }] }).items[0];
+  // The message's state on its card's thread, the card held as the orchestrator's topic throughout.
+  const card = (item = {}, actedOn = {}, events = [msg]) => ({ working: buildBoard({ fromWaves: false, now: Date.parse('2026-10-23T12:00:00Z'), events, working, actedOn, topic: { key: 'w/A1', since: working.m1 },
+    files: [{ slug: 'w', itemFile: { items: [{ id: 'A1', title: 'feat: one', ...item }] } }] }).threadViews['w/A1'].find((m) => m.eventId === 'm1').state === 'working' });
   assert.equal(card().working, true);
-  // T-175: item set --phase ready after the owner's "Send it" answers the message, while the reply's wait it leaves open
-  // reads thinking only until the turn ends (docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md).
-  assert.equal(card({ phase: 'ready' }, { 'w/A1': '2026-10-23T10:05:00Z' }, [msg], { pid: 1, since: '2026-10-23T11:00:00Z' }).working, false, 'a command after it');
+  // T-175: item set --phase ready after the owner's "Send it" answers the message.
+  assert.equal(card({ phase: 'ready' }, { 'w/A1': '2026-10-23T10:05:00Z' }).working, false, 'a command after it');
   assert.equal(card({ phase: 'ready' }, { 'w/A1': '2026-10-23T09:00:00Z' }).working, true, 'a command before it');
   assert.equal(threadOf('w/A1', { events: [msg], working, clearedAt: '2026-10-23T10:05:00Z' })[0].state, 'answered');
   // T-115: the owner's own close after their message.

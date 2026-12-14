@@ -17,5 +17,6 @@ export { threadFile, readThreadLog, readThread, parseKey, cardTitleOf, REPLY_EXT
 export { splitItem } from './split.mjs';
 export { mergeCard } from './merge-card.mjs';
 export { archiveMatching } from './done-archive.mjs';
-export { readWorking, WORKING_KINDS, markWorking, readDelivered, markDelivered, readActedOn, markActedOn, restampWorking, readCardWorking, markCardWorking, endCardWorking } from './marks.mjs';
+export { readWorking, WORKING_KINDS, markWorking, readDelivered, markDelivered, readActedOn, markActedOn, restampWorking } from './marks.mjs';
+export { readTopic, topicAfter } from './topic.mjs';
 export { setMainInstall } from './install-link.mjs';

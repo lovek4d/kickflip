@@ -14,8 +14,10 @@ const reply = { id: 'm5', ts: at(5), kind: 'item-message', data: { key: 'w/A1', 
 const request = { id: 'p5', ts: at(5), kind: 'prototype-request', data: { key: 'w/A1' }, reply: null };
 const line = (minute) => ({ ts: at(minute), who: 'claude', text: 'On it.' });
 const stamps = (ids, minute) => ({ since: at(1), events: Object.fromEntries(ids.map((id) => [id, at(minute)])) });
+// The card is the orchestrator's topic from minute 6 (topic.test.mjs reads a card that isn't).
+const topic = { key: 'w/A1', since: at(6) };
 const thread = ({ events, delivered = { since: at(1), events: {} }, threads = [], resolution }) =>
-  buildBoard({ now: Date.parse(at(59)), owner: owner(resolution), events, threads: { 'w/A1': threads }, working: {}, delivered,
+  buildBoard({ now: Date.parse(at(59)), owner: owner(resolution), events, threads: { 'w/A1': threads }, working: {}, delivered, topic,
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [card] } }] }).threadViews['w/A1'];
 // Each message of the owner's on the card: [kind, state], a folded submit once.
 const states = (snapshot) => thread(snapshot).filter((m) => m.eventId).map((m) => [m.kind, m.state]);
@@ -45,20 +47,23 @@ test('a reply and a request line read the same as a submit: waiting, thinking, t
 
 test('the seam decides every pending state from the same inputs', () => {
   assert.deepEqual(pendingState({}), { state: 'waiting' });
-  assert.deepEqual(pendingState({ picked: at(6) }), { state: 'working', since: at(6) });
-  assert.deepEqual(pendingState({ picked: at(6), listening: false }), { state: 'waiting' }, 'nobody listening: waiting');
+  assert.deepEqual(pendingState({ picked: at(6) }), { state: 'working', since: at(6) }, 'no topic named: picked up and not answered');
+  assert.deepEqual(pendingState({ picked: at(6), topic: null }), { state: 'waiting' }, 'the card is not the topic');
+  assert.deepEqual(pendingState({ picked: at(6), topic: { since: at(8), background: false } }), { state: 'working', since: at(8) }, 'on the topic, from when it was taken');
+  assert.deepEqual(pendingState({ picked: at(6), topic: { since: at(8), background: true } }), { state: 'working', since: at(8), background: true });
+  assert.deepEqual(pendingState({ topic: { since: at(8), background: false } }), { state: 'waiting' }, 'not handed over yet');
   assert.deepEqual(pendingState({ picked: at(6), handed: at(6), answeredAt: at(7) }), { state: 'answered' });
   assert.deepEqual(pendingState({ picked: at(6), handed: at(6), answeredAt: at(5) }), { state: 'working', since: at(6) }, 'a line before the handover answers nothing');
   assert.deepEqual(pendingState({ picked: at(6), cleared: true }), { state: 'answered' });
   assert.deepEqual(pendingState({ replied: true, cleared: true }), { state: 'replied' });
 });
 
-test("a builder's unverified judgment calls read the calls wait: waiting, then thinking once picked, and no state once verified", () => {
+test("a builder's unverified judgment calls read the calls wait: waiting, then thinking while the card is the topic, and no state once verified", () => {
   const build = (verified = null) => ({ A1: { main: { kind: 'claude', started: at(2), done: at(3), handed_back: at(3), calls: [{ at: at(3), text: 'Kept the name' }], verified } } });
-  const calls = (agents, lines = []) => buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [], threads: { 'w/A1': lines }, working: {}, delivered: { since: at(1), events: {} },
+  const calls = (agents, held = null) => buildBoard({ now: Date.parse(at(59)), owner: owner(), events: [], threads: { 'w/A1': [] }, working: {}, delivered: { since: at(1), events: {} }, topic: held,
     files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ ...card, lane: 'progress' }] } }] }).threadViews['w/A1'].find((m) => m.kind === 'calls');
   assert.equal(calls(build()).state, 'waiting');
-  assert.deepEqual([calls(build(), [line(4)]).state, calls(build(), [line(4)]).since], ['working', at(4)], "picked up at the orchestrator's first line on it");
+  assert.deepEqual([calls(build(), { key: 'w/A1', since: at(4) }).state, calls(build(), { key: 'w/A1', since: at(4) }).since], ['working', at(4)], 'thinking from when the orchestrator took the card');
   assert.equal(calls(build({ at: at(10), note: '' })).state, undefined, 'verified: no wait, no state');
 });
 

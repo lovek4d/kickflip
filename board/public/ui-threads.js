@@ -36,7 +36,8 @@
     sending: () => '<span>sending…</span>',
     held: () => '<span class="held">waiting for the host</span>',
     waiting: () => '<span>waiting…</span>',
-    working: (m) => thinkingLine(m.since),
+    // Grey while the orchestrator's topic is in the background (domain.mjs topicReading).
+    working: (m) => (m.background ? counted('thinking background', 'thinking…', m.since) : thinkingLine(m.since)),
     failed: (m) => `<span class="not-sent">not sent</span>${sendAgain(m.sendId, 'Dismiss, its text back in the box')}`,
   };
   const sendAgain = (sendId, dismiss) => `<span class="send-again"><button type="button" class="ghost icon" data-resend="${esc(sendId)}" aria-label="Retry" title="Retry">${RETRY}</button><button type="button" class="ghost icon" data-unsend="${esc(sendId)}" aria-label="Dismiss" title="${esc(dismiss)}">${DISMISS}</button></span>`;

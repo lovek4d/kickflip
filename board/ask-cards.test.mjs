@@ -9,9 +9,9 @@ import { ITEM_SET_FLAGS, ITEM_SET_SAYS } from './bin/board.mjs';
 import { board, home, site, read, write, lines } from './board-fixture.mjs';
 
 const ask = { id: 'a1', ts: '2026-11-09T10:00:00Z', kind: 'ask', data: { text: 'Fix the header\nIt jumps on scroll' } };
-function built({ item = {}, events = [], threads = {}, askLinks = {}, working = {}, extra = [] } = {}) {
+function built({ item = {}, events = [], threads = {}, askLinks = {}, working = {}, extra = [], topic = null } = {}) {
   return buildBoard({
-    now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks, working,
+    now: Date.parse('2026-11-09T12:00:00Z'), threads, askLinks, working, topic,
     files: [{ slug: 'hub', agents: {}, itemFile: { items: [{ id: 'T-1', title: 'Fix the header', created: '2026-11-09T10:00:01Z', lane: 'todo', from_ask: 'a1', ...item }, ...extra] } }],
     prs: {}, owner: {}, events: [ask, ...events],
   });
@@ -28,8 +28,10 @@ test('a card an ask became reads New with its ask state until it is sorted, and 
   assert.equal(c.waits[0].kind, 'intake');
   assert.match(c.waits[0].next, /item triage hub\/T-1 --title/);
   assert.match(c.waits[0].next, /reply hub\/T-1/);
-  // Picked up, it reads working; sorted, it reads as a task.
-  assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
+  // Picked up as the orchestrator's topic, it reads working (docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md);
+  // picked up in a batch, waiting; sorted, it reads as a task.
+  assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' }, topic: { key: 'hub/T-1', since: '2026-11-09T10:01:00Z' } })).ask.state, 'working');
+  assert.equal(card(built({ working: { a1: '2026-11-09T10:01:00Z' } })).ask.state, 'waiting');
   const sorted = card(built({ item: { phase: 'grilling' } }));
   assert.deepEqual([Boolean(sorted.isNew), sorted.ask ?? null, sorted.unsorted], [false, null, false]);
 });

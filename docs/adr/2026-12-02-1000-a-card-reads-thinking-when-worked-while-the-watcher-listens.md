@@ -1,6 +1,6 @@
 # A card reads thinking when worked while the watcher listens
 
-Status: accepted (#1334). Amends [thinking shows only while the session's turn holds the wait](2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md).
+Status: accepted (#1334); amended by [the orchestrator works on one topic, and its line releases it](2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md) (#1651): a pickup reads thinking only on the topic. Amends [thinking shows only while the session's turn holds the wait](2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md).
 
 ## Context
 

@@ -390,7 +390,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, turnOf, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -690,13 +690,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     // A reply is a new file in data/replies, so the folder's own stamp moves with it: a reply whose change signal never
     // arrived (a lost POST from the writing process) still ends its event's Working mark here.
     // The orchestrator's command on a card (acted-on.json), an event's Working mark and its delivery to the session
-    // (working.json, delivered.json), a card's mark (card-working.json) are each replaced by rename, so the file's
+    // (working.json, delivered.json), the orchestrator's topic (topic.json) are each replaced by rename, so the file's
     // own stamp moves with a write whose signal was lost
     // (docs/adr/2026-11-27-2345-the-working-build-reads-the-stamps-of-acted-on-working-and-delivered.md). The
-    // watcher's start and exit (watcher.json) end and begin the session's turn, which thinking reads (domain.mjs turnOf):
+    // watcher's start and wake (watcher.json) end the session's turn, which background thinking reads (domain.mjs turnOf):
     // its stamp: shared-build.mjs.
     const stamp = (file) => fs.stat(file).then((st) => st.mtimeMs, () => 0);
-    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'card-working'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
+    const parts = [dataVersion, outside, ...await Promise.all([replies, ...['acted-on', 'working', 'delivered', 'topic'].map((n) => path.join(data, `${n}.json`))].map(stamp)), await watcherStamp(path.join(data, 'watcher.json'))];
     return buildShared(JSON.stringify(parts), parts);
   }
 
@@ -889,7 +889,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 
   // A card's thread: a card in an item file has the one the board build made (domain.mjs buildBoard threadViews), the
   // thread the board's sync carries (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md); an archived card's or an
-  // ask's is made here.
+  // ask's is made here, and is no topic (topic.mjs), which only a card on the board is.
   async function thread(key) {
     const built = (await sharedBoard()).threadViews[key];
     if (built) return built;
@@ -906,7 +906,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
     const lines = (await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat();
     const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
-    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), actedAt: routeRecord(await readActedOn(here), key) || '', listening: !boardAt(here) || (listenState(boardAt(here)) === 'listening' && sessionBusy(boardAt(here))), turn: turnOf(await readJSON(path.join(data, 'watcher.json'), null)), clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
+    return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
   }
 

@@ -62,9 +62,8 @@ export const ITEM_USAGE = `  item set <file>/<id>   edits the item in its item f
     [--block-reason "<reason>"]   why it is blocked, by its deps or its condition, which goes when the block does;
       --block-reason "" clears it. A block on a task In Progress keeps it there and asks its running build to pause
       at its next stopping point; one In Review stays, unlanded
-    [--working "<what>"]   marks it as being worked on past your acknowledging line: its card reads working… with
-      the text where thinking shows, until your next thread line, reply or notes on it, an hour with no command on it,
-      or --working "", which clears it
+    [--working "<what>"]   takes it as your topic with the text: its card reads working… with the text where
+      thinking shows, until your next thread line, reply or notes on it, or --working "", which releases it
     [--parent <file>/<id>]   sets its Parent, refusing itself or a task below it; --parent "" clears it
     [--related <id>,<file>/<id>]   replaces the tasks it is Related to, which both tasks show; --related "" clears it,
       on both

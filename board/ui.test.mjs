@@ -1489,8 +1489,8 @@ test("an open card's action row has no Implement, which lives in a Todo card's t
 });
 
 test('the working line reads thinking, in one shared class on the card and in the thread', () => {
-  const ask = { kind: 'ask', key: 'ask:a1', id: 'a1', ref: '10:00', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true, ask: { askedAt: ago(1) } };
-  assert.match(workLines(ask), /<div class="line3 sub agent"><span class="thinking">/);
+  const ask = { kind: 'ask', key: 'ask:a1', id: 'a1', ref: '10:00', title: 'Fix it', pr: null, prs: [], deps: [], blockedBy: [], working: true, workingSince: ago(1), ask: { askedAt: ago(1) } };
+  assert.match(workLines(ask), /<div class="line3 sub agent"><span class="thinking" data-since/);
   assert.match(ui.threadMessages([{ ts: ago(3), who: 'love', via: 'site', kind: 'item-message', text: 'Fix it', eventId: 'e1', reply: null, state: 'working' }]), /<div class="reply muted small msg-foot"><span>[^<]+<\/span><span>·<\/span><span class="thinking">/);
 });
 

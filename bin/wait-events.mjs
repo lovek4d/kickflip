@@ -61,6 +61,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { readHubRules, rulesOf, ruleLines } from '../hub/rules.mjs';
 import { boardAt, boardWatch, claimStart, linksOf, stopPreviousWatcher } from '../hub/boards.mjs';
 import { parentOf, sessionGoneWhy } from '../hub/live.mjs';
+import { replace } from '../board/files.mjs';
 import { ackPing, markDelivered, markWorking, readDelivered, settingsLines, settingsOf, WORKING_KINDS } from '../board/store.mjs';
 import { readUsageGate, heldUsageEvent, holdsWork, pausedLine } from '../shared/usage-gate.mjs';
 import { cursorAt, logParts, unseen } from '../shared/retention.mjs';
@@ -183,7 +184,9 @@ export async function watch({ route, session, entry = fileURLToPath(import.meta.
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, onSignal);
   try {
     fs.mkdirSync(path.dirname(cursorFile), { recursive: true });
-    writeAtomic(watcherFile, JSON.stringify({ pid, since: new Date().toISOString() }));
+    // Told to the board server, as a store write is: the start ends the session's turn, so a topic still held turns
+    // grey on the page now (board/domain.mjs topicReading).
+    await replace(watcherFile, JSON.stringify({ pid, since: new Date().toISOString() }));
   } catch {}
   // A board's first delivery stamp is written now if it has none, so the owner's words sent from here read waiting
   // until inbox read hands them over, not handed when sent (board/domain.mjs handedAt).

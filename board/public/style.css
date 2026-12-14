@@ -513,8 +513,9 @@ button.attach:disabled { opacity: .35; }
 @media (prefers-reduced-motion: no-preference) { .phase-bars i.now { animation: pulse-fill 1.4s ease-in-out infinite; } }
 .brand { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 10px; row-gap: 2px; }
 .brand .hub { grid-row: 1 / span 2; align-self: center; }
-/* The session's working line, "thinking", is the owner's blue with one font, size, weight and pulse on the card and in the thread. */
+/* The orchestrator's topic, "thinking", on card and thread: grey in the background. */
 .thinking { color: var(--accent); font-size: 12px; font-weight: 600; }
+.thinking.background { color: var(--muted); }
 .thinking .it-pulse, .planner .it-pulse, .new-entry .new-thinking .it-pulse { color: inherit; }
 /* A New card's "waiting", until the orchestrator picks it up: grey, with no dot: the dot is for work. */
 .pickup-wait { color: var(--muted); font-size: 12px; font-weight: 600; }

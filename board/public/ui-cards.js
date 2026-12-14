@@ -1,7 +1,7 @@
 // Work card renderers: the lines and chips of a card in a lane, on the board page. Needs ui.js, ui-enums.js,
 // ui-progress-bar.js, ui-try.js and ui-card-actions.js.
 (function () {
-  const { esc, escText, ago, lasted, clock, cardTime, etaLine, thinkingLine, withCount, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
+  const { esc, escText, ago, lasted, clock, cardTime, etaLine, withCount, counted, PAUSED, badge, cardActions, withdrawButton, BUTTON, ACTION_KIND, BUILDER_KIND, PR_STATE, PHASES, LINK_ARROW, progressBar, installChip } = globalThis.BoardUI;
   const EXTERNAL = { target: '_blank', rel: 'noopener' };
   // The PR badge is the one place a PR's state and CI show: its mark and tone, with the state and the CI in its title
   // (docs/adr/2026-11-14-1600-a-prs-one-badge-shows-draft-ready-by-ci-or-merged.md): draft grey ●, ready by CI orange ●,
@@ -375,12 +375,11 @@
   const DOT = globalThis.BoardUI.WORKING_DOT;
   // The wait a card shows (domain.mjs shownWait): its first, but for a PR comment's.
   const shownWait = (it) => (it.waits?.[0]?.kind === 'pr-comment' ? null : it.waits?.[0] || null);
-  // docs/adr/2026-12-02-0137-thinking-shows-only-while-the-sessions-turn-holds-the-wait.md: a card idle on the
-  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking while the session's current turn holds one of its waits,
-  // from its first pickup there (working, workingSince), and waiting for orchestrator otherwise, with how long it waited.
-  // workingWord: working-mark.mjs.
+  // docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: a card idle on the
+  // orchestrator (domain.mjs orchestratorWaitsOf) reads thinking, or working… <what> (workingWord), while it is the
+  // orchestrator's topic (working, workingSince), grey in the background, and waiting for orchestrator otherwise.
   function orchestratorStatus(it) {
-    if (it.working) return `<div class="line3 sub agent">${it.workingWord ? counted('thinking', esc(it.workingWord), it.workingSince) : thinkingLine(it.workingSince)}</div>`;
+    if (it.working) return `<div class="line3 sub agent">${counted(it.background ? 'thinking background' : 'thinking', it.workingWord ? esc(it.workingWord) : 'thinking…', it.workingSince)}</div>`;
     return `<div class="line3 sub agent${tone(it)} waiting-gray">${esc(withCount('waiting for orchestrator', shownWait(it).since))}</div>`;
   }
   // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md

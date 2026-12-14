@@ -9,6 +9,7 @@ import { until, ownSession, stallingPs, untilTestEnds } from '../shared/test-hel
 import { watch as watchInProcess, confirmed } from './wait-events.mjs';
 import { sessionGone as sessionGoneFor } from '../hub/live.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { tellOnWrite } from '../board/files.mjs';
 
 const write = (file, data) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
 
@@ -539,4 +540,15 @@ test("a board's watcher reads a day's file to its end, then the next day's, and 
   assert.deepEqual(events, [['data/events.jsonl', 'e1'], ['data/events.jsonl', 'e2'], ['data/waits-history.jsonl', 'w1']]);
   assert.match(w.out(), /waiting on you now: w\/A1/);
   assert.deepEqual(JSON.parse(fs.readFileSync(cursor, 'utf8')), { 'data/events.jsonl': { day: '2026-12-07', line: 1 }, 'data/waits-history.jsonl': { day: '2026-12-07', line: 1 } });
+});
+
+test("a watcher's start tells its board server, so the turn's end reaches the page at once", async (t) => {
+  const { home, dir } = shop(t);
+  const told = [];
+  t.after(tellOnWrite(dir, (file) => told.push(file)));
+  const w = inProcess(t, home, { pid: 900007 });
+  await w.pass();
+  const watcherFile = path.join(dir, 'data', 'watcher.json');
+  assert.ok(told.includes(watcherFile), `told: ${told.join(', ')}`);
+  assert.equal(JSON.parse(fs.readFileSync(watcherFile, 'utf8')).pid, 900007);
 });

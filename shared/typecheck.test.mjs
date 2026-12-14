@@ -189,7 +189,6 @@ const CEILINGS = {
   'board/ticket-paths.test.mjs': 6,
   'board/topmost-anchor.test.mjs': 35,
   'board/transcript.test.mjs': 2,
-  'board/turn-thinking.test.mjs': 4,
   'board/ui.test.mjs': 17,
   'board/view.test.mjs': 560,
   'board/wait-next.test.mjs': 1,

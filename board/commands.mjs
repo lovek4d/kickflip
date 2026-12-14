@@ -110,7 +110,7 @@ const VISUAL_ADD = [['file/id'], ['file', 'title'], (site, [key], f) => store.ad
 export const COMMANDS = {
   ...PR_COMMANDS,
   'pr body': [['pr'], ['file', 'force'], async (site, [pr], f) => (await import('./pr-body.mjs')).replacePRBody(site, pr, f)],
-  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
+  reply: [['eventId'], ['text', 'file', 'title', 'implement', 'close', 'questions', 'no-reply', 'keep', '...note', '...allow-ref', '...ref'], async (site, [id], f) => {
     if (f['no-reply']) {
       if (id.includes('/') || [f.text, f.file, f.title, f.questions, f.note, f['allow-ref'], f.ref].some((v) => v !== undefined) || f.implement || f.close) throw new UsageError('reply <eventId> --no-reply marks a Slack message that needs no words and takes nothing else');
       return store.markNoReply(site, id);
@@ -140,7 +140,7 @@ export const COMMANDS = {
     const event = () => replyToEvent(site, id, fillRefs(md, refs, refLink), title, notes.map((n) => ({ ...n, answer: fillRefs(n.answer, refs, refLink) })), f['allow-ref']);
     return withQuestions(site, f, questionsWithRefs(asked, refs), () => (id.includes('/') ? store.answerCard(site, id, md, title, { waitsOn: f.implement ? 'implement' : f.close ? 'close' : undefined, refs }) : event()), id.includes('/') ? id : undefined);
   }],
-  thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script', '...ref'], async (site, [key], f) => {
+  thread: [['file/id'], ['text', 'link', 'who', 'via', 'close', 'implement', 'questions', 'script', 'keep', '...ref'], async (site, [key], f) => {
     const asked = f.questions === undefined ? undefined : readJSONInput(f.questions);
     let refs = [];
     if ((f.who ?? 'claude') === 'claude' && f.via === undefined) {
@@ -184,10 +184,9 @@ export const COMMANDS = {
       if (!changed) throw new BoardError(`${key} ${f.untag === undefined ? 'already carries every tag named' : f.tag === undefined ? 'carries none of the tags named' : 'keeps its tags as they are'}, so nothing changed`);
       if (Object.keys(f).every((flag) => ['tag', 'untag', 'reply-on'].includes(flag))) return changed;
     }
-    // docs/adr/2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md
+    // --working takes the card as the orchestrator's topic with its text (topic.mjs topicAfter).
     if (f.working !== undefined) {
       await store.cardTitleOf(needSite(site, 'item set --working'), key);
-      await store.markCardWorking(site, key, f.working.trim());
       if (Object.keys(f).every((flag) => ['working', 'tag', 'untag'].includes(flag))) return null;
     }
     return store.setItem(site, key, { status: f.status, clearStatus: f['clear-status'], next: f.next, clearNext: f['clear-next'], pr: f.pr, unpr: f.unpr, pushed: f.pushed, base: f.base, ghSince: f['gh-since'], fromAsk: f['from-ask'], phase: f.phase, state: f.state, block: f.blocked, unblock: f.unblocked, deps: f['blocked-by'], blockedUntil: f['blocked-until'], blockReason: f['block-reason'], parent: f.parent, related: f.related, relate: f.relate, unrelate: f.unrelate,
@@ -216,7 +215,7 @@ export const COMMANDS = {
   // docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md
   'item split': [['file/id'], ['...into', 'chain', '...ref'], (site, [key], f, options) => store.splitItem(needSite(site, 'item split'), key, { into: intoParts(f.into || []), chain: f.chain, refs: refsGiven(f) }, options)],
   // docs/adr/2026-12-01-1706-a-tasks-notes-lead-with-original-task-triage-and-working-notes.md
-  'item notes': [['file/id'], ['heading', 'file', 'from', 'section', '...ref'], (site, [key], f) => {
+  'item notes': [['file/id'], ['heading', 'file', 'from', 'section', 'keep', '...ref'], (site, [key], f) => {
     if (f.section !== undefined && !['triage', 'working'].includes(f.section)) throw new UsageError('--section takes triage or working; Original task is the board\'s');
     if (f.section === 'triage' && f.heading !== undefined) throw new UsageError('--section triage adds to Orchestrator triage, which takes no --heading');
     if (f.section === 'triage' && f.from !== undefined) throw new UsageError('--from folds a task\'s notes into Working notes; drop --section triage');
@@ -599,7 +598,6 @@ export const commandOf = (words) => [3, 2, 1].map((n) => words.slice(0, n).join(
 // (a test's clock or runner). → the lines it prints: the one naming the card and what it did (SAID), then the command's own
 // docs/adr/2026-12-08-0430-a-board-copied-under-another-home-runs-inert.md: the commands that build, land or call the
 // hub, which a board copied under another HOME refuses (settings.mjs copyLine).
-const ENDS_WORKING = new Set(['thread', 'reply', 'item notes']);
 const COPY_REFUSES = new Set(['build', 'install', 'builder start', 'builder done', 'builder verified', 'land', 'lander', 'merge']);
 export async function runCommand(name, args, flags, { route, site: dir, options = {} } = {}) {
   const command = routeRecord(COMMANDS, name);
@@ -622,9 +620,8 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   const acts = routeRecord(ACTS, name);
   const actedOn = site && acts ? await acts(site, args, opts, result) : [];
   if (actedOn.length) await store.markActedOn(site, actedOn);
-  // docs/adr/2026-12-10-1100-a-card-marked-working-reads-working-until-the-next-write-or-an-hour.md: the orchestrator's
-  // thread line or notes on a card end its working mark (item set --working); its other commands keep it.
-  if (ENDS_WORKING.has(name) && actedOn.length) await store.endCardWorking(site, actedOn);
+  // The orchestrator's line on its topic releases it, its other commands on a card take it (topic.mjs).
+  if (site && !NO_STORE.has(name)) await store.topicAfter(site, name, args, opts, actedOn);
   const said = routeRecord(SAID, name);
   const line = said && await said(site, args, opts, result);
   return [line, ...((typeof result === 'object' && result?.lines) || [])].filter(Boolean);

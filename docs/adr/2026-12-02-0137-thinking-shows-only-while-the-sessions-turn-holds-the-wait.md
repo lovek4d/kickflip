@@ -1,6 +1,6 @@
 # Thinking shows only while the session's turn holds the wait
 
-Status: accepted (#1317); its "no turn while the watcher listens" is amended by [a card reads thinking when worked while the watcher listens](2026-12-02-1000-a-card-reads-thinking-when-worked-while-the-watcher-listens.md) (#1334). Amends [a card reads thinking from its event's delivery until the orchestrator writes](2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md) and [each lane is a queue for the orchestrator](2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md).
+Status: accepted (#1317); its "no turn while the watcher listens" is amended by [a card reads thinking when worked while the watcher listens](2026-12-02-1000-a-card-reads-thinking-when-worked-while-the-watcher-listens.md) (#1334); its held waits are replaced by [the orchestrator works on one topic, and its line releases it](2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md) (#1651), where the turn only marks a topic in the background. Amends [a card reads thinking from its event's delivery until the orchestrator writes](2026-11-15-1700-a-card-reads-thinking-from-its-events-delivery-until-the-orchestrator-writes.md) and [each lane is a queue for the orchestrator](2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md).
 
 ## Context
 

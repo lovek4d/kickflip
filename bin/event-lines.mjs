@@ -212,7 +212,8 @@ function age(ts, now) {
 }
 // board.mjs inbox read [<key>]: the owner's unread words, on card key or on every card, each as its sent time, age and
 // plain line, then its event line; each is stamped picked up before they print, as working (the New strip, the waits)
-// and delivered (the thread and the card read thinking…), and an edit moves its ask's mark to now.
+// and delivered (handed over, which reads thinking… on the orchestrator's topic: board/topic.mjs), and an edit moves its
+// ask's mark to now.
 export async function readInbox(dir, key = null, now = Date.now()) {
   const raw = logParts(path.join(dir, 'data', 'events.jsonl')).flatMap((p) => p.lines);
   const delivered = await readDelivered(dir);

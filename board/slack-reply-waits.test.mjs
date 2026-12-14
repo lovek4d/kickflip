@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { buildBoard, orchestratorWaits } from './domain.mjs';
 
 const at = (minute) => `2026-11-24T10:${String(minute).padStart(2, '0')}:00.000Z`;
-const built = ({ items, events = [], threads = {}, working = {} }) => buildBoard({ now: Date.parse(at(59)), owner: {}, events, threads, working, delivered: {},
+const built = ({ items, events = [], threads = {}, working = {}, topic = null }) => buildBoard({ now: Date.parse(at(59)), owner: {}, events, threads, working, delivered: {}, topic,
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items } }] });
 const waits = (snapshot) => orchestratorWaits(built(snapshot)).map(({ key, kind, since, next }) => [key, kind, since, next]);
 const kinds = (snapshot) => waits(snapshot).map((w) => [w[1], w[2]]);
@@ -51,9 +51,12 @@ test('a slack wait is picked up from its working mark, and lists with the owner\
   assert.deepEqual(waits({ items: [staged, card()], events: [ask] }).map((w) => [w[0], w[1]]), [['w/A1', 'slack'], ['w/A2', 'staging']]);
 });
 
-test('a Slack message in the thread reads waiting, or thinking once picked up, until its reply, whatever the orchestrator writes after it', () => {
+// docs/adr/2026-12-14-2330-the-orchestrator-works-on-one-topic-and-its-line-releases-it.md: thinking only while its card
+// is the orchestrator's topic, which a line written with --keep holds.
+test('a Slack message in the thread reads waiting, or thinking once picked up on the topic, until its reply, whatever the orchestrator writes after it', () => {
   assert.equal(stateOf({ items: [card()], events: [ask], threads: { 'w/A1': [line(8)] } }, 'ea'), 'waiting');
-  assert.equal(stateOf({ items: [card()], events: [ask], working: { ea: at(4) }, threads: { 'w/A1': [line(8)] } }, 'ea'), 'working');
+  assert.equal(stateOf({ items: [card()], events: [ask], working: { ea: at(4) }, threads: { 'w/A1': [line(8)] }, topic: { key: 'w/A1', since: at(4) } }, 'ea'), 'working');
+  assert.equal(stateOf({ items: [card()], events: [ask], working: { ea: at(4) }, threads: { 'w/A1': [line(8)] } }, 'ea'), 'waiting', 'not the topic');
   assert.equal(stateOf({ items: [card()], events: [{ ...ask, reply: { at: at(6), md: 'Done.' } }] }, 'ea'), 'replied');
   assert.equal(stateOf({ items: [card({ no_reply: { s5: at(9) } })], events: [ask, copied(5)] }, 's5'), 'answered');
   // The owner's board message still reads answered once a line follows it.

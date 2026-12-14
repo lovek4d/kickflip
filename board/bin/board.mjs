@@ -33,8 +33,13 @@ with a placeholder no --ref backs, a --ref no placeholder places, or a PR or iss
 owner/repo#12) outside fenced code and URLs; the refusal names the --ref to pass. Task keys (T-12) and Linear ids stay
 as written. A thread line keeps its refs; notes, replies to an event and questions get each one written out.
 
+Topic: the orchestrator works on one task at a time, its topic, the only one that reads thinking…. Any of your
+commands on a task takes it; your thread line, reply or item notes on it releases it in the same write, unless --keep.
+A topic still held when your turn ends reads thinking… in grey until you take another or release it.
+
   inbox read [<file>/<id>]   prints the owner's unread words, on that task or on every task, each with its sent time,
-      age, plain line and event line, and stamps each picked up, so it reads thinking…: the watcher and the
+      age, plain line and event line, and stamps each picked up; with a task it takes that task as your topic, so it
+      reads thinking… until your line on it (Topic, above): the watcher and the
       PostToolUse hook only signal them ("new reply on <task>: inbox read <key>")
   reply <eventId> (--text <md> | --file <path>)   data/replies/<eventId>.md, markdown the board draws. A reply to an
       ask answers the task it became, as reply <file>/<id> does, and resolves that task's answered questions, noting
