@@ -10,6 +10,7 @@ sat unverified for 10–15 minutes. A memory note against filtering had not stop
   It starts with `waits` so `rg '^waits'` still reads it. The last printed lines are kept in
   `data/.waits-shown-<session>.json`. Nothing is dropped.
 - `hooks-plugin/hooks/waits-filter-gate.mjs`, a PreToolUse hook on Bash, denies a command that reads the watcher's
-  output (`$O`, a `.output` file, `wait-events`) through rg/grep -v, head, tail, awk, sed that deletes, or an rg/grep for
-  anything but waits or events. `rg '^waits' $O`, `| cut`, and any filter after an `rg '^event'` selection pass.
-  The check is on the command text, so a differently named output file is not seen.
+  output through rg/grep -v, head, tail, awk, sed that deletes, or an rg/grep for anything but waits or events.
+  `rg '^waits' $O`, `| cut`, and any filter after an `rg '^event'` selection pass. Which files count as that output:
+  [The filter hook knows the watcher's output by its
+  lines](2026-12-14-1150-the-filter-hook-knows-the-watchers-output-by-its-lines.md).
