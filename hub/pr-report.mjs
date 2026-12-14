@@ -1,7 +1,9 @@
 // GitHub's raw PR data and the session's report (docs/adr/2026-11-01-2314-the-hub-reads-github-itself.md).
 import { gh as ghRun, PRIMARY } from '../shared/gh.mjs';
 import { githubSignOffLine } from './slack.mjs';
+import { CLAUDE_MARK, isOurs } from './our-posts.mjs';
 
+export { CLAUDE_MARK };
 export const PR_VIEW_FIELDS = 'state,isDraft,reviewDecision,mergeable,mergeStateStatus,headRefOid,statusCheckRollup';
 // The hub runs under the host's service manager, whose PATH may not hold gh.
 const GH_PATH = '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin';
@@ -15,8 +17,8 @@ async function gh(args, { env, account } = {}) {
   try { return JSON.parse(r.stdout); } catch (e) { throw new Error(firstLine(`unreadable output (${e.message})`)); }
 }
 
-// Every GitHub post Claude writes ends with the signature, then the marker reportOf reads as Claude's own.
-export const CLAUDE_MARK = '<!-- claude-bridge -->';
+// Every GitHub post Claude writes ends with the signature, then the marker (our-posts.mjs CLAUDE_MARK) that every
+// reader takes as Claude's own.
 // Words posted to GitHub as Claude end with the signature and the hidden marker, so the PR poll never reads them as the
 // owner's: they go out through the owner's gh login.
 export const signed = (words) => `${words}\n${githubSignOffLine()}\n\n${CLAUDE_MARK}`;
@@ -360,7 +362,7 @@ export function reportOf({ view, issueComments, reviewComments, reviews }, { pr,
     ...reviewComments.map((c) => ({ ...comment(c, 'review_comment'), path: c.path ?? null, line: c.line ?? null, in_reply_to: c.in_reply_to_id ?? null, review_id: c.pull_request_review_id ?? null, url: c.html_url ?? null })),
     ...reviews.map((r) => ({ kind: 'review', id: r.id ?? null, login: r.user?.login ?? null, at: r.submitted_at ?? null, body: r.body ?? null, state: r.state ?? null, url: r.html_url ?? null })),
   ].filter((e) => e.at != null && e.at > since).map((e) => ({
-    ...e, who: e.login === me ? ((e.body ?? '').includes(CLAUDE_MARK) ? 'me' : 'user')
+    ...e, who: e.login === me ? (isOurs({ place: 'github', text: e.body ?? '', mine: true }) ? 'me' : 'user')
       : /codex/.test(e.login) ? 'codex' : /\[bot\]$|^linear/.test(e.login) ? 'bot' : 'reviewer',
   })).filter((e) => e.who !== 'me' && e.who !== 'bot').sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
   const checks = view.statusCheckRollup ?? [];

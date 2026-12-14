@@ -1,0 +1,51 @@
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempDir } from '../shared/temp-dir.mjs';
+
+const home = tempDir('our-posts-');
+process.env.HOME = home;
+const { CLAUDE_MARK, KEEP_DAYS, isOurs, noteOurs } = await import('./our-posts.mjs');
+const { signedOff } = await import('./slack.mjs');
+const file = path.join(home, '.claude', 'kickflip', 'our-posts.json');
+
+test('a noted Linear comment or Slack message is ours by its id, on its own place only', async () => {
+  await noteOurs('linear', 'c-1');
+  await noteOurs('slack', '1765000000.000100');
+  assert.ok(isOurs({ place: 'linear', id: 'c-1' }));
+  assert.ok(isOurs({ place: 'slack', id: '1765000000.000100' }));
+  assert.ok(!isOurs({ place: 'linear', id: 'c-2' }), 'a comment never noted is not ours');
+  assert.ok(!isOurs({ place: 'slack', id: 'c-1' }), 'an id noted on Linear says nothing of Slack');
+  assert.ok(!isOurs({ place: 'linear', id: 'c-2', text: signedOff('words'), mine: true }), 'Linear goes by the noted id alone');
+});
+
+test("a Slack message from before the record is ours when it is the owner's and signed off", () => {
+  assert.ok(isOurs({ place: 'slack', id: '1.0', text: signedOff('A digest.'), mine: true }));
+  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: signedOff('A digest.'), mine: false }), "someone else's signed text is theirs");
+  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: 'Plain words.', mine: true }), "the owner's own plain message is theirs");
+});
+
+test("a GitHub post is ours when it is the owner's and carries the marker; nothing is noted for GitHub", async () => {
+  assert.ok(isOurs({ place: 'github', text: `words\n\n${CLAUDE_MARK}`, mine: true }));
+  assert.ok(!isOurs({ place: 'github', text: `words\n\n${CLAUDE_MARK}`, mine: false }));
+  assert.ok(!isOurs({ place: 'github', text: 'words', mine: true }));
+  assert.throws(() => noteOurs('github', '12'), /noted on linear or slack, not github/);
+  assert.throws(() => isOurs({ place: 'jira', id: '1' }), /no record of our posts on jira/);
+});
+
+test('a note drops each entry older than the kept days, so the record stays small', async () => {
+  const now = Date.now();
+  await noteOurs('linear', 'old', new Date(now - (KEEP_DAYS + 1) * 86_400_000));
+  await noteOurs('slack', 'kept', new Date(now - (KEEP_DAYS - 1) * 86_400_000));
+  assert.ok(isOurs({ place: 'linear', id: 'old' }));
+  await noteOurs('linear', 'new', new Date(now));
+  assert.deepEqual([isOurs({ place: 'linear', id: 'old' }), isOurs({ place: 'slack', id: 'kept' }), isOurs({ place: 'linear', id: 'new' })], [false, true, true]);
+});
+
+test('notes from several writers at once all land', async () => {
+  fs.rmSync(file, { force: true });
+  await Promise.all(Array.from({ length: 20 }, (_, i) => noteOurs('linear', `p-${i}`)));
+  assert.equal(Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).linear).length, 20);
+});

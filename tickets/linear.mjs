@@ -5,6 +5,7 @@
 // Every request goes to KICKFLIP_LINEAR_URL when it is set, else Linear's GraphQL API, through the fetch passed in.
 import { aToZ } from '../shared/a-to-z.mjs';
 import { readSecret, writeSecret } from '../hub/secrets.mjs';
+import { noteOurs } from '../hub/our-posts.mjs';
 
 export class LinearError extends Error {
   constructor(message, status = 502) { super(message); this.status = status; }
@@ -135,10 +136,13 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     async commentIssue(identifier, body) {
       return (await this.postComment(identifier, body)).id;
     },
-    // A comment on issue identifier, as commentIssue posts it. → {id, url}
+    // A comment on issue identifier, as commentIssue posts it, noted as ours so no listener hears it as the owner's
+    // ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
+    // → {id, url}
     async postComment(identifier, body) {
       const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
+      await noteOurs('linear', d.commentCreate.comment.id);
       return d.commentCreate.comment;
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md

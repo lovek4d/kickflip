@@ -257,19 +257,6 @@ export async function heardThreads(site, now = new Date()) {
 }
 // Records ts as the newest message the hub has read in thread.
 export const markHeard = (site, thread, ts) => editJSON(digestFile(site), (all) => { dayEntry(thread.date, thread.reviewer)(all).heard = ts; });
-// The ts of every message the board posted to Slack: links, their replies, day-thread openers and digest replies.
-export async function boardPosts(site) {
-  const out = new Set();
-  for (const rec of Object.values(await readPRSlack(site))) {
-    for (const link of Object.values(rec.links || {})) out.add(link.ts);
-    for (const reply of rec.replies || []) for (const sent of Object.values(reply.to)) out.add(sent.ts);
-  }
-  for (const d of (await readJSON(digestFile(site), {})).digests || []) for (const m of [d, ...(d.replies || [])]) out.add(m.ts);
-  const posted = await readJSON(slackThreadsFile(site), {});
-  for (const m of [...Object.values(posted.replies || {}), ...Object.values(posted.ends || {}), ...Object.values(posted.waits || {})]) out.add(m.ts);
-  out.delete(undefined);
-  return out;
-}
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md
 // data/slack-threads.json {threads: {"<channel>:<thread_ts>": ts}}: the newest reply the hub has read in each Slack
 // thread a task was filed from.

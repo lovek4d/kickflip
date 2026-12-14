@@ -222,6 +222,31 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
   assert.ok(p.world.reactions.some((r) => r.ts === asked && r.name === 'white_check_mark'), 'the answered ask shows done');
 });
 
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("each message the poll posts is noted as ours, so following its thread passes over it even unsigned; a reaction's message is not ours", async () => {
+  // Slack reads back every message with its sign-off dropped, as a post with no LLM words will go.
+  const unsigned = (answer) => ({ ...answer, threads: answer.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, text: m.text.replace(SIGN, '') })) })) });
+  /** @type {any} */
+  let p = null;
+  p = poller({ call: async (batch) => unsigned(await p.connector.call(batch)) });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
+  const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
+  addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
+    routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
+  await queueSlack({ what: ':eyes: on the ask', react: { channel: 'D2', ts: asked, name: 'eyes' } });
+  const written = await store.writeReply(site, 'ea', 'Looking.');
+  await queueSlackReply(site, written.queued.key, written.queued.name, written.queued.thread);
+  await p.poll.run();
+  await p.tick();
+  const reply = p.world.messages.find((m) => m.thread_ts === asked && m.user === 'U0');
+  assert.ok(p.world.reactions.some((r) => r.ts === asked), 'the reaction went');
+  const noted = read(kf('our-posts.json')).slack;
+  assert.deepEqual([Object.hasOwn(noted, reply.ts), Object.hasOwn(noted, asked)], [true, false]);
+  await p.tick();
+  assert.deepEqual(eventLog(site).filter((e) => e.kind === 'item-message'), [], 'our reply is not copied back onto its task');
+});
+
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
 test("a Slack reply that fails writes one red line on its task, retries write none, and the post that goes clears it and stamps the reply's time and link", async () => {
   const p = poller();

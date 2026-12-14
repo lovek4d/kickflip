@@ -8,23 +8,25 @@
 // each as "<name>: <text>". Its from names the Slack thread, {channel, thread_ts, ts, reacted}, reacted the received
 // status's emoji (statusEmojis), the reaction the task's status then adds to
 // (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md).
-// Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own signed-off posts, a thread
-// already filed, and a board's day thread or its posts' threads, where an @kickflip is a slack-question (review-send.mjs
-// hearReviews). Each is still moved past. A thread is already filed when intake filed it, or when any board's ask came
-// from that thread or permalink, whatever its task became, so nothing is filed twice; the run names those it skips.
+// Not filed: a group DM or channel, Slackbot's notices and a bot's or app's posts, our own posts (our-posts.mjs isOurs),
+// a thread already filed, and a thread one of our posts opened, such as a board's day thread, where an @kickflip is a
+// slack-question (review-send.mjs hearReviews). Each is still moved past. A thread is already filed when intake filed
+// it, or when any board's ask came from that thread or permalink, whatever its task became, so nothing is filed twice;
+// the run names those it skips.
 // ~/.claude/kickflip/slack-intake.json holds since, the Slack ts intake reads after, and threads, each filed thread's
 // "<channel>:<thread_ts>" mapped to its match's ts. Intake starts at its first call, past every match already there,
 // and keeps a thread for KEEP_DAYS.
 import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
-import { isSignedOff, readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
+import { readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
+import { isOurs } from './our-posts.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { queueSlack } from './slack-queue.mjs';
 import { recordDropped, recordPost } from '../board/outside-posts.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
-import { boardPosts, filedSlackAsks, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
+import { filedSlackAsks, followedSlackThreads, markSlackPost, markSlackThreadHeard, recordSlackStatus, slackOutbox, slackStatusDue } from '../board/slack-store.mjs';
 
 const INTAKE_FILE = path.join(os.homedir(), '.claude', 'kickflip', 'slack-intake.json');
 const KEEP_DAYS = 30;
@@ -51,20 +53,19 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
-  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isSignedOff(m.text) && !state.threads[key(m)])
+  const owner = readSlack().owner_slack_user;
+  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isOurs({ place: 'slack', id: m.ts, text: m.text, mine: m.user === owner }) && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
-  const ours = new Set();
   const filedBefore = new Set();
   if (fresh.length) {
     for (const board of boards) {
-      try { for (const ts of await boardPosts(board.dir)) ours.add(ts); } catch (e) { failed.push(`${board.route}: reading its Slack posts: ${e.message}`); }
       try { for (const id of await filedSlackAsks(board.dir)) filedBefore.add(id); } catch (e) { failed.push(`${board.route}: reading its Slack asks: ${e.message}`); }
     }
   }
   const received = statusEmojis().received;
   for (const m of fresh) {
     const thread = m.thread_ts || m.ts;
-    if (state.threads[key(m)] || ours.has(thread)) continue;
+    if (state.threads[key(m)] || isOurs({ place: 'slack', id: thread })) continue;
     if (filedBefore.has(key(m)) || filedBefore.has(m.permalink)) { skipped.push(`${m.permalink}: a thread already filed`); continue; }
     const name = m.name || m.user;
     try {
@@ -102,9 +103,9 @@ export async function followReads(boards = listBoards()) {
 // The owner's naming kickflip has no sender name, so it is the owner's word; their other replies carry their name, as a
 // teammate's do. A file in a reply is its name and permalink. The owner's own reply clears each recommended reply
 // waiting on a message of that thread ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
-// Not copied: the boards' own posts, the owner's signed-off ones (the hub's), a bot's, and an empty one. Each reply is
-// marked read once it is in, so a failure part way copies none twice. follows: followReads' follows; threads: the call's
-// threads. → {copied: ['<route> <key>: <name>'], failed: [why]}
+// Not copied: our own posts (our-posts.mjs isOurs), a bot's, and an empty one. Each reply is marked read once it is
+// in, so a failure part way copies none twice. follows: followReads' follows; threads: the call's threads.
+// → {copied: ['<route> <key>: <name>'], failed: [why]}
 export async function followSlackAsks({ follows, threads }) {
   const copied = [];
   const failed = [];
@@ -114,10 +115,9 @@ export async function followSlackAsks({ follows, threads }) {
     const read = threads.find((t) => t.channel === thread.channel && t.thread_ts === thread.thread_ts);
     if (!read) continue;
     try {
-      const ours = await boardPosts(board.dir);
       for (const m of read.messages.filter((x) => Number(x.ts) > Number(thread.heard)).sort((a, b) => Number(a.ts) - Number(b.ts))) {
         const text = [m.text, ...(m.files || []).map((f) => `${f.name}: ${f.permalink}`)].filter((t) => t?.trim()).join('\n');
-        if (!m.bot && text && !ours.has(m.ts) && !(m.user === owner && isSignedOff(m.text))) {
+        if (!m.bot && text && !isOurs({ place: 'slack', id: m.ts, text: m.text, mine: m.user === owner })) {
           const origin = domain ? `https://${domain}.slack.com` : new URL(thread.link).origin;
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
           const theirs = m.user === owner && namesKickflip(m.text) ? null : m.name || m.user;

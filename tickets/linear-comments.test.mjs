@@ -15,6 +15,7 @@ const { pollLinearComments } = await import('./linear-comments.mjs');
 const { listBoards } = await import('../hub/boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
 const { githubSignOffLine } = await import('../hub/slack.mjs');
+const { isOurs } = await import('../hub/our-posts.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
@@ -116,14 +117,14 @@ test("the orchestrator's reply to a woken Linear comment posts back on its issue
   assert.deepEqual((await b.poll()).failed, []);
   assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted once');
   assert.deepEqual([b.woken().length, b.thread('lin-reply/T-1').filter((m) => m.via === 'linear')], [1, []], 'the posted reply, though it names kickflip, is not heard back');
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
+  assert.ok(isOurs({ place: 'linear', id: b.world.issueComments.at(-1).id }), 'it stays noted once read back, for every other listener');
 });
 
-// [The poll passes over a ticket comment by the id the board records](../docs/adr/2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md)
-const prOpened = async (dir) => {
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+const prOpened = async () => {
   const { commentTicket } = await import('./tickets.mjs');
   const source = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'Backend Audit' };
-  const line = await commentTicket(source, { ticket: 'ENG-1' }, { lead: 'PR opened', title: 'feat: one', url: 'https://github.com/o/r/pull/3' }, { site: dir });
+  const line = await commentTicket(source, { ticket: 'ENG-1' }, { lead: 'PR opened', title: 'feat: one', url: 'https://github.com/o/r/pull/3' });
   assert.equal(line.kind, 'ticket-commented');
 };
 
@@ -132,11 +133,10 @@ test("the board's own PR-opened comment on a Linear issue is not heard back as t
   b.open('ENG-1');
   await b.poll();
   b.world.now = new Date(Date.now() + 3_600_000).toISOString();
-  await prOpened(b.dir);
+  await prOpened();
   assert.equal(b.world.issues['ENG-1'].comments.length, 1);
   assert.deepEqual((await b.poll()).failed, []);
   assert.deepEqual([b.woken(), b.thread('lin-pr/T-1')], [[], []]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).posted, [], 'its id goes once it is read back');
 });
 
 test('a ticket comment posted while the poll is reading is not heard back either', async (t) => {
@@ -149,7 +149,7 @@ test('a ticket comment posted while the poll is reading is not heard back either
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     if (!posted && String(init?.body).includes('comments(first')) {
       posted = true;
-      await prOpened(b.dir);
+      await prOpened();
     }
     return real(url, init);
   });

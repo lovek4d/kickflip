@@ -9,7 +9,8 @@
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // A PR's comments are not here: the issues connection holds none, and they stay with the PR flow.
 import { appendEvent } from '../hub/boards.mjs';
-import { CLAUDE_MARK, postToPR, signed } from '../hub/pr-report.mjs';
+import { postToPR, signed } from '../hub/pr-report.mjs';
+import { isOurs } from '../hub/our-posts.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { appendMessage } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
@@ -42,7 +43,7 @@ async function boardHearing(board, now) {
       if (!task) return;
       const me = board.githubLogin || login;
       const mine = Boolean(e.login) && e.login === me;
-      if (mine && e.body.includes(CLAUDE_MARK)) return;
+      if (isOurs({ place: 'github', text: e.body, mine })) return;
       if (!e.login || /\[bot\]$/.test(e.login)) { await appendMessage(board.dir, task.key, { text: e.body, who: 'GitHub', via: 'github', link: e.url }); return; }
       const theirs = mine && namesKickflip(e.body) ? null : e.login;
       await appendEvent(board, 'item-message', { key: task.key, text: e.body, sendId: `github:${e.id}`, github: { ...(theirs ? { by: theirs } : {}), link: e.url, issue: e.ref } });

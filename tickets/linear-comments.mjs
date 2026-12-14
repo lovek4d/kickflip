@@ -8,9 +8,9 @@
 // ([Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md)).
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md):
 // with Mirror Linear issues on, every comment wakes as a kickflip-named one does, and each open task's new thread
-// lines post to its issue, one signed comment per task per poll. The hub passes over the comments it posted, and the
-// ticket comments the board posted, by the ids recorded
-// ([The poll passes over a ticket comment by the id the board records](../docs/adr/2026-12-14-1040-the-poll-passes-over-a-ticket-comment-by-the-id-the-board-records.md)).
+// lines post to its issue, one signed comment per task per poll. Every listener passes over each comment any kickflip
+// process posted, by the id the Linear client noted
+// ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
 // The owner's own comment on an issue clears each recommended reply waiting on a comment there
 // ([A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md)).
 // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md):
@@ -24,7 +24,8 @@ import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
 import { clearRecommends } from '../board/recommend.mjs';
-import { linearHeard, linearMirror, linearOutbox, linearPosted, markLinearHeard, markLinearPosted, markLinearReadBack, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
+import { linearHeard, linearMirror, linearOutbox, markLinearHeard, markLinearPosted, markMirrorSince, markMirrored } from '../board/linear-store.mjs';
+import { isOurs } from '../hub/our-posts.mjs';
 import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 import { ticketRef } from '../shared/refs.mjs';
@@ -80,7 +81,7 @@ async function hearComments(linear, hearings, failed) {
 }
 
 // board's listener, while it has an open task on one of its Linear project's issues, else null. A board's first read
-// hears nothing and starts from now. A comment on a task's issue lands on the task; one the hub posted is read back.
+// hears nothing and starts from now. A comment on a task's issue lands on the task; one of ours is passed over.
 async function boardHearing(board, linear, now) {
   const tasks = linearTasks(board);
   if (!tasks.length) return null;
@@ -92,8 +93,8 @@ async function boardHearing(board, linear, now) {
     mark: (at) => markLinearHeard(board.dir, at),
     async heard(c) {
       const task = tasks.find((t) => t.ticket === c.issue);
-      // Read after the comments are: the board records a ticket comment from its own process, at any time.
-      if ((await linearPosted(board.dir)).has(c.id)) return markLinearReadBack(board.dir, c.id);
+      // Read after the comments are: any process notes a comment it posts, at any time.
+      if (isOurs({ place: 'linear', id: c.id })) return;
       if (!task) return;
       // The owner's own is their word with Mirror Linear issues on or naming kickflip; their other comments carry
       // their name, as anyone's do. An integration's (no author) is a line that wakes no one.
@@ -119,7 +120,7 @@ async function sendLinearReplies(board, failed, now) {
     const post = { key: r.key, source: 'linear', what: 'a reply', ticket: ticketRef(r.issue), reply: r.name };
     let comment;
     try { comment = await linear.postComment(r.issue, signed(r.text)); } catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); return; }
-    await markLinearPosted(board.dir, r.name, comment.id);
+    await markLinearPosted(board.dir, r.name);
     await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }
@@ -146,7 +147,7 @@ async function mirrorThreads(board, failed, now) {
     let comment;
     try { comment = await linear.postComment(task.ticket, signed(lines.map(mirrored).join('\n\n'))); }
     catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); continue; }
-    await markMirrored(board.dir, task.key, lines.at(-1).ts, comment.id);
+    await markMirrored(board.dir, task.key, lines.at(-1).ts);
     await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }

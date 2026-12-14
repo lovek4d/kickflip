@@ -3,7 +3,7 @@
 // newest comment the hub has read on the board's tasks' GitHub issues (tickets/github-comments.mjs); replies {"<reply
 // file name>": {key, issue: owner/repo#n, posted_at?}}, each orchestrator reply to a woken issue comment naming
 // kickflip, in the order written, for the hub to post on its issue, with posted_at once it has. The hub passes over
-// its own posts by the marker they carry (hub/pr-report.mjs CLAUDE_MARK). Its files are written through files.mjs.
+// its own posts by the marker they carry (hub/our-posts.mjs CLAUDE_MARK). Its files are written through files.mjs.
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { editJSON, readJSON } from './files.mjs';

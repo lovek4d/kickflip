@@ -178,6 +178,25 @@ test("a session comments only on what it follows, answers only a comment naming 
   assert.equal(fs.existsSync(feedFile('s-c')), false, 'the feed goes with the last subscription');
 });
 
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("a session's comment on a board task's issue is heard by no listener, the board and other sessions included; the owner's own still is", async (t) => {
+  const b = await world(t);
+  await b.poll();
+  await subscribe('s-writer', { ticket: 'ENG-1' }, { linear: b.client });
+  await subscribe('s-reader', { team: 'ENG', project: 'Backend Audit' }, { linear: b.client });
+  await commentAs('s-writer', { ticket: 'ENG-1', text: 'Status: looking into it.' }, { linear: b.client });
+  b.say('ENG-1', 'kickflip, any news?', b.w.viewer);
+  for (const c of b.w.issueComments) c.createdAt = new Date(Date.now() + 3_600_000).toISOString();
+  b.w.issueComments.at(-1).createdAt = new Date(Date.now() + 3_660_000).toISOString();
+  const before = b.woken().length;
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(b.woken().slice(before), ['kickflip, any news?'], "the board hears the owner's comment, not the session's");
+  assert.deepEqual(readNews('s-reader').map((e) => e.text), ['kickflip, any news?']);
+  assert.deepEqual(readNews('s-writer').map((e) => e.text), ['kickflip, any news?']);
+  await unsubscribe('s-writer', { ticket: 'ENG-1' });
+  await unsubscribe('s-reader', { team: 'ENG', project: 'Backend Audit' });
+});
+
 test("one query hears each session's tickets' and projects' state, assignee and title changes beside its new tickets, each by who made it", async (t) => {
   const b = await world(t);
   await b.poll();

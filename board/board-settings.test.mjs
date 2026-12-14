@@ -920,10 +920,10 @@ test("a PR's comment goes on a Linear ticket whoever it is assigned to, and a fa
   const source = { source: 'linear', workspace: 'acme', team: 'ENG', project: 'p' };
   world.issues['ENG-9'] = { team: 'ENG', assignee: 'someone', state: 's-todo' };
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
-  assert.deepEqual(await commentTicket(source, { ticket: 'ENG-9' }, pr, { site: site('audit'), linearFetch: linear.fetch }), { kind: 'ticket-commented', inputs: { ticket: { type: 'linear', project: 'ENG', id: 9 }, source: 'linear', url: 'https://linear.app/acme/issue/ENG-9' } });
+  assert.deepEqual(await commentTicket(source, { ticket: 'ENG-9' }, pr, { linearFetch: linear.fetch }), { kind: 'ticket-commented', inputs: { ticket: { type: 'linear', project: 'ENG', id: 9 }, source: 'linear', url: 'https://linear.app/acme/issue/ENG-9' } });
   assert.deepEqual(world.issues['ENG-9'].comments, ['PR opened: [feat(board): one](https://github.com/o/r/pull/3)']);
-  assert.equal(await commentTicket(source, {}, pr, { site: site('audit'), linearFetch: linear.fetch }), null);
-  const down = await commentTicket(source, { ticket: 'ENG-9' }, pr, { site: site('audit'), linearFetch: async () => { throw new Error('offline'); } });
+  assert.equal(await commentTicket(source, {}, pr, { linearFetch: linear.fetch }), null);
+  const down = await commentTicket(source, { ticket: 'ENG-9' }, pr, { linearFetch: async () => { throw new Error('offline'); } });
   assert.deepEqual([down.kind, down.inputs.comment], ['ticket-failed', true]);
 });
 
@@ -933,14 +933,13 @@ test("a GitHub ticket's comment goes through the ticket layer's gh calls, and a 
   const pr = { lead: 'PR opened', title: 'feat(board): one', url: 'https://github.com/o/r/pull/3' };
   const calls = [];
   const run = async (command, argv) => { calls.push([command, ...argv]); return { status: 0, stdout: '', stderr: '' }; };
-  const at = site('audit');
-  assert.deepEqual(await commentTicket(source, { ticket: '#7' }, pr, { site: at, repo: 'o/r', run }), { kind: 'ticket-commented', inputs: { ticket: { type: 'issue', project: 'o/r', id: 7 }, source: 'github', url: 'https://github.com/o/r/issues/7' } });
-  const unnamed = await commentTicket(source, { ticket: '#7' }, pr, { site: at, run });
+  assert.deepEqual(await commentTicket(source, { ticket: '#7' }, pr, {repo: 'o/r', run }), { kind: 'ticket-commented', inputs: { ticket: { type: 'issue', project: 'o/r', id: 7 }, source: 'github', url: 'https://github.com/o/r/issues/7' } });
+  const unnamed = await commentTicket(source, { ticket: '#7' }, pr, {run });
   assert.equal(unnamed.inputs.url, null, 'a board with no repo has no issue url to link');
   assert.deepEqual(calls, [['gh', 'issue', 'comment', '7', '--repo', 'o/r', '--body', signed('PR opened: [feat(board): one](https://github.com/o/r/pull/3)')]]);
-  const none = await commentTicket(source, { ticket: '#7' }, pr, { site: at, run });
+  const none = await commentTicket(source, { ticket: '#7' }, pr, {run });
   assert.deepEqual([none.kind, none.inputs.why, none.inputs.comment], ['ticket-failed', 'the board has no GitHub repo', true]);
-  const bad = await commentTicket(source, { ticket: '#7' }, pr, { site: at, repo: 'o/r', run: async () => ({ status: 1, stdout: '', stderr: 'boom\nmore' }) });
+  const bad = await commentTicket(source, { ticket: '#7' }, pr, {repo: 'o/r', run: async () => ({ status: 1, stdout: '', stderr: 'boom\nmore' }) });
   assert.deepEqual([bad.kind, bad.inputs.why], ['ticket-failed', 'boom']);
 });
 

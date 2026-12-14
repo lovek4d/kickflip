@@ -251,7 +251,7 @@ test("opening a card's draft PR records the id of the comment it posts on the ca
   assert.equal(r.code, 0, r.err);
   const [comment, ...more] = world.issueComments;
   assert.ok(comment.body.startsWith('PR opened: [') && !more.length);
-  assert.deepEqual(read(site('orch', 'data', 'linear-comments.json')).posted, [comment.id]);
+  assert.ok(Object.hasOwn(read(at('kickflip', 'our-posts.json')).linear, comment.id), 'noted as ours for every comment listener');
 });
 
 // docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md

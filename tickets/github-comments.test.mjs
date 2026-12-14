@@ -187,6 +187,18 @@ test('a session comments only on a GitHub issue it follows, answers only a comme
   await unsubscribe('s-c', { repo: 'o/web' });
 });
 
+// [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
+test("a board's marked post on an issue reaches no session following its repo; the owner's own comment does", async () => {
+  const b = world();
+  await subscribe('s-follow', { repo: 'o/r' }, { github });
+  await b.poll();
+  b.say('o/r', 3, signed('Shipped in 0.28.'), 'owner');
+  const theirs = b.say('o/r', 3, 'Thanks, checking.', 'owner');
+  assert.deepEqual(await b.poll(), []);
+  assert.deepEqual(readNews('s-follow').map((e) => newsLine(e)), [`comment ${theirs} on o/r#3 by owner`]);
+  await unsubscribe('s-follow', { repo: 'o/r' });
+});
+
 test('a repo with more than a page of updates in one check is read page by page, and a later page GitHub fails holds the mark until it reads', async () => {
   const b = world();
   await subscribe('s-pages', { repo: 'o/web' }, { github });
