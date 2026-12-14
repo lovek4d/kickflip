@@ -38,7 +38,7 @@ import { installOf } from './install-link.mjs';
 import { BoardError, fail, needSite, text, optional, cardTitle, pageUrl, domId, VISUAL_PAGE } from './checks.mjs';
 import { allowed } from './autonomous.mjs';
 import { storedTickets, settingsOf, markDescription, refuseSecondProposal, boardRepoOf, boardTarget } from './settings.mjs';
-import { askItem, leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
+import { leaveNew, refuseFiled, inIntake, IMPLEMENT_NOT_FILED, refuseMoved } from './asks.mjs';
 import { pageServed, cardOfTopic, noteStamp, quoted, askedOriginal, filedNotes, freeNotesName, writeNotesFile, appendNotes, refuseCardNotes, DRAFT_HINT, markWaiting, refuseCloseWhileAsking, ownerMark, readiedText, owe, dropOwed, cardQuestions, resolveAnswered, hasOpenQuestion, setNext, closeQuestions, unpickedPrototype, clip, ownerQuote, planPath } from './questions.mjs';
 import { requestPause, isLanding, clearRefusal, builderFiles, closeBuilders, removeCardWorktrees } from './runs.mjs';
 
@@ -1893,7 +1893,7 @@ export const UNSOURCED = 'a task you file names where it came from';
 // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: a split of a staged task, one the owner
 // approved, files straight into Todo as staging while the board's Automatically stage split tickets is on (autonomous.mjs
 // allowed); otherwise it comes in as an ask through New. parent is the split task's full key.
-const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
+export const stagesSplits = async (site, parent) => (await loadItem(site, parent)).item.phase === 'staging' && await allowed(site, 'stage-splits');
 const ASK_SPLIT = (slug, parent) => `item add ${slug} --ask "<its slice>" --parent ${parent} --split, which triage titles, notes and sorts`;
 async function refuseUnstagedSplit(site, slug, parent) {
   const { phase } = (await loadItem(site, parent)).item;
@@ -1903,39 +1903,6 @@ async function refuseUnstagedSplit(site, slug, parent) {
 // item add --ask --split of parent, refused while its split files staged.
 export async function refuseAskedSplit(site, slug, parent) {
   if (await stagesSplits(site, parent)) fail(`${parent} is staged and Automatically stage split tickets is on: file it staged, item add ${slug} --title "<its title>" --notes-from <its slice.md> --parent ${parent} --split --phase staging`);
-}
-// docs/adr/2026-12-05-0040-the-board-cli-is-one-allowed-command.md: item split files a whole split in one call, each
-// slice as item add would (staged while the Parent's split stages, else an ask through New), with --chain each blocked
-// by the one before, then closes the Parent into them, as a split close (setItem's splitInto). into: [{title, notesFrom}].
-// Every slice is checked before any is filed. refs, the --ref values, are one set the slices' notes place between them
-// (docs/adr/2026-12-08-0634-agents-pass-each-pr-issue-or-ticket-as-a-ref-object.md); each slice's notes get its
-// placeholders written as links. → {keys}
-export async function splitItem(site, parent, { into, chain = false, refs = [] }, options) {
-  if (!into?.length) fail('item split needs at least one --into "<title>|<notes file>"');
-  const slug = parseKey(parent).file;
-  await loadItem(site, parent);
-  const slices = [];
-  for (const { title, notesFrom } of into) {
-    if (!title?.trim()) fail('each --into slice needs a title before its bar');
-    const notes = await refuseCardNotes(site, notesFrom, '--into', () => DRAFT_HINT);
-    if (!notes.trim()) fail(`--into ${notesFrom} is empty`);
-    slices.push({ title: title.trim(), notes });
-  }
-  const fault = refsFault(slices.map((s) => s.notes), refs);
-  if (fault) fail(fault);
-  const staged = await stagesSplits(site, parent);
-  const keys = [];
-  for (const slice of slices) {
-    const { title } = slice;
-    const notes = fillRefs(slice.notes, refs, refLink);
-    const deps = chain && keys.length ? parseKey(keys.at(-1)).id : undefined;
-    const { key } = staged
-      ? await addItem(site, slug, { title, notes, parent, split: true, phase: 'staging', deps, intake: true, filed: true }, options)
-      : await askItem(site, slug, { text: `${title}\n\n${notes.trim()}`, parent, split: true, deps }, options);
-    keys.push(key);
-  }
-  await setItem(site, parent, { done: true, finishAsk: true, splitInto: keys.join(',') }, options);
-  return { keys };
 }
 export const SPLIT_NEEDS_PARENT ="--split copies the Parent's gates, so it goes with --parent <the task split>";
 // docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md: a split child keeps the answers its parent's grill got.
@@ -2335,7 +2302,7 @@ async function ticketOriginal(site, itemFile, ticket, options) {
 // is required, so no card an agent adds reads New; a card added with no phase starts discussing. filed is the
 // orchestrator's item add on a board, which names where the task came from, links the tasks it names and writes the
 // task's notes in the lead sections.
-async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false }, options) {
+async function createItem(site, key, { tag, title, notes, notesFrom, before, deps, ticket, newTicket, blockedUntil, block, parent, split, size, model, phase, state, relate, fromAsk, text: said, refs, implement, intake = false, filed = false, replyOn, pulled = false, dry = false }, options) {
   const { file: slug, id } = key.includes('/') ? parseKey(key) : { file: key };
   if (id !== undefined) domId(id, 'the item id');
   // docs/adr/2026-11-22-2221-an-approved-tasks-splits-land-in-todo-as-staging.md: the one staging an agent files.
@@ -2403,6 +2370,8 @@ async function createItem(site, key, { tag, title, notes, notesFrom, before, dep
   const linked = [item.parent, ...item.related || [], ...depCards(slug, [...item.deps || [], ...blocked])];
   if (filed) await refuseUnlinked(site, 'the new task', `${item.title}\n${body}`, linked);
   const writeReply = await replyFirst(site, linked.filter(Boolean), replyOn);
+  // dry (item split's check): every refusal of this add has run, and nothing is written.
+  if (dry) return { file: source.file, key: undefined, lines: [] };
   if (ask) item.from_ask = ask;
   if (pulled) item.ticket_pulled = true;
   // docs/adr/2026-11-15-1000-every-new-ticket-starts-discussing.md: a task added with no phase, held or not, starts discussing.

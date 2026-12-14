@@ -1266,7 +1266,7 @@ function handedLine(e) {
   return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
 }
 // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
-// An ask the orchestrator filed (asks.mjs askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
+// An ask the orchestrator filed (askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
 // its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
 // A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
 // tasks (onboarding.mjs) {by: 'onboarding'}.

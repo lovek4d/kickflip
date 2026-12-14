@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, filedFromOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
-import { ASK_REQUESTS, BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
+import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, writeJSON } from './files.mjs';
@@ -21,7 +21,7 @@ import { BoardError, fail, needSite, text, cardTitle, domId } from './checks.mjs
 import { settingsOf, boardRepoOf, boardTarget } from './settings.mjs';
 import { freeNotesName, writeNotesFile, ownerMark, refuseCloseWhileAsking, owe, dropOwed, resolveAnsweredOn, itemNotes, leadNotes, askedOriginal, placeBrief } from './questions.mjs';
 import { fileTicket } from '../tickets/tickets.mjs';
-import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, depList, parentKey, relatedKeys, UNSOURCED, SPLIT_NEEDS_PARENT, refuseAskedSplit, refuseUnborn, replyFirst, refuseUnlinked, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
+import { boardSource, appendThreadLine, readThreadLog, threadFile, ownerFile, readOwner, parseKey, loadItemFile, loadItem, readAgents, replyFilesOf, freshenPush, uploadsDir, uploadMeta, STORED, appendStatus, appendMessage, messageText, askLinksFile, readAskLinks, cardName, askCardOf, askTaskOf, checkAsk, placeIn, leftTodo, depKey, askWordsOf, originalAsk, refuseUnplaced, linkedWith, linksOf, postLinkLines, nextTaskId, ticketWrite, setItem, blockLines, refuseCites, tagItem, liveTagsNamed } from './cards.mjs';
 
 const readLines = async (f) => { try { return (await fs.readFile(f, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
@@ -148,7 +148,7 @@ function askTitle(ask, events) {
 // no thread line (its thread opens with the ask). The board server runs it as an ask arrives, with
 // pending, the ask event it is about to write, filed first so the watcher's line names its card. → its key, or null
 // when the ask already has a card or isn't New: deleted, moved, folded or answered (askNotNew). An ask the orchestrator
-// filed (askItem) goes in the item file it names and is born with the links it carries.
+// filed (ask-item.mjs askItem) goes in the item file it names and is born with the links it carries.
 export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, async () => {
   needSite(site);
   const events = await readEvents(site);
@@ -167,50 +167,6 @@ export const fileAsk = (site, eventId, pending, options) => ticketWrite(site, as
   return key;
 });
 
-// docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
-// item add --ask: the orchestrator's plain-text request filed as an ask on its own board, as the owner's New task is,
-// so the task it becomes waits in intake and is triaged, investigated and answered like theirs. The ask event carries
-// asked {by, key?, ref?}, who asked (the orchestrator, or the builder or planner of the task it comes from), which
-// opens its thread (domain.mjs askedLine); request, the agent it asks for (newAskCard); file, the item file its card
-// goes in; and links {parent?, via?, related?, deps?, before?}, as keys, which its card is born with (askLinks). Every
-// link is checked before the event is written. Filed at once, as handoff files on a board that may be down. → its card's key.
-// docs/adr/2026-11-16-1700-a-filed-task-links-where-it-came-from-and-the-tasks-it-names.md: it names where it came from,
-// a --parent or a --relate, and links every task its request names. via is split for --split, else from: a task
-// filed with a Parent is born from it.
-export const ASKERS = ['orchestrator', 'builder', 'planner'];
-export async function askItem(site, file, { text: asking, request, parent, split, relate, deps, before, from, by = 'orchestrator', replyOn }, options) {
-  needSite(site);
-  if (file.includes('/')) fail(`item add --ask files a task keyed by the board's next number; pass the item file alone, ${file.split('/')[0]}`);
-  const words = text(asking, '--ask');
-  if (request !== undefined && !ASK_REQUESTS.includes(request)) fail(`--request takes ${ASK_REQUESTS.join(', ')}`);
-  if (!ASKERS.includes(by)) fail('--by takes orchestrator, builder or planner');
-  if (by !== 'orchestrator' && parent === undefined) fail(`--by ${by} names the task whose ${by} asked: pass --parent <that task>`);
-  if (split && parent === undefined) fail(SPLIT_NEEDS_PARENT);
-  if (from !== undefined && by !== 'orchestrator') fail('--from names the task the orchestrator filed this from; --by builder and --by planner take --parent');
-  if (parent === undefined && relate === undefined) fail(`${UNSOURCED}: pass --parent <the task it came from> or --relate <the tasks it touches>`);
-  await loadItemFile(site, file);
-  const links = {};
-  if (parent !== undefined) Object.assign(links, { parent: await parentKey(site, file, null, parent) || fail('--parent takes a task, such as <file>/<id>'), via: split ? 'split' : 'from' });
-  if (split) await refuseAskedSplit(site, file, links.parent);
-  if (relate !== undefined) links.related = await relatedKeys(site, file, relate, '--relate');
-  if (deps !== undefined) links.deps = (await depList(site, file, deps)).map((d) => depKey(file, d));
-  if (before !== undefined) links.before = (await depList(site, file, before)).map((d) => depKey(file, d));
-  const linked = [links.parent, ...links.related || [], ...links.deps || [], ...links.before || []];
-  await refuseUnlinked(site, 'the request', words, linked);
-  await refuseUnplaced(site, 'the request', words, { links: linked.filter(Boolean), repo: boardRepoOf(site, (await loadItemFile(site, file)).itemFile) });
-  await refuseUnborn(site, words);
-  // The reply goes before the ask's event, which a running board may file, and post its link lines, at once.
-  await (await replyFirst(site, linked.filter(Boolean), replyOn))();
-  const source = from === undefined ? undefined : depKey(file.split('/')[0], String(from).trim());
-  if (source) await loadItem(site, source);
-  // --from links the two cards even with no --relate.
-  if (source && source !== links.parent && !links.related?.includes(source)) links.related = [...links.related || [], source];
-  const asked = by === 'orchestrator' ? { by, ...(source ? { from: source, ref: await cardName(site, source) } : {}) } : { by, key: links.parent, ref: await cardName(site, links.parent) };
-  const id = await appendEvent(boardTarget(site), 'ask', { text: words, asked, file, ...(request ? { request } : {}), ...(Object.keys(links).length ? { links } : {}) });
-  // A running board may file it first, as it takes the event.
-  const key = await fileAsk(site, id, undefined, options) || (await askCardOf(site, id)).key;
-  return { key, lines: [] };
-}
 // The links an ask carries, set on its card as it is made: its Parent, with a split's gates, its Related to and its
 // deps, a dep in the card's own item file by its id alone.
 async function askLinks(site, item, slug, links = {}) {

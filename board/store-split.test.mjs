@@ -50,7 +50,9 @@ const CONCEPTS = {
   'cards.mjs': ['setItem', 'addItem', 'moveCard', 'archiveCards', 'appendStatus', 'appendMessage', 'cardName', 'threadFile', 'askCardOf'],
   'merge-card.mjs': ['mergeCard'],
   'questions.mjs': ['addQuestions', 'settleAnswers', 'resolveQuestion', 'settleQuestion', 'addNotes', 'writeBrief', 'addPrototype', 'itemNotes'],
-  'asks.mjs': ['fileAsk', 'fileAsks', 'askItem', 'triageItem', 'moveAsk', 'handoff', 'writeReply', 'recordReview'],
+  'asks.mjs': ['fileAsk', 'fileAsks', 'triageItem', 'moveAsk', 'handoff', 'writeReply', 'recordReview'],
+  'ask-item.mjs': ['askItem'],
+  'split.mjs': ['splitItem'],
   'settings.mjs': ['settingsOf', 'saveBoardSettings', 'setBoardSetting', 'readBoardRules', 'setReviewers', 'readHandshake', 'boardTarget'],
   'runs.mjs': ['startBuilder', 'startTappedBuild', 'startPlanner', 'closeRecord', 'stopPlanner', 'landable', 'builderProgress', 'recordCall', 'openBoardBuilders'],
 };
