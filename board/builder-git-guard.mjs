@@ -3,7 +3,8 @@
 // mode's check wherever git is aimed: it refuses git push, and git aimed outside the worktree, and records each refusal
 // on its run's row as a denied action (denials.mjs recordDenial). It also refuses a shell write to a file
 // (builder-shell-writes.mjs), which it records nowhere: the builder redoes it with Edit or Write. Its arguments are the
-// board's site folder, the card, the agent and the worktree; its stdin the hook's input
+// board's site folder, the card, the agent, the worktree and, for an agent whose edit tools aren't Edit and Write, their
+// name (a Codex build's apply_patch, agents.mjs codexGuards); its stdin the hook's input
 // (docs/adr/2026-12-12-2215-a-builders-push-and-git-outside-its-worktree-are-refused.md).
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,14 +34,14 @@ export function refusalOf(command, cwd, worktree) {
 }
 
 async function main(args) {
-  const [site, key, agent, worktree] = args;
+  const [site, key, agent, worktree, tools] = args;
   let raw = '';
   for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw);
   if (input.tool_name !== 'Bash') return;
   const command = String(input.tool_input?.command);
   const git = refusalOf(command, input.cwd, worktree);
-  const reason = git ?? writeRefusalOf(command, input.cwd, worktree);
+  const reason = git ?? writeRefusalOf(command, input.cwd, worktree, tools);
   if (!reason) return;
   console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
   if (git) await recordDenial(site, key, agent, { ...input, reason }).catch(() => {});

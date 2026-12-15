@@ -2,7 +2,9 @@
 // A PreToolUse hook on Bash that refuses `git push` and broad kills (pkill, killall, kill of a process group) in a
 // builder session, one whose cwd is inside ~/.claude/kickflip/worktrees. The board's own PR push runs inside node, not
 // through this tool, so it isn't blocked. `git add` in every form passes: builders commit in their worktrees
-// (docs/adr/2026-11-14-0720-a-builder-guard-refuses-push-and-broad-kills.md).
+// (docs/adr/2026-11-14-0720-a-builder-guard-refuses-push-and-broad-kills.md). Every Codex agent the board launches runs
+// it too, as a Codex hook (board/agents.mjs codexGuards,
+// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

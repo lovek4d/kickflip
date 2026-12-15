@@ -98,3 +98,9 @@ test('the hook denies a shell write with the reason and records nothing on the c
   assert.match(out.permissionDecisionReason, /Edit or Write/);
   assert.equal(thread().length, before);
 });
+
+// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md
+test("the reason names the agent's own edit tools when the guard is given them", () => {
+  assert.match(writeRefusalOf('echo x > board/a.mjs', worktree, worktree, 'apply_patch'), /^Change files only with apply_patch, .* redo this step with apply_patch:/);
+  assert.match(refused('echo x > board/a.mjs'), /^Change files only with Edit or Write, .* redo this step with Edit or Write:/);
+});

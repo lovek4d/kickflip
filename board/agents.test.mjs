@@ -60,11 +60,57 @@ test("launchAgent runs codex exec in the worktree under workspace-write, with th
     const fake = fakeAgent(dir, 'codex', { stderr: 'OpenAI Codex v0.154.0\n--------\nworkdir: x\nsession id: 019a-codex-2\n--------\n', stays: true });
     const launched = await launchAgent({ kind: 'codex', bin: fake.bin, cwd: worktree, site: '/s/shop', prompt: 'Build it.', log: path.join(dir, 'A1.log'), sessionWait: Infinity });
     assert.equal(launched.sessionId, '019a-codex-2');
-    assert.deepEqual(fake.seen().argv, [
+    const argv = fake.seen().argv;
+    assert.deepEqual(argv.slice(0, 13), [
       'exec', '--color', 'never', '--cd', worktree, '--sandbox', 'workspace-write',
       '--add-dir', '/s/shop', '--add-dir', path.join(fs.realpathSync(repo), '.git'),
-      '-c', 'sandbox_workspace_write.network_access=true', 'Build it.',
+      '-c', 'sandbox_workspace_write.network_access=true',
     ]);
+    assert.equal(argv.at(-1), 'Build it.');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md
+// The guards' hooks from a Codex launch's argv: each matcher, and each command run as Codex runs it, through the shell
+// with the hook's input on stdin. → {matchers, guards: [(command, cwd) → the deny reason or null]}.
+function codexHooks(argv) {
+  assert.equal(argv.filter((a) => a === '--dangerously-bypass-hook-trust').length, 1, 'Codex skips a hook nobody trusted');
+  const value = argv[argv.findIndex((a) => a.startsWith('hooks.PreToolUse='))];
+  const strings = (field) => [...value.matchAll(new RegExp(`${field}=("(?:[^"\\\\]|\\\\.)*")`, 'g'))].map(([, s]) => JSON.parse(s));
+  const guards = strings('command').map((hook) => (command, cwd) => {
+    const input = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', cwd, tool_input: { command } });
+    const out = execFileSync('/bin/sh', ['-c', hook], { input, cwd, encoding: 'utf8' }).trim();
+    return out ? JSON.parse(out).hookSpecificOutput.permissionDecisionReason : null;
+  });
+  return { matchers: strings('matcher'), guards };
+}
+
+test("launchAgent gives codex the builder guard for every run, and a card's own build the worktree guard, as hooks it runs untrusted", async () => {
+  const dir = tmp('agent-codex-guard-');
+  try {
+    const worktree = path.join(process.env.HOME, '.claude', 'kickflip', 'worktrees', 'shop', 'A1');
+    fs.mkdirSync(worktree, { recursive: true });
+    const fake = fakeAgent(dir, 'codex', { stderr: 'session id: 019a-codex-3\n', stays: true });
+    const hooksOf = async (role, agent) => {
+      await launchAgent({ kind: 'codex', bin: fake.bin, cwd: worktree, site: path.join(dir, 'shop'), prompt: 'Build it.', role, run: { key: 'w/A1', agent }, log: path.join(dir, `${agent}.log`), sessionWait: Infinity });
+      return codexHooks(fake.seen().argv);
+    };
+    const refusals = (guards, command) => guards.map((guard) => guard(command, worktree)).filter(Boolean);
+
+    const own = await hooksOf('builder', 'main');
+    assert.deepEqual(own.matchers, ['^Bash$', '^Bash$']);
+    assert.match(refusals(own.guards, 'git push origin HEAD').join('\n'), /never pushes/);
+    assert.match(refusals(own.guards, 'git -C /tmp status').join('\n'), /git only in its own worktree/);
+    assert.match(refusals(own.guards, 'pkill node').join('\n'), /pkill/);
+    const [write] = refusals(own.guards, 'echo x > board/a.mjs');
+    assert.match(write, /Change files only with apply_patch/);
+    assert.doesNotMatch(write, /Edit or Write/);
+    assert.deepEqual(refusals(own.guards, 'git status && rg x board'), []);
+
+    const helper = await hooksOf('builder', 'fix');
+    assert.equal(helper.guards.length, 1, 'a run that is no card\'s own build gets the builder guard alone');
+    assert.match(refusals(helper.guards, 'git push').join('\n'), /never pushes/);
+    assert.deepEqual(refusals(helper.guards, 'echo x > board/a.mjs'), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -76,14 +76,31 @@ export const BG_SETTINGS = JSON.stringify({
 // aimed elsewhere that the git rule would also let through, and a shell write to a file, which no rule covers. Auto mode drops any wildcard node, npx or npm rule as one
 // that bypasses its check, so only the type-check's exact command is here. Any other run, or a call these don't match,
 // stays under auto mode's check. A rule's path is the worktree's real one, with a leading / that marks it absolute.
+const ownBuild = (role, run) => role === 'builder' && run?.agent === 'main';
 function runSettings(site, cwd, role, run) {
-  if (role !== 'builder' || run.agent !== 'main') return denialHookSettings(site, run.key, run.agent);
+  if (!ownBuild(role, run)) return denialHookSettings(site, run.key, run.agent);
   const worktree = fs.realpathSync(cwd);
   const files = `/${worktree}/**`;
   return {
     ...guardedHookSettings(site, run.key, run.agent, worktree),
     permissions: { allow: [`Edit(${files})`, `Read(${files})`, 'Bash(git:*)', 'Bash(npx tsc -p .)'] },
   };
+}
+
+// docs/adr/2026-12-14-1757-a-codex-build-runs-claudes-guards-as-codex-hooks.md
+// The flags that give a Codex agent the PreToolUse guards a Claude one has, run by Codex's own hooks: for every run the
+// builder guard the host's plugin gives each Claude session (push and broad kills in a worktree), and for a card's own
+// build the worktree guard too (push, git aimed elsewhere, and shell writes, whose reason points to apply_patch). They
+// pass as a config layer of the launch (-c hooks.PreToolUse, a TOML inline value), and the trust bypass lets them run,
+// as Codex otherwise skips a hook nobody has trusted in its TUI, silently.
+const toml = (v) => (Array.isArray(v) ? `[${v.map(toml).join(',')}]`
+  : typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${k}=${toml(x)}`).join(',')}}` : JSON.stringify(v));
+function codexGuards(site, cwd, role, run) {
+  const hooks = [
+    ...hookOn('^Bash$', path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'builder-guard.mjs'), []),
+    ...(ownBuild(role, run) ? hookOn('^Bash$', here('builder-git-guard.mjs'), [site, run.key, run.agent, fs.realpathSync(cwd), 'apply_patch']) : []),
+  ];
+  return ['--dangerously-bypass-hook-trust', '-c', `hooks.PreToolUse=${toml(hooks)}`];
 }
 
 const AGENTS = {
@@ -106,13 +123,13 @@ const AGENTS = {
   },
   // codex exec under workspace-write: a worker runs the board CLI, which writes the board's site folder, and commits,
   // which write the repo's .git outside a worktree, so both are writable too; network is on for gh. Its log is plain
-  // text, whose banner names the session.
+  // text, whose banner names the session. Its guards are codexGuards.
   codex: {
     bin: () => process.env.KICKFLIP_CODEX || 'codex',
-    args: ({ prompt, cwd, site }) => [
+    args: ({ prompt, cwd, site, role, run }) => [
       'exec', '--color', 'never', '--cd', cwd, '--sandbox', 'workspace-write',
       ...[site, gitCommonDir(cwd)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
-      '-c', 'sandbox_workspace_write.network_access=true', prompt,
+      '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,
   },
@@ -149,6 +166,7 @@ function sessionOf(child, log, offset, session, wait) {
 // on; site is the board's site folder. bin overrides the kind's binary. sessionWait is how many ms to wait for the session
 // id. onSpawn(pid) is called as the process starts, before it names its session. → {pid, sessionId, log} once it has named its session (sessionId null if it exited or took too long first); rejects
 // when it can't start.
+/** @param {{ kind: string, model?: string, cwd: string, site: string, prompt: string, log: string, bin?: string, resume?: string, role?: string, run?: { key: string, agent: string, label?: string }, builder?: boolean, sessionWait?: number, onSpawn?: (pid: number) => void }} options */
 export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, role, run, builder = true, sessionWait = SESSION_WAIT_MS, onSpawn }) {
   const agent = AGENTS[kind];
   if (!agent) throw new Error(`no agent of kind ${kind}`);

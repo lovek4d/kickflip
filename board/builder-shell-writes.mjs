@@ -4,7 +4,8 @@
 import path from 'node:path';
 import { commandsAt, pathOf, real, SHELLS } from '../shared/shell-commands.mjs';
 
-export const EDIT_REASON = "Change files only with Edit or Write, which your worktree allows, and redo this step with them: the shell changes no file and writes no heredoc, echo or printf into one. A command's output may still go to a file outside the worktree, such as a log.";
+// tools names the agent's own edit tools: Edit or Write for Claude, apply_patch for Codex (agents.mjs codexGuards).
+const editReason =(tools = 'Edit or Write') => `Change files only with ${tools}, which your worktree allows, and redo this step with ${tools}: the shell changes no file and writes no heredoc, echo or printf into one. A command's output may still go to a file outside the worktree, such as a log.`;
 
 const PYTHON_WRITES = /\.write_(text|bytes)\s*\(|\bshutil\.(copy\w*|move)\s*\(|\bos\.(rename|renames|replace)\s*\(|\bopen\s*\((?:[^\n()]|\([^\n()]*\))*?,\s*(?:mode\s*=\s*)?['"](?:[rbt]*[wax][rbt+]*|r[bt]?\+[bt]?)['"]|\.open\s*\(\s*(?:mode\s*=\s*)?['"][wax]/;
 const NODE_WRITES = /\b(?:writeFile|appendFile|copyFile|rename)(?:Sync)?\s*\(|\b(?:createWriteStream|cpSync)\s*\(/;
@@ -47,8 +48,10 @@ function writes({ words: [name, ...args], xargs, fed, bodies }, inside) {
   return Boolean(script) && language.writes.test(script);
 }
 
-// Why the Bash command, run from cwd, is refused in the builder whose worktree this is. → the reason, or null.
-export function writeRefusalOf(command, cwd, worktree) {
+// Why the Bash command, run from cwd, is refused in the builder whose worktree this is, naming its edit tools. → the
+// reason, or null.
+export function writeRefusalOf(command, cwd, worktree, tools) {
+  const EDIT_REASON = editReason(tools);
   const root = real(worktree);
   for (const call of commandsAt(command, cwd)) {
     const { at, words, fed, bodies } = call;
@@ -62,7 +65,7 @@ export function writeRefusalOf(command, cwd, worktree) {
     if (call.writes.some((file) => !file.startsWith('/dev/') && (authored || inside(file)))) return EDIT_REASON;
     if (words.length && writes(call, inside)) return EDIT_REASON;
     // A shell fed its script by a heredoc runs it as commands.
-    if (SHELLS.has(words[0]) && operands(words.slice(1)).length === 0 && bodies.some((body) => writeRefusalOf(body, at ?? cwd, worktree))) return EDIT_REASON;
+    if (SHELLS.has(words[0]) && operands(words.slice(1)).length === 0 && bodies.some((body) => writeRefusalOf(body, at ?? cwd, worktree, tools))) return EDIT_REASON;
   }
   return null;
 }
