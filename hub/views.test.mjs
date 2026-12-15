@@ -1407,7 +1407,7 @@ test("Hub › Slack's emoji rows: each PR state's reaction and the signature, wi
   const rows = (view) => view.rows.map((r) => [r.kind, r.title, r.standard, r.name]);
   const has = prEmojiView({ picks: {}, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
   assert.equal(has.label, 'Reactions and signature');
-  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature, “_- written by Claude Opus :skateboard:_”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
+  assert.equal(has.note, "One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message with Claude’s words ends with the signature, “_- written by Claude Opus :skateboard:_”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.");
   assert.deepEqual(rows(has), [
     ['approved', 'Approved', 'white_check_mark', ''],
     ['merged', 'Merged', 'large_purple_circle', ''],

@@ -295,7 +295,7 @@ export const TOOLS = {
     required: ['key', 'to', 'title'],
   }),
   slack: tool('slack', "Prints the hub's Slack identity as JSON.", { read: true }),
-  slack_signature: tool('slack signature', 'Prints the sign-off line that ends every Slack message the hub posts.', { read: true }),
+  slack_signature: tool('slack signature', 'Prints the sign-off line that ends each Slack message of Claude\'s words.', { read: true }),
   slack_set: tool('slack set', "Sets the hub's Slack identity.", {
     properties: {
       'self-dm': TEXT('the owner\'s self-DM channel, D…'),

@@ -80,7 +80,7 @@ export const recordReaction = (site, due) => editJSON(prSlackFile(site), (all) =
 // A PR's message in a day thread, the one PR message format every sender uses (the first-day link, each digest reply):
 // Slack mrkdwn text, one line each in this order: the card's ticket id linking its issue (none without a ticket), the
 // PR's title in bold linking the PR, “+N/-M · K files · <risk> risk”, the size from GitHub and the card's risk (each
-// part left out without it), then from two days old “_(N days old)_”. The sign-off follows as the hub sends it.
+// part left out without it), then from two days old “_(N days old)_”. No sign-off follows: code alone writes it.
 // ticket: ticketBadge's {id, url}; old: whole days since the PR's first link to that reviewer, when over two. → {text}
 function prLink(pr, gh, item, { ticket, old } = {}) {
   const [repo, number] = pr.split('#');
@@ -505,7 +505,7 @@ export async function slackLink(site, pr, to, { now = new Date(), readPR = prSiz
     const rec = all[key] ||= { links: {}, replies: [] };
     rec.links[reviewer.name] = { reactions: [], channel: place.channel, ...(place.thread_ts ? { thread_ts: place.thread_ts } : {}), posting_at: new Date().toISOString() };
   });
-  await queueSlack({ what: `${key}'s link to ${reviewer.name}`, ...place, ...prLink(key, gh, card, { ticket }), link: { site, pr: key, reviewer: reviewer.name } });
+  await queueSlack({ what: `${key}'s link to ${reviewer.name}`, ...place, ...prLink(key, gh, card, { ticket }), signed: false, link: { site, pr: key, reviewer: reviewer.name } });
   return { lines: [`queued ${key} for ${reviewer.name}; the hub posts it within a minute`] };
 }
 // Records slack link's queued message as posted at channel and ts.

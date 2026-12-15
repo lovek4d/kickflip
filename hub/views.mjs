@@ -214,7 +214,7 @@ export function prEmojiView({ picks, signOff, line }) {
   ));
   return {
     label: 'Reactions and signature',
-    note: `One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message the hub posts ends with the signature, “${line}”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.`,
+    note: `One set for every board. A PR's Slack messages get its state's reaction, each Slack message on a Slack-filed task gets its status's, and every message with Claude’s words ends with the signature, “${line}”. Claude's Slack connector can't remove a reaction, so each new one joins the ones before it.`,
     rows,
   };
 }

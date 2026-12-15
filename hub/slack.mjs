@@ -200,7 +200,7 @@ const signatureLine = (emoji) => {
 // emoji GitHub can't show.
 export const githubSignOffLine = () => signatureLine((STANDARD_EMOJI.find((e) => e.name === readSignOff()) || STANDARD_EMOJI.find((e) => e.name === SIGN_OFF_DEFAULT)).char);
 export const SIGN_OFF_DEFAULT = 'skateboard';
-// The last line of every message the hub posts to Slack, with the emoji picked in Hub › Slack (readSignOff).
+// The last line of each Slack message that carries a model's words, with the emoji picked in Hub › Slack (readSignOff).
 export const signOffLine = () => signatureLine(`:${readSignOff()}:`);
 // A message's text with the sign-off as its last line.
 export const signedOff = (text) => (text ? `${text}\n${signOffLine()}` : signOffLine());
@@ -209,7 +209,7 @@ const SIGNED_OFF_ALWAYS = ['claude_kickflip'];
 // Whether a message is one of ours, by the last line of its text: a sign-off with the picked emoji, one picked before
 // it, or the one the hub used before the pick, followed on a message an earlier build edited by its edit time. The
 // line names any Claude model, or none on a post from before the model was named (“- :emoji:”). Our posts go out as the
-// owner, so the hub hears past them by this.
+// owner, so the hub hears past one it noted no ts for by this (our-posts.mjs isOurs).
 export function isSignedOff(text) {
   const last = String(text || '').split('\n').at(-1);
   const emoji = last.match(/^(?:_- written by Claude [A-Z][a-z]+ :([a-z0-9_+'-]+):_|- :([a-z0-9_+'-]+):)( · _updated \d\d:\d\d_)?$/)?.slice(1, 3).find(Boolean);

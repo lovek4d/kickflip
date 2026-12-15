@@ -4,8 +4,11 @@
 // Slack-filed tasks (slack-intake.mjs), and the boards' reviewer digests, links and PR reactions (review-send.mjs).
 // A send is {id, what, channel, thread_ts? | thread_of?, text} or {id, what, react: {channel, ts, name}}, as the
 // connector takes it (slack-connector.mjs), plus record({channel, ts, thread_ts}) once posted, fail?(error) each time it
-// fails and drop?(why) once it is given up. Every text ends with the sign-off. `kickflip slack owed` prints them,
-// `kickflip slack sent` records one and `kickflip slack skip` gives one up.
+// fails and drop?(why) once it is given up. A text ends with the sign-off unless its send says signed: false, as one
+// code alone wrote does (a reviewer's digest, a PR's link)
+// ([Only a Slack post with a model's words is signed](../docs/adr/2026-12-14-1632-only-a-slack-post-with-a-models-words-is-signed.md));
+// slackOwed takes the mark off. `kickflip slack owed` prints them, `kickflip slack sent` records one and `kickflip slack
+// skip` gives one up.
 // A send that keeps failing is given up and owed no longer (slack-failures.mjs), as is the send that would reply to it
 // (docs/adr/2026-12-14-0130-a-failing-slack-send-is-given-up.md).
 import { listBoards } from './boards.mjs';
@@ -49,7 +52,7 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
   failed.push(...review.failed);
   const sends = [...queued, ...tasks, ...review.sends]
     .filter((s) => !gone.has(s.id) && !gone.has(s.thread_of))
-    .map((s) => tracked(s.react ? s : { ...s, text: signedOff(s.text) }));
+    .map(({ signed = true, ...s }) => tracked(s.react || !signed ? s : { ...s, text: signedOff(s.text) }));
   return { sends, failed };
 }
 

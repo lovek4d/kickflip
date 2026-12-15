@@ -30,7 +30,7 @@ async function boardSends(board, now) {
     digested.set(reviewer.name, true);
     for (const p of parts) {
       sends.push({
-        id: id(p.part), what: `${board.route}: digest ${p.part === 'header' ? 'header' : 'reply'} to ${reviewer.name}`, channel: p.channel, text: p.text,
+        id: id(p.part), what: `${board.route}: digest ${p.part === 'header' ? 'header' : 'reply'} to ${reviewer.name}`, channel: p.channel, text: p.text, signed: false,
         ...(p.thread_ts ? { thread_ts: p.thread_ts } : p.part === 'header' ? {} : { thread_of: id('header') }),
         record: (r) => recordDigestPost(board.dir, date, reviewer.name, p.part, r),
       });
@@ -42,7 +42,7 @@ async function boardSends(board, now) {
     const thread = await dayThread(board.dir, due.date, link.reviewer);
     if (!thread) continue;
     sends.push({
-      id: `link:${board.route}:${link.pr}:${link.reviewer}`, what: `${board.route}: link to ${link.reviewer} on ${link.pr}`, channel: thread.channel, thread_ts: thread.ts, text: link.text,
+      id: `link:${board.route}:${link.pr}:${link.reviewer}`, what: `${board.route}: link to ${link.reviewer} on ${link.pr}`, channel: thread.channel, thread_ts: thread.ts, text: link.text, signed: false,
       record: (r) => postLink(board.dir, link, { channel: r.channel, ts: thread.ts }, async () => r.ts),
     });
   }

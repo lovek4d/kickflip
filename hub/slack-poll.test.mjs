@@ -69,7 +69,10 @@ test("a reviewer's day thread opens with the digest, its PR's link as its reply,
   await p.tick();
   const [header, link] = p.connector.calls[1].sends;
   // The reviewer's DM is their user id until a post names it, and the link replies to the header posted in the same call.
-  assert.deepEqual([header.channel, header.text, link.thread_of, link.text], ['U1', `Orch Digest${SIGN}`, header.id, `*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk${SIGN}`]);
+  // Code alone writes a digest, so it goes unsigned, and the connector gets no mark of that
+  // ([Only a Slack post with a model's words is signed](../docs/adr/2026-12-14-1632-only-a-slack-post-with-a-models-words-is-signed.md)).
+  assert.deepEqual([header.channel, header.text, link.thread_of, link.text], ['U1', 'Orch Digest', header.id, '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk']);
+  assert.deepEqual(['signed' in header, 'signed' in link], [false, false]);
   const [opener, reply] = p.world.messages;
   assert.deepEqual([opener.channel, reply.channel, reply.thread_ts], ['D1', 'D1', opener.ts]);
   const record = read(path.join(site, 'data', 'pr-slack.json'))['o/r#1'].links.Ann;
@@ -132,7 +135,7 @@ test("slack say queues the words, signed off, for the reviewer's day thread once
   write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }] }] });
   setPRs({ 'o/r#1': pr() });
   await p.tick();
-  const opener = p.world.messages.find((m) => m.text === `Orch Digest${SIGN}`);
+  const opener = p.world.messages.find((m) => m.text === 'Orch Digest');
   await slackSay(site, 'Ann', 'Merged.', { now });
   await p.tick(15);
   assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Merged.${SIGN}`, opener.ts]);
@@ -142,7 +145,7 @@ test("slack say queues the words, signed off, for the reviewer's day thread once
   assert.deepEqual(await queuedSlack(), []);
 });
 
-test("slack link queues a PR's message in the one layout; the next call posts it verbatim and records it, so the board sends no second", async () => {
+test("slack link queues a PR's message in the one layout; the next call posts it verbatim, unsigned, and records it, so the board sends no second", async () => {
   const p = poller();
   write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }], risk: 'low' }] });
   await p.poll.run();
@@ -153,7 +156,7 @@ test("slack link queues a PR's message in the one layout; the next call posts it
   assert.deepEqual((await slackLink(site, 'https://github.com/o/r/pull/2', 'Ann', { now, readPR })).lines, ["queued o/r#2 for Ann; the hub posts it within a minute"]);
   assert.deepEqual(sizes.map((q) => [q.repo, q.pr]), [['o/r', 2]]);
   await p.tick(15);
-  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => s.text), [`*<https://github.com/o/r/pull/2|Retry slow jobs>*\n+3/-1 · 1 file${SIGN}`]);
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.text, 'signed' in s]), [['*<https://github.com/o/r/pull/2|Retry slow jobs>*\n+3/-1 · 1 file', false]]);
   const posted = p.world.messages.at(-1);
   const record = read(path.join(site, 'data', 'pr-slack.json'))['o/r#2'].links.Ann;
   assert.deepEqual([record.channel, record.ts, 'posting_at' in record], ['D1', posted.ts, false]);
@@ -166,7 +169,7 @@ test("slack link queues a PR's message in the one layout; the next call posts it
   await p.tick(15);
   await p.tick();
   const queuedLink = p.connector.calls.flatMap((c) => c.sends).find((s) => s.id.startsWith('q-') && s.text.includes('pull/1|'));
-  assert.equal(queuedLink.text, `*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk${SIGN}`);
+  assert.equal(queuedLink.text, '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk');
   assert.deepEqual(p.connector.calls.flatMap((c) => c.sends).filter((s) => s.id.startsWith('link:')), [], 'the board sent no link of its own');
   assert.ok(read(path.join(site, 'data', 'pr-slack.json'))['o/r#1'].links.Ann.ts);
   await assert.rejects(slackLink(site, 'nope', 'Ann', { now, readPR }), /"nope" is no PR/);
@@ -190,6 +193,20 @@ test('a kickflip in a 1:1 DM is filed once and routed at once, with its thread u
   assert.deepEqual(p.world.reactions, [{ channel: 'D2', ts: ask, name: 'eyes' }]);
   await p.tick();
   assert.equal(read(kf('route-queue.json')).queue.length, 1, 'filed once');
+});
+
+test("a digest naming kickflip in the owner's DM goes unsigned and is not filed as an ask: it is ours by its ts", async () => {
+  const p = poller();
+  write(path.join(site, 'board.json'), { title: 'Kickflip', items: 'waves', reviewers: [ann] });
+  write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'kickflip limits', prs: [{ number: 1 }] }] });
+  setPRs({ 'o/r#1': pr({ title: 'kickflip: fix limiter' }) });
+  await p.poll.run();
+  await p.tick();
+  await p.tick();
+  assert.deepEqual(p.world.messages.map((m) => [m.channel, m.text.split('\n').at(0), m.text.includes(SIGN)]),
+    [['D1', 'Kickflip Digest', false], ['D1', '*<https://github.com/o/r/pull/1|kickflip: fix limiter>*', false]]);
+  assert.ok(p.connector.calls[1].reads.asks_since, 'the call that posted them searched the DMs');
+  assert.equal(fs.existsSync(kf('route-queue.json')), false, 'nothing filed');
 });
 
 test("a Slack-filed task's replies post into its thread once, signed off; later replies there land on the task", async () => {
@@ -224,7 +241,7 @@ test("a Slack-filed task's replies post into its thread once, signed off; later 
 
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
 test("each message the poll posts is noted as ours, so following its thread passes over it even unsigned; a reaction's message is not ours", async () => {
-  // Slack reads back every message with its sign-off dropped, as a post with no LLM words will go.
+  // Slack reads back every message with its sign-off dropped, as a post with no LLM words goes.
   const unsigned = (answer) => ({ ...answer, threads: answer.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, text: m.text.replace(SIGN, '') })) })) });
   /** @type {any} */
   let p = null;

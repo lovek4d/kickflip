@@ -221,10 +221,10 @@ ${ITEM_USAGE}
   slack   Slack identity as JSON; imports slack-bridge config once
   slack set [--self-dm D..] [--user U..]   sets hub Slack identity in ~/.claude/kickflip/slack.json
     [--domain x] [--timezone Area/City]
-  slack signature   the line that ends every Slack message the hub posts, "_- written by Claude <model> :<emoji>:_":
-      the Orchestrators model and Hub › Slack's emoji (:skateboard: by default)
+  slack signature   the line that ends each Slack message of Claude's words, "_- written by Claude <model> :<emoji>:_":
+      the Orchestrators model and Hub › Slack's emoji (:skateboard: by default). A digest or PR link has none
   slack owed   every Slack send the hub owes, one JSON line each, as its next call to Claude's Slack connector takes
-      them: {id, what, channel, thread_ts? | thread_of?, text} with the text exactly as it posts, sign-off included,
+      them: {id, what, channel, thread_ts? | thread_of?, text} with the text exactly as it posts, any sign-off included,
       or {id, what, react: {channel, ts, name}}. Hub-wide; no session posts them
   slack sent <id> --channel C --ts T [--thread-ts T]   records one of slack owed's sends as posted at channel and ts,
       so it never goes twice

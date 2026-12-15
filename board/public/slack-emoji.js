@@ -1,6 +1,6 @@
 // SlackEmoji: Hub › Slack's emoji for each PR state's reaction on its Slack messages, each status a Slack message on a
-// Slack-filed task shows (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md), and the signature that ends every
-// message the hub posts (docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md), under
+// Slack-filed task shows (docs/adr/2026-11-23-0010-a-slack-message-on-a-task-shows-where-it-stands-as-one-reaction.md), and the signature that ends each
+// message of Claude's words (docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md), under
 // the connector's state. A row per state and the signature, from the settings data's slackEmoji (hub/views.mjs
 // prEmojiView), drawn as the pane opens: its title, a text field holding the emoji's name and a preview of it, ? for a
 // name outside the standard emoji (standard-emoji.js, loaded before this).
