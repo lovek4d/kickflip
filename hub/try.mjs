@@ -24,6 +24,7 @@ import { cardPRs, hasPR, prKeyOf } from '../shared/card-prs.mjs';
 import { hubGate } from '../board/on-host.mjs';
 import { pipeUpgrade, refuse, refuseUpgrade, refusalLine } from './front-door.mjs';
 import { signedIn as ownerSignedIn, withoutOwnerCookie } from '../shared/owner-sign-in.mjs';
+import { endGroup, groupMembers, groupUp, inWorktree } from './try-group.mjs';
 
 // ask: 'busy' or 'cap' when the refusal is a serve the board holds back, which the card's Serve tap words as a dialog.
 export class BuildError extends Error {
@@ -115,43 +116,6 @@ async function listenOn(server, port, log) {
     }
   }
 }
-const signalGroup = (pgid, signal) => { try { process.kill(-pgid, signal); } catch {} };
-const groupUp = (pgid) => { try { process.kill(-pgid, 0); return true; } catch { return false; } };
-// SIGTERM to a process group, SIGKILL after grace ms, then up to 1s more until the kernel has removed it.
-const endGroup = (pgid, grace) => new Promise((resolve) => {
-  const finish = () => { clearTimeout(timer); clearInterval(check); resolve(); };
-  signalGroup(pgid, 'SIGTERM');
-  let timer = setTimeout(() => { signalGroup(pgid, 'SIGKILL'); timer = setTimeout(finish, 1000); }, grace);
-  const check = setInterval(() => { if (!groupUp(pgid)) finish(); }, 20); // poll: try-group-wait
-});
-// The pids of a process group, each with its command and its working directory.
-async function groupMembers(pgid, run) {
-  const { stdout } = await run('ps', ['-axo', 'pid=,pgid=,command='], { encoding: 'utf8', timeout: 5000 });
-  const members = stdout.split('\n').map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line)).filter((m) => m && Number(m[2]) === pgid)
-    .map((m) => ({ pid: m[1], command: m[3], cwd: '' }));
-  if (!members.length) return members;
-  await readCwds(members, ['-a', '-d', 'cwd', '-Fpn', '-p', members.map((m) => m.pid).join(',')], run);
-  return members;
-}
-// Fills each process's cwd from lsof; lsof exits 1 when it can't read some process, so its output is read either way.
-async function readCwds(processes, args, run) {
-  let out = '';
-  try { out = (await run('lsof', args, { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 })).stdout; }
-  catch (e) { out = e.stdout || ''; }
-  const byPid = new Map(processes.map((p) => [p.pid, p]));
-  let current;
-  for (const line of out.split('\n')) {
-    if (line[0] === 'p') current = byPid.get(line.slice(1));
-    else if (line[0] === 'n' && current) current.cwd = line.slice(1);
-  }
-  // Linux names a removed cwd "<path> (deleted)", and /proc reads it where lsof is missing.
-  for (const p of processes) {
-    if (!p.cwd && fs.existsSync('/proc')) { try { p.cwd = fs.readlinkSync(`/proc/${p.pid}/cwd`); } catch {} }
-    p.cwd = p.cwd.replace(/ \(deleted\)$/, '');
-  }
-}
-const insideDir = (value, dir) => value === dir || value.startsWith(dir + path.sep);
-const inWorktree = (member, worktree) => insideDir(member.cwd, worktree) || member.command.includes(worktree + path.sep) || member.command.endsWith(worktree);
 
 export async function installWorktree(board, key, manifest, { run = execFileAsync } = {}) {
   const git = gitBy(run);
@@ -460,13 +424,11 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     })();
     return initializing;
   }
+  // A board's builds serve a web page or build an app: try.json's kind once a run has shown which, else app where a card
+  // has an install link.
+  const kindOf = (board) => stateOf(board).state.kind || (board.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web');
   async function failure(run, code, signal, error) {
     const { board, key } = run;
-    // The base serve's error names why it failed for its landing; its step stays where it stopped.
-    update(board, key, { state: 'failed', port: undefined, https: undefined,
-      ...(key === BASE_KEY ? { error: error?.message || (signal ? `The build script was stopped by ${signal}.` : `The build script exited with code ${code}.`) } : {}) });
-    if (!isCard(key)) return;
-    // The thread's status line names one reason: the keychain, the error, the signal, else the log's last line.
     let last = '';
     let keychain = false;
     try {
@@ -475,7 +437,16 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
         if (line.trim()) last = line;
       }
     } catch (e) { last = `could not read the build log: ${e.message}`; }
-    const kind = run.port || (stateOf(board).state.kind || (board.files.some(({ itemFile }) => itemFile.items.some((it) => it.install?.url)) ? 'app' : 'web')) === 'web' ? 'Serve' : 'Build';
+    // Every run's failure names one reason, the keychain, the error, the signal or the exit code: at the end of its log,
+    // where a script that exits silently would leave its own last line looking like the cause, in hub.log, and on its
+    // try.json entry. The base serve's step stays where it stopped.
+    const reason = keychain ? 'Unlock the login keychain on the host.' : error?.message || (signal ? `The build script was stopped by ${signal}.` : `The build script exited with code ${code}.`);
+    if (last !== reason) fs.appendFileSync(run.logFile, `${reason}\n`, { mode: 0o600 });
+    log(`build /${board.route} ${key}: failed (${signal || `code ${code}`}): ${reason}`);
+    update(board, key, { state: 'failed', port: undefined, https: undefined, error: reason });
+    if (!isCard(key)) return;
+    // The thread's status line names one reason: the keychain, the error, the signal, else the log's last line.
+    const kind = run.port || kindOf(board) === 'web' ? 'Serve' : 'Build';
     const why = keychain ? 'unlock the login keychain on the host' : error?.message || (signal && `stopped by ${signal}`) || last;
     await appendStatus(board.dir, key, 'run-failed', { kind, code: code ?? 1, why });
   }
@@ -545,6 +516,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
     delete entry.port;
     delete entry.https;
     delete entry.killed;
+    delete entry.error;
     const logFile = logFileOf(board, key);
     fs.mkdirSync(path.dirname(logFile), { recursive: true });
     const fd = fs.openSync(logFile, 'w', 0o600);
@@ -612,7 +584,8 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
       if (key === 'main' && serving.get(board.dir)?.port === port) track(retire(board)).then(probeFrom, (e) => fail(e.message));
       else probeFrom();
     });
-    run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
+    // A serve that prints no port within the hour has hung; an app build, such as an archive, prints none and may run longer.
+    if (key === BASE_KEY || kindOf(board) === 'web') run.deadline = setTimeout(() => fail('No port line within 60 minutes.'), 60 * 60_000);
     // A script's process owns the server; surviving children cannot keep a dead run served.
     child.once('exit', () => { terminate(run); });
     run.done = new Promise((resolve) => child.once('close', (code, signal) => {
@@ -699,7 +672,7 @@ export function createTryManager({ now = Date.now, answers = probe, lingers = pr
   }
   function mainFailed(board, metadata, error) {
     if (error.status === 503) return;
-    stateOf(board).state.main = { ...metadata, state: 'failed' };
+    stateOf(board).state.main = { ...metadata, state: 'failed', error: error.message };
     failureLog(board, 'main', error);
     persist(board);
   }

@@ -425,11 +425,13 @@ test("settings prints the board's settings as JSON, off when absent, and setting
   }
 
   // docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md
+  // A new target rebuilds main, which the line names so a builder doesn't run the script by hand beside it; the same one doesn't.
+  assert.deepEqual(await board('settings', 'set', 'build-target', 'ios', '--site', 'orch'), { code: 0, out: "build-target ios\nmain's build started; log data/try/main.log\n", err: '' });
   assert.deepEqual(await board('settings', 'set', 'build-target', 'ios', '--site', 'orch'), { code: 0, out: 'build-target ios\n', err: '' });
   assert.equal(cfg().build_target, 'ios');
   assert.equal(JSON.parse((await board('settings', '--site', 'orch')).out).build_target, 'ios');
   assert.match((await board('settings', 'set', 'build-target', '../x', '--site', 'orch')).err, /build_target must name \.kickflip\/build-<target>/);
-  assert.deepEqual(await board('settings', 'set', 'build-target', 'default', '--site', 'orch'), { code: 0, out: 'build-target default\n', err: '' });
+  assert.deepEqual(await board('settings', 'set', 'build-target', 'default', '--site', 'orch'), { code: 0, out: "build-target default\nmain's build started; log data/try/main.log\n", err: '' });
   assert.ok(!('build_target' in cfg()));
 
   // docs/adr/2026-12-13-1400-a-board-sets-its-own-test-script-limits.md
@@ -903,7 +905,8 @@ test("script set replaces the board's kickflip-held script from a file or stdin,
   assert.match((await board('script', 'show', 'build', '--site', 'orch')).err, /this board has no build script in kickflip/);
   write(path.join(home, 'build.sh'), '#!/bin/sh\necho port 4000\n');
   const saved = await board('script', 'set', 'build', '--file', path.join(home, 'build.sh'), '--site', 'orch');
-  assert.deepEqual(saved, { code: 0, out: `saved ${site('orch', 'scripts', 'build')}\nthis board runs it over the repo’s .kickflip/build\n`, err: '' });
+  // A save of the board's build script rebuilds main, which its last line names; the release script's doesn't.
+  assert.deepEqual(saved, { code: 0, out: `saved ${site('orch', 'scripts', 'build')}\nthis board runs it over the repo’s .kickflip/build\nmain's build started; log data/try/main.log\n`, err: '' });
   assert.equal(fs.statSync(site('orch', 'scripts', 'build')).mode & 0o777, 0o700);
   assert.deepEqual(await board('script', 'show', 'build', '--site', 'orch'), { code: 0, out: '#!/bin/sh\necho port 4000\n', err: '' });
   const piped = run('board.mjs', ['script', 'set', 'release', '--file', '-', '--site', 'orch'], '#!/bin/sh\necho "$1 ok"\n');

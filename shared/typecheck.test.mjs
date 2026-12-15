@@ -272,7 +272,7 @@ const CEILINGS = {
   'hub/try-fixture.mjs': 9,
   'hub/try-main.test.mjs': 2,
   'hub/try-run.test.mjs': 3,
-  'hub/try.mjs': 10,
+  'hub/try.mjs': 9,
   'hub/try.test.mjs': 22,
   'hub/upgrade-pull.test.mjs': 4,
   'hub/upgrade.mjs': 6,

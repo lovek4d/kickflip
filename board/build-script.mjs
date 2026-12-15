@@ -65,6 +65,16 @@ export function writeScript(site, name, text) {
   return file;
 }
 
+// What settings set build-target and script set print when the change rebuilds main, so a builder doesn't run the same
+// script by hand beside the hub's build.
+export const MAIN_BUILD_STARTED = "main's build started; log data/try/main.log";
+// board.mjs script set's lines for the script name it saved to file: a save of the build script board.json's build_target
+// names rebuilds main.
+export function savedScriptLines(site, name, file) {
+  const { build_target: target } = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
+  return [`saved ${file}`, `this board runs it over the repo’s .kickflip/${name}`, ...(name === buildNameOf(validBuildTarget(target) ? target : null) ? [MAIN_BUILD_STARTED] : [])];
+}
+
 // Board Settings' Delete: removes the board's kickflip-held script name, so the repo's runs again. repo lists the
 // repo's scripts at main (listRepoScripts); a script the repo lacks is kept, since deleting it would leave the board
 // without one.

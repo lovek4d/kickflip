@@ -11,7 +11,7 @@ import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
 import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { readPermissions } from './permissions.mjs';
-import { validBuildTarget } from './build-script.mjs';
+import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
@@ -334,8 +334,8 @@ export async function setBoardSetting(site, name, value) {
     return { file, lines: [`github-login ${settings.github_login || 'unset'}`] };
   }
   if (key === 'build_target') {
-    const { file, settings } = await saveBoardSettings(site, { build_target: value === 'default' ? null : value });
-    return { file, lines: [`build-target ${settings.build_target || 'default'}`] };
+    const { file, settings, changed } = await saveBoardSettings(site, { build_target: value === 'default' ? null : value });
+    return { file, lines: [`build-target ${settings.build_target || 'default'}`, ...(changed.includes('build_target') ? [MAIN_BUILD_STARTED] : [])] };
   }
   if (TEST_MINUTES_KEYS.includes(key)) {
     const minutes = value === 'default' ? null : /^\d+$/.test(value) ? Number(value) : NaN;

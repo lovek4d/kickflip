@@ -1,5 +1,5 @@
 ---
-status: superseded in part by 2026-11-01-2254-a-try-build-serves-on-its-own-tailscale-port, 2026-11-02-1731-a-build-the-hub-stops-starts-again-after-it-restarts, 2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build and 2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run; amended by 2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs
+status: superseded in part by 2026-11-01-2254-a-try-build-serves-on-its-own-tailscale-port, 2026-11-02-1731-a-build-the-hub-stops-starts-again-after-it-restarts, 2026-11-02-1745-a-todo-card-that-nothing-blocks-has-build and 2026-11-02-1806-only-the-owner-or-auto-build-starts-a-card-run; amended by 2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs and 2026-12-15-1444-every-failed-build-names-its-reason-and-only-a-serve-has-the-port-deadline
 ---
 # A board's build script serves or builds each card and main
 

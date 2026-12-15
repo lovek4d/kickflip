@@ -14,7 +14,7 @@ import { boardAt } from '../hub/boards.mjs';
 import { readEvents, readWaitsRecords, siteDir } from './files.mjs';
 import { BoardError } from './checks.mjs';
 import { readBoardSettings } from './settings.mjs';
-import { readScript, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
+import { readScript, savedScriptLines, scriptFileOf, scriptHomeOf, writeScript } from './build-script.mjs';
 import { fillRefs, refLink } from '../shared/refs.mjs';
 import { UsageError, checkInputs, flagsOf, intoParts, questionWords, questionsWithRefs, refsGiven, refsWith, titleWith } from './command-flags.mjs';
 import { ITEM_SET_FLAGS, itemChanges } from './item-set-flags.mjs';
@@ -352,7 +352,7 @@ export const COMMANDS = {
     const from = scriptHomeOf(dir, 'release');
     const file = writeScript(dir, name, readInput(f.file));
     await followReleaseHome(boardAt(dir)?.owner?.repo, dir, from);
-    return { lines: [`saved ${file}`, `this board runs it over the repo’s .kickflip/${name}`] };
+    return { lines: savedScriptLines(dir, name, file) };
   }],
   'builder start': [['file/id'], ['label', 'phase', 'progress', 'dir', 'agent', 'kind', 'model', 'eta', 'worktree', 'repo', 'dispatch'], (site, [key], { worktree, repo, dispatch, ...f }) => {
     if (repo !== undefined && !worktree) throw new UsageError('--repo goes with --worktree');

@@ -491,7 +491,7 @@ setInterval(() => { if (!require('node:fs').existsSync('hold')) process.exit(8);
   await manager.settled();
   assert.equal(state().main.state, 'failed');
   assert.deepEqual(state().main, metadata);
-  assert.equal(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8').trim(), failedSha);
+  assert.equal(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), `${failedSha}\nThe build script exited with code 8.\n`);
   assert.equal(git(dir, 'rev-parse', 'HEAD'), failedSha);
   const stat = fs.lstatSync;
   const mocked = t.mock.method(fs, 'lstatSync', (file, ...args) => {
@@ -501,7 +501,7 @@ setInterval(() => { if (!require('node:fs').existsSync('hold')) process.exit(8);
   });
   await assert.rejects(start({ key: 'main' }), /executable/);
   mocked.mock.restore();
-  assert.deepEqual(state().main, metadata);
+  assert.deepEqual(state().main, { ...metadata, error: 'Build script must be executable.' });
   assert.match(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), /executable/);
   fs.rmSync(dir, { recursive: true, force: true });
   assert.deepEqual(await start({ key: 'main' }), { status: 'started' });
@@ -510,7 +510,7 @@ setInterval(() => { if (!require('node:fs').existsSync('hold')) process.exit(8);
   await manager.settled();
   assert.equal(state().main.state, 'failed');
   assert.deepEqual(state().main, metadata);
-  assert.equal(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8').trim(), failedSha);
+  assert.equal(fs.readFileSync(path.join(site, 'data/try/main.log'), 'utf8'), `${failedSha}\nThe build script exited with code 8.\n`);
   assert.deepEqual(thread(), []);
 });
 
