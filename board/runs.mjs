@@ -2084,24 +2084,7 @@ export async function handBackCalls(site, key, { dir, agent = 'main', next }, te
   return { lines: [`handed back: Next "${asks}"`, ...set.lines] };
 }
 
-// docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
-// Whether `builder done` from agent finishes the card (board.mjs finishCard): the main build's or lander's open record that keeps a
-// worktree. Refuses while another agent's record on the card is open, other than an install build, since finishing
-// closes every record.
-export async function finishesCard(site, key, { agent = 'main' }) {
-  if (!ownsBuild(agent)) return false;
-  const file = await builderFile(site, key, undefined, agent);
-  const record = await readRecord(file);
-  if (!record?.started || record.done || !record.worktree?.path) return false;
-  const { id } = parseKey(key);
-  for (const other of await builderFiles(path.dirname(path.dirname(file)), id)) {
-    const r = other === file ? null : await readJSON(other, null);
-    if (!r?.started || r.done || r.kind === 'install') continue;
-    const name = path.basename(other, '.json').slice(String(id).length + 1);
-    fail(`builder done would finish ${key} while agent ${name} is still open; run builder done ${key} --agent ${name} first`);
-  }
-  return true;
-}
+// Whether builder done finishes the card is builder-done.mjs finishesCard's.
 
 // What `builder verified` does next: null when the card is closed; {held: why} when it isn't a handed-back build whose
 // every call is now verified (handed back and not done, no builder open, its main build's worktree still there); else

@@ -32,7 +32,7 @@ import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
 import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
-import { landStep } from './land-step.mjs';
+import { LAND_WORDS, landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
@@ -120,30 +120,6 @@ const ticketOf = (tickets, stored, at) => ticketBadge(tickets, stored, at) || (s
 export const LANDER = 'Lander';
 // How long a builder resume's rerun mark may wait for the board server to take it before it waits on the orchestrator.
 export const RESUME_GRACE = 5 * 60000;
-
-// What each land step (land-step.mjs landStep) says: on the card's status line (card), and as the Next of the orchestrator's wait on it (next).
-const LAND_WORDS = {
-  running: { card: () => 'Lander running', next: () => 'A lander is landing the verified build' },
-  launch: { card: () => 'Lander starting', next: () => 'The board launches a lander within a minute to land the verified build' },
-  held: { card: ({ held }) => `Landing held: ${held}`, next: ({ held }) => `Landing held: ${held}; the board launches a lander once that clears` },
-  blocked: { card: ({ blocked }) => `Landing blocked ${blocked}`, next: ({ blocked }) => `Landing blocked ${blocked}; the board launches a lander once nothing blocks it` },
-  resuming: { card: () => 'Builder resuming to fix its land', next: () => 'The board resumes its builder with what its land hit, or with your builder resume; its builder done lands it' },
-  asking: { card: () => 'Landing waits on its open question', next: () => 'Landing waits on its open question; the board launches a lander once it is answered' },
-  'worktree-gone': { card: () => "Lander can't start: its worktree is gone", next: ({ key }) => `Its worktree is gone, so no lander can start: restore ${key}'s worktree from its branch, or ${STALL_NEXT}` },
-  fault: { card: () => 'Lander exited twice without landing', next: ({ key }) => `Its lander exited twice without landing: read its log, then file the fix with item add ${key.split('/')[0]} --ask "<the fix>" --parent ${key} --blocks ${key} (it blocks this task until the fix lands), board.mjs lander ${key} to try once more, or ${STALL_NEXT}` },
-  // docs/adr/2026-12-02-1100-a-land-pushes-before-it-cleans-up.md: a fault whose commit is on base and not on origin
-  // (landOf). then is the land step it waits on.
-  unpushed: {
-    card: ({ unpushed }) => unpushedWhy(unpushed),
-    next: ({ unpushed, key }) => {
-      const { then } = unpushed;
-      const how = then.step === 'fault' ? `Its lander exited twice: clear what stops the push, then board.mjs lander ${key} pushes and finishes it without testing again`
-        : `Its next lander pushes and finishes it without testing again. ${LAND_WORDS[then.step].next({ ...then, key })}`;
-      return `${unpushedWhy(unpushed)}. ${how}`;
-    },
-  },
-};
-const unpushedWhy = ({ base, error }) => `${base} didn't reach origin: ${error ?? 'its land stopped before the push'}`;
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
 // nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (runs.mjs takeRerun)
@@ -164,7 +140,7 @@ export const unlanded = (i) => i.pr?.status === PR_STATE.closed;
 
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // When the card's newest build handed back for the orchestrator's check (runs.mjs handBackCalls, relaunchLander): that
-// record closed with handed_back, and no build has started since. Install builds don't count. → the time, or null.
+// record closed with handed_back, and no build is open or started since. Install builds don't count. → the time, or null.
 export function handedBackAt(agents) {
   const newest = newestBuild(agents);
   return newest?.done && newest.handed_back ? newest.handed_back : null;
@@ -182,9 +158,10 @@ export function landLeftAt(lane, agents) {
   const unverified = agents.some((a) => (a?.calls ?? []).some((c) => !a.verified || String(c.at) > String(a.verified.at)));
   return open || unverified ? null : newest.done;
 }
-// A helper's record never stands for the card's build, however late it started.
+// A helper's record never stands for the card's build, however late it started; an open one does, as a resumed one
+// keeps its start ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)).
 const newestBuild = (agents) => agents.filter((a) => a?.started && builds(a) && a.kind !== BUILDER_KIND.install && a.kind !== HELPER)
-  .sort((a, b) => String(a.started).localeCompare(String(b.started))).at(-1);
+  .sort((a, b) => Number(!a.done) - Number(!b.done) || String(a.started).localeCompare(String(b.started))).at(-1);
 
 // docs/adr/2026-11-12-1400-a-chip-per-pr-reviewer-and-git-approved-waits-for-githubs-decision.md
 // A GitHub latest review's state as a review chip reads it; a dismissed or pending one is none.
@@ -2716,7 +2693,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
       : it.lane === 'review' && it.stale && staleReviewWait(it, facts, STALL_NEXT),
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
         // A verified card's wait says its land step; a lander that faulted, or one with no worktree to land from, is stale.
-        : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.checkingAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key }) }
+        : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.checkingAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key, stall: STALL_NEXT }) }
         : { kind: 'checking', since: facts.checkingAt, next: facts.next || 'Land the checked build' }),
       it.grilling && facts.grillAt && !running('grill') && !briefed('grill') && { kind: 'grill', since: facts.grillAt, next: 'Start the grill asked for' },
       it.prototyping && facts.prototypeAt && !running('prototype') && !briefed('prototype') && { kind: 'prototype', since: facts.prototypeAt, next: 'Draw the prototype asked for' },

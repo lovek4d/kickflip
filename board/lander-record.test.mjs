@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { at, write, read, onOrch, launched, record, itemOf, threadOf } from './board-fixture.mjs';
+import { at, site, write, read, onOrch, onHome, launched, record, itemOf, threadOf } from './board-fixture.mjs';
+import * as store from './store.mjs';
 
 const lander = () => read(at('waves', 'w', 'agents', 'A1@lander.json'));
 // A1's build, handed back with a call and verified, as builder verified leaves one waiting to land.
@@ -49,4 +50,48 @@ test("a resume after the land resumes the builder's own record and session, not 
   assert.equal(resumed.code, 0, resumed.err);
   assert.deepEqual([record().label, record().session.id, record().rerun?.text], ['Builder', build.session.id, 'Rename the button']);
   assert.equal(lander().rerun, undefined);
+});
+
+// [One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md)
+// A build whose lander handed back, resumed by builder resume: the land pass's landable skips it while the rerun waits,
+// and lists it not at all once the board server has taken the rerun and its builder runs, though that builder's record
+// started before the lander's; its own hand-back lists it again.
+async function resumedAfterLand() {
+  verifiedBuild();
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);
+  write(at('waves', 'w', 'agents', 'A1@lander.json'), { ...lander(), done: '2026-12-14T12:00:00.000Z', handed_back: '2026-12-14T12:00:00.000Z', session: { id: 'sess-l', pid: 2, at: '2026-12-14T11:59:00.000Z' } });
+  assert.equal((await onOrch('builder', 'resume', 'w/A1', '--text', 'Fix the red CI')).code, 0);
+}
+const landing = async () => (await store.landable(site('orch'))).filter((c) => c.key === 'w/A1').map((c) => c.skip);
+
+test('a builder resumed after its land keeps a lander off the card until it hands back', async (t) => {
+  onHome(t);
+  await resumedAfterLand();
+  assert.deepEqual(await landing(), [{ step: 'resuming' }]);
+  assert.ok(await store.takeRerun(site('orch'), 'w/A1'));
+  assert.deepEqual([record().done, record().started < lander().started], [undefined, true], 'the resumed record keeps its older start');
+  assert.deepEqual(await landing(), [], 'no lander beside the resumed builder');
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), done: '2026-12-14T13:00:00.000Z', handed_back: '2026-12-14T13:00:00.000Z' });
+  assert.deepEqual(await landing(), [null]);
+});
+
+test("a lander's builder done names the resumed builder holding the card as main, and tells it to stop while that run lives", async (t) => {
+  onHome(t);
+  await resumedAfterLand();
+  await store.takeRerun(site('orch'), 'w/A1');
+  // A lander launched beside it all the same, open on its own record.
+  write(at('waves', 'w', 'agents', 'A1@lander.json'), { ...lander(), started: '2026-12-14T13:00:00.000Z', done: undefined, handed_back: undefined, session: undefined });
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: { ...record().session, pid: process.pid } });
+  // A lander's done takes no --summary: the build's own done gives it.
+  const done = (agent) => onOrch('builder', 'done', 'w/A1', '--agent', agent, ...(agent === 'main' ? ['--summary', 'Built it.'] : []), '--text', 'Checked it.');
+  const stop = 'one run holds a card at a time, so stop with builder done w/A1 --next "<what happens next>" and leave the card to that run';
+  const live = await done('lander');
+  assert.deepEqual([live.code, live.err], [1, `builder done would finish w/A1 while its Builder (agent main, pid ${process.pid}) still runs on it; ${stop}\n`]);
+  // The lander's launch claim lives (verifiedBuild), so the builder's done names it.
+  const builder = await done('main');
+  assert.deepEqual([builder.code, builder.err], [1, `builder done would finish w/A1 while its Lander (agent lander) still runs on it; ${stop}\n`]);
+  const { pid: _, ...gone } = record().session;
+  write(at('waves', 'w', 'agents', 'A1.json'), { ...record(), session: gone });
+  const left = await done('lander');
+  assert.deepEqual([left.code, left.err], [1, 'builder done would finish w/A1 while agent main is still open; run builder done w/A1 --agent main first\n']);
 });

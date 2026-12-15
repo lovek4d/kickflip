@@ -1,9 +1,12 @@
 // `builder done` and the PR body a build keeps, apart from the other board commands (commands.mjs), which load this
 // when one of them runs.
 import fs from 'node:fs';
+import path from 'node:path';
 import * as store from './store.mjs';
 import * as runs from './runs.mjs';
-import { BoardError } from './checks.mjs';
+import { BoardError, fail } from './checks.mjs';
+import { readJSON } from './files.mjs';
+import { launchLives, pidAlive } from './headless.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
@@ -42,11 +45,36 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   const tested = testedThenNews(site, key, f.agent ?? 'main');
   const handed = onBoard && await store.handBackCalls(site, key, f, tested);
   if (handed) return handed;
-  if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
+  if (onBoard && f.next === undefined && await finishesCard(site, key, f)) {
     if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
     return await handBackPage(site, key, f.agent, tested) ??(await finish()).finishCard(site, key, { text, ownerStep, title, news: true });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
+}
+
+// docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
+// Whether `builder done` from agent finishes the card (finish.mjs finishCard): the main build's or lander's open record
+// that keeps a worktree. Refuses while another agent's record on the card is open, other than an install build, since
+// finishing closes every record: the other build's (main or lander) whose run still lives (its process, or its launch
+// claim) holds the card, and this run stops ([One run holds a card at a time](../docs/adr/2026-12-15-2245-one-run-holds-a-card-at-a-time.md));
+// any other is closed with its own builder done.
+async function finishesCard(site, key, { agent = 'main' }) {
+  if (!ownsBuild(agent)) return false;
+  const file = await runs.builderFile(site, key, undefined, agent);
+  const record = await runs.readRecord(file);
+  if (!record?.started || record.done || !record.worktree?.path) return false;
+  const { id } = parseKey(key);
+  for (const other of await runs.builderFiles(path.dirname(path.dirname(file)), id)) {
+    const r = other === file ? null : await readJSON(other, null);
+    if (!r?.started || r.done || r.kind === 'install') continue;
+    const name = path.basename(other, '.json').slice(String(id).length + 1) || 'main';
+    const pid = r.session?.pid;
+    if (ownsBuild(name) && (pidAlive(pid) || launchLives(site, key, name))) {
+      fail(`builder done would finish ${key} while its ${r.label ?? 'Builder'} (agent ${name}${Number.isInteger(pid) ? `, pid ${pid}` : ''}) still runs on it; one run holds a card at a time, so stop with builder done ${key} --next "<what happens next>" and leave the card to that run`);
+    }
+    fail(`builder done would finish ${key} while agent ${name} is still open; run builder done ${key} --agent ${name} first`);
+  }
+  return true;
 }
 
 // The card's own build's hand-back step before its records close, its builder's or lander's: run (the tests its land will run, finish.mjs testHandBack),
