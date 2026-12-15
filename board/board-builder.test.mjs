@@ -725,11 +725,18 @@ test("a builder's start keeps the session id its launch recorded since the recor
   write(at('waves', 'w', 'wave.json'), { ...wave(), items: [{ id: 'A1', title: 'One', lane: 'progress' }] });
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.deepEqual(read(file).session, session, 'the agent taking up its launch keeps its session');
-  // A lander launched on a closed record: its session was written after the close.
-  const lander = { id: 'sess-2', at: '2026-11-03T12:00:01.000Z' };
-  write(file, { ...read(file), done: '2026-11-03T12:00:00.000Z', session: lander });
-  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);
-  assert.deepEqual(read(file).session, lander);
+  // A run launched on a closed record: its session was written after the close.
+  const rerun = { id: 'sess-2', at: '2026-11-03T12:00:01.000Z' };
+  write(file, { ...read(file), done: '2026-11-03T12:00:00.000Z', session: rerun });
+  assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  assert.deepEqual(read(file).session, rerun);
+  // A lander's first launch writes its session onto a record of its own that no run has started.
+  const landerFile = at('waves', 'w', 'agents', 'A1@lander.json');
+  const lander = { id: 'sess-3', at: '2026-11-03T12:30:00.000Z' };
+  write(landerFile, { session: lander });
+  const landing = await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander');
+  assert.equal(landing.code, 0, landing.err);
+  assert.deepEqual(read(landerFile).session, lander);
   // A start with no launch since the record started has none to take up; one on a launch whose session isn't recorded
   // yet belongs to no session the record knows.
   assert.equal((await board('--site', 'orch', 'builder', 'start', 'w/A1', '--kind', 'build')).code, 1);
@@ -1150,11 +1157,15 @@ test("a builder start over a finished record keeps that run as a past record wit
   const first = read(main);
   assert.equal((await board('builder', 'done', 'w/A1', '--site', 'orch', '--summary', 'Built it.')).code, 0);
   const done = read(main).done;
+  // A lander runs on a record of its own, so its start keeps the build's record as it is.
+  const built = read(main);
   assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Lander', '--kind', 'claude')).code, 0);
+  assert.deepEqual([pasts(), read(main)], [[], built]);
+  assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Builder', '--kind', 'claude')).code, 0);
   const [past] = pasts();
   assert.equal(pasts().length, 1);
   assert.deepEqual(read(at('waves', 'w', 'agents', past)), { label: 'Again', kind: 'claude', model: first.model, started: first.started, done, session: { log: 'builder-A1.log' }, summary: 'Built it.' });
-  assert.equal(read(main).label, 'Lander');
+  assert.equal(read(main).label, 'Builder');
   assert.equal((await board('builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench')).code, 0);
   assert.equal((await board('builder', 'done', 'w/A1', '--agent', 'bench')).code, 0);
   assert.equal((await board('builder', 'start', 'w/A1', '--agent', 'bench', '--kind', 'bench')).code, 0);
@@ -1176,7 +1187,8 @@ test("a run launched over a finished record leaves that run's own log in its pas
   const first = read(main);
   await store.recordSession(site('orch'), 'w/A1', null, 2, 'main', 'second.log');
   await store.recordSession(site('orch'), 'w/A1', 's2', 2, 'main', 'second.log');
-  assert.equal((await orch('builder', 'start', 'w/A1', '--label', 'Lander', '--kind', 'claude', '--model', 'opus')).code, 0);
+  const again = await orch('builder', 'start', 'w/A1', '--kind', 'claude', '--model', 'opus');
+  assert.equal(again.code, 0, again.err);
   const [past, ...more] = fs.readdirSync(at('waves', 'w', 'agents')).filter((n) => n.startsWith('A1@past-'));
   assert.deepEqual(more, []);
   assert.equal(read(at('waves', 'w', 'agents', past)).session.log, 'first.log');
@@ -1195,10 +1207,12 @@ test("a lander's start over a verified record keeps the verification it lands; a
   assert.equal(verified.code, 0, verified.err);
   const { verified: was } = read(main);
   assert.ok(was?.at);
+  const built = read(main);
   assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Lander', '--kind', 'claude')).code, 0);
-  assert.deepEqual(read(main).verified, was, 'the lander keeps it, so a lander that stops partway hands the card back still verified');
-  assert.equal(read(main).done, undefined);
-  write(main, { ...read(main), done: '2026-11-14T04:31:08.304Z', handed_back: '2026-11-14T04:31:08.304Z' });
+  const lander = read(at('waves', 'w', 'agents', 'A1@lander.json'));
+  assert.deepEqual(lander.verified, was, 'the lander keeps it, so a lander that stops partway hands the card back still verified');
+  assert.equal(lander.done, undefined);
+  assert.deepEqual(read(main), built, "the build's record stays as it closed");
   assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Builder', '--kind', 'claude')).code, 0);
   assert.equal(read(main).verified, undefined, 'a new build is checked again');
 });
@@ -1209,7 +1223,7 @@ test("a past run's record is no agent of the card: builder list and a later done
   assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Builder', '--kind', 'claude')).code, 0);
   assert.equal((await board('builder', 'call', 'w/A1', 'A call')).code, 0);
   assert.equal((await board('builder', 'done', 'w/A1', '--summary', 'Built it.', '--site', 'orch')).code, 0);
-  assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Lander', '--kind', 'claude')).code, 0);
+  assert.equal((await board('builder', 'start', 'w/A1', '--label', 'Builder', '--kind', 'claude')).code, 0);
   assert.equal(fs.readdirSync(at('waves', 'w', 'agents')).filter((n) => n.startsWith('A1@past-')).length, 1);
   const out = await board('builder', 'list', 'w/A1', '--site', 'orch');
   assert.doesNotMatch(out.out + out.err, /past-/);

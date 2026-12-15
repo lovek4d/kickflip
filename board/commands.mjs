@@ -54,22 +54,8 @@ const pageCheck = (name) => (process.env.KICKFLIP_RENDER_CHECK === 'off' ? undef
 const renderCheck = () => pageCheck('checkTakesRender');
 const visualCheck = () => pageCheck('checkVisualReads');
 
-// [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
-// each outside source's queue of the replies the hub posts there, by source.
-const QUEUE_REPLY = {
-  // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
-  slack: async (site, { key, name, thread }) => (await slackStore()).queueSlackReply(site, key, name, thread),
-  // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
-  linear: async (site, queued) => (await import('./linear-store.mjs')).queueLinearReply(site, queued),
-  // docs/adr/2026-12-09-0152-github-issues-join-the-ticket-feed.md
-  github: async (site, queued) => (await import('./github-issue-store.mjs')).queueGithubIssueReply(site, queued),
-};
 // A reply to an event, queued to post where its message came from when it came from outside the board.
-async function replyToEvent(site, id, md, title, notes, allowRefs) {
-  const { queued, ...written } = await store.writeReply(site, id, md, title, notes, allowRefs);
-  if (queued) await QUEUE_REPLY[queued.source](site, queued);
-  return written;
-}
+const replyToEvent = async (...args) => (await import('./reply-to-event.mjs')).replyToEvent(...args);
 // docs/adr/2026-11-12-2330-a-reply-posts-its-questions-after-it-in-one-command.md: input, the --questions file as read
 // (questionsWithRefs), is checked, post() writes the message, and input's questions go after it. A reply's task is
 // their topic, the only one taken.
@@ -610,6 +596,8 @@ export async function runCommand(name, args, flags, { route, site: dir, options 
   if (!NO_STORE.has(name)) [store, runs, worktrees] = await Promise.all([import('./store.mjs'), import('./runs.mjs'), import('./worktree.mjs')]);
   const site = dir ?? (route === undefined ? null : await siteDir(route));
   if (site && COPY_REFUSES.has(name)) await store.refuseCopy(site);
+  // A lander's own commands act on its record (builder-news.mjs landerAgent).
+  if (site && store && opts.agent === undefined) Object.assign(opts, await store.landerAgent(site, name, args[0], opts.dir));
   if (site && TO_OWNER[name] && (name !== 'thread' || (opts.who ?? 'claude') === 'claude')) await store.refuseQuestionIds(site, TO_OWNER[name].map((flag) => opts[flag]));
   if (name === 'thread' && (opts.who ?? 'claude') === 'claude') store.refuseLocalPaths([opts.text], args[0]);
   if (site && OUTSIDE[name]) await store.refuseCites(site, OUTSIDE[name].map((flag) => opts[flag]));

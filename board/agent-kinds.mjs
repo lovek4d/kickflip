@@ -36,6 +36,12 @@ const PLANNERS = new Set(['grill', 'prototype', RESEARCH, VISUAL, REVIEWER]);
 export const PLANNER_PHASE = { grill: 'grilling', prototype: 'prototyping', [RESEARCH]: 'researching' };
 // The planner whose phase phase is, or undefined for any other phase.
 export const plannerOfPhase = (phase) => Object.keys(PLANNER_PHASE).find((kind) => PLANNER_PHASE[kind] === phase);
+// [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
+// A lander runs under its own agent name, its record agents/<id>@lander.json beside the build it lands, so the build's
+// record keeps its session, calls and hand-back through the land. Main and the lander are both the card's own build:
+// the news, the pause reply and the finish that closes the card are theirs.
+export const LANDER_AGENT = 'lander';
+export const ownsBuild = (agent) => agent === 'main' || agent === LANDER_AGENT;
 export const plans = (agent) => PLANNERS.has(agent.kind);
 export const builds = (agent) => !plans(agent);
 // docs/adr/2026-11-24-0200-a-read-only-helper-never-moves-a-card.md

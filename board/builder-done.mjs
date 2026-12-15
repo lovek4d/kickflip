@@ -6,6 +6,7 @@ import * as runs from './runs.mjs';
 import { BoardError } from './checks.mjs';
 import { UsageError } from './command-flags.mjs';
 import { LANDER } from './domain.mjs';
+import { ownsBuild } from './agent-kinds.mjs';
 import { parseKey, setItem } from './cards.mjs';
 import { pageFiles } from './affected.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -33,7 +34,7 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   if (check !== undefined && ownerStep === undefined) throw new UsageError('--check goes with --owner-step: it is the code check that closes the task once the step is done');
   if (ownerStep !== undefined) await store.setItem(site, key, { ownerStep, check });
   const onBoard = site && !f.dir;
-  if (onBoard && (f.agent ?? 'main') === 'main') await store.refuseNews(site, key);
+  if (onBoard && ownsBuild(f.agent ?? 'main')) await store.refuseNews(site, key);
   if (onBoard) await store.refuseDetached(site, key, f, (await import('./detached.mjs')).detachedIn);
   if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
   if (onBoard) await store.recordSummary(site, key, summary, f);
@@ -43,17 +44,17 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   if (handed) return handed;
   if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
     if (text === undefined) throw new BoardError(`builder done finishes ${key}: pass --text "<what you checked>", or --next "<what happens next>" to stop without finishing`);
-    return await handBackPage(site, key, tested) ?? (await finish()).finishCard(site, key, { text, ownerStep, title });
+    return await handBackPage(site, key, f.agent, tested) ??(await finish()).finishCard(site, key, { text, ownerStep, title, news: true });
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
 
-// A main build's hand-back step before its records close: run (the tests its land will run, finish.mjs testHandBack),
+// The card's own build's hand-back step before its records close, its builder's or lander's: run (the tests its land will run, finish.mjs testHandBack),
 // then refuse, delivering it, the news that reached the build while they ran, as builder done's start refuses what
 // came before, so words the orchestrator passed to the running builder never close unread with the build.
 // [A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)
 export const testedThenNews = (site, key, agent, run = async () => (await finish()).testHandBack(site, key)) => async () => {
-  if (agent !== 'main') return;
+  if (!ownsBuild(agent)) return;
   await run();
   await store.refuseNews(site, key);
 };
@@ -63,8 +64,8 @@ export const testedThenNews = (site, key, agent, run = async () => (await finish
 // passes, its records close as handed back with the Next the orchestrator's check asks for, and `builder verified`
 // lands it. A lander's, rebase run's or CI fix's done, and a build verified once already, land what the verification
 // let through. → {lines}, or null when the build touches no page file or is verified already.
-async function handBackPage(site, key, tested) {
-  const record = await runs.readRecord(await runs.builderFile(site, key));
+async function handBackPage(site, key, agent, tested) {
+  const record = await runs.readRecord(await runs.builderFile(site, key, undefined, agent));
   if (record.verified || [LANDER, runs.REBASE_LABEL, runs.FIX_LABEL].includes(record.label)) return null;
   const tree = await runs.recordedWorktree(site, key);
   const { base, remote } = builderRepo(site, { repo: tree.repo, id: parseKey(key).id });

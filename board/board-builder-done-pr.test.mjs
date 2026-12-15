@@ -326,7 +326,9 @@ test("on a GitHub board, builder done on a card whose PR is open force-pushes th
   const again = read(at('waves', 'w', 'wave.json'));
   again.items[0].rebase_run = { pr: 100, base: 'main', conflict: 'x@main', at: new Date().toISOString() };
   write(at('waves', 'w', 'wave.json'), again);
-  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);
+  launched('orch', 'w/A1', 'lander');
+  const lander = await b('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander');
+  assert.equal(lander.code, 0, lander.err);
   assert.equal(typeof itemOf().rebase_run, 'object');
   assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
   assert.equal(itemOf().rebase_run, undefined);

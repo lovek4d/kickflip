@@ -17,6 +17,7 @@ import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
 import { ADAPTERS } from '../shared/run-log.mjs';
+import { ownsBuild } from './agent-kinds.mjs';
 
 // The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
 function gitCommonDir(cwd) {
@@ -71,12 +72,12 @@ export const BG_SETTINGS = JSON.stringify({
 // docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
 // docs/adr/2026-12-12-2215-a-builders-push-and-git-outside-its-worktree-are-refused.md
 // The hooks a Claude agent running as a card's agent launches with, and for a card's own build (its builder, lander or
-// rebase run: role builder, agent main), the allow rules for its worktree cwd and the git guard. The rules let its edits
+// rebase run: role builder, agent main or lander), the allow rules for its worktree cwd and the git guard. The rules let its edits
 // and reads there, its git, and its type-check run without auto mode's check; the guard refuses the git push and the git
 // aimed elsewhere that the git rule would also let through, and a shell write to a file, which no rule covers. Auto mode drops any wildcard node, npx or npm rule as one
 // that bypasses its check, so only the type-check's exact command is here. Any other run, or a call these don't match,
 // stays under auto mode's check. A rule's path is the worktree's real one, with a leading / that marks it absolute.
-const ownBuild = (role, run) => role === 'builder' && run?.agent === 'main';
+const ownBuild = (role, run) => role === 'builder' && ownsBuild(run?.agent);
 function runSettings(site, cwd, role, run) {
   if (!ownBuild(role, run)) return denialHookSettings(site, run.key, run.agent);
   const worktree = fs.realpathSync(cwd);

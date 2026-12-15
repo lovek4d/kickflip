@@ -30,7 +30,8 @@ function startsIn(command) {
     found.push({
       key: m[1],
       site: flagIn(segment, 'site') ?? flagIn(command.slice(0, m.index), 'site') ?? null,
-      agent: flagIn(segment, 'agent') ?? 'main',
+      // A start labelled Lander opens the lander's own record (runs.mjs startBuilder).
+      agent: flagIn(segment, 'agent') ?? (flagIn(segment, 'label') === 'Lander' ? 'lander' : 'main'),
       dir: flagIn(segment, 'dir'),
     });
   }

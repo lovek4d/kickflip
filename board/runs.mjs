@@ -45,7 +45,9 @@ import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from '
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, handedBackAt, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
-import { beside, PLANNER_PHASE, RESEARCH, builds, HELPER, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { beside, PLANNER_PHASE, RESEARCH, builds, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
+import { newsBuild, newsLines, newsPointer, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
+export { newsBuild, passNews, refuseNews, takeNews };
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
@@ -674,25 +676,25 @@ async function launchFixes(site, due, io, pass) {
 
 // docs/adr/2026-12-02-1510-a-launch-takes-its-cause-under-the-claim-it-won.md
 // Resumes the card's build in its own session (headless.mjs resumeBuilder), tracked as a fresh launch, for a cause on its
-// record: take takes the cause off under the launch claim (takeRerun, resumePaused), answering {undo, resumed, …} or null
+// record, agent's (main, or a lander's own): take takes the cause off under the launch claim (takeRerun, resumePaused), answering {undo, resumed, …} or null
 // when it is gone. brief(facts, taken) and why(taken) are resumeBuilder's. A refused claim changes nothing. A launch that
 // throws puts the cause back (undo), the thread saying so the first time, and is tried again RETRY_MS later, since the
 // write back itself brings in the next tick. resumed() writes the thread's line once the launch is up.
 const RETRY_MS = 60_000;
 const failedAt = new Map();
-async function resumeFor(site, key, io, pass, { entry, take, record, kind, brief, why }) {
+async function resumeFor(site, key, io, pass, { entry, take, agent, record, kind, brief, why }) {
   const failure = `${site} ${key}`;
   if (Date.now() - failedAt.get(failure) < RETRY_MS) { pass.refused = true; return; }
   let won = false;
   let taken = null;
   try {
-    const launched = await underClaim(site, key, 'main', async (claim) => {
+    const launched = await underClaim(site, key, agent, async (claim) => {
       won = true;
       taken = await take();
       if (!taken) return null;
       io.stale();
       try {
-        return await resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch });
+        return await resumeBuilder(site, { key, kind, model: record.model, session: { id: sessionIdOf(record.session), log: record.session.log }, brief: (facts) => brief(facts, taken), why: why(taken), claim, launch: io.launch, agent });
       } catch (e) {
         await taken.undo();
         throw e;
@@ -736,7 +738,7 @@ async function resumeBuild(site, key, io, pass) {
     io.log({ ...entry, result: 'woke the orchestrator' });
     return io.event('builder-resume', { key, cleared });
   }
-  await resumeFor(site, key, io, pass, { entry, take, record, kind: providerOf(record.kind) ?? 'claude',
+  await resumeFor(site, key, io, pass, { entry, take, agent: open.agent, record, kind: providerOf(record.kind) ?? 'claude',
     brief: (facts) => resumeBrief({ ...facts, cleared }), why: () => `The board paused this build, and the pause has cleared: ${cleared}.` });
 }
 
@@ -749,7 +751,7 @@ async function rerunBuild(site, key, io, pass) {
   if (!build?.record.rerun) return;
   const { record } = build;
   const entry = { call: 'rerun', key, reason: `Its handed-back build waits to resume: ${record.rerun.text}`, inputs: { news: newsLines(key, record.news ?? []) } };
-  await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), record, kind: 'claude',
+  await resumeFor(site, key, io, pass, { entry, take: () => takeRerun(site, key), agent: build.agent, record, kind: 'claude',
     brief: (facts, { news }) => rerunBrief({ ...facts, news, land: record.rerun.from === 'land', pr: record.rerun.pr }), why: ({ news }) => news.join(' ') });
 }
 
@@ -980,7 +982,7 @@ const forAgent = (line, planner, name) => {
 // docs/adr/2026-11-04-0131-every-new-task-is-grilled-or-prototyped-at-once.md).
 async function statusToThread(site, key, agent = 'main', builder, { phase, detail }, ts, { live = false, test, failed } = {}) {
   const planner = plans(builder);
-  const who = planner || agent === 'main' ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
+  const who = planner || ownsBuild(agent) ? '' : builder.kind === HELPER ? agent : modelName(builder) || builder.kind || agent;
   const head = planner ? PLANNER_WORD[builder.kind] : [who, phase].filter(Boolean).join(' ');
   const repeat = new RegExp(`^(?:${head}|${phase ?? head})\\s*:?\\s+`, 'i');
   const body = head ? `${head[0].toUpperCase()}${head.slice(1)}: ${detail.replace(repeat, '')}` : detail;
@@ -1067,7 +1069,7 @@ const holdError = (why) => Object.assign(new BoardError(why), { hold: true });
 // → {file, lines, kind, model, reason, worktree}: model is the Claude model or null, reason the pick's, worktree the path or null;
 // {file, alreadyOpen: its dispatched, lines: []} for a session's dispatch on a record the tap or pull opened.
 const NO_LAUNCH = (key) => `${key} has no launch to take up: a build's builder start is the first step of the agent the board launched. The pull launches a ready task's builder, and the board restarts an In Progress task with nothing building in place; a session launching its own builder runs builder start ${key} --dispatch first`;
-export async function startBuilder(site, key, { label, phase, progress, dir, agent = 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, review = false }) {
+export async function startBuilder(site, key, { label, phase, progress, dir, agent = label === LANDER ? LANDER_AGENT : 'main', kind, model, eta, worktree, ownWorktree, dispatch, pull, brief, target, review = false }) {
   if (phase !== undefined && progress === undefined) fail('--phase goes with --progress "<detail>"');
   const asLine = optional(progress, (v) => progressLine(site, phase, v, '--progress'));
   const file = await builderFile(site, key, dir, agent);
@@ -1081,7 +1083,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
-  const boardBuild = build && agent === 'main' && site && !dir;
+  const boardBuild = build && ownsBuild(agent) && site && !dir;
   if (boardBuild && !['hub', 'tap'].includes(dispatch) && pidAlive(before?.session?.pid) && !before.done && !before.dispatched && !launchedSession(before)) fail(`${key}'s ${before.label} (${[before.kind, before.model].filter(Boolean).join(', ')}) holds its record, the board's headless builder, pid ${before.session.pid}; start no second builder`);
   // A visual agent, a reviewer or a helper runs beside any other, the tap's record included.
   if (agent !== 'main' && !beside({ kind: given }) && given !== HELPER && tapOpen(await readRecord(await builderFile(site, key, dir)))) fail(`the Implement tap opened ${key}'s main builder record and no agent has taken it up; run builder start ${key} without --agent first`);
@@ -1099,11 +1101,13 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // A record with unverified judgment calls is a build not yet checked: a start on it resumes that build, a
   // dispatched one included (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
   const resumed = before && unverifiedCalls(before).length ? before : null;
+  // A lander takes the worktree and verification of the build it lands, the main record.
+  const landed = agent === LANDER_AGENT ? await readRecord(await builderFile(site, key, dir)) : before;
   // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: on a board a build's start is its agent's check-in, so
   // it takes up a launch: a record the pull, a tap or a session's dispatch opened, a launch the board made (one that lives,
   // or whose session it recorded since the record last started or closed), or a handed-back build. With none, nothing
   // was launched, and a start would show a build that isn't running.
-  if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key))) fail(NO_LAUNCH(key));
+  if (boardBuild && !(takeUp || resumed || dispatch || launchedSession(before) || launchLives(site, key, agent))) fail(NO_LAUNCH(key));
   const pick = takeUp && asked === 'build' ? { kind: providerOf(takeUp.kind), model: takeUp.model, reason: { tap: "The owner's Build tap picked it.", hub: "The board's pull picked it." }[takeUp.dispatched] ?? "The session's dispatch picked it." } : build ? builderPick({ card: was ?? {} }) : null;
   if (pick && asked !== 'build' && asked !== pick.kind) fail(`--kind ${asked}: ${pick.kind} builds now. ${pick.reason} Pass --kind ${pick.kind}, or --kind build.`);
   const k = pick ? pick.kind : asked;
@@ -1128,7 +1132,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
     ...(resumed ? { calls: resumed.calls, ...(resumed.verified ? { verified: resumed.verified } : {}) } : {}),
     // docs/adr/2026-11-14-0725-one-land-step-decides-a-verified-cards-land.md: a lander's record keeps the verification
     // it lands, so a lander that stops partway hands the card back still verified (relaunchLander).
-    ...(!resumed && label === LANDER && before?.verified ? { verified: before.verified } : {}),
+    ...(!resumed && label === LANDER && landed?.verified ? { verified: landed.verified } : {}),
     ...(launchedSession(before) ? { session: before.session } : {}),
     // A planner's or visual agent's record keeps the brief the board launched it from (startPlanner, startVisual).
     ...((brief ?? takeUp?.brief) && plans({ kind: k }) ? { brief: brief ?? takeUp.brief } : {}),
@@ -1141,9 +1145,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   let wt;
   let remade = null;
   let reattached = null;
-  // Any start over the card's main record, a build or not (a --dispatch with no --kind), keeps the worktree its last
-  // record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
-  const left = agent === 'main' ? [before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
+  // Any start over the card's main or lander record, a build or not (a --dispatch with no --kind), keeps the worktree
+  // the build's record left, while that is still there. A build also keeps one on the item file entry, which no record keeps.
+  const left = ownsBuild(agent) ? [landed?.worktree, before?.worktree, was?.worktree].find((w) => w?.path && existsSync(w.path)) ?? null : null;
   const kept = (takeUp ?? resumed)?.worktree ?? left;
   const make = worktree ?? (build && agent === 'main' && !kept ? ownWorktree : undefined);
   try {
@@ -1182,14 +1186,15 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
 }
 
 // docs/adr/2026-11-07-2100-a-cards-past-runs-keep-their-records-so-they-fold.md
-// A start over a finished main record keeps that run beside it as agents/<id>@past-<started ms>.json, so the thread still
+// A start over a finished main or lander record keeps that run beside it as agents/<id>@past-<started ms>.json, so the thread still
 // folds its lines into a section. The copy holds the run's label, kind, model, times, log and summary, so its Builder
 // message stays in the thread (docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md), never its
 // calls, worktree or hand-back, which belong to the open record.
 async function keepPastRun(file, before) {
-  if (!before?.started || !before.done || !file.endsWith('.json') || path.basename(file).includes('@')) return;
+  const [id, agent] = path.basename(file, '.json').split('@');
+  if (!before?.started || !before.done || !file.endsWith('.json') || (agent && agent !== LANDER_AGENT)) return;
   const { label, kind, model, started, done, session, summary, notes } = before;
-  const past = path.join(path.dirname(file), `${path.basename(file, '.json')}@past-${Date.parse(started)}.json`);
+  const past = path.join(path.dirname(file), `${id}@past-${Date.parse(started)}.json`);
   // recordSession archived this run before the next launch stamped its session on the record.
   if (existsSync(past)) return;
   await writeJSON(past, { label, ...(kind ? { kind } : {}), ...(model ? { model } : {}), started, done, ...(session?.log ? { session: { log: session.log } } : {}), ...(summary ? { summary } : {}), ...(notes ? { notes } : {}) });
@@ -1359,16 +1364,11 @@ async function bumpBlocked(site, key, blockers) {
 }
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
-// A card pause rides on the card's open main build record as pause {cause, words, at, by?, until?, paused?, phase?}:
+// A card pause rides on the card's running build record (builder-news.mjs openBuild) as pause {cause, words, at, by?, until?, paused?, phase?}:
 // cause blocked, held, usage or bumped (domain.mjs PAUSE_CLEARS), words what the card reads after "pausing · "
 // ("blocked by #61"), by the card a bump-out made room for, until the reset of the usage limit that stopped the run.
 // The builder's next progress report, call or ask is its stopping point (builderReply): the record reads paused at its
 // phase, and the reply tells it to commit and stop. The board server resumes it once nothing pauses it (server.mjs).
-async function openBuild(site, key) {
-  const file = await builderFile(site, key);
-  const record = await readRecord(file);
-  return record?.started && !record.done && builds(record) ? { file, record } : null;
-}
 
 // Asks the card's running build to pause for cause; one already pausing keeps its first cause. → whether it asked
 export async function requestPause(site, key, { cause, words, by, until }) {
@@ -1392,68 +1392,17 @@ export async function markPaused(site, key) {
   return paused;
 }
 
-// What the board says to the card's main builder after its own command (progress, call, ask, asks --wait): the news
+// What the board says to the card's own builder or lander after its own command (progress, call, ask, asks --wait): the news
 // waiting for it (takeNews), then, at a stopping point it reached while a pause was asked, the reply that stops it, its
 // record marked paused (markPaused). → its lines, none while neither waits
 async function builderReply(site, key, { dir, agent = 'main' }) {
-  if (!site || dir || agent !== 'main') return [];
+  if (!site || dir || !ownsBuild(agent)) return [];
   const news = await takeNews(site, key);
   const pause = await markPaused(site, key);
   return [...news, ...(pause ? [`Paused: ${pause.words}. Commit what you have now with \`git -c core.commentChar=';' commit -F <file>\`, then stop: end your turn and run nothing else. The board resumes this session, telling it so, once the pause clears.`] : [])];
 }
 
-// docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
-// News is what reached a card In Progress for its builder after the build started: the orchestrator's builder resume,
-// the owner's words as the orchestrator relays them, a notes section added. It waits on the card's main build record, running or handed back,
-// as news [{at, from: orchestrator|owner|notes|land, text}] (land: what a failed land hit, landFailed), until it reaches the builder: a running one at its next command
-// (builderReply), its PostToolUse hook (hooks-plugin board-messages.mjs, through data/builder-news/<session id>.json,
-// which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (takeRerun).
-const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ' };
-const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
-const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),
-  'Take it in before you hand back: build to it, and where it contradicts your notes, ask with builder ask.'];
-
-// The card's main build record news reaches: one running, one handed back, or one marked to rerun. → {file, record} or null
-export async function newsBuild(site, key) {
-  const { item } = await loadItem(site, key);
-  if (item.lane !== 'progress') return null;
-  const file = await builderFile(site, key);
-  const record = await readRecord(file);
-  return record?.started && builds(record) && (!record.done || record.handed_back || record.rerun) ? { file, record } : null;
-}
-
-// Adds news for the card's builder, when it has a running or handed-back build. → whether it did
-export async function passNews(site, key, { from, text: said }) {
-  const build = await newsBuild(site, key);
-  if (!build) return false;
-  const { file, record } = build;
-  await writeJSON(file, { ...record, news: [...(record.news || []), { at: new Date().toISOString(), from, text: said }] });
-  if (!record.done && record.session?.id) await writeJSON(newsPointer(site, record.session.id), { key });
-  return true;
-}
-
-// The news waiting for the card's running build, taken off its record. → its lines, none while none waits
-export async function takeNews(site, key) {
-  const open = await openBuild(site, key);
-  if (!open?.record.news) return [];
-  const { news, ...rest } = open.record;
-  await writeJSON(open.file, rest);
-  if (rest.session?.id) await remove(newsPointer(site, rest.session.id));
-  return newsLines(key, news);
-}
-
-// docs/adr/2026-11-24-2140-owner-words-reach-a-builder-only-through-the-orchestrator.md
-// builder done refuses the main build while news waits for it, the refusal delivering it, and while an owner message
-// sent since the build started waits on the orchestrator (the card's reply wait), so nothing lands past an unread stop
-// or change. The orchestrator ends that wait by relaying the message (builder resume --quote), filing it or answering it.
-export async function refuseNews(site, key) {
-  const lines = await takeNews(site, key);
-  if (lines.length) fail(`${lines.join('\n')}\nRun builder done again once your build takes it in.`);
-  const open = await openBuild(site, key);
-  const card = await shownCard(site, key);
-  const waiting = (card?.waits || []).some((w) => w?.kind === 'reply' && String(w.since) > String(open?.record.started));
-  if (waiting) fail("An owner message since your build started waits on the orchestrator, which relays what belongs in it. Run builder done again once it has.");
-}
+// News for the card's running build is builder-news.mjs's.
 
 // The orchestrator's builder resume is resume.mjs builderResume.
 
@@ -1493,7 +1442,8 @@ export async function takeRerun(site, key) {
   const build = await newsBuild(site, key);
   if (!build?.record.rerun) return null;
   const { file, record: { done, handed_back, rerun, news = [], ...open } } = build;
-  // A failed lander's record resumes as the build it was handed back to, not as a landing a land pass would end.
+  // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
+  // pass would end.
   const rest = open.label === LANDER ? { ...open, label: 'Builder' } : open;
   await writeJSON(file, rest);
   return {
@@ -1590,6 +1540,7 @@ export async function openRuns(site, key) {
 // reads the stop's words, and the server relaunches neither its builder nor its lander.
 export async function markStopped(site, key, run) {
   releaseLaunch(site, key);
+  releaseLaunch(site, key, LANDER_AGENT);
   const { source } = await loadItem(site, key);
   const at = new Date().toISOString();
   for (const file of await builderFiles(source.dir, parseKey(key).id)) {
@@ -1645,8 +1596,9 @@ export async function bumpCard(site, key) {
 export async function isLanding(site, key) {
   return (await readThreadLog(threadFile(site, key))).filter((m) => m.kind === 'status').pop()?.phase === 'landing';
 }
-// A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or closed.
-const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started);
+// A record's session belongs to the agent now starting on it when a launch wrote it since the record last started or
+// closed, or onto a record no run has started, as a lander's first launch is.
+const launchedSession = (record) => Boolean(record?.session) && record.session.at > (record.done ?? record.started ?? '');
 
 // The board server's start of a planner, kind grill or prototype, on a card: the main record opens, dispatched: 'hub',
 // as builder start --kind <kind> does, from the card's oldest written brief of that kind, which moves onto the record
@@ -1690,7 +1642,7 @@ export const startReviewer = (site, key) => startBeside(site, key, REVIEWER);
 
 // docs/adr/2026-11-06-0425-the-implementer-limit-counts-agents-and-a-card-spawns-helpers.md
 // A helper's name: lowercase words joined by "-", never main nor a visual agent's or reviewer's.
-export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && name !== 'main' && !name.startsWith(`${VISUAL}-`) && !name.startsWith(`${REVIEWER}-`) ? name
+export const helperName = (name) => (typeof name === 'string' && /^[a-z][a-z0-9-]{0,29}$/.test(name) && !ownsBuild(name) &&!name.startsWith(`${VISUAL}-`) && !name.startsWith(`${REVIEWER}-`) ? name
   : fail('--name takes a short lowercase name such as tests or docs-pass: letters, digits and "-", not main, visual-… or reviewer-…'));
 // The worktree the card's build works in, its main record's, else the one the card got on entering In Progress, while
 // it is on disk; null when it has none.
@@ -2061,7 +2013,7 @@ export async function landable(site) {
 // (startBuilder); this closes that record as handed back, so landable finds the card again and the board server's
 // land step for it (land-step.mjs landStep) relaunches or faults it, counting from its data/landers.json entry.
 export async function relaunchLander(site, key) {
-  releaseLaunch(site, key);
+  releaseLaunch(site, key, LANDER_AGENT);
   await setItem(site, key, { handBack: true });
 }
 
@@ -2120,7 +2072,7 @@ export async function recordSummary(site, key, summary, { agent = 'main', next }
 // docs/adr/2026-11-24-0300-a-builder-writes-its-prs-body-by-the-repos-pr-guide.md
 // The draft PR's body a build's or verify's --body-file gave, kept beside the card's records as agents/<id>.pr-body.md
 // until a finish puts it on the card's PR (finish.mjs sendForReview): a hand-back's verify, or the lander a failed
-// verify launches, opens the PR with it, though the lander's start replaces the build's record.
+// verify launches, opens the PR with it.
 const prBodyFile = async (site, key) => path.join(path.dirname(await builderFile(site, key)), `${parseKey(key).id}.pr-body.md`);
 export async function keepPRBody(site, key, body) {
   const file = await prBodyFile(site, key);
@@ -2147,11 +2099,11 @@ export async function handBackCalls(site, key, { dir, agent = 'main', next }, te
 }
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md
-// Whether `builder done` from agent finishes the card (board.mjs finishCard): the main build's open record that keeps a
+// Whether `builder done` from agent finishes the card (board.mjs finishCard): the main build's or lander's open record that keeps a
 // worktree. Refuses while another agent's record on the card is open, other than an install build, since finishing
 // closes every record.
 export async function finishesCard(site, key, { agent = 'main' }) {
-  if (agent !== 'main') return false;
+  if (!ownsBuild(agent)) return false;
   const file = await builderFile(site, key, undefined, agent);
   const record = await readRecord(file);
   if (!record?.started || record.done || !record.worktree?.path) return false;

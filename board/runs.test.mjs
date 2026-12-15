@@ -162,6 +162,29 @@ test("tick launches a verified card's lander, relaunches it fresh once when it e
   assert.deepEqual(lines(site, 't/H1').filter((m) => m.line === 'exited-twice').map((m) => m.text), ['Its lander exited twice unfinished; it waits on the orchestrator']);
 });
 
+// [A lander keeps its own record, and a direct land refuses unread news](../docs/adr/2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
+test("a verified card's lander runs on its own record, resuming the builder's session there, and the builder's record keeps its session, calls and hand-back", async (t) => {
+  const { site, data, repo } = board([{ id: 'H1', title: 'fix(board): verified', lane: 'progress' }]);
+  const worktree = path.join(home, 'wt');
+  fs.mkdirSync(worktree);
+  const build = { label: 'Builder', started: '2026-11-13T20:00:00.000Z', done: '2026-11-13T21:00:00.000Z', kind: 'claude', model: 'opus', session: { id: 'sess-b', pid: 1, log: 'builder-H1.log', at: '2026-11-13T20:00:01.000Z' }, calls: [{ at: '2026-11-13T20:30:00.000Z', text: 'Kept it small' }], summary: 'Built it.', handed_back: '2026-11-13T21:00:00.000Z', verified: { at: '2026-11-14T03:54:50.052Z' }, worktree: { path: worktree, branch: 'H1', repo } };
+  fs.writeFileSync(path.join(data, 'agents', 'H1.json'), JSON.stringify(build));
+  const { launched, launch, gone } = launcher(t);
+  const tick = async () => tickOver(site, buildBoard(await readSnapshot(site, await outsideData(site))).items, { launch });
+  const lander = () => readJSON(path.join(data, 'agents', 'H1@lander.json'));
+
+  await tick();
+  assert.deepEqual([launched.length, launched[0].resume], [1, 'sess-b'], "the land resumes the builder's own session");
+  assert.equal(lander().session.pid, launched[0].pid);
+  assert.deepEqual(readJSON(path.join(data, 'agents', 'H1.json')), build);
+
+  await gone(launched[0].pid);
+  await tick();
+  assert.match(launched[1].prompt, /You are the headless lander/);
+  assert.equal(lander().session.pid, launched[1].pid, 'a relaunch is a fresh lander on the same record');
+  assert.deepEqual(readJSON(path.join(data, 'agents', 'H1.json')), build);
+});
+
 test("readLanders reads a dead lander's run as limited when its log ends on the host-busy refusal, not when it only quoted it", async (t) => {
   const { site, data } = board([{ id: 'B1', title: 'fix(board): busy', lane: 'progress' }]);
   const dead = 2 ** 22 + 12345;
@@ -440,6 +463,22 @@ test('a cleared pause whose claim is held keeps its pause and writes no line, an
   claim.free();
   await b.tick();
   assert.deepEqual([b.record().pause, b.launched.length, b.launched[1].resume, b.resumedLines()], [undefined, 2, 'sess-1', ['Resumed: nothing blocks it']]);
+});
+
+test("a lander's cleared pause resumes its own session on its own record and launch claim, the build's record as it closed", async (t) => {
+  const b = await runningBuild(t);
+  const build = { ...b.record(), done: '2026-12-02T09:00:00.000Z', handed_back: '2026-12-02T09:00:00.000Z' };
+  fs.writeFileSync(b.file, JSON.stringify(build));
+  const landerFile = path.join(b.data, 'agents', 'R1@lander.json');
+  const session = { id: 'sess-l', pid: b.pid, log: 'builder-R1.log', at: '2026-12-02T09:30:00.000Z' };
+  fs.writeFileSync(landerFile, JSON.stringify({ label: 'Lander', kind: 'claude', started: '2026-12-02T09:30:00.000Z', session, pause: PAUSE }));
+  await b.gone(b.pid);
+  await b.tick();
+  assert.deepEqual([b.launched.length, b.launched[1].resume, b.resumedLines()], [2, 'sess-l', ['Resumed: nothing blocks it']]);
+  const lander = readJSON(landerFile);
+  assert.deepEqual([lander.pause, lander.session.pid], [undefined, b.launched[1].pid]);
+  assert.ok(fs.existsSync(path.join(b.data, 'launches', encodeURIComponent('t/R1~lander'))));
+  assert.deepEqual(b.record(), build);
 });
 
 test('a cleared pause whose spawn throws keeps its pause', async (t) => {

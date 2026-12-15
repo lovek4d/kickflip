@@ -29,7 +29,7 @@ import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
 import { REQUESTS } from './requests.mjs';
-import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
+import { BRIEF_KINDS, BRIEF_WORD, HELPER, PLANNER_PHASE, PLANNER_WORD, RESEARCH, REVIEWER, VISUAL, beside, builds, movesCard, ownsBuild, plannerOfPhase, plans, queuedPlannerCard } from './agent-kinds.mjs';
 import { landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
@@ -975,8 +975,8 @@ export const PAUSE_CLEARS = {
 };
 // How long a build asked to pause may run on without reaching a stopping point before the board stops it.
 export const PAUSE_HARD_STOP = 15 * 60_000;
-// The card's open main build, the one a pause rides on, or null.
-const mainBuild = (it) => (it.agents || []).find((a) => a.name === 'main' && a.started && !a.done && builds(a)) ?? null;
+// The card's open build, main's or its lander's, that a pause rides on, or null.
+const mainBuild = (it) => (it.agents || []).find((a) => ownsBuild(a.name) && a.started && !a.done && builds(a)) ?? null;
 // Whether anything still pauses the card's build: a block, the owner's included, or a usage pause on its kind
 // (usageHeld(kind)) or a usage limit that hasn't reset.
 const stillPaused = (it, pause, kind, { now, usageHeld }) => it.blocked || usageHeld(kind ?? 'claude')

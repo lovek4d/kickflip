@@ -39,6 +39,10 @@ for minutes, and news that arrives meanwhile was closed with the record, unread.
 (builder-done.mjs `testedThenNews`) now refuses the news once its tests pass, before any record closes, delivering
 it as the start's refusal does. The builder takes it in and runs builder done again.
 
+[A lander keeps its own record, and a direct land refuses unread news](2026-12-14-2103-a-lander-keeps-its-own-record-and-a-direct-land-refuses-unread-news.md)
+moves the lander off the main record, so a resume after a land marks the builder's own record; the relabel stays for
+a main record a lander ran on before then. It also makes a direct land refuse the news its tests ran past.
+
 ## Consequences
 
 - A builder resume on an In Review task keeps it In Progress until its builder starts, whatever ran last and whether

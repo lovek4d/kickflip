@@ -177,7 +177,7 @@ export async function landInTurn(tree, { hold = false, onWait, onTurn, onTestWai
     for (;;) {
       const tested = await prepareLand(tree, { ...opts, bumped: Boolean(queue.first) });
       if (hold) return;
-      const landed = await holdingLandLock(card, () => { sync(); return landPrepared(tree, tested, opts); }, { onWait, asked, ...queue });
+      const landed = await holdingLandLock(card, async () => { await sync(); return landPrepared(tree, tested, opts); }, { onWait, asked, ...queue });
       if (landed) return landed;
       say(`${tree.base} moved while ${tree.branch} was tested; testing it on ${tree.base} again`);
     }

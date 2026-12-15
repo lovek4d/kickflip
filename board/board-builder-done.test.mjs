@@ -549,7 +549,8 @@ test('a tapped Merge whose rebase conflicts launches a headless lander, and the 
   assert.match(fs.readFileSync(seen, 'utf8'), /You are the headless lander for task A1/);
 
   // The lander resolves the conflict and finishes; the tap was the go.
-  assert.equal((await b('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander')).code, 0);
+  const lander = await b('builder', 'start', 'w/A1', '--kind', 'build', '--label', 'Lander');
+  assert.equal(lander.code, 0, lander.err);
   git(worktree(), 'reset', '--quiet', '--hard', 'main');
   commit(worktree(), 'work.txt', 'built on main\n', 'feat: work, kept main\n\nRefs: A1');
   const landed = await b('builder', 'done', 'w/A1', '--text', 'Resolved it.');
