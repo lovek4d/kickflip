@@ -1,6 +1,6 @@
 # Every land squashes the branch into one commit
 
-Status: accepted (#576, 11/11). Supersedes the per-commit checks in [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md).
+Status: accepted (#576, 11/11). Supersedes the per-commit checks in [commits are Conventional and name their card in a Refs trailer](2026-11-11-1700-commits-are-conventional-and-name-their-card-in-a-refs-trailer.md). Amended by [a land squashes under a release commit, and a kept body holds only while its commits do](2026-12-15-1434-a-land-squashes-under-a-release-commit-and-a-kept-body-holds-only-while-its-commits-do.md): a branch holding a release commit squashes under that commit's message.
 
 ## Context
 

@@ -160,6 +160,11 @@ test("a commit body is the PR body's Summary as plain text: no emphasis, code ti
   assert.equal(squashBody(['#7'], body, []), 'Problem: the land ignored the guide and more.\n\n- kept item\nnpm test\n\nRefs: #7');
 });
 
+test("a release's squash keeps its subject and list of subjects over --title and the kept PR body", () => {
+  const messages = ['chore(release): 1.2.3\n\n- fix(test): one\n\nRefs: #7', 'fix(test): one\n\nThe fix.'];
+  assert.equal(squashMessage(messages, { refs: ['#7'], ticket: '#7', title: 'fix(test): one', body: '## Summary\nOld prose.' }), 'chore(release): 1.2.3 (#7)\n\n- fix(test): one\n\nRefs: #7');
+});
+
 test("a no-PR land's body is the kept PR body's Summary as a PR merge writes it, else the first commit's detail", () => {
   const messages = ['feat(board): x\n\nThe first detail.\n\nRefs: #7'];
   const body = '## Summary\n**Problem**: one.\n## Verification\nRan it.';

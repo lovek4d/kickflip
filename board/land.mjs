@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { BoardError, nothingToLand } from './checks.mjs';
 import { readLandTests } from '../shared/hub-settings.mjs';
-import { squashMessage, subjectFault } from './commit-message.mjs';
+import { releaseVersion, squashMessage, subjectFault } from './commit-message.mjs';
 import { checkRelease, landRelease } from './release.mjs';
 import { refuseNumberedAdr } from './adr-names.mjs';
 import { registerMergeDrivers } from '../shared/merge-drivers.mjs';
@@ -25,11 +25,15 @@ const short = (repo, ref) => git(repo, 'rev-parse', '--short', ref).out;
 // task key (docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md),
 // naming the first commit, where the subject and detail come from. A branch already one commit with that message is
 // left as it is.
+// [A land squashes under a release commit, and a kept body holds only while its commits do](../docs/adr/2026-12-15-1434-a-land-squashes-under-a-release-commit-and-a-kept-body-holds-only-while-its-commits-do.md):
+// a branch holding a release commit ("chore(release): <version>", its newest one) squashes under that commit's message
+// in place of the first's.
 function squash(dir, repo, base, branch, { commit, title }) {
   const from = git(repo, 'merge-base', base, branch).out;
-  const first = git(repo, 'rev-list', '--first-parent', '--reverse', `${from}..${branch}`).out.split('\n')[0];
   const commits = git(repo, 'rev-list', '--reverse', `${from}..${branch}`).out.split('\n');
   const messageOf = (c) => git(repo, 'log', '-1', '--format=%B', c).out;
+  const release = commits.findLast((c) => releaseVersion(git(repo, 'log', '-1', '--format=%s', c).out));
+  const first = release ?? git(repo, 'rev-list', '--first-parent', '--reverse', `${from}..${branch}`).out.split('\n')[0];
   const message = squashMessage([first, ...commits.filter((c) => c !== first)].map(messageOf), { refs: commit?.refs, ticket: commit?.ticket, title, body: commit?.body });
   const subject = message.split('\n')[0];
   const named = `commit ${short(repo, first)} "${subject}"`;
