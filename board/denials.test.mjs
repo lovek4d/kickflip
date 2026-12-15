@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readAudit } from '../shared/audit.mjs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { deniedCard, noteDenial, recordDenial, denialHookSettings } from './denials.mjs';
+import { deniedCard, noteDenial, recordDenial } from './denials.mjs';
 import { buildBoard, threadOf } from './domain.mjs';
 import { hubText, detailOf, deniedCall } from './hub-lines.mjs';
 import { board, at as homeAt, home, site, write, read, lines, wave } from './board-fixture.mjs';
@@ -83,14 +83,6 @@ test('the headless hook takes its site, card and agent from its arguments and it
   assert.deepEqual([r.status, r.stdout], [0, '']);
   assert.equal(thread('w/A1').at(-1).detail, 'python3 rewrite.py\n\nUndermining Oversight: rewrites a test file');
   assert.equal(hook([site('orch'), 'w/Z9', 'bench'], denied('Bash', { command: 'x' })).status, 0, 'a card it cannot write still exits 0');
-});
-
-test("launchAgent's settings give a headless agent the PermissionDenied hook for every tool, naming its run", () => {
-  const settings = denialHookSettings("/s/it's", 'w/A1', 'main');
-  const [{ matcher, hooks: [hook] }] = settings.hooks.PermissionDenied;
-  assert.equal(matcher, '*');
-  assert.match(hook.command, /permission-denied-hook\.mjs" '\/s\/it'\\''s' 'w\/A1' 'main'$/);
-  assert.deepEqual(Object.keys(settings), ['hooks']);
 });
 
 test("the orchestrator's denial goes on the card its call named, else the card it worked this turn, else nowhere", async () => {

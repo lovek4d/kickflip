@@ -43,7 +43,8 @@ test('the clone paths and default builder repo work directly and through install
     fs.writeFileSync(probe, [
       "import { cloneRoot, reposDir } from './shared/repos.mjs';",
       "import { skillRepo } from './board/worktree.mjs';",
-      "import { BG_SETTINGS, hubArgv } from './hub/sessions.mjs';",
+      "import { hubArgv } from './hub/sessions.mjs';",
+      "import { BG_SETTINGS } from './board/agents.mjs';",
       "import { buildScriptError } from './board/build-script.mjs';",
       "import './board/domain.mjs';",
       `if (buildScriptError(${JSON.stringify(script)})) throw new Error("Invalid build script");`,

@@ -20,7 +20,7 @@ import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, plans, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { builderBrief, helperBrief, landerBrief, plannerBrief, rebaseBrief, researchBrief, reviewerBrief, visualBrief } from './agent-briefs.mjs';
-import { logName, logsDir, sessionId, sessionState } from '../shared/run-log.mjs';
+import { logName, logsDir, resumes, sessionId, sessionState } from '../shared/run-log.mjs';
 
 export const BOARD_CLI = fileURLToPath(new URL('./bin/board.mjs', import.meta.url));
 
@@ -225,16 +225,16 @@ export function handoffLines({ why, commits, stat, last }) {
 
 // The one seam where the board puts a card's builder session back to work: every resume (a cleared pause, a verified
 // land, a Merge tap's conflict, a PR rebase run) goes through here, and none of them knows how. card is {key, kind,
-// model}; brief(facts) the words the session is resumed with, facts as runs.mjs briefFacts'. A Claude build whose
-// record keeps a session id resumes it in the card's worktree, unless resumeChoice, reading the session's log
-// (session.log, the basename recordSession keeps), sends it to a fresh agent: launched with the handoff, why the
-// sentence saying why it carries on, land whether it lands (a lander or rebase run), and a "Fresh builder" thread line.
-// A Codex build, one with no session (a session's own build, which the board never launched), or one the caller says
-// to take fresh (fresh) is launched anew. freshLaunch is a fresh launch's launchBuilder options. claim and launch are
-// launchBuilder's, either way.
+// model}; brief(facts) the words the session is resumed with, facts as runs.mjs briefFacts'. A build whose kind resumes
+// (run-log.mjs resumes, Claude's) and whose record keeps a session id resumes it in the card's worktree, unless
+// resumeChoice, reading the session's log (session.log, the basename recordSession keeps), sends it to a fresh agent:
+// launched with the handoff, why the sentence saying why it carries on, land whether it lands (a lander or rebase run),
+// and a "Fresh builder" thread line. A build of a kind that doesn't resume (Codex), one with no session (a session's own
+// build, which the board never launched), or one the caller says to take fresh (fresh) is launched anew. freshLaunch is
+// a fresh launch's launchBuilder options. claim and launch are launchBuilder's, either way.
 // → {pid, sessionId, log, resumed}, resumed whether the session continued.
 export async function resumeBuilder(site, { key, kind = 'claude', model, session, brief, why, land = false, fresh = false, freshLaunch = {}, claim, launch = launchAgent }) {
-  if (kind !== 'claude' || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
+  if (!resumes(kind) || !session || fresh) return withResumed(await launchBuilder(site, { key, kind, model }, { ...freshLaunch, claim, launch }), false);
   const state = session.log ? sessionState(path.join(logsDir(), session.log)) : null;
   const choice = resumeChoice(state, { land, model });
   if (!choice.resume) {

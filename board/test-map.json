@@ -31,12 +31,14 @@
       "hub/icon-512.png"
     ],
     "hub/sessions.mjs": [
-      "hub/permission-hook.mjs",
-      "hub/permission-denied-hook.mjs",
       "bin/wait-events.mjs"
     ],
-    "board/denials.mjs": [
-      "board/permission-denied-hook.mjs"
+    "board/agents.mjs": [
+      "hub/permission-hook.mjs",
+      "hub/permission-denied-hook.mjs",
+      "hooks-plugin/hooks/watcher-stop.mjs",
+      "board/permission-denied-hook.mjs",
+      "board/builder-git-guard.mjs"
     ],
     "bin/install.mjs": [
       "hooks-plugin/hooks/"

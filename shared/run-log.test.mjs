@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tempDir } from './temp-dir.mjs';
-import { ADAPTERS, AGENT_LOG, lastResult, lastSteps, launchedAt, logName, logsDir, readTail, runLimit, sessionId, subagentsOf } from './run-log.mjs';
+import { ADAPTERS, AGENT_LOG, adapterOf, lastResult, lastSteps, launchedAt, logName, logsDir, providerOf, readTail, runLimit, sessionId, subagentsOf } from './run-log.mjs';
 
 const dir = tempDir('run-log-');
 const write = (name, lines) => { const file = path.join(dir, name); fs.writeFileSync(file, lines.join('\n') + '\n'); return file; };
@@ -32,6 +32,23 @@ test("each adapter names the session from its own line: Claude's init event, Cod
   assert.equal(ADAPTERS.claude.session('session id: x'), null);
   assert.equal(ADAPTERS.codex.session('session id: 0199-codex'), '0199-codex');
   assert.equal(ADAPTERS.codex.session(event({ session_id: 'c1' })), null);
+});
+
+test("a record's kind reads through its provider's adapter: a legacy opus or sonnet kind and every non-Codex kind run as Claude", () => {
+  assert.deepEqual(['claude', 'opus', 'sonnet', 'codex', 'grill', undefined].map(providerOf), ['claude', 'claude', 'claude', 'codex', 'grill', undefined]);
+  assert.deepEqual(['claude', 'opus', 'grill', 'helper', 'install', undefined].map((k) => adapterOf(k)), Array(6).fill(ADAPTERS.claude));
+  assert.equal(adapterOf('codex'), ADAPTERS.codex);
+});
+
+test('each adapter says whether its run resumes, the model it takes and which usage pauses it, in its own words', () => {
+  assert.deepEqual([ADAPTERS.claude.resumes, ADAPTERS.codex.resumes], [true, false]);
+  assert.deepEqual([ADAPTERS.claude.model, ADAPTERS.codex.model], ['opus', null]);
+  const gate = { state: 'paused', used: 91.4, window: 'five_hour', resets_at: 'r1', pause_at: 90, codex: { past: false, used: 20, window: 'weekly', resets_at: 'r2' } };
+  assert.deepEqual([ADAPTERS.claude.paused(gate), ADAPTERS.codex.paused(gate)], [true, false]);
+  const codexPast = { ...gate, state: 'active', codex: { past: true, used: 92.2, window: 'weekly', resets_at: 'r2' } };
+  assert.deepEqual([ADAPTERS.claude.paused(codexPast), ADAPTERS.codex.paused(codexPast)], [false, true]);
+  assert.equal(ADAPTERS.claude.pauseWords(gate), "Work is paused: Claude's 5-hour usage is at 91%. Resumes at r1. The owner can tap Keep going on the Hub page.");
+  assert.equal(ADAPTERS.codex.pauseWords(codexPast), 'Codex is paused: its weekly usage is at 92%, past the 90% line. Resumes at r2.');
 });
 
 test("sessionId reads the session a log names, a Claude run's or a Codex run's, else null", () => {
@@ -120,6 +137,8 @@ test("subagentsOf lists a run's subagents in start order with their state and to
   assert.deepEqual(subagentsOf(file, { over: true }).map((s) => s.state), ['done', 'stopped', 'failed'], 'one with no end in a run that is over stopped with it');
   assert.deepEqual(subagentsOf(path.join(dir, 'gone.log')), []);
   assert.deepEqual(subagentsOf(write('codex-subs.log', CODEX)), []);
+  assert.deepEqual(ADAPTERS.claude.subagents(file, { over: true }), subagentsOf(file, { over: true }), "Claude's adapter reads them");
+  assert.deepEqual(ADAPTERS.codex.subagents(), [], 'a Codex run starts none');
 });
 
 test('subagentsOf reads a growing log from where it left off, and a failed subagent started again under its description reads retried', () => {

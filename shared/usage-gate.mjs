@@ -6,7 +6,7 @@ import { read as readSettingsFile, update as updateSettings, readCodexShare, rea
 import { FOREVER, durationEnd, storedEnd } from '../hub/duration.mjs';
 import { codexStatus, codexStatusReader, effectiveCodexShare } from './codex.mjs';
 import { MACHINE_NORMAL, readMachineState } from './machine-gate.mjs';
-import { runLimit } from './run-log.mjs';
+import { ADAPTERS, adapterOf, runLimit } from './run-log.mjs';
 
 const validPauseAt = (value) => Number.isInteger(value) && value >= 50 && value <= 100 && value % 5 === 0;
 const timeOf = (now) => Number(now);
@@ -187,7 +187,7 @@ const MANUAL_WORDS = { hub: ['the hub', 'Pause hub in Hub settings'], board: ['t
 // A pause is worded before a busy Mac.
 export const pauseReason = (gate) => (gate.manual
   ? `Work is paused: the owner paused ${MANUAL_WORDS[gate.manual][0]} ${pauseUntilWords(gate.resets_at)}. ${MANUAL_WORDS[gate.manual][1]} resumes it.`
-  : gate.state === 'paused' ? usagePauseReason(gate) : busyReason(gate));
+  : gate.state === 'paused' ? ADAPTERS.claude.pauseWords(gate) : busyReason(gate));
 // docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md: the refusal of a launch it holds.
 const busyReason = (gate) => `Work is held: the host is busy (${gate.machine.reason}). It starts again when the host eases.`;
 // Whether why is a hold's words, pauseReason's or pauseReasonFor's.
@@ -196,17 +196,16 @@ export const isHoldReason = (why) => /^(Work is held|Work is paused|Codex is pau
 export const holdsWork = (gate) => gate.state === 'paused' || gate.machine.state === 'busy';
 // The watcher's line while paused: `usage paused <iso> <window> <used>%`, or `usage paused <iso|forever> manual hub|board`.
 export const pausedLine = (gate) => `usage paused ${gate.resets_at} ${gate.manual ? `manual ${gate.manual}` : `${gate.window} ${gate.used}%`}`;
-const usagePauseReason = (gate) => `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`;
 
 // docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
-// Whether gate holds an agent of kind: Codex while past its line, any other kind (Claude, and the planners, which run
-// as Claude) while Claude's work is paused; every kind while the owner paused it by hand. A busy host holds a build,
+// Whether gate holds an agent of kind: while its adapter's usage pauses it (run-log.mjs adapterOf: Codex past its own
+// line, any other kind while Claude's work is paused); every kind while the owner paused it by hand. A busy host holds a build,
 // resume, restart, helper, lander, rebase or fix run unless it is a bumped card's
 // (docs/adr/2026-11-19-0242-a-bump-goes-first-in-every-queue.md), and never a planner (domain.mjs plans: a grill,
 // prototype, visual or reviewer; docs/adr/2026-12-03-2307-a-busy-host-holds-builds-and-landers-not-planners.md).
 // pauseReasonFor words the hold.
 export const heldFor = (gate, kind, bumped = false, planner = false) => Boolean(gate.manual) || (gate.machine.state === 'busy' && !bumped && !planner)
-  || (kind === 'codex' ? gate.codex.past : gate.state === 'paused');
+  || adapterOf(kind).paused(gate);
 // docs/adr/2026-12-04-1930-a-busy-host-hold-draws-as-the-cards-live-status-line.md
 // Whether the busy host alone holds a build of kind: no pause on it would hold it once the host eases.
 export const onlyBusyHolds = (gate, kind) => gate.machine.state === 'busy' && !heldFor({ ...gate, machine: MACHINE_NORMAL }, kind);
@@ -222,9 +221,8 @@ export const launchHeldWords = (gate, kind, bumped = false) => (!heldFor(gate, k
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // Whether gate pauses a running build of kind at its next stopping point: the pause line on its usage, Pause board or
 // Pause hub. A busy Mac holds only new work, and lets running work finish. pausedWords names it on the card.
-export const pausesRunning = (gate, kind) => Boolean(gate.manual) || (kind === 'codex' ? gate.codex.past : gate.state === 'paused');
+export const pausesRunning = (gate, kind) => Boolean(gate.manual) || adapterOf(kind).paused(gate);
 export const pausedWords = (gate) => (gate.manual ? `${gate.manual} paused` : 'usage limit');
-const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
-export const pauseReasonFor = (gate, kind) => (kind === 'codex' && !gate.manual && gate.codex.past
-  ? `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`
-  : kind === 'codex' && !gate.manual ? busyReason(gate) : pauseReason(gate));
+// The words of what holds an agent of kind: the owner's pause, else its usage's pause in its adapter's words, else the busy host.
+export const pauseReasonFor = (gate, kind) => (gate.manual ? pauseReason(gate)
+  : adapterOf(kind).paused(gate) ? adapterOf(kind).pauseWords(gate) : busyReason(gate));

@@ -21,7 +21,8 @@ process.env.CLAUDE_CONFIG_DIR = path.join(home, 'claude-config');
 const START = 'Thu Nov  5 00:00:00 2026';
 const ps = stallingPs(home, { lstart: START, ppid: process.pid });
 process.env.PATH = `${ps.bin}:${process.env.PATH}`;
-const { BG_SETTINGS, STARTED_LINE } = await import('./sessions.mjs');
+const { STARTED_LINE } = await import('./sessions.mjs');
+const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { mcpArgs } = await import('../shared/board-cli.mjs');
 // A board's orchestrator gets its board's MCP tools, through the hub on the port the CLI runs with (cli's env).
 const tools = (route) => mcpArgs(route, 'orchestrator', 1);

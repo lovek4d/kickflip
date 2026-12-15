@@ -1,8 +1,8 @@
 // docs/adr/2026-12-09-1844-one-run-log-module-reads-every-agents-log.md
 // An agent run's log, as agents.mjs launchAgent writes it to logsDir: every reader of one goes through here. A Claude
 // run's log is stream-json, one event a line; a Codex run's is plain text, whose banner names its session. Each format
-// is an adapter (ADAPTERS): the line that names the session and a line's steps. The rest reads Claude's events, which a
-// Codex log holds none of, so there it finds nothing.
+// is an adapter (ADAPTERS), which also holds the other facts the board reads about a run of its kind. The rest reads
+// Claude's events, which a Codex log holds none of, so there it finds nothing.
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -25,8 +25,19 @@ const STEP_TEXT = 2000;
 const STEP_ARG = 300;
 const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
 
+// docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
+// Each kind of agent's adapter, the half of the seam every board module may load (agents.mjs AGENTS is its launch):
+// the line that names its session, a line's steps and its subagents, whether a run resumes its session, the model it
+// takes (null for none), and whether a usage gate (usage-gate.mjs) pauses it, with the pause's words.
+const windowWord = (window) => (window === 'five_hour' ? '5-hour' : 'weekly');
 export const ADAPTERS = {
   claude: {
+    resumes: true,
+    model: 'opus',
+    // Claude's work pauses at the usage line, until the owner's Keep going covers the window.
+    paused: (gate) => gate.state === 'paused',
+    pauseWords: (gate) => `Work is paused: Claude's ${windowWord(gate.window)} usage is at ${Math.round(gate.used)}%. Resumes at ${gate.resets_at}. The owner can tap Keep going on the Hub page.`,
+    subagents: subagentsOf,
     // The init event carries the session id.
     session: (line) => { const e = parse(line); return e?.type === 'system' && e.subtype === 'init' ? e.session_id ?? null : null; },
     // A line's steps: the agent's text and tool calls, each {at, text} or {at, tool, arg}, and its subagents' starts
@@ -51,11 +62,26 @@ export const ADAPTERS = {
     },
   },
   codex: {
+    // A Codex run starts anew each time, picks its own model, and pauses past its own usage line.
+    resumes: false,
+    model: null,
+    paused: (gate) => gate.codex.past,
+    pauseWords: (gate) => `Codex is paused: its ${windowWord(gate.codex.window)} usage is at ${Math.round(gate.codex.used)}%, past the ${gate.pause_at}% line. Resumes at ${gate.codex.resets_at}.`,
+    subagents: () => [],
     session: (line) => line.match(/^session id: (\S+)/)?.[1] ?? null,
     // Codex prints no events or times: each non-blank line is a step of text.
     steps: (line) => (line.trim() ? [{ at: null, text: line.trim().slice(0, STEP_TEXT) }] : []),
   },
 };
+// The provider a record's kind names: a record written before kind became the provider holds kind opus or sonnet,
+// which is kind claude with that model; any other kind is itself.
+export const providerOf = (kind) => (kind === 'opus' || kind === 'sonnet' ? 'claude' : kind);
+// The adapter a run of kind reads through: Codex's for a Codex build or lander, else Claude's, which every other kind
+// (a planner, reviewer, helper or install run, or a record with none) runs as.
+export const adapterOf = (kind) => ADAPTERS[providerOf(kind)] ?? ADAPTERS.claude;
+// Whether a build of kind carries on in its session when resumed: only a provider's kind (claude, codex, a legacy opus
+// or sonnet) whose adapter resumes; a planner's or helper's kind is no build to resume.
+export const resumes = (kind) => Boolean(ADAPTERS[providerOf(kind)]?.resumes);
 
 // A subagent's own event, the Agent tool's, which Claude writes as system events beside its steps (a background
 // command's, task_type local_bash, is none): its start, {lane, task, at, start: its description}; its progress, {lane,
@@ -128,12 +154,12 @@ function mainArg(input) {
 
 const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 
-// The session a run's log names, a Claude or Codex one, which a launch cut off before it recorded the id still has, else null.
+// The session a run's log names, in any adapter's line, which a launch cut off before it recorded the id still has, else null.
 export function sessionId(file) {
   const text = readText(file);
   if (text === null) return null;
   for (const line of text.split('\n')) {
-    const id = ADAPTERS.claude.session(line) ?? ADAPTERS.codex.session(line);
+    const id = Object.values(ADAPTERS).map((adapter) => adapter.session(line)).find(Boolean);
     if (id) return id;
   }
   return null;
@@ -241,10 +267,10 @@ export const runHeld = (file) => Boolean(lastMatch(file, 'Work is held: the host
   e?.type === 'user' && Array.isArray(e.message?.content) && e.message.content.some((c) => c?.type === 'tool_result' && typeof c.content === 'string' && BUSY_REFUSAL.test(c.content)) ? true : null)));
 
 const CHUNK = 256 * 1024;
-// The last n steps of the log at file, a run of kind's (an ADAPTERS key), oldest first, read backward a chunk at a time
-// so a long log costs what its end does; null when the file is gone.
-export async function lastSteps(file, n, kind = 'claude') {
-  const stepsOf = ADAPTERS[kind].steps;
+// The last n steps of the log at file, a run of kind's (a record's kind, read through adapterOf), oldest first, read
+// backward a chunk at a time so a long log costs what its end does; null when the file is gone.
+export async function lastSteps(file, n, kind) {
+  const stepsOf = adapterOf(kind).steps;
   let handle;
   try { handle = await fsp.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
   try {

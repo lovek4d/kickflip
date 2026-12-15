@@ -226,7 +226,7 @@ const CEILINGS = {
   'hub/mcp-hub.mjs': 1,
   'hub/mcp-hub.test.mjs': 2,
   'hub/new-board.mjs': 5,
-  'hub/new-board.test.mjs': 23,
+  'hub/new-board.test.mjs': 22,
   'hub/new-course.mjs': 5,
   'hub/new-course.test.mjs': 20,
   'hub/no-peer-routes.test.mjs': 4,

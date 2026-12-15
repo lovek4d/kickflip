@@ -44,7 +44,7 @@ import path from 'node:path';
 import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
-import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, handedBackAt, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, providerOf, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
+import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, handedBackAt, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
 import { beside, PLANNER_PHASE, RESEARCH, builds, HELPER, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
@@ -54,7 +54,7 @@ import { closeStoppedLands } from './stopped-lands.mjs';
 import { builderPick, heldFor, launchHeldWords, limitStop, pausedWords, pauseReason, pauseReasonFor, pausesRunning, readUsageGate } from '../shared/usage-gate.mjs';
 import { boardCap } from './build-turns.mjs';
 import { readClaudeModel } from '../shared/hub-settings.mjs';
-import { logsDir, NO_RESULT, runFailure, runHeld, runLimit } from '../shared/run-log.mjs';
+import { ADAPTERS, logsDir, NO_RESULT, providerOf, resumes, runFailure, runHeld, runLimit } from '../shared/run-log.mjs';
 import { routeRecord } from '../hub/routes.mjs';
 import { processStarts } from '../hub/live.mjs';
 import { appendEvent } from '../hub/boards.mjs';
@@ -164,7 +164,7 @@ export async function launchState(site, { home = os.homedir(), hold = [], grace 
     stuckBefore: new Date(now - grace).toISOString(),
     hold,
     cap: boardCap({ home, site, gate }),
-    pausing: { claude: pausesRunning(gate, 'claude'), codex: pausesRunning(gate, 'codex') },
+    pausing: Object.fromEntries(Object.keys(ADAPTERS).map((k) => [k, pausesRunning(gate, k)])),
     now,
   };
 }
@@ -1075,9 +1075,9 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   const given = optional(kind, (v) => (/^[\w.-]{1,30}$/.test(v) ? v : fail('--kind takes a short word such as claude or codex')));
   // A legacy --kind opus or sonnet is kind claude with that model.
   const asked = providerOf(given);
-  const askedModel = model ?? (given === 'opus' || given === 'sonnet' ? given : undefined);
+  const askedModel = model ?? (asked !== given ? given : undefined);
   // docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md: --kind build takes the pick's kind.
-  const build = ['build', ...PICKED].includes(asked);
+  const build = ['build', ...Object.keys(ADAPTERS)].includes(asked);
   const before = await readRecord(file);
   const tapOpen = (record) => ['tap', 'hub'].includes(record?.dispatched) && !record.done;
   if (dispatch === 'session' && tapOpen(before)) return { file, alreadyOpen: before.dispatched, lines: [] };
@@ -1116,9 +1116,10 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   if (!(takeUp && !dispatch) && (dir ? heldFor(gate, k, false, planner) : await heldOn(gate, site, key, k, planner))) throw holdError(pauseReasonFor(gate, k));
   const line = asLine && forAgent(asLine, plans({ kind: k }), '--progress');
   if (model !== undefined && !['opus', 'sonnet'].includes(model)) fail('--model takes opus or sonnet');
-  if (askedModel !== undefined && k === 'codex') fail('--model is for kind claude; codex needs none');
-  if (k === 'claude') refuseUnforced(askedModel);
-  const claude = k === 'claude' ? askedModel ?? pick?.model ?? (takeUp && providerOf(takeUp.kind) === 'claude' ? takeUp.model : undefined) ?? 'opus'
+  const takes = ADAPTERS[k]?.model;
+  if (askedModel !== undefined && takes === null) fail(`--model is for kind claude; ${k} needs none`);
+  if (takes) refuseUnforced(askedModel);
+  const claude = takes ? askedModel ?? pick?.model ?? (providerOf(takeUp?.kind) === k ? takeUp.model : undefined) ?? takes
     : plans({ kind: k }) ? askedModel ?? (takeUp?.kind === k ? takeUp.model : undefined) ?? PLANNER_MODEL[k]
     : k === HELPER ? askedModel ?? before?.model : undefined;
   const record = {
@@ -1167,7 +1168,7 @@ export async function startBuilder(site, key, { label, phase, progress, dir, age
   // docs/adr/2026-12-07-1758-a-call-that-names-a-task-is-a-record-on-its-thread.md: the pick a build started on, with
   // what it read, as a record on the card; a start taking up a dispatched record reuses the pick its dispatch recorded.
   if (pick?.inputs && site) {
-    await appendRecord(site, key, { call: 'builder-pick', result: [k, k === 'claude' ? claude : null].filter(Boolean).join(' '), reason: pick.reason,
+    await appendRecord(site, key, { call: 'builder-pick', result: [k, claude].filter(Boolean).join(' '), reason: pick.reason,
       inputs: { ...pick.inputs, ...(askedModel ? { askedModel } : {}), ...(dispatch ? { dispatch } : {}) } });
   }
   if (remade && site) await appendStatus(site, key, 'worktree-remade');
@@ -1456,8 +1457,8 @@ export async function refuseNews(site, key) {
 
 // The orchestrator's builder resume is resume.mjs builderResume.
 
-// Whether the board can resume the build record's own session: a Claude one the board launched.
-export const resumable = (record) => providerOf(record.kind ?? 'claude') === 'claude' && Boolean(sessionIdOf(record.session));
+// Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
+export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
 
 // Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
 // (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
@@ -1718,7 +1719,7 @@ export async function startHelper(site, key, name, make) {
   const { item } = await loadItem(site, key);
   const pick = builderPick({ card: item });
   const forced = readClaudeModel();
-  const model = asked.model ?? (forced !== 'auto' ? forced : pick.kind === 'claude' ? pick.model : 'opus');
+  const model = asked.model ?? (forced !== 'auto' ? forced : pick.model ?? 'opus');
   const tree = asked.writes ? await cardWorktree(site, key) : null;
   if (asked.writes && !tree) fail(`${key} has no worktree for helper ${name} to branch from`);
   await writeJSON(file, { ...asked, model });
@@ -1791,7 +1792,6 @@ export async function clearRefusal(site, key) {
   const newest = (await readThreadLog(threadFile(site, key))).filter((m) => !['status', MOVE].includes(m.kind)).sort((a, b) => String(a.ts).localeCompare(String(b.ts))).at(-1);
   if (newest?.line === BUILD_REFUSED) await appendStatus(site, key, 'refusal-cleared');
 }
-const PICKED = ['codex', 'claude'];
 // `builder pick`: the kind builder start takes for a card's build. → {lines: ["codex: <reason>" or "claude <opus|sonnet>: <reason>"]}
 export async function pickBuilder(site, key) {
   const { item } = await loadItem(site, key);

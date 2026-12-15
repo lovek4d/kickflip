@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A Claude Code PermissionRequest hook for the background sessions the hub starts and resumes (sessions.mjs
+// A Claude Code PermissionRequest hook for the background sessions the hub starts and resumes (board/agents.mjs
 // BG_SETTINGS): it hands the prompt to the hub on 127.0.0.1 (KICKFLIP_HUB_PORT, else 4500), waits for the owner's answer
 // on its board's page or the hub page, and prints it as the decision (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md).
 // A hook that times out or prints no decision leaves the session on a dialog nobody sees, so every path prints one

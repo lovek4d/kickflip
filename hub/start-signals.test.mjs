@@ -7,7 +7,8 @@ import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = fs.realpathSync(tempDir('start-signals-'));
 process.env.HOME = home;
-const { startingBoards, startSignals, logStartPrompt, BG_SETTINGS, STALL_AFTER, STARTING_WAIT } = await import('./sessions.mjs');
+const { startingBoards, startSignals, logStartPrompt, STALL_AFTER, STARTING_WAIT } = await import('./sessions.mjs');
+const { BG_SETTINGS } = await import('../board/agents.mjs');
 const { sessionActivity } = await import('./session-activity.mjs');
 const { savePrompts } = await import('./prompts.mjs');
 const { readAudit, hubAudit } = await import('../shared/audit.mjs');

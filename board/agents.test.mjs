@@ -4,8 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { launchAgent } from './agents.mjs';
-import { denialHookSettings, guardedHookSettings } from './denials.mjs';
+import { denialHookSettings, guardedHookSettings, launchAgent } from './agents.mjs';
 import { until, untilTestEnds } from '../shared/test-helpers.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
@@ -93,6 +92,14 @@ test("launchAgent with a role gives claude its board's MCP tools for that role t
 
 // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
 // docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
+test("the Claude adapter's settings give a headless agent the PermissionDenied hook for every tool, naming its run", () => {
+  const settings = denialHookSettings("/s/it's", 'w/A1', 'main');
+  const [{ matcher, hooks: [hook] }] = settings.hooks.PermissionDenied;
+  assert.equal(matcher, '*');
+  assert.match(hook.command, /permission-denied-hook\.mjs" '\/s\/it'\\''s' 'w\/A1' 'main'$/);
+  assert.deepEqual(Object.keys(settings), ['hooks']);
+});
+
 test("launchAgent with a run gives claude one --settings: the PermissionDenied hook naming its run, and a builder's allow rules and git guard for its own worktree", async () => {
   const dir = tmp('agent-denied-');
   const port = process.env.KICKFLIP_HUB_PORT;

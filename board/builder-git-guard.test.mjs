@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { refusalOf } from './builder-git-guard.mjs';
-import { guardedHookSettings } from './denials.mjs';
+import { guardedHookSettings } from './agents.mjs';
 import { board, at as homeAt, home, site, write, lines, wave } from './board-fixture.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 

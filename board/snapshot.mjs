@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { boardConfig, itemSources, readEvents, readJSON } from './files.mjs';
-import { askedCard, buildBoard, cardWords, outsideOf, providerOf } from './domain.mjs';
+import { askedCard, buildBoard, cardWords, outsideOf } from './domain.mjs';
 import { postedStamps } from './outside-posts.mjs';
 import { transcriptMovedAt } from './transcript.mjs';
 import { alive as runAlive, landable, launchState, queuedPlanners, readLanders } from './runs.mjs';
@@ -23,7 +23,7 @@ import { cardPRs, prKeyOf } from '../shared/card-prs.mjs';
 import { launchHeldWords, onlyBusyHolds, readUsageGate } from '../shared/usage-gate.mjs';
 import { readMachineHold } from '../shared/machine-gate.mjs';
 import { runLoggedOut } from '../hub/login-error.mjs';
-import { logsDir, subagentsOf } from '../shared/run-log.mjs';
+import { ADAPTERS, adapterOf, logsDir } from '../shared/run-log.mjs';
 import { threadCache } from './thread-cache.mjs';
 import { ownLog } from './run-read.mjs';
 
@@ -42,10 +42,11 @@ export async function outsideData(site) {
   const self = boardAt(here);
   const gate = readUsageGate({ dir: here });
   const { busy } = readMachineHold();
-  const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: ['claude', 'codex'].filter((kind) => onlyBusyHolds(gate, kind)) } : null;
+  const kinds = Object.keys(ADAPTERS);
+  const hostHold = busy ? { cause: busy, since: gate.machine.since, kinds: kinds.filter((kind) => onlyBusyHolds(gate, kind)) } : null;
+  const heldWords = (bumped) => Object.fromEntries(kinds.map((kind) => [kind, launchHeldWords(gate, kind, bumped)]));
   return { cfg: await boardConfig(here), github: self?.github, local: self?.local, hub: self?.hub, remote: self?.remote, branch: self?.branch,
-    hostBusy: gate.machine.state === 'busy', hostHold, landHeld: { claude: launchHeldWords(gate, 'claude'), codex: launchHeldWords(gate, 'codex'),
-      bumped: { claude: launchHeldWords(gate, 'claude', true), codex: launchHeldWords(gate, 'codex', true) } } };
+    hostBusy: gate.machine.state === 'busy', hostHold, landHeld: { ...heldWords(false), bumped: heldWords(true) } };
 }
 
 // The last 40 lines of a hub run's log, data/try/<name>.log, from at most its last 64 KiB; [] with no log.
@@ -143,8 +144,8 @@ export async function loggedOutCards(files, home = os.homedir()) {
 }
 
 // docs/adr/2026-12-09-2046-a-runs-subagents-read-from-its-log.md
-// {<key>: {<run start>: {count, running, failed}}}: the subagents each Claude run of the cards, among the files'
-// liveFiles', started in its own log (run-read.mjs ownLog, run-log.mjs subagentsOf), its logs under home: how many, how
+// {<key>: {<run start>: {count, running, failed}}}: the subagents each run of the cards, among the files'
+// liveFiles', started in its own log (run-read.mjs ownLog, its run-log.mjs adapter's subagents), its logs under home: how many, how
 // many still run and how many failed unretried. A run that started none is left out. Only the server reads it, whose
 // reads of a log carry on from where the last ended; a command's would read every log whole.
 export function subagentCounts(files, home = os.homedir()) {
@@ -153,8 +154,8 @@ export function subagentCounts(files, home = os.homedir()) {
   for (const { slug, agents } of files) {
     for (const [id, byAgent] of Object.entries(agents || {})) {
       for (const r of Object.values(byAgent)) {
-        const log = r?.started && providerOf(r.kind) !== 'codex' && ownLog(r);
-        const subs = log ? subagentsOf(path.join(logs, path.basename(log)), { over: Boolean(r.done) }) : [];
+        const log = r?.started && ownLog(r);
+        const subs = log ? adapterOf(r.kind).subagents(path.join(logs, path.basename(log)), { over: Boolean(r.done) }) : [];
         if (!subs.length) continue;
         const count = (state) => subs.filter((s) => s.state === state).length;
         (out[`${slug}/${id}`] ||= Object.create(null))[r.started] = { count: subs.length, running: count('running'), failed: count('failed') };

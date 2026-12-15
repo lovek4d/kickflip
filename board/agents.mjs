@@ -1,13 +1,18 @@
-// docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md
+// docs/adr/2026-11-05-0128-one-adapter-launches-claude-or-codex.md,
+// docs/adr/2026-12-14-1700-every-claude-or-codex-branch-lives-in-the-agent-adapters.md
 // The one place a headless worker (a builder, lander or planner) starts. Each kind of agent is an entry: its binary,
-// its command line, and how its output names its session. Callers pass the kind and never branch on it.
+// its command line, and how its output names its session; the Claude entry's hook settings are built here too, the
+// orchestrator sessions' (BG_SETTINGS) among them. What the board reads about a run of each kind is the other half of
+// its adapter, shared/run-log.mjs ADAPTERS. Callers pass the kind and never branch on it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { claudeBin, inherited } from '../hub/sessions.mjs';
+import { WAIT_MS } from '../hub/prompts.mjs';
+import { nodeBin, storedPath } from '../bin/install.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
-import { denialHookSettings, guardedHookSettings } from './denials.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
@@ -17,6 +22,51 @@ import { ADAPTERS } from '../shared/run-log.mjs';
 function gitCommonDir(cwd) {
   try { return path.resolve(cwd, execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch { return null; }
 }
+
+const here = (file) => path.join(path.dirname(fileURLToPath(import.meta.url)), file);
+const SKILL_DIR = storedPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+const shellWord = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
+
+// docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md
+// The settings a headless Claude agent launches with (launchAgent's --settings): the PermissionDenied hook for every
+// tool (permission-denied-hook.mjs), naming the board's site folder, the card and the agent, so a denial lands on the
+// agent's own run (denials.mjs recordDenial).
+const hookOn = (matcher, script, args) => [{ matcher, hooks: [{ type: 'command', command: `"${nodeBin()}" "${script}" ${args.map(shellWord).join(' ')}`, timeout: 15 }] }];
+export const denialHookSettings = (site, key, agent) => ({
+  hooks: { PermissionDenied: hookOn('*', here('permission-denied-hook.mjs'), [site, key, agent]) },
+});
+// Those, and the PreToolUse guard a card's own build also launches with, which refuses git push and git aimed outside its
+// worktree and records each refusal the same way (builder-git-guard.mjs).
+export const guardedHookSettings = (site, key, agent, worktree) => ({
+  hooks: { ...denialHookSettings(site, key, agent).hooks, PreToolUse: hookOn('Bash', here('builder-git-guard.mjs'), [site, key, agent, worktree]) },
+});
+
+// The settings every orchestrator session the hub starts or resumes runs with (hub/sessions.mjs).
+// "none" is the value that turns isolation off; Claude Code drops any other value and isolates. The PermissionRequest
+// hook sends the session's prompts to the phone, and its timeout stays a minute past the hook's own wait
+// (docs/adr/2026-10-30-1516-background-sessions-prompts-come-to-the-phone.md). Every session the hub starts or resumes gets them,
+// the hub board's foreground one in tmux included. The PermissionDenied hook tells the hub when auto mode refused a
+// call of any tool, which puts it on the card it was about as a red line (board/denials.mjs
+// noteDenial, docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md). The deny rule refuses the
+// Workflow tool at once, since its opt-in prompt waits at a terminal nobody watches
+// (docs/adr/2026-11-04-0036-a-board-session-never-stalls-on-a-workflow-prompt.md). The allow rule lets a session run
+// `kickflip doctor`, which only reads, without a prompt, since a starting session that checks a failed step with it
+// would otherwise stall on one (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md);
+// `--fix` still asks.
+// The Stop hook keeps a board's session from ending a turn while its board has no watcher
+// (hooks-plugin/hooks/watcher-stop.mjs); it comes with every session the hub launches, so the guard holds whatever the
+// host's settings.json carries (docs/adr/2026-11-19-1310-the-hub-gives-every-board-session-the-watcher-stop-hook.md).
+// The hub service's PATH may have no node, hence a full path.
+const PROMPT_HOOK_TIMEOUT_S = WAIT_MS / 1000 + 60;
+export const BG_SETTINGS = JSON.stringify({
+  worktree: { bgIsolation: 'none' },
+  permissions: { allow: ['Bash(kickflip doctor)'], deny: ['Workflow'] },
+  hooks: {
+    PermissionRequest: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-hook.mjs')}"`, timeout: PROMPT_HOOK_TIMEOUT_S }] }],
+    PermissionDenied: [{ matcher: '*', hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hub', 'permission-denied-hook.mjs')}"`, timeout: 15 }] }],
+    Stop: [{ hooks: [{ type: 'command', command: `"${nodeBin()}" "${path.join(SKILL_DIR, 'hooks-plugin', 'hooks', 'watcher-stop.mjs')}"` }] }],
+  },
+});
 
 // docs/adr/2026-12-12-0404-a-builder-edits-and-runs-git-in-its-worktree-without-auto-modes-check.md
 // docs/adr/2026-12-12-2215-a-builders-push-and-git-outside-its-worktree-are-refused.md
@@ -43,7 +93,7 @@ const AGENTS = {
   // With role, the board's MCP tools for that role, left to auto mode as Bash is
   // (docs/adr/2026-12-05-1030-agents-call-the-board-through-its-servers-mcp-endpoint.md). With run ({key, agent, label}), the
   // card and agent it runs as, which its MCP URL carries, and a PermissionDenied hook that puts auto mode's denials on its run's row
-  // (denials.mjs denialHookSettings), and for a card's own build, its worktree's allow rules and git guard (runSettings).
+  // (denialHookSettings), and for a card's own build, its worktree's allow rules and git guard (runSettings).
   claude: {
     bin: claudeBin,
     args: ({ prompt, model = 'opus', resume, cwd, site, role, run }) => [

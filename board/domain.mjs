@@ -23,6 +23,7 @@ import vm from 'node:vm';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
+import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
@@ -872,7 +873,7 @@ export function prototypeWaits(built, events) {
 // past-<ms>) is no agent of the card; only the thread, which folds its lines, asks for it with withPast.
 function agentsOf(records = {}, withPast = false) {
   return Object.entries(records).filter(([name, r]) => r && typeof r === 'object' && (withPast || !name.startsWith('past-'))).map(([name, r]) => ({
-    name, kind: providerOf(r.kind) || null, model: r.model || (r.kind === 'opus' || r.kind === 'sonnet' ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
+    name, kind: providerOf(r.kind) || null, model: r.model || (providerOf(r.kind) !== r.kind ? r.kind : null), label: r.label || null, started: r.started || null, eta: r.done ? null : r.eta || null, done: r.done || null,
     // pid: the headless process the board launched for it (runs.mjs recordSession), none for a session's own agent.
     log: r.session?.log || null, pid: r.session?.pid ?? null, calls: Array.isArray(r.calls) ? r.calls : [], summary: r.summary || null, verified: r.verified || null, stopped: r.stopped || null, handed_back: r.handed_back || null, ...(r.pause ? { pause: r.pause } : {}), ...(r.rerun ? { rerun: r.rerun } : {}),
     ...(r.kind === HELPER ? { writes: Boolean(r.writes), requested: r.requested || null } : {}), ...(r.waits ? { waits: r.waits } : {}),
@@ -1038,11 +1039,10 @@ export function confirmedDrops(drops, fresh, opts) {
   return drops.filter((key) => again.includes(key));
 }
 
-// The model the agent runs: a Claude kind's record holds it as model (opus or sonnet), a record without one reads from its kind.
-// Records written before kind became the provider hold kind opus or sonnet, which read as kind claude with that model.
+// The model the agent runs: a Claude kind's record holds it as model (opus or sonnet), a record without one reads from
+// its kind (a legacy opus or sonnet, run-log.mjs providerOf), else its kind's adapter's model.
 const MODEL_NAMES = { opus: 'Claude Opus', sonnet: 'Claude Sonnet', codex: 'Codex' };
-export const modelName = ({ model, kind }) => MODEL_NAMES[model] || MODEL_NAMES[kind] || (kind === 'claude' ? MODEL_NAMES.opus : null);
-export const providerOf = (kind) => (kind === 'opus' || kind === 'sonnet' ? 'claude' : kind);
+export const modelName = ({ model, kind }) => MODEL_NAMES[model] || MODEL_NAMES[kind] || MODEL_NAMES[ADAPTERS[kind]?.model] || null;
 
 // "Claude Opus implementer", "Claude Sonnet implementer", "Codex benchmarks": the model once, never "Claude Opus · Opus
 // implementer" (owner, question int42-agents-look; owner ask on #89). A label's builder reads implementer, since Build
