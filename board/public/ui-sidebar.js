@@ -143,17 +143,19 @@
   }
 
   const ticketsLabel = (t) => (t.source === 'github' ? `GitHub issues${t.account ? ` · ${t.account}` : ''}` : t.source === 'linear' ? `Linear · ${t.team}` : 'None');
-  // A board's context window: its owner session's latest percent at the row's top right, red when the hub says it is full
-  // (ctx.full), dimmed once the reading is older than ten minutes by this device's clock (an age), with that age in its tooltip.
+  // A board's context window: the percent of the model's whole window its owner session last used, at the row's top right
+  // in the hub's tone (ctx.tone), dimmed once the reading is older than ten minutes by this device's clock (an age). Its
+  // tooltip adds how far the session is to auto-compact (ctx.percent), and that age.
   const CTX_STALE_MIN = 10;
   function contextWords(ctx) {
-    if (!ctx) return '';
-    const percent = Math.round(ctx.percent);
+    if (ctx?.window == null) return '';
+    const words = `${Math.round(ctx.window)}% ctx`;
+    const title = `${words}, ${Math.round(ctx.percent)}% to compact`;
     const minutes = Math.floor((Date.now() - Date.parse(ctx.at)) / 60_000);
-    const full = ctx.full ? ' full' : '';
-    if (!(minutes >= CTX_STALE_MIN)) return `<span class="sb-ctx${full}" title="${percent}% of its context window">${percent}% ctx</span>`;
+    const tone = ctx.tone ? ` ${ctx.tone}` : '';
+    if (!(minutes >= CTX_STALE_MIN)) return `<span class="sb-ctx${tone}" title="${title}">${words}</span>`;
     const age = minutes < 60 ? `${minutes} min` : minutes < 1440 ? `${Math.floor(minutes / 60)} h` : `${Math.floor(minutes / 1440)} d`;
-    return `<span class="sb-ctx${full} stale" title="${percent}% of its context window, read ${age} ago">${percent}% ctx</span>`;
+    return `<span class="sb-ctx${tone} stale" title="${title}, read ${age} ago">${words}</span>`;
   }
   function askedWhen(iso, now) {
     const minutes = Math.floor((now - Date.parse(iso)) / 60_000);

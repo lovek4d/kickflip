@@ -352,16 +352,18 @@ test('every page header has a logo, a back arrow where needed, the title and dis
   assert.doesNotMatch(logo, /<script>/);
 });
 
-test("a board's sidebar row shows its context at the top right beside its name, red from 90% and dimmed once stale", () => {
+test("a board's sidebar row shows its whole-window context at the top right beside its name, in its tone and dimmed once stale", () => {
   const site = (route, ctx) => ({ route, title: route, board: true, count: 0, icon: '', sub: { status: { shape: 'pulse', colour: 'orange', word: 'Working' }, stale: false, chips: null }, ctx });
   const ago = (ms) => new Date(NOW - ms).toISOString();
-  const html = ui.sidebar({ sites: [site('a', { percent: 62, full: false, at: ago(60_000) }), site('b', { percent: 91, full: true, at: ago(3 * 3600_000) }), site('c', null), site('d')] });
+  const html = ui.sidebar({ sites: [site('a', { window: 19, percent: 62, tone: null, at: ago(60_000) }), site('b', { window: 91, percent: 100, tone: 'danger', at: ago(3 * 3600_000) }), site('c', null), site('d'),
+    site('e', { window: 81, percent: 98, tone: 'notice', at: ago(60_000) }), site('f', { percent: 0, tone: null, at: ago(60_000) })] });
   const heads = [...html.matchAll(/<span class="sb-head">(.*?<\/span>)<\/span>(?=<span class="sb-sub">|<\/span><\/a>)/g)].map((m) => m[1]);
   assert.deepEqual(heads, [
-    '<span class="sb-title">a</span><span class="sb-ctx" title="62% of its context window">62% ctx</span>',
-    '<span class="sb-title">b</span><span class="sb-ctx full stale" title="91% of its context window, read 3 h ago">91% ctx</span>',
+    '<span class="sb-title">a</span><span class="sb-ctx" title="19% ctx, 62% to compact">19% ctx</span>',
+    '<span class="sb-title">b</span><span class="sb-ctx danger stale" title="91% ctx, 100% to compact, read 3 h ago">91% ctx</span>',
+    '<span class="sb-title">e</span><span class="sb-ctx notice" title="81% ctx, 98% to compact">81% ctx</span>',
   ]);
-  assert.equal(html.match(/sb-ctx/g).length, 2);
+  assert.equal(html.match(/sb-ctx/g).length, 3);
   assert.doesNotMatch(html, /<span class="sb-status">.*?Working<\/span><\/span><span class="sb-ctx/);
   assert.match(html, /<span class="sb-title">c<\/span><span class="sb-sub">/);
 });

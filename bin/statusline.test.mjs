@@ -23,6 +23,8 @@ const run = (input, overrides = {}) => {
   assert.equal(result.stderr, '');
   return result.stdout;
 };
+// A session at `window` percent of a 1M model window; percent is Claude Code's own, against its auto-compact window.
+const used = (window, percent = window) => ({ context_window_size: 1_000_000, total_input_tokens: window * 10_000, used_percentage: percent });
 
 test('status line prints the exact directory, branch, model and context for clean, unstaged and staged repos', () => {
   const repo = path.join(home, 'dev', 'kickflip');
@@ -38,7 +40,7 @@ test('status line prints the exact directory, branch, model and context for clea
   // loaded host can't drop the branch or the *.
   const untimed = (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...env(), GIT_OPTIONAL_LOCKS: '0' } });
   const inRepo = (input, expected) => assert.equal(statusLine(input, { git: untimed }), expected);
-  const input = { cwd: repo, model: { display_name: 'Opus 4.6' }, context_window: { used_percentage: 42 } };
+  const input = { cwd: repo, model: { display_name: 'Opus 4.6' }, context_window: used(42) };
   inRepo(input, 'dev/kickflip feature · Opus 4.6 / 42% ctx');
   fs.writeFileSync(path.join(repo, 'untracked'), 'untracked files do not count');
   inRepo(input, 'dev/kickflip feature · Opus 4.6 / 42% ctx');
@@ -57,13 +59,13 @@ test('status line shortens slash-separated directories and omits absent fields, 
     assert.equal(run({ cwd }), dir + '\n');
   }
   assert.equal(fs.existsSync(usageFile()), false, 'a line without rate limits saves no usage');
-  assert.equal(run({ model: { display_name: 'Sonnet' }, context_window: { used_percentage: 0 } }), 'Sonnet / 0% ctx\n');
-  assert.equal(run({ context_window: { used_percentage: 12.5 } }), '12% ctx\n');
-  assert.equal(run({ model: { display_name: 'Opus 5.5' }, context_window: { used_percentage: 41.7 }, rate_limits: { five_hour: { used_percentage: 23.4, resets_at: 1793580000 }, seven_day: { used_percentage: 57, resets_at: 1794003836 } } }), 'Opus 5.5 / 41% ctx · 5h: 23% / 7d: 57%\n');
+  assert.equal(run({ model: { display_name: 'Sonnet' }, context_window: used(0.5) }), 'Sonnet / 0% ctx\n');
+  assert.equal(run({ context_window: used(12.5) }), '12% ctx\n');
+  assert.equal(run({ model: { display_name: 'Opus 5.5' }, context_window: used(41.7),rate_limits: { five_hour: { used_percentage: 23.4, resets_at: 1793580000 }, seven_day: { used_percentage: 57, resets_at: 1794003836 } } }), 'Opus 5.5 / 41% ctx · 5h: 23% / 7d: 57%\n');
   assert.equal(run({ rate_limits: { seven_day: { used_percentage: 99.9 } } }), '7d: 99%\n');
   assert.equal(run({ model: { display_name: 'Opus' }, rate_limits: { five_hour: { used_percentage: 0 }, seven_day: { used_percentage: 'bad' } } }), 'Opus · 5h: 0%\n');
   assert.equal(run({ cwd: '/one/two/three', rate_limits: { five_hour: { used_percentage: 81 } } }), 'two/three · 5h: 81%\n');
-  assert.equal(run({ cwd: '/one/two/three', context_window: { used_percentage: 20 }, rate_limits: { seven_day: { used_percentage: 78 } } }), 'two/three · 20% ctx · 7d: 78%\n');
+  assert.equal(run({ cwd: '/one/two/three', context_window: used(20), rate_limits: { seven_day: { used_percentage: 78 } } }), 'two/three · 20% ctx · 7d: 78%\n');
   assert.equal(run({ cwd: '/one/two/three', model: { display_name: 'Opus 5.5' } }), 'two/three · Opus 5.5\n');
   assert.equal(run({ context_window: { used_percentage: null } }), '\n');
   assert.equal(run({}), '\n');
@@ -146,17 +148,31 @@ test('status line flushes output before attempting a blocked usage read', async 
 test('status line saves each session\'s context percentage by session id, atomically, and only with both', () => {
   const dir = path.join(home, '.claude', 'kickflip', 'context');
   const before = Date.now();
-  assert.equal(run({ session_id: 'abc-1', context_window: { used_percentage: 62.7 } }), '62% ctx\n');
-  assert.equal(run({ session_id: 'def_2', context_window: { used_percentage: 5 } }), '5% ctx\n');
+  assert.equal(run({ session_id: 'abc-1', context_window: used(18.7, 62.7) }), '18% ctx\n');
+  assert.equal(run({ session_id: 'def_2', context_window: used(5) }), '5% ctx\n');
   const saved = JSON.parse(fs.readFileSync(path.join(dir, 'abc-1.json'), 'utf8'));
-  assert.equal(saved.percent, 62);
+  assert.deepEqual([saved.window, saved.percent], [18, 62]);
   assert.ok(Date.parse(saved.at) >= before && Date.parse(saved.at) <= Date.now());
-  run({ session_id: 'abc-1', context_window: { used_percentage: 70 } });
+  run({ session_id: 'abc-1', context_window: used(21, 70) });
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'abc-1.json'), 'utf8')).percent, 70);
   run({ session_id: 'abc-1', context_window: { used_percentage: null } });
-  run({ context_window: { used_percentage: 40 } });
-  run({ session_id: '../escape', context_window: { used_percentage: 40 } });
+  run({ context_window: used(40) });
+  run({ session_id: '../escape', context_window: used(40) });
   assert.deepEqual(fs.readdirSync(dir).sort(), ['abc-1.json', 'def_2.json']);
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'abc-1.json'), 'utf8')).percent, 70);
   assert.equal(fs.existsSync(usageFile()), false);
+});
+
+test('status line shows the share of the whole model window, and none without token counts', () => {
+  // A real Opus 5.5 input: 45612 tokens is 15% of its 300K auto-compact window and 4% of its 1M model window.
+  const real = { context_window_size: 1_000_000, total_input_tokens: 45612, used_percentage: 15, current_usage: { input_tokens: 2 } };
+  assert.equal(run({ session_id: 'real', context_window: real }), '4% ctx\n');
+  const file = path.join(home, '.claude', 'kickflip', 'context', 'real.json');
+  const saved = () => { const { window, percent } = JSON.parse(fs.readFileSync(file, 'utf8')); return { window, percent }; };
+  assert.deepEqual(saved(), { window: 4, percent: 15 });
+  // Before the first response and right after /compact there are no counts; the compact percent still saves.
+  for (const none of [{ total_input_tokens: 0 }, { current_usage: null }, { total_input_tokens: undefined }, { context_window_size: 0 }]) {
+    assert.equal(run({ session_id: 'real', model: { display_name: 'Opus' }, context_window: { ...real, ...none } }), 'Opus\n');
+    assert.deepEqual(saved(), { window: undefined, percent: 15 });
+  }
 });

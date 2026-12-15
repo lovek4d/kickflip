@@ -76,16 +76,18 @@ function saveUsage(input) {
   }
 }
 
-// One file per session, so parallel sessions never overwrite each other's reading.
-function saveContext(input, percent) {
+// One file per session, so parallel sessions never overwrite each other's reading. percent is Claude Code's own, against
+// the auto-compact window; window is of the model's whole window (windowPercent).
+function saveContext(input) {
   const session = input.session_id;
-  if (percent == null || typeof session !== 'string' || !/^[\w-]+$/.test(session)) return;
+  const compact = percent(input.context_window?.used_percentage);
+  if (compact == null || typeof session !== 'string' || !/^[\w-]+$/.test(session)) return;
   const dir = path.join(os.homedir(), '.claude', 'kickflip', 'context');
   const file = path.join(dir, `${session}.json`);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify({ percent, at: new Date().toISOString() }) + '\n', { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ window: windowPercent(input.context_window), percent: compact, at: new Date().toISOString() }) + '\n', { mode: 0o600 });
     fs.renameSync(tmp, file);
   } finally {
     try { fs.unlinkSync(tmp); } catch {}
@@ -94,11 +96,19 @@ function saveContext(input, percent) {
 
 const percent = (value) => (value == null || value === '' || !Number.isFinite(Number(value)) ? null : Math.floor(Number(value)));
 
+// The share of the model's whole window the latest response used; undefined without token counts, as before the first
+// response and right after /compact.
+function windowPercent(context) {
+  const tokens = Number(context?.total_input_tokens);
+  const size = Number(context?.context_window_size);
+  return context?.current_usage !== null && tokens > 0 && size > 0 ? Math.floor(tokens * 100 / size) : undefined;
+}
+
 // The line for Claude Code's input: directory and branch, model and context, usage. git(cwd, args) runs one git command.
 export function statusLine(input, { git = timedGit } = {}) {
   const cwd = typeof input.cwd === 'string' ? input.cwd : '';
   const model = typeof input.model?.display_name === 'string' ? input.model.display_name : '';
-  const ctx = percent(input.context_window?.used_percentage);
+  const ctx = windowPercent(input.context_window);
   const usage = [['5h', input.rate_limits?.five_hour], ['7d', input.rate_limits?.seven_day]]
     .map(([name, window]) => [name, percent(window?.used_percentage)])
     .filter(([, value]) => value != null).map(([name, value]) => `${name}: ${value}%`).join(' / ');
@@ -118,7 +128,7 @@ if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import
       // Wait for stdout to flush before doing filesystem work; errors stay off both streams.
       process.stdout.write(statusLine(input) + '\n', () => {
         try { saveUsage(input); } catch {}
-        try { saveContext(input, percent(input.context_window?.used_percentage)); } catch {}
+        try { saveContext(input); } catch {}
       });
     }
   } catch { /* Invalid input and every other error leave the status line alone. */ }

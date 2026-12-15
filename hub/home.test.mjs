@@ -100,16 +100,22 @@ test("the sidebar's rows carry each site's icon, status line and count, and mark
   assert.deepEqual(ios.sub, { status: null, stale: false, chips: deaf.sub.chips });
   assert.equal(learn.sub, null);
   assert.equal(gone.sub.status.word, 'down');
-  const ctx = { percent: 62, at: '2026-11-03T10:00:00.000Z' };
+  const ctx = { window: 12, percent: 62, at: '2026-11-03T10:00:00.000Z' };
   const [withCtx, without] = sidebarSites(rows, waiting, new Set(['ios', 'gone']), new Map(), new Map([['ios', ctx]]));
-  assert.deepEqual(withCtx.ctx, { ...ctx, full: false });
+  assert.deepEqual(withCtx.ctx, { ...ctx, tone: null });
   assert.equal(without.ctx, null);
 });
 
-test("a board's ctx is full from 90%", () => {
+test("a board's ctx is notice over 80% of its whole window and danger over 90%, whatever the compact percent", () => {
   const rows = [{ route: 'a', title: 'A', state: 'up' }];
-  const full = (percent) => sidebarSites(rows, new Map(), new Set(['a']), new Map(), new Map([['a', { percent, at: 'x' }]]))[0].ctx.full;
-  assert.deepEqual([full(89.9), full(90)], [false, true]);
+  const tone = (window, percent = 99) => sidebarSites(rows, new Map(), new Set(['a']), new Map(), new Map([['a', { window, percent, at: 'x' }]]))[0].ctx.tone;
+  assert.deepEqual([tone(27), tone(80), tone(81), tone(90), tone(91), tone(undefined)], [null, null, 'notice', 'notice', 'danger', null]);
+});
+
+test('a deaf board reads context full from its compact percent, not its whole-window one', () => {
+  const rows = [{ route: 'a', title: 'A', state: 'up' }];
+  const listen = (percent) => sidebarSites(rows, new Map(), new Set(['a']), new Map([['a', 'deaf']]), new Map([['a', { window: 29, percent, at: 'x' }]]))[0].listen;
+  assert.deepEqual([listen(94), listen(95)], ['deaf', 'full']);
 });
 
 test('the sidebar pause marks the host busy after a minute with no usage pause', () => {

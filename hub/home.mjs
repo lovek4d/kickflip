@@ -74,13 +74,14 @@ export function holdNeeds(good, read, readAt, now) {
 // routes that are boards and each board's boards.mjs listenState (a Map by route); courses is a course page's 'asleep' or
 // 'starting' by route, while its session is down or coming back (hub.mjs). icon is HTML that board/public/ui-sidebar.js
 // places as given, and sub is statusLine's data, which it draws. created is when the site joined the hub, null when the manifest has no time, which ui-sidebar.js
-// switchKeys orders by. ctx is the board's owner session's context reading {percent, at} (usage.mjs), else null.
+// switchKeys orders by. ctx is the board's owner session's context reading {window, percent, at} (usage.mjs) with its
+// tone (ctxTone), else null.
 export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map()) {
   return rows.map((r) => {
     const needs = waiting.get(r.route) ?? null;
     const listen = boards.has(r.route) ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
     const reading = contexts.get(r.route) ?? null;
-    const ctx = reading && { ...reading, full: reading.percent >= CTX_FULL_PERCENT };
+    const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
     const heard = contextFull(listen, ctx) ? 'full' : listen;
     return {
       route: r.route, title: r.title, board: boards.has(r.route), state: r.state, count: needs?.count || 0,
@@ -88,8 +89,8 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
   });
 }
 
-// A board's context reads red (full) from this percent; the sidebar draws the ctx.full flag.
-const CTX_FULL_PERCENT = 90;
+// The colour of a board's context chip, from the percent of the model's whole window it has used.
+const ctxTone = (window) => (window > 90 ? 'danger' : window > 80 ? 'notice' : null);
 // The Hub row reads busy once the host has been busy this long and no usage pause reads first.
 const BUSY_MS = 60_000;
 

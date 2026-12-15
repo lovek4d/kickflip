@@ -262,13 +262,15 @@ test('Pause hub starts and lifts as the usage pause does, waking every board, an
   assert.deepEqual(woke, ['manual']);
 });
 
-test('a session\'s context reading is its saved percent and time, null without one', () => {
+test('a session\'s context reading is its saved percents and time, null without one', () => {
   const dir = tempDir('context-');
   try {
     fs.mkdirSync(path.join(dir, '.claude', 'kickflip', 'context'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.claude', 'kickflip', 'context', 's-1.json'), JSON.stringify({ percent: 62, at: '2026-11-03T10:00:00.000Z' }));
     fs.writeFileSync(path.join(dir, '.claude', 'kickflip', 'context', 'bad.json'), '{nope');
+    fs.writeFileSync(path.join(dir, '.claude', 'kickflip', 'context', 's-2.json'), JSON.stringify({ window: 18, percent: 62, at: '2026-11-03T10:00:00.000Z' }));
     assert.deepEqual(contextReading('s-1', { home: dir }), { percent: 62, at: '2026-11-03T10:00:00.000Z' });
+    assert.deepEqual(contextReading('s-2', { home: dir }), { window: 18, percent: 62, at: '2026-11-03T10:00:00.000Z' });
     assert.equal(contextReading('bad', { home: dir }), null);
     assert.equal(contextReading('missing', { home: dir }), null);
     assert.equal(contextReading('../x', { home: dir }), null);

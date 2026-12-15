@@ -261,7 +261,8 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .sb-head { display: flex; align-items: baseline; gap: 8px; }
 .sidebar .sb-head .sb-title { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .sidebar .sb-ctx { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sidebar .sb-ctx.full { color: var(--color-danger); font-weight: 600; }
+.sidebar .sb-ctx.notice { color: var(--color-notice); font-weight: 600; }
+.sidebar .sb-ctx.danger { color: var(--color-danger); font-weight: 600; }
 .sidebar .sb-ctx.stale { opacity: .6; }
 .sidebar .lcs { order: -1; flex: 1 1 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .sidebar .lc { flex: none; font-size: 11px; font-weight: 600; border-radius: 6px; padding: 0 6px; line-height: 18px; color: var(--tone); background: color-mix(in srgb, var(--tone) 14%, transparent); }

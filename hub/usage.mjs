@@ -151,17 +151,20 @@ export function usageReader({ home = os.homedir(), now = Date.now, cacheMs = 60_
   };
 }
 
-// A board session at or over this context percent that isn't listening has filled its context: its turns fail until it
+// A board session at or over this percent of its auto-compact window that isn't listening has filled its context: its turns fail until it
 // compacts; Claude's own auto compact normally prevents it (docs/adr/2026-12-09-1300-claudes-auto-compact-replaces-the-hubs-typed-compact.md), so this reads red for a stuck one. listen is boards.mjs listenState, reading
 // contextReading's.
 const CONTEXT_FULL = 95;
 export const contextFull = (listen, reading) => listen === 'deaf' && reading?.percent >= CONTEXT_FULL;
 
-// The context percentage bin/statusline.mjs last saved for a session, {percent, at}, or null.
+// The context percents bin/statusline.mjs last saved for a session, {window, percent, at}, or null: percent is of the
+// auto-compact window, window of the model's whole window, absent when the session reported no token counts.
 export function contextReading(session, { home = os.homedir() } = {}) {
   if (typeof session !== 'string' || !/^[\w-]+$/.test(session)) return null;
   const saved = readJson(path.join(home, '.claude', 'kickflip', 'context', `${session}.json`));
-  return num(saved?.percent) == null || !saved.at ? null : { percent: num(saved.percent), at: saved.at };
+  if (num(saved?.percent) == null || !saved.at) return null;
+  const window = num(saved.window);
+  return { ...(window != null && { window }), percent: num(saved.percent), at: saved.at };
 }
 
 // docs/adr/2026-11-05-0913-the-hub-and-each-board-keep-an-audit-log-of-the-calls-their-code-makes.md: a pause that
