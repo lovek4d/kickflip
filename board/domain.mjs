@@ -20,6 +20,7 @@ import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import vm from 'node:vm';
+import { laneOf } from './lane-of.mjs';
 import { checkWords, parseCheck } from '../shared/owner-check.mjs';
 import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
@@ -114,25 +115,6 @@ export function refsIn(text, cards, file) {
 // A stored ticket from another source, an INT-<n> from the retired Internal source included, keeps its own id, unlinked
 // (docs/adr/2026-11-09-1500-a-task-is-a-card-with-no-ticket-keyed-t-n.md).
 const ticketOf = (tickets, stored, at) => ticketBadge(tickets, stored, at) || (stored ? { id: String(stored), url: null, source: null } : null);
-
-// The lane before owner waits are placed: In Progress while Claude acts next, In Review while the reviewers do, or
-// while a pushed branch waits on the owner's merge (docs/adr/2026-11-02-1850-a-board-can-work-on-any-git-remote.md).
-// buildBoard places a card that only the owner can move on (docs/adr/2026-10-29-1639-the-lane-follows-who-acts-next.md).
-// A reopened card has left Done whatever its PR's state. An open PR is In Review, a draft too whatever its CI, apart
-// from red CI on a PR the board marks ready itself, which goes back to Claude: one out of draft, or a draft while the
-// board skips the draft (docs/adr/2026-11-04-1913-a-board-can-skip-the-draft.md). A card the board's rebase run works on
-// (rebasing) stays in its open PR's lane while the run builds and once it hands back
-// (docs/adr/2026-11-06-0200-the-board-rebases-a-conflicting-pr-with-a-headless-run.md). running and checking are the
-// card's runs that can change its code, and busy is any run or hand-back: one that can't (an install run, a lander)
-// leaves a card with an open PR or a held branch In Review, and puts any other in In Progress
-// (docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md).
-function laneOf(item, pr, running, checking, pushed, reopened, skipDraft, rebasing, busy) {
-  if (!reopened && (item.lane === 'done' || pr?.state === 'MERGED' || pr?.state === 'CLOSED')) return 'done';
-  if ((running || checking) && !rebasing) return 'progress';
-  if (pushed) return 'review';
-  if (pr?.state === 'OPEN') return pr.checks?.state === 'fail' && (!pr.isDraft || skipDraft) ? 'progress' : 'review';
-  return pr || busy ? 'progress' : 'todo';
-}
 
 // The label a lander's builder record carries (headless.mjs landerBrief): it lands a verified build.
 export const LANDER = 'Lander';
