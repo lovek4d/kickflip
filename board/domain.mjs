@@ -135,6 +135,8 @@ function laneOf(item, pr, running, checking, pushed, reopened, skipDraft, rebasi
 
 // The label a lander's builder record carries (headless.mjs landerBrief): it lands a verified build.
 export const LANDER = 'Lander';
+// How long a builder resume's rerun mark may wait for the board server to take it before it waits on the orchestrator.
+export const RESUME_GRACE = 5 * 60000;
 
 // What each land step (land-step.mjs landStep) says: on the card's status line (card), and as the Next of the orchestrator's wait on it (next).
 const LAND_WORDS = {
@@ -161,8 +163,9 @@ const LAND_WORDS = {
 const unpushedWhy = ({ base, error }) => `${base} didn't reach origin: ${error ?? 'its land stopped before the push'}`;
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
-// nor a lander.
-const changesCode = (agent) => agent.kind !== BUILDER_KIND.install && agent.label !== LANDER;
+// nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (runs.mjs takeRerun)
+// ([A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)).
+const changesCode = (agent) => agent.kind !== BUILDER_KIND.install && (agent.label !== LANDER || Boolean(agent.rerun));
 
 // The state of one of a card's PRs (ui-enums.js PR_STATE): merged once GitHub or the card's merge mark says so, or
 // null before GitHub is read.
@@ -353,9 +356,10 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   if (awaitsDone) waitsOn = 'owner';
   // docs/adr/2026-11-09-1804-in-progress-means-a-builder-runs.md: In Progress is a builder running on the card. A ready
   // PR gone red, and a reopened card nothing has built since its reopening, the owner's reply unanswered or a follow-up
-  // Next set, wait in In Review on the orchestrator until it starts a builder.
+  // Next set, wait in In Review on the orchestrator until it starts a builder. A build marked rerun is a builder the
+  // board server is about to resume, so its ready PR stays In Progress.
   const builtSinceReopen = Boolean(reopenAt) && agents.some((a) => builds(a) && String(a.started || '') > String(reopenAt));
-  const idle = lane === 'progress' && !waitsOn && (redReady || (Boolean(reopenAt) && !builtSinceReopen));
+  const idle = lane === 'progress' && !waitsOn && !runs.some((a) => a.rerun) && (redReady || (Boolean(reopenAt) && !builtSinceReopen));
   if (idle) lane = 'review';
   const tapped = holdAsk && String(holdAsk.ts) > String(it.held_at || '');
   // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: the owner's block, stored as the item's held and pick_up_at
@@ -843,30 +847,14 @@ export const stoppedWords = (run) => orchestratorDid(run, 'stopped');
 // question was posted after it and no planner of that kind that started with or after it has finished; the board
 // server opens the planner in the request's own millisecond.
 const REQUEST_KIND = { grill: 'grill-more', prototype: 'prototype-request' };
-const isRequest = (e, kind) => e.kind === REQUEST_KIND[kind] && !(kind === 'prototype' && e.data?.question);
+export const isRequest = (e, kind) => e.kind === REQUEST_KIND[kind] && !(kind === 'prototype' && e.data?.question);
 function planningOf(kind, events, agents, askedAt) {
   if (agents.some((a) => a.kind === kind && a.started && !a.done)) return true;
   const last = events.filter((e) => isRequest(e, kind)).pop();
   return Boolean(last && !last.reply && !askedAt.some((t) => String(t) > String(last.ts))
     && !agents.some((a) => a.kind === kind && a.done && String(a.started) >= String(last.ts)));
 }
-
-// docs/adr/2026-11-04-2130-a-prototype-request-waits-for-its-prototype.md
-// How long a prototype request may wait with no prototype agent running before the board raises it to the session.
-export const PROTOTYPE_WAIT = 30 * 60000;
-// The prototype requests on a built board's open cards still waiting on their prototype, while no prototype agent runs on
-// the card: the card's own request while it is under way, and each of its questions reading requested.
-// → [{key, request, question?, since}], since being the request's time.
-export function prototypeWaits(built, events) {
-  const out = [];
-  for (const it of built.items) {
-    if (closedLane(it) || (it.agents || []).some((a) => a.kind === 'prototype' && a.started && !a.done)) continue;
-    const own = it.prototyping && events.filter((e) => e.data?.key === it.key && isRequest(e, 'prototype')).pop();
-    if (own) out.push({ key: it.key, request: own.id, since: own.ts });
-    for (const q of built.owner.filter((x) => x.topic === `item:${it.key}` && x.state === 'requested' && x.request.kind === 'prototype-request')) out.push({ key: it.key, request: q.request.id, question: q.id, since: q.request.ts });
-  }
-  return out;
-}
+// The prototype requests the board raises to the session are prototype-waits.mjs's.
 
 // An item's agents, oldest first, from its records by agent name. A past run's record (runs.mjs keepPastRun, named
 // past-<ms>) is no agent of the card; only the thread, which folds its lines, asks for it with withPast.
@@ -1862,7 +1850,10 @@ export function buildBoard(snapshot) {
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
     // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
-    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, workingSince: pickupSince.get(it.key) })
+    // A builder resume's rerun mark the board server hasn't taken within RESUME_GRACE, in any lane it can bounce to.
+    const rerunAt = it.agents.find((a) => a.name === 'main' && a.rerun)?.rerun.at;
+    const resumeAt = it.lane !== 'done' && rerunAt && now - Date.parse(rerunAt) >= RESUME_GRACE ? rerunAt : null;
+    const waits = !it.stalled && (['progress', 'todo'].includes(it.lane) || it.waitsOn === 'checking' || (it.lane === 'done' && (it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length)) || (it.lane === 'review' && (resumeAt || it.stale || it.waitFacts.unblockedAt || it.waitFacts.ownerWord || it.waitFacts.slack.length || it.waitFacts.answers.length || it.waitFacts.prComments.length || it.waitFacts.scriptAt || it.waitFacts.run || it.briefs.some((b) => !b.brief)))) ? orchestratorWaitsOf(it, it.waitFacts, { answeredAt, questioned, resumeAt, workingSince: pickupSince.get(it.key) })
       // A closed, split or folded card owes no brief: a Done card holds none, whatever its record still carries.
       : [];
     // The card shows its first wait; the waits list (orchestratorWaits) names every one. A PR comment's wait is never the
@@ -2715,7 +2706,7 @@ function replyNext(it) {
   if (it.lane === 'progress' && it.builder) return `${next}. Its builder never sees the owner's words: relay what belongs in the build with builder resume ${it.key} --quote <its event id>, or answer it`;
   return next;
 }
-function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }) {
+function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, workingSince }) {
   const running = (kind) => it.agents.some((a) => a.kind === kind && a.started && !a.done);
   // A requested brief not yet written is owed in every lane a card is open in.
   const owed = it.lane === 'done' ? null : it.briefs.find((b) => b.kind === it.briefing && !b.brief) ?? it.briefs.find((b) => b.kind === REVIEWER && !b.brief) ?? null;
@@ -2736,6 +2727,8 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, workingSince }
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
+    // Open until the board server takes the mark (runs.mjs takeRerun); a busy host holding the launch has it in hand.
+    resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),
     facts.triagedAt && { kind: 'investigate', since: facts.triagedAt, next: `Investigate ${it.key}: write its notes (item notes), then reply` },
@@ -2992,65 +2985,7 @@ export const spanWords = (ms) => {
   return h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`;
 };
 
-// docs/adr/2026-11-16-1400-orchestrator-waits-keep-a-history-and-waits-history-audits-it.md
-// How long a wait goes unpicked before the audit names it.
-const WAIT_AUDIT_AFTER = 15 * 60000;
-// The audit of the waits the event log records (waitsStep's opened and cleared, in orchestrator-waits and waits-history
-// events), each wait being its key, kind and since, kept when its since is at or after from and before to (ms) and its
-// kind is kind, each null for any. A wait still open counts to now, taking its pickup and when it was owed from open,
-// the current waits (data/orchestrator-waits.json), since the log records a later pickup or hand-back only when the wait
-// clears. Every span runs from when the orchestrator owed the wait (owedSince), never before it; a wait never owed
-// (still in another's hands when it cleared) sat unpicked for nobody and adds no span.
-// → {kinds: [{kind, count, picked, cleared}], over: [{...wait, unpicked}]}: picked and cleared are {median, longest}
-// in ms from when it was owed, over the waits that got there, or null with none; kinds and over put intake first (a task stuck in
-// New), then kinds by count and over by unpicked, the longest first; over holds each wait unpicked WAIT_AUDIT_AFTER or more.
-export function waitsHistory(log, { from = null, to = null, kind = null, open = [], now }) {
-  const id = (w) => `${w.key} ${w.kind} ${w.since}`;
-  const current = new Map(open.map((w) => [id(w), w]));
-  const waits = new Map();
-  for (const e of log) {
-    if (e.kind !== 'orchestrator-waits' && e.kind !== 'waits-history') continue;
-    for (const w of e.data?.opened || []) {
-      const still = current.get(id(w));
-      waits.set(id(w), { ...w, picked: w.picked ?? still?.picked ?? null, owed: owedSince(still ?? w), cleared: null });
-    }
-    for (const w of e.data?.cleared || []) waits.set(id(w), w);
-  }
-  // From when w was owed to its end, or null for a wait never owed.
-  const owedFor = (w, end) => (owedSince(w) === null ? null : Math.max(0, Date.parse(end) - Date.parse(owedSince(w))));
-  const rows = [...waits.values()]
-    .filter((w) => (from === null || Date.parse(w.since) >= from) && (to === null || Date.parse(w.since) < to) && (kind === null || w.kind === kind))
-    .map((w) => ({ ...w, unpicked: owedFor(w, w.picked ?? w.cleared ?? now.toISOString()) ?? 0 }));
-  const intakeFirst = (a, b) => (b.kind === 'intake') - (a.kind === 'intake');
-  const stats = (spans) => {
-    if (!spans.length) return null;
-    const s = spans.sort((a, b) => a - b);
-    const mid = Math.floor(s.length / 2);
-    return { median: s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2, longest: s.at(-1) };
-  };
-  const spans = (of, end) => of.filter((w) => w[end]).map((w) => owedFor(w, w[end])).filter((s) => s !== null);
-  const kinds = [...new Set(rows.map((w) => w.kind))].map((k) => {
-    const of = rows.filter((w) => w.kind === k);
-    return { kind: k, count: of.length, picked: stats(spans(of, 'picked')), cleared: stats(spans(of, 'cleared')) };
-  }).sort((a, b) => intakeFirst(a, b) || b.count - a.count);
-  const over = rows.filter((w) => w.unpicked >= WAIT_AUDIT_AFTER).sort((a, b) => intakeFirst(a, b) || b.unpicked - a.unpicked);
-  return { kinds, over };
-}
-// The lines board.mjs waits history prints for a waitsHistory audit: one per kind, then the waits over the threshold.
-export function waitsHistoryLines({ kinds, over }) {
-  if (!kinds.length) return ['no waits recorded'];
-  const to = (word, s) => (s ? `${word} in ${spanWords(s.median)} median, ${spanWords(s.longest)} longest` : `none ${word}`);
-  return [
-    ...kinds.map((k) => `${k.kind}: ${k.count} wait${k.count === 1 ? '' : 's'} · ${to('picked up', k.picked)} · ${to('cleared', k.cleared)}`),
-    ...(over.length ? [`over ${spanWords(WAIT_AUDIT_AFTER)} unpicked, worst first:`] : []),
-    ...over.map((w) => `${w.kind} ${w.ref} ${spanWords(w.unpicked)} unpicked${w.cleared ? '' : ', still open'}, since ${w.since}: ${w.title}`),
-  ];
-}
-// The watcher's line for a long-waits {day, waits: [{key, ref, kind, since, unpicked}]} event: the day's waits
-// WAIT_AUDIT_AFTER or more unpicked, named to the orchestrator.
-export function longWaitsLine({ day, waits }) {
-  return `waits that sat ${spanWords(WAIT_AUDIT_AFTER)} or more unpicked on ${day}: ${waits.map((w) => `${w.kind} ${w.ref} ${spanWords(w.unpicked)}`).join(' · ')} (the owner audits them with waits history; act on any still in your waits lines)`;
-}
+// The audit of the waits the event log records is waits-audit.mjs's.
 // docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md,
 // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md

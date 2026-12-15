@@ -8,7 +8,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { followReleaseHome } from './permissions.mjs';
-import { waitsHistory, waitsHistoryLines } from './domain.mjs';
+import { waitsHistory, waitsHistoryLines } from './waits-audit.mjs';
 import { ownTests } from './affected.mjs';
 import { boardAt } from '../hub/boards.mjs';
 import { readEvents, readWaitsRecords, siteDir } from './files.mjs';
@@ -272,8 +272,7 @@ export const COMMANDS = {
     if (Number.isNaN(from)) throw new UsageError(`waits history --since takes a date or an ISO time, not "${f.since}"`);
     const dir = needSite(site, 'waits history');
     const log = await readWaitsRecords(dir);
-    const data = path.join(dir, 'data');
-    const open = (await store.readJSON(path.join(data, 'orchestrator-waits.json'), {})).waits || [];
+    const open = (await store.readJSON(path.join(dir, 'data', 'orchestrator-waits.json'), {})).waits || [];
     return { lines: waitsHistoryLines(waitsHistory(log, { from, kind: f.kind ?? null, open, now: new Date() })) };
   }],
   answer: [['askId'], ['text'], (site, [id], f) => store.answerBoardAsk(needSite(site, 'answer'), id, f.text)],

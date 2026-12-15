@@ -38,7 +38,7 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   if (summary !== undefined && !onBoard) throw new UsageError('--summary goes on a board task: pass --site, not --dir');
   if (onBoard) await store.recordSummary(site, key, summary, f);
   if (bodyFile !== undefined) await keepBody(site, key, bodyFile, f);
-  const tested = async () => (f.agent ?? 'main') === 'main' && (await finish()).testHandBack(site, key);
+  const tested = testedThenNews(site, key, f.agent ?? 'main');
   const handed = onBoard && await store.handBackCalls(site, key, f, tested);
   if (handed) return handed;
   if (onBoard && f.next === undefined && await store.finishesCard(site, key, f)) {
@@ -47,6 +47,16 @@ export async function builderDone(site, key, { 'owner-step': ownerStep, check, t
   }
   return runs.finish(site, key, { ...f, text }, { usage: UsageError });
 }
+
+// A main build's hand-back step before its records close: run (the tests its land will run, finish.mjs testHandBack),
+// then refuse, delivering it, the news that reached the build while they ran, as builder done's start refuses what
+// came before, so words the orchestrator passed to the running builder never close unread with the build.
+// [A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)
+export const testedThenNews = (site, key, agent, run = async () => (await finish()).testHandBack(site, key)) => async () => {
+  if (agent !== 'main') return;
+  await run();
+  await store.refuseNews(site, key);
+};
 
 // docs/adr/2026-12-01-2240-a-page-change-waits-for-its-final-visual-before-it-lands.md
 // `builder done`'s hand-back, with no calls, for a build that changes the page (affected.mjs pageFiles): once tested

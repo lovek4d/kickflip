@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { board, site, write } from './board-fixture.mjs';
-import { waitsStep, waitsHistory, waitsHistoryLines, longWaitsLine } from './domain.mjs';
+import { waitsStep } from './domain.mjs';
+import { waitsHistory, waitsHistoryLines, longWaitsLine } from './waits-audit.mjs';
 
 const t0 = Date.parse('2026-11-15T10:00:00Z');
 const at = (minutes) => new Date(t0 + minutes * 60000).toISOString();

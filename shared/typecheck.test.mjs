@@ -69,7 +69,7 @@ const CEILINGS = {
   'board/commit-message.mjs': 4,
   'board/denials.mjs': 1,
   'board/detached.mjs': 3,
-  'board/domain.mjs': 9,
+  'board/domain.mjs': 7,
   'board/domain.test.mjs': 80,
   'board/drafts.test.mjs': 7,
   'board/escape-top-sheet.test.mjs': 1,

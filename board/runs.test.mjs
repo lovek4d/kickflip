@@ -9,6 +9,7 @@ import * as runs from './runs.mjs';
 import { launchBuilder } from './headless.mjs';
 import { buildBoard, launchesDue } from './domain.mjs';
 import { outsideData, readSnapshot } from './snapshot.mjs';
+import { testedThenNews } from './builder-done.mjs';
 import { builderResume, handBackCalls, recordCall, threadFile, verifyCalls, writeBrief } from './store.mjs';
 
 // docs/adr/2026-11-17-2345-a-board-launched-run-lives-in-one-runs-module.md
@@ -294,6 +295,17 @@ async function runningBuild(t) {
     failedLines: () => lines(b.site, 't/R1').filter((m) => m.line === 'resume-failed').length,
     tick: async (by = io) => tickOver(b.site, await built(b.site)(), by) };
 }
+
+test("words passed to a running builder while its hand-back's tests run refuse the hand-back, delivering them, and leave its record open", async (t) => {
+  const b = await runningBuild(t);
+  await recordCall(b.site, 't/R1', 'Kept the sheet', { dir: undefined });
+  // The orchestrator's builder resume reaches the running builder as news, as the tests run.
+  const tested = testedThenNews(b.site, 't/R1', 'main', async () => assert.deepEqual(await builderResume(b.site, 't/R1', 'Make it a button'), { running: true }));
+  await assert.rejects(handBackCalls(b.site, 't/R1', {}, tested), /^Error: New on t\/R1 while you build: the orchestrator wrote: Make it a button\n/);
+  const { done, handed_back, news } = b.record();
+  assert.deepEqual([done, handed_back, news], [undefined, undefined, undefined], 'still open, the news delivered');
+  assert.equal(await handBackCalls(b.site, 't/R1', {}, testedThenNews(b.site, 't/R1', 'main', async () => {})).then((r) => r.lines[0]), `handed back: Next "Verify the builder's judgment calls"`);
+});
 
 // The same build handed back with a call, the orchestrator's builder resume on it.
 async function handedBackBuild(t) {

@@ -147,7 +147,7 @@
 //                                docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md).
 //                                The server appends prototype-overdue {key, request,
 //                                question?, since} once per request still waiting on its prototype after
-//                                PROTOTYPE_WAIT with no prototype agent running on the card (domain.mjs prototypeWaits).
+//                                PROTOTYPE_WAIT with no prototype agent running on the card (prototype-waits.mjs).
 //                                Either one on a Todo card owes the orchestrator's brief for its planner, an
 //                                orchestrator wait, and on a discussing, ready or staging card first moves the card
 //                                to grilling or prototyping (questions.mjs planAgain).
@@ -390,7 +390,9 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, waitsHistory, PROTOTYPE_WAIT, prototypeWaits, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { overduePrototypes } from './prototype-waits.mjs';
+import { waitsHistory } from './waits-audit.mjs';
 import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
 import { overnightOn } from '../hub/overnight.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
@@ -710,9 +712,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     checkingPrototypes = true;
     try {
       const log = await readEvents(here);
-      const raised = new Set(log.filter((e) => e.kind === 'prototype-overdue').map((e) => e.data?.request));
-      for (const wait of prototypeWaits(await sharedBoard(), log)) {
-        if (raised.has(wait.request) || now().getTime() - Date.parse(wait.since) < PROTOTYPE_WAIT) continue;
+      for (const wait of overduePrototypes(await sharedBoard(), log, now().getTime())) {
         await appendEvent('prototype-overdue', wait);
       }
     } catch (err) {
