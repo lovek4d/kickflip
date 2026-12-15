@@ -18,6 +18,7 @@ import { countFailure, forgetFailures, givenUp, giveUp } from './slack-failures.
 import { replySends, statusSends } from './slack-intake.mjs';
 import { reviewSends } from './review-send.mjs';
 import { recordQueuedLink } from '../board/slack-store.mjs';
+import { recommendDropped, recommendPosted } from '../board/recommend.mjs';
 
 // A send as slackOwed hands it out: its record forgets its failures, and its fail counts one when the call reached Slack
 // (counts) and gives the send up once it is out of tries. → fail: whether this failure gave it up
@@ -39,10 +40,19 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
   const gone = await givenUp();
   const queued = (await queuedSlack()).map((q) => ({
     ...q,
-    // A queued slack link records the PR's link once posted (slack-store.mjs recordQueuedLink).
-    record: async (posted) => { if (q.link) await recordQueuedLink(q.link, posted); await dropQueued(q.id); },
-    // Out of the queue, it is owed no longer, so nothing remembers it.
-    drop: async () => { await dropQueued(q.id); await forgetFailures(q.id); },
+    // A queued slack link records the PR's link once posted (slack-store.mjs recordQueuedLink), and a recommended
+    // reply the owner sent reads sent (board/recommend.mjs recommendPosted).
+    record: async (posted) => {
+      if (q.link) await recordQueuedLink(q.link, posted);
+      if (q.recommend) await recommendPosted(q.recommend, posted);
+      await dropQueued(q.id);
+    },
+    // Out of the queue, it is owed no longer, so nothing remembers it; a recommended reply reads not sent.
+    drop: async (why) => {
+      await dropQueued(q.id);
+      await forgetFailures(q.id);
+      if (q.recommend) await recommendDropped(q.recommend, why);
+    },
   }));
   const tasks = [];
   for (const [what, read] of [['replies', () => replySends(boards, gone)], ['reactions', () => statusSends(boards, listening)]]) {
@@ -56,8 +66,8 @@ export async function slackOwed({ boards = listBoards(), now = new Date(), liste
   return { sends, failed };
 }
 
-// A send as `slack owed` prints it: no record, fail or drop.
-export const sendShape = ({ record: _, fail: __, drop: ______, error: ___, at: ____, link: _____, ...send }) => send;
+// A send as `slack owed` prints it: no record, fail or drop, and none of what its record reads.
+export const sendShape = ({ record: _, fail: __, drop: ______, error: ___, at: ____, link: _____, recommend: _______, ...send }) => send;
 
 // `kickflip slack skip <send id>`: gives up one of slackOwed's sends by hand. → the send's what, or an error when
 // nothing owed has that id

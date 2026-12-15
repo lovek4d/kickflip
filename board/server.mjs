@@ -406,7 +406,8 @@ import { BOARD, OWNER, actorNow, asActor, mcpActor } from './actor.mjs';
 import { askedBy, createRebuildStats } from './rebuild-stats.mjs';
 import { BOARD_CLI, pidAlive, stopAgents, stopRuns } from './headless.mjs';
 import { BoardError } from './checks.mjs';
-import { RECOMMEND_DISMISS, dismissRecommend } from './recommend.mjs';
+import { RECOMMEND_TAPS } from './recommend.mjs';
+import { recommendStates } from './recommend-state.mjs';
 import { draftOf, pruneDrafts, readDrafts, saveDraft } from './drafts.mjs';
 import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, appendStatus, appendCommand, archiveCards, archiveCount, archiveReader, readArchive, moveCard, pickUp, endReminder, sendPush, recordOwnerTap, readAskLinks, readMarks, readWorking, readDelivered, readActedOn, markRead, setHidden, readThreadLog, threadFile as siteThreadFile, appendRecord } from './cards.mjs';
 import { saveUpload, sendUpload } from './uploads.mjs';
@@ -904,7 +905,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const askIds = [askId, ...moved].filter(Boolean);
     const keys = new Set([key, ...askIds.map((id) => `ask:${id}`)]);
     const mine = (await shownEvents()).filter((e) => (keys.has(e.data?.key) && ITEM_EVENTS.includes(e.kind)) || (e.kind === 'owner-answer' && asked.has(e.data?.id))      || (e.kind === 'ask' && askIds.includes(e.id)) || e.kind === 'ask-edited');
-    const lines = (await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat();
+    const lines = recommendStates((await Promise.all([...keys].map((k) => readThreadLog(threadFile(k))))).flat(), item?.recommends);
     const clearedAt = item?.lane === 'done' ? closeBound(item.closed_at, item.last_reopened_at) : '';
     return threadOf(key, { lines, events: await Promise.all(mine.map((e) => withReply(e))), owner, working: await readWorking(here), delivered: await readDelivered(here), actedAt: routeRecord(await readActedOn(here), key) || '', topic: null, clearedAt, noReply: item?.no_reply || {}, fromAsk: askId,
       links: own ? await askLinksOf(askId) : [], agents, moved, cards: await refsOf(here, threadNames(key, lines, mine)) });
@@ -1213,10 +1214,9 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
             } finally { scriptTaps.delete(id); }
           }
-          // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md: the
-          // owner's Dismiss of a recommended reply takes it off the card with its line, and records no event.
-          if (kind === RECOMMEND_DISMISS) {
-            try { await dismissRecommend(here, String(body.key || ''), String(body.id || ''), { sendId }); }
+          // The owner's Dismiss or Send of a recommended reply (recommend.mjs, its ADRs) records no event.
+          if (RECOMMEND_TAPS.has(kind)) {
+            try { await RECOMMEND_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }); }
             catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }
             return json(res, 200, { id: null, board: await answerBoard(req, since) });
           }

@@ -677,7 +677,7 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .script-warn { font-weight: 600; font-size: 13px; color: var(--color-notice); }
 .script-pre { margin: 6px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .script-out { border-color: color-mix(in srgb, var(--color-danger) 60%, var(--line)); }
-.script-actions, .recommend-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.script-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .script-actions button { padding: 9px 14px; }
 .script-run { position: relative; overflow: hidden; touch-action: none; }
 /* A press-and-hold button's fill (dialogs.js hold): it grows across the button over --hold-ms while the button is held. */

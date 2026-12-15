@@ -36,10 +36,10 @@ test("item recommend records a private reply to a Slack, PR or Linear message, a
   }
   const recs = item().recommends.map(({ id, at: when, ...rest }) => (assert.match(id, /^r/), assert.ok(when), rest));
   assert.deepEqual(recs, [
-    { source: 'slack', url: slackLink, message: 's1', channel: 'D2', thread_ts: '1.1' },
-    { source: 'github', url: prUrl('issuecomment-5'), message: '5', repo: 'o/r', pr: 53, thread: null },
-    { source: 'github', url: prUrl('discussion_r31'), message: '31', repo: 'o/r', pr: 53, thread: 30 },
-    { source: 'linear', url: linearLink, message: 'l2', issue: 'ENG-10' },
+    { source: 'slack', url: slackLink, message: 's1', channel: 'D2', thread_ts: '1.1', by: 'Bob' },
+    { source: 'github', url: prUrl('issuecomment-5'), message: '5', repo: 'o/r', pr: 53, thread: null, by: 'Ann' },
+    { source: 'github', url: prUrl('discussion_r31'), message: '31', repo: 'o/r', pr: 53, thread: 30, by: 'bea' },
+    { source: 'linear', url: linearLink, message: 'l2', issue: 'ENG-10', by: 'Ann' },
   ]);
   // The Slack message is marked as needing no reply, and the PR comments are off their queue.
   assert.deepEqual(Object.keys(item().no_reply), ['s1']);

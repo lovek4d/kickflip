@@ -2,30 +2,41 @@
 // the orchestrator's recommended reply to a Slack, GitHub or Linear message that names no kickflip but wants the
 // owner's answer. It is stored on the task's item as one of its `recommends`, which the card reads as the owner's
 // Action needed, "Reply to <source> message", and written as the orchestrator's thread line carrying `recommend`, which
-// the page draws as private with Copy and Open message. Nothing posts it. It clears when the hub reads the owner's own
-// later message at that source (clearRecommends) or on the owner's Dismiss (dismissRecommend).
-import { appendCommand, appendThreadLine, loadItem, messageText, refuseCites, threadFile } from './cards.mjs';
+// the page draws as private with its footer's send. It clears when the hub reads the owner's own later message at that
+// source (clearRecommends) or on the owner's Dismiss (dismissRecommend).
+// [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md):
+// the owner's Send posts it, as their own words, where the message was written (sendRecommend).
+import { appendCommand, appendThreadLine, loadItem, messageText, readThreadLog, refuseCites, threadFile } from './cards.mjs';
 import { outsideOf, respondLabel } from './domain.mjs';
 import { prComments } from '../shared/card-prs.mjs';
-import { readEvents, writeJSON } from './files.mjs';
+import { boardConfig, readEvents, writeJSON } from './files.mjs';
 import { fail, needSite } from './checks.mjs';
+import { settingsOf } from './settings.mjs';
+import { recordPost } from './outside-posts.mjs';
+import { postToPR, marked } from '../hub/pr-report.mjs';
+import { queueSlack } from '../hub/slack-queue.mjs';
+import { readSlack, slackMrkdwn } from '../hub/slack.mjs';
+import { LINEAR_NEEDS_KEY, savedClient } from '../tickets/linear.mjs';
+import { ticketRef } from '../shared/refs.mjs';
 
 // The source of message id on card key, with what the owner's later message there matches: a Slack or Linear message
 // is its event, a PR comment one waiting on the card (an inline one's thread named by its first comment).
 async function sourceOf(site, key, item, id) {
   const event = (await readEvents(site)).find((e) => e.id === id && e.kind === 'item-message' && e.data?.key === key);
   const outside = event && outsideOf(event);
-  if (outside?.source === 'slack') return { source: 'slack', url: outside.link, channel: outside.thread.channel, thread_ts: outside.thread.thread_ts };
-  if (outside?.source === 'linear') return { source: 'linear', url: outside.link, issue: outside.issue };
+  // Who wrote it, which Send's confirm names.
+  const by = outside?.by ? { by: outside.by } : {};
+  if (outside?.source === 'slack') return { source: 'slack', url: outside.link, channel: outside.thread.channel, thread_ts: outside.thread.thread_ts, ...by };
+  if (outside?.source === 'linear') return { source: 'linear', url: outside.link, issue: outside.issue, ...by };
   // A GitHub issue comment answers as a PR's conversation does: its repo and number, no inline thread.
   if (outside?.source === 'github') {
     const [repo, n] = outside.issue.split('#');
-    return { source: 'github', url: outside.link, repo, pr: Number(n), thread: null };
+    return { source: 'github', url: outside.link, repo, pr: Number(n), thread: null, ...by };
   }
   if (event) fail(`item recommend takes a Slack, GitHub or Linear message: "${id}" is a board message, which the thread answers`);
   const comment = prComments(item).find((c) => String(c.id) === id);
   if (!comment) fail(`no Slack or Linear message "${id}" on ${key} and no PR comment ${id} waits on it: item recommend takes the id its wait names`);
-  return { source: 'github', url: comment.url, repo: comment.repo, pr: comment.pr, thread: comment.kind === 'review_comment' ? comment.in_reply_to ?? comment.id : null };
+  return { source: 'github', url: comment.url, repo: comment.repo, pr: comment.pr, thread: comment.kind === 'review_comment' ? comment.in_reply_to ?? comment.id : null, ...(comment.who ? { by: comment.who } : {}) };
 }
 
 // `item recommend <task> <message id> --text|--file`: records words, the reply the orchestrator recommends to the owner
@@ -36,7 +47,7 @@ export async function recommendReply(site, key, messageId, words) {
   needSite(site);
   const id = String(messageId);
   const reply = messageText(words);
-  // The owner copies it to where the message was written, off the board.
+  // The owner's Send posts it where the message was written, off the board.
   await refuseCites(site, [reply]);
   const { source: file, itemFile, item } = await loadItem(site, key);
   const at = new Date().toISOString();
@@ -69,19 +80,103 @@ async function takeOff(site, key, gone) {
 }
 
 // The hub's read of the owner's own message heard on card key clears each recommendation it answers, with a grey line
-// for each.
+// for each. One sent or sending stays, so its line keeps reading Sent once it goes.
 export async function clearRecommends(site, key, heard) {
-  const gone = ((await loadItem(site, key)).item.recommends || []).filter((r) => answers(heard, r));
+  const gone = ((await loadItem(site, key)).item.recommends || []).filter((r) => !r.sent && !r.sending && answers(heard, r));
   if (!gone.length) return;
   await takeOff(site, key, gone);
   for (const r of gone) await appendCommand(site, key, { command: 'recommend-cleared', text: `${respondLabel(r)} cleared: you answered there` });
 }
 
-// The page's event for the owner's Dismiss (server.mjs).
-export const RECOMMEND_DISMISS = 'recommend-dismiss';
+const stored = async (site, key, id) => ((await loadItem(site, key)).item.recommends || []).find((x) => x.id === id);
+const waiting = async (site, key, id) => (await stored(site, key, id)) || fail(`no recommended reply ${id} waits on ${key}`);
+
 // The owner's Dismiss on the card's Action needed: recommendation id needs no answer.
 export async function dismissRecommend(site, key, id, { sendId } = {}) {
-  const r = ((await loadItem(site, key)).item.recommends || []).find((x) => x.id === id) || fail(`no recommended reply ${id} waits on ${key}`);
+  const r = await waiting(site, key, id);
+  if (r.sending) fail(`the recommended reply ${id} on ${key} is sending, so it takes no Dismiss`);
   await takeOff(site, key, [r]);
   await appendCommand(site, key, { who: 'love', command: 'recommend-dismissed', text: `Dismissed ${respondLabel(r)}`, sendId });
 }
+
+// Sets recommendation id's fields, deleting each set undefined.
+async function setRec(site, key, id, fields) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  const r = (item.recommends || []).find((x) => x.id === id) || fail(`no recommended reply ${id} waits on ${key}`);
+  for (const [k, v] of Object.entries(fields)) if (v === undefined) delete r[k]; else r[k] = v;
+  await writeJSON(source.file, itemFile);
+}
+// Recommendation r's post as recordPost (outside-posts.mjs) records it: link once it went, else error.
+const postOf = (key, r, { link = undefined, error = undefined }) => ({ key, source: r.source, what: 'a recommended reply', reply: undefined, link, error,
+  pr: r.source === 'github' ? { type: 'pr', project: r.repo, id: r.pr } : undefined, ticket: r.source === 'linear' ? ticketRef(r.issue) : undefined });
+const sentNow = (url) => ({ sent: { at: new Date().toISOString(), url }, sending: undefined, failed: undefined });
+
+// The places a recommended reply posts to, each its existing writer, which tests replace.
+const WRITERS = { post: postToPR, linear: savedClient, queue: queueSlack };
+
+// The owner's Send, after the page's confirm: the words of recommendation id's line go, unsigned as the owner's own,
+// where the message it answers was written, each noted as ours so no poll hears it as the owner's: on GitHub through
+// the PR comment API, in its inline thread or on the PR's conversation, carrying only the marker; on Linear through
+// the client's postComment, which notes it; to Slack through the hub's send queue, whose poll notes it once posted
+// (recommendPosted). The post goes through the one seam for a task's posts. Sent stores the post's link, which takes
+// it off the card's Action needed; a failure reads failed, and a Send again retries. Only a Slack send stores sending,
+// since the queue's record or drop always settles it; a GitHub or Linear post is in flight only in this process
+// (inFlight), so a server that dies mid-post leaves the reply open to Send again.
+/** @param {string} site @param {string} key @param {string} id @param {{writers?: {post: Function, linear: () => any, queue: Function}}} [options] */
+export async function sendRecommend(site, key, id, { writers = WRITERS } = {}) {
+  const flight = `${site}\n${key}\n${id}`;
+  if (inFlight.has(flight)) fail(`the recommended reply ${id} on ${key} is already sending`);
+  inFlight.add(flight);
+  try { await sendOnce(site, key, id, writers); } finally { inFlight.delete(flight); }
+}
+// The Sends this process has started and not yet settled, by site, card and recommendation, each refusing another.
+const inFlight = new Set();
+
+async function sendOnce(site, key, id, writers) {
+  const r = await waiting(site, key, id);
+  if (r.sent || r.sending) fail(`the recommended reply ${id} on ${key} is already ${r.sent ? 'sent' : 'sending'}`);
+  const line = (await readThreadLog(threadFile(site, key))).find((m) => m.recommend?.id === id) || fail(`no line on ${key} holds the recommended reply ${id}`);
+  if (r.source === 'slack') {
+    await setRec(site, key, id, { sending: new Date().toISOString(), failed: undefined });
+    await writers.queue({ what: `${key}'s recommended reply`, channel: r.channel, thread_ts: r.thread_ts, text: slackMrkdwn(line.text), signed: false, recommend: { site, key, id } });
+    return;
+  }
+  let url;
+  try {
+    if (r.source === 'github') {
+      const { github_login: login } = settingsOf(await boardConfig(site));
+      url = await writers.post({ repo: r.repo, pr: r.pr, replyTo: r.thread == null ? undefined : String(r.thread), body: marked(line.text), login });
+    } else {
+      const client = writers.linear() || fail(LINEAR_NEEDS_KEY);
+      url = (await client.postComment(r.issue, line.text)).url;
+    }
+  } catch (e) {
+    await recommendDropped({ site, key, id }, e.message);
+    fail(e.message);
+  }
+  await setRec(site, key, id, sentNow(url));
+  await recordPost(site, postOf(key, r, { link: url }));
+}
+
+// A queued Slack send of a recommended reply, {site, key, id}, posted at {channel, ts, thread_ts} (hub/slack-out.mjs):
+// sent, linking the post when the hub knows the workspace's domain, else the message it answers. One the card dropped
+// while the queue held it (a newer recommendation for the same message replaced it) records nothing, so its send
+// still leaves the queue.
+export async function recommendPosted({ site, key, id }, { channel, ts, thread_ts }) {
+  const r = await stored(site, key, id);
+  if (!r) return;
+  const domain = readSlack().slack_domain;
+  const url = domain ? `https://${domain}.slack.com/archives/${channel}/p${ts.replace('.', '')}?thread_ts=${thread_ts}&cid=${channel}` : r.url;
+  await setRec(site, key, id, sentNow(url));
+  await recordPost(site, postOf(key, r, { link: url }));
+}
+// A send of a recommended reply that failed, or a queued Slack one given up: failed, with a red line on the card.
+export async function recommendDropped({ site, key, id }, error) {
+  const r = await stored(site, key, id);
+  if (!r) return;
+  await setRec(site, key, id, { sending: undefined, failed: String(error) });
+  await recordPost(site, postOf(key, r, { error: String(error) }));
+}
+
+// The page's taps on a recommended reply (server.mjs), each (site, key, id, {sendId}).
+export const RECOMMEND_TAPS = new Map([['recommend-dismiss', dismissRecommend], ['recommend-send', sendRecommend]]);

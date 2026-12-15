@@ -599,11 +599,19 @@ BoardView.part((B) => {
     if (decline && await B.confirm('Decline this script? Nothing runs.') && B.alive()) scriptTap(decline, 'script-decline', { id: decline.dataset.scriptDecline });
   });
 
-  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
-  // A recommended reply's Copy puts its words on the clipboard.
-  B.on(B.root, 'click', (ev) => {
-    const copy = ev.target.closest('[data-thread] button[data-copy-recommend]');
-    if (copy) navigator.clipboard?.writeText(copy.dataset.copyRecommend).then(() => B.toast('Copied'), () => B.toast('Couldn’t copy'));
+  // [The owner's confirmed tap sends a recommended reply](../../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
+  // A recommended reply's send confirms first, naming where it goes, whose message it answers and its words, which
+  // can't be edited; Retry sends the same words without asking again. Its footer reads sending… until the board
+  // answers, whose new state then draws; a refusal toasts and draws the thread again.
+  B.on(B.root, 'click', async (ev) => {
+    const b = ev.target.closest('[data-thread] button[data-recommend-send]');
+    if (!b) return;
+    const key = b.closest('[data-thread]').dataset.thread;
+    const { recommendSend: id, to, by, words } = b.dataset;
+    const ask = `Send to ${to}\nIn reply to ${by ? `${by}’s message` : 'the message'}, as you:\n\n${words}`;
+    if (!('retry' in b.dataset) && !(await B.confirm(ask, { ok: 'Send' }) && B.alive())) return;
+    if (b.isConnected) b.parentElement.textContent = 'Private · sending…';
+    try { await B.send('recommend-send', { key, id }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
   });
 
   Object.assign(B, {

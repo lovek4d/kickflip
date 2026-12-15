@@ -19,7 +19,9 @@ that source, or on the owner's Dismiss.
   kickflip.
 - **Nothing posts it.** It is a plain thread line: no reply file, so no Slack or Linear outbox, and no PR post. With
   Mirror Linear issues on, the mirror copies it as it copies every line. The page draws it as the orchestrator's message
-  with a "Private · not posted" footer, Copy (its words) and Open message (the source link).
+  with a "Private · not posted" footer, Copy (its words) and Open message (the source link). Superseded by
+  [The owner's confirmed tap sends a recommended reply](2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md):
+  the footer sends it, and Copy and Open message are gone.
 - **Action needed.** The card's action is `respond`, labelled "Reply to <source> message" and linking the oldest
   message, opened in a new tab (`domain.mjs` `respondOf`). It comes after every other owner action (a script, Implement,
   Done, steps, Merge) and before open items, so the card's own taps stay first and the open items never hide it

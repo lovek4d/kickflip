@@ -1,7 +1,7 @@
 // A card's thread: the orchestrator's lines (who claude, named Orchestrator), the board's status lines, its builders'
 // asks, the owner's messages and their replies. Needs ui.js, ui-links.js, ui-enums.js and ui-markdown.js.
 (function () {
-  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, thinkingLine, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT } = globalThis.BoardUI;
+  const { esc, escText, time, etaLine, replyBody, sentFiles, sendButton, thinkingLine, linkText, linkHtml, anyLink, mark, statusMark, cardRef, counted, badge, WORKING_DOT, AGENT_DOT, LINK_ARROW } = globalThis.BoardUI;
   const VIA = { slack: ' · Slack', github: ' · GitHub', linear: ' · Linear' };
   // A reply the hub copied from a task's Slack thread, or a Linear comment naming kickflip (domain.mjs slackOf), written
   // by someone other than the owner: its own grey tint, headed "<name> · via Slack" or "<name> · via Linear".
@@ -149,10 +149,19 @@
   const scriptCard = (s) => `<div class="script-offer ${esc(s.state)}" data-script="${esc(s.id)}">
       <div class="script-warn">⚠ Runs on ${esc(s.host)} as ${esc(s.user)}</div>
       <div class="small muted">Shell script · ${linesOf(s.body).length} lines</div><pre class="script-pre">${esc(s.body)}</pre>${SCRIPT_TAIL[s.state](s)}</div>`;
-  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
-  // The orchestrator's recommended reply to a message (domain.mjs threadOf's recommend): Copy puts its words on the
-  // clipboard (app-threads.js) and Open message opens the message it answers. The board posts it nowhere.
-  const recommendActions = (m) => `<div class="recommend-actions"><button type="button" class="btn quiet" data-copy-recommend="${esc(m.text)}">Copy</button><a class="btn quiet" href="${esc(m.recommend.url)}" target="_blank" rel="noopener">Open message</a></div>`;
+  // [The owner's confirmed tap sends a recommended reply](../../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
+  // The orchestrator's recommended reply to a message (domain.mjs threadOf's recommend, with its state from
+  // recommend-state.mjs) is private until the owner sends it: its footer's last part, by its state. Open's send and
+  // failed's Retry carry what app-threads.js's confirm names and the words, which it sends unedited.
+  const sendTap = (r, m, words, retry = false) => `<button type="button" class="link-text" data-recommend-send="${esc(r.id)}"${retry ? ' data-retry=""' : ''} data-to="${esc(VIA[r.source].slice(3))}"${r.by ? ` data-by="${esc(r.by)}"` : ''} data-words="${esc(m.text)}">${words}</button>`;
+  const RECOMMEND_TAG = {
+    open: (r, m) => `Private · ${sendTap(r, m, `send external message ${LINK_ARROW}`)}`,
+    sending: () => 'Private · sending…',
+    sent: (r) => `<a href="${esc(r.sent.url)}" target="_blank" rel="noopener">Sent to ${esc(VIA[r.source].slice(3))} ${LINK_ARROW}</a>`,
+    failed: (r, m) => `Private · not sent · ${sendTap(r, m, 'Retry', true)}`,
+    gone: () => 'Private · not posted',
+  };
+  const recommendTag = (m) => RECOMMEND_TAG[m.recommend.state](m.recommend, m);
   // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md
   // A reviewer's findings (board.mjs reviewer post): one grey Reviewer message, its count and target, then each finding
   // ranked, severity badge, file:line and its sentence; the top three show and the rest fold under Show all.
@@ -198,9 +207,9 @@
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
         <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
-        ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}${m.recommend ? recommendActions(m) : ''}
+        ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
-        ${msgFooter(m, [m.recommend && 'Private · not posted', !copied(m) && VIA[m.via]?.slice(3), m.via && esc(actedBy(m)), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
+        ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), m.via && esc(actedBy(m)), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
       </div>`);
 
   // docs/adr/2026-12-07-1557-a-run-is-one-line-and-its-notes-open-in-the-reader-sheet.md

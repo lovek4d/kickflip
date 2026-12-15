@@ -35,6 +35,7 @@ import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs'
 import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
 import { checksOf, requestedAt } from './board-checks.mjs';
+import { recommendStates } from './recommend-state.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -471,9 +472,8 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     install: lane === 'done' ? null : installOf(it.install, pr),
     // docs/adr/2026-11-28-2157-each-pr-comment-waits-until-answered-or-skipped.md: the PR badge's count.
     queuedComments: prComments(it).length,
-    // [A message that wants the owner's answer gets a private recommended reply](../docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md):
-    // the recommended replies waiting on the owner, oldest first.
-    recommends: it.recommends || [],
+    // The recommended replies waiting on the owner, oldest first; a sent one waits no more (recommend.mjs).
+    recommends: (it.recommends || []).filter((r) => !r.sent),
     waitFacts: waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, said, slackWords, refusedAt: refusal ? newest.ts : null, closed: closeBound(doneAt, lastReopened), now }),
   };
 }
@@ -1612,7 +1612,7 @@ export function buildBoard(snapshot) {
       const folded = (foldedInto.get(key) || []).filter((id) => id !== it.from_ask);
       const askIds = [it.from_ask, ...folded].filter((id) => asks.has(id));
       const askKeys = new Set(askIds.map((id) => `ask:${id}`));
-      const lines = [...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])];
+      const lines = recommendStates([...(routeRecord(threads, key) || []), ...askIds.flatMap((id) => routeRecord(threads, `ask:${id}`) || [])], it.recommends);
       if (it.from_ask) madeFrom.set(it.from_ask, [...(madeFrom.get(it.from_ask) || []), { key, ref: refOf(itemFile, it, tickets), became: true }]);
       const clearedAt = closeBound([it.lane === 'done' ? it.closed_at : null, cardDones.get(key)].filter(Boolean).map(String).sort().pop(), it.reopened_at ?? it.last_reopened_at);
       const thread = { lines, events, owner, working, delivered, actedAt: routeRecord(actedOn, key) || '', clearedAt, noReply: it.no_reply || {}, fromAsk: it.from_ask || null, sorted: Boolean(it.phase), moved: folded, cards, index };

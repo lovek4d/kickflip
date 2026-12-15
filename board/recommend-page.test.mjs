@@ -16,12 +16,27 @@ const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&(amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
 const url = 'https://acme.slack.com/archives/D2/p2000?thread_ts=1.1&cid=D2';
 
-test("a recommended reply is the orchestrator's line, private and not posted, with Copy of its words and Open message", () => {
-  const html = ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday, once "the review" lands.', recommend: { id: 'r1', source: 'slack', url } }]);
-  assert.match(text(html), /^Orchestrator Friday, once "the review" lands\. Copy Open message .* · Private · not posted$/);
-  assert.match(html, /data-copy-recommend="Friday, once &quot;the review&quot; lands\."/);
-  assert.match(html, new RegExp(`<a class="btn quiet" href="${url.replace(/[?&]/g, (c) => (c === '&' ? '&amp;' : '\\?'))}" target="_blank" rel="noopener">Open message</a>`));
-  assert.doesNotMatch(ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'A plain line.' }]), /Private|data-copy-recommend|Open message/);
+// [The owner's confirmed tap sends a recommended reply](../docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)
+test("a recommended reply is the orchestrator's private line whose footer sends it, then reads sending, sent or not sent with Retry", () => {
+  const drawn = (recommend) => ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday, once "the review" lands.', recommend: { id: 'r1', source: 'github', url, ...recommend } }]);
+  const open = drawn({ state: 'open', by: 'Ann' });
+  // No Copy or Open message: the footer's last part is the send.
+  assert.match(text(open), /^Orchestrator Friday, once "the review" lands\. [^·]+ · Private · send external message$/);
+  assert.doesNotMatch(open, /Copy|Open message|data-copy-recommend/);
+  assert.match(open, /<button type="button" class="link-text" data-recommend-send="r1" data-to="GitHub" data-by="Ann" data-words="Friday, once &quot;the review&quot; lands\.">send external message <svg[^>]*class="link-arrow"/);
+  assert.match(text(drawn({ state: 'sending' })), / · Private · sending…$/);
+  const sent = drawn({ state: 'sent', sent: { at: '2026-12-08T10:07:00Z', url: 'https://github.com/o/r/pull/53#issuecomment-9' } });
+  assert.match(text(sent), /^Orchestrator Friday, once "the review" lands\. [^·]+ · Sent to GitHub$/);
+  assert.doesNotMatch(text(sent), /Private/);
+  assert.match(sent, /<a href="https:\/\/github\.com\/o\/r\/pull\/53#issuecomment-9" target="_blank" rel="noopener">Sent to GitHub <svg/);
+  const failed = drawn({ state: 'failed' });
+  assert.match(text(failed), / · Private · not sent · Retry$/);
+  assert.match(failed, /<button type="button" class="link-text" data-recommend-send="r1" data-retry="" data-to="GitHub" data-words="[^"]+">Retry<\/button>/);
+  // One cleared, dismissed or replaced was never posted and sends no more.
+  const gone = drawn({ state: 'gone' });
+  assert.match(text(gone), / · Private · not posted$/);
+  assert.doesNotMatch(gone, /data-recommend-send/);
+  assert.doesNotMatch(ui.threadMessages([{ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'A plain line.' }]), /Private|data-recommend-send/);
 });
 
 test("a card's Reply to <source> message reads Action needed linking the message, in a new tab, with Dismiss beside it", () => {
@@ -29,6 +44,27 @@ test("a card's Reply to <source> message reads Action needed linking the message
   assert.match(html, /<a class="card-action" href="https:\/\/acme\.slack\.com[^"]+" title="Reply to Slack message" aria-label="Action needed: Reply to Slack message" target="_blank" rel="noopener">Action needed<\/a>/);
   assert.match(html, /<button type="button" class="ghost icon card-dismiss" data-recommend-dismiss="r1" data-key="w\/A1" aria-label="Dismiss Reply to Slack message" title="Dismiss">/);
   assert.doesNotMatch(ui.actionWords({ key: 'w/A1', action: { kind: 'script', url: '#x', label: 'Run or decline the script' } }), /data-recommend-dismiss/);
+});
+
+test("the owner's Send queues the reply for its Slack thread and the line reads sending; a second Send is refused", async (t) => {
+  const site = path.join(home, 'send');
+  fs.mkdirSync(path.join(site, 'data', 'threads'), { recursive: true });
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ title: 'T', items: 'data/items.json', slug: 't' }));
+  fs.writeFileSync(path.join(site, 'data', 'items.json'), JSON.stringify({ items: [{ id: 'A1', title: 'One', lane: 'review', phase: 'ready', created: '2026-12-08T00:00:00Z',
+    recommends: [{ id: 'r1', source: 'slack', at: '2026-12-08T10:06:00Z', url, message: 's1', channel: 'D2', thread_ts: '1.1' }] }] }));
+  fs.writeFileSync(path.join(site, 'data', 'threads', 't__A1.jsonl'), `${JSON.stringify({ ts: '2026-12-08T10:06:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'slack', url } })}\n`);
+  fs.writeFileSync(path.join(site, 'data', 'owner.json'), '{"items":[]}');
+  const { base } = await startBoard(t, { site });
+  const send = () => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'recommend-send', key: 't/A1', id: 'r1' }) });
+  const r = await send();
+  assert.equal(r.status, 200, await r.clone().text());
+  const queued = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'kickflip', 'slack-queue.json'), 'utf8')).sends;
+  assert.deepEqual(queued.map((s) => [s.channel, s.thread_ts, s.text, s.signed]), [['D2', '1.1', 'Friday.', false]]);
+  const thread = await (await fetch(`${base}/api/thread?key=t%2FA1`)).json();
+  assert.equal((thread.messages || thread).find((m) => m.recommend)?.recommend.state, 'sending');
+  const again = await send();
+  assert.equal(again.status, 400);
+  assert.match((await again.json()).error, /the recommended reply r1 on t\/A1 is already sending/);
 });
 
 test("the owner's Dismiss takes the recommendation off the card with their line; one already gone is refused", async (t) => {

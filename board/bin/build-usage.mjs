@@ -89,7 +89,7 @@ export const BUILD_USAGE = `  builder start <file>/<id> [--agent <name>] [--kind
       quiet): that is item set <key> --blocked-until "<condition>", which waits on nobody and lights no Reply
   item recommend <file>/<id> <message id> (--text <md> | --file <path>)   a Slack, GitHub or Linear message on the
       task that names no kickflip but wants the owner's answer: the reply you recommend, as a private line in its thread
-      (never posted; Copy and Open message), and the task reads Action needed, Reply to <Slack|GitHub|Linear> message,
+      (posted only by the owner's confirmed send from its footer), and the task reads Action needed, Reply to <Slack|GitHub|Linear> message,
       linking it; several read the first with +N. The message id is its event's, or the PR comment's its wait names. It
       ends that message's wait as reply --no-reply or pr skip would; a second one for the same message replaces the
       first. It clears when the hub reads the owner's own later message there (the Slack thread, the PR's inline thread
