@@ -44,7 +44,13 @@ async function serve(root) {
 }
 const ledger = () => JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'migrated.json'), 'utf8')).migrated;
 const thread = (root) => boardCli(root, 'item', 'thread', 'hub/T-1');
-const readings = (root) => ({ thread: thread(root), rules: boardCli(root, 'rules', 'list'), settings: boardCli(root, 'settings') });
+// This checkout's settings gain keys the published release never printed, and a release must not be blocked by its own
+// newer keys: the settings are read as the keys the release prints (`only`), and the checkout's other keys are left out.
+const readings = (root, only) => {
+  const settings = JSON.parse(boardCli(root, 'settings'));
+  const keys = only ?? Object.keys(settings);
+  return { thread: thread(root), rules: boardCli(root, 'rules', 'list'), settings: Object.fromEntries(keys.map((k) => [k, settings[k]])) };
+};
 
 test("a board the last npm release made reads the same under this checkout's server, which runs the migrations the release lacked", { skip: process.env.KICKFLIP_UPGRADE_TEST === '1' ? false : 'set KICKFLIP_UPGRADE_TEST=1 to run it: it installs the last npm release' }, async (t) => {
   const scratch = fs.realpathSync(tempDir('kickflip-upgrade-'));
@@ -80,7 +86,7 @@ test("a board the last npm release made reads the same under this checkout's ser
     const boardIds = MIGRATIONS.filter((m) => m.scope === 'board').map((m) => m.id);
     assert.deepEqual(boardIds.filter((id) => !upgraded.includes(id)), [], `this checkout's board migrations all ran; its log: ${after.log()}`);
     assert.doesNotMatch(after.log(), /migration failed/);
-    assert.deepEqual(readings(ROOT), released);
+    assert.deepEqual(readings(ROOT, Object.keys(released.settings)), released);
     const itemsAfter = JSON.parse(fs.readFileSync(path.join(siteDir, 'data', 'items.json'), 'utf8')).items.find((i) => i.id === 'T-1');
     assert.equal(itemsAfter.title, itemsBefore.title);
     assert.equal(itemsAfter.created, itemsBefore.created);
