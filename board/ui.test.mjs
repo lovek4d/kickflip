@@ -842,6 +842,14 @@ test("a thread names the board's session Orchestrator and a builder Builder", ()
   assert.match(html, /<div class="msg claude"[^>]*>\s*<div class="who">Orchestrator<\/div>/);
 });
 
+test("an external session's message is styled apart from the owner's and the orchestrator's", () => {
+  const msg = { ts: ago(1), who: 'external', by: 'External session · checkout fix', via: 'ask', kind: 'ask', text: 'Retry checkout', eventId: 'a1' };
+  const html = ui.threadMessages([{ ...msg, state: 'waiting' }]);
+  assert.match(html, /<div class="msg other"[^>]*>\s*<div class="who">External session · checkout fix<\/div>/);
+  assert.match(html, /<span>waiting…<\/span>/, 'it waits on pick-up as an ask does');
+  assert.doesNotMatch(html, /msg love|msg claude|>You</);
+});
+
 // docs/adr/2026-11-14-1700-every-thread-message-has-the-owners-shape-and-its-time-in-a-footer.md
 test("every sender's message is its name alone, the body, then a footer with its time", () => {
   const at = ago(1);

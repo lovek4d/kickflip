@@ -196,6 +196,15 @@ test("the hub page's rows carry the asks other boards put to a board, queued or 
   assert.deepEqual(rows[2].asked, { from: { route: 'other', title: 'Other', key: 'items/T-9', ref: 'T-9' }, to: { route: 'shop', href: '/shop/#selectedCard=ask%3Aa1' }, answered: { at: '2026-11-12T08:30:00Z', href: '/other/#selectedCard=items%2FT-9' } });
 });
 
+// docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md
+test("the hub page's rows name a session's request External session, its handoff's label after it", async () => {
+  const shop = board('shop', {});
+  fs.writeFileSync(ROUTED_LOG, JSON.stringify({ routed: [{ id: 'r1', at: '2026-11-12T09:00:00Z', text: 'checkout', via: 'handoff', by: 'checkout fix', route: 'shop', eventId: 'e1', reason: 'shop' }] }));
+  fs.writeFileSync(ROUTE_QUEUE, JSON.stringify({ queue: [{ id: 'q1', at: '2026-11-12T09:50:00Z', text: 'held', from: { via: 'external', by: 'External session' }, tries: 0 }] }));
+  const rows = await routedRows({ manifest: manifestOf(shop) });
+  assert.deepEqual(rows.map((r) => [r.id, r.by, r.via]), [['q1', 'External session', undefined], ['r1', 'External session · checkout fix', undefined]]);
+});
+
 // docs/adr/2026-11-22-2300-the-hub-page-reads-board-events-async-and-only-what-was-appended.md
 test("a board's events are read once and then only what was appended, and a replaced file is read afresh", async () => {
   const shop = board('shop', {});

@@ -10,7 +10,8 @@ import { nodeBin } from '../bin/install.mjs';
 import { gh } from '../shared/gh.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, askedBy, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { COMMANDS, EVERY_STAGE, LANES, MOVE, PHASES, ITEM_EVENTS, SCRIPT_EVENTS, scriptStateOf, handedBackAt, blockWordsOf, threadOf, filedFromOf, owesNext, pushTag, refOf, keyRef, threadNames, implementAsk, outsideOf, liveTags, nextLeft } from './domain.mjs';
+import { askedBy, authorOf, entriesOf } from './ask-from.mjs';
 import { PLANNER_PHASE, plannerOfPhase, builds, HELPER } from './agent-kinds.mjs';
 import { githubStateFile, appendEvent, listBoards, samePath } from '../hub/boards.mjs';
 import { builderRepo } from './worktree.mjs';
@@ -558,16 +559,12 @@ async function cardThread(site, key) {
   return threadOf(key, { lines, events: await Promise.all(events.map((e) => withReply(site, e))), owner, noReply: item.no_reply || {}, fromAsk: item.from_ask || null, moved,
     cards: await refsOf(site, threadNames(key, lines, events)) });
 }
-// A card's thread in order, one {ts, who, via, text} per message and reply.
-const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
-const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who, via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
-  .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 // The card's thread in order, one "<time> <who>: <text>" line per message and reply.
 export async function readThread(site, key) {
   const thread = await cardThread(site, key);
   // Reading the owner's words here hands them over, as inbox read does: a line written after this read answers them.
   // An external session's read hands nothing over: the words still wait on the orchestrator.
-  if (!externalRead()) await markDelivered(site, thread.filter((m) => m.who === 'love' && m.eventId).map((m) => m.eventId));
+  if (!externalRead()) await markDelivered(site, thread.filter((m) => m.who !== 'claude' && m.eventId).map((m) => m.eventId));
   return entriesOf(thread).map((m) => `${m.ts} ${m.who}: ${m.text}`);
 }
 // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
@@ -1945,7 +1942,7 @@ export async function originalAsk(site, eventId) {
   const e = (await readEvents(site)).find((x) => x.id === eventId && x.kind === 'ask');
   if (!e) return undefined;
   const slack = outsideOf(e);
-  const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : slack ? `Asked on Slack${slack.by ? ` by ${slack.by}` : ''}` : 'Asked by the owner';
+  const asker = e.data?.asked ? `Filed by ${askedBy(e.data.asked)}` : authorOf(e).who === 'external' ? 'Filed by an external session' : slack ? `Asked on Slack${slack.by ? ` by ${slack.by}` : ''}` : 'Asked by the owner';
   return { asked: `${asker}, ${noteStamp(new Date(e.ts))}`, words: await askWordsOf(site, eventId) };
 }
 // The issue numbers of the board's repo that words name, as #N, GH-N or the issue's URL; quoted words name none. A PR

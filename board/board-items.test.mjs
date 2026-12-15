@@ -931,6 +931,18 @@ test('handoff of a New ask, by its event id or by its card, moves it as ask move
   assert.match((await board('handoff', 'e2', '--site', 'orch')).err, /handoff needs --to <route>/);
 });
 
+test("moving a session's handoff keeps it an external session's, and item thread prints its author by name", async () => {
+  boardsManifest();
+  addEvents({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Fix the audit header', routed: { reason: 'checkout fix named this board', via: 'handoff', by: 'checkout fix', at: '2026-10-23T11:00:00Z' } } });
+  await board('item', 'set', 'w/A1', '--from-ask', 'e2', '--phase', 'grilling', '--site', 'orch', '--text', 'Filed.');
+  const said = await board('item', 'thread', 'w/A1', '--site', 'orch');
+  assert.match(said.out, /^\S+ External session · checkout fix: Fix the audit header$/m);
+  assert.doesNotMatch(said.out, /love: Fix the audit header/);
+  const r = await board('ask', 'move', 'e2', '--to', 'audit', '--site', 'orch');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(eventLog(site('audit'))[0].data.routed, { via: 'handoff', by: 'checkout fix' });
+});
+
 test('moving an ask the orchestrator filed keeps it the orchestrator\'s, from this board; an owner\'s ask stays the owner\'s', async () => {
   boardsManifest();
   addEvents({ id: 'e2', ts: '2026-10-23T11:00:00Z', kind: 'ask', data: { text: 'Filed by me', asked: { by: 'orchestrator', from: 'w/A1', ref: 'A1' } } }, { id: 'e3', ts: '2026-10-23T11:01:00Z', kind: 'ask', data: { text: 'Owner words' } });

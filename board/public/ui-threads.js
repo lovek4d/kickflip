@@ -71,9 +71,11 @@
   // is last, under everything; an answered one is just above what answered it, its first reply or the line threadOf
   // names (answeredBy); every other line is at its ts. Each line's place, a string that sorts in that order, is what the
   // window's top edge is kept as.
-  const isPending = (m) => m.who === 'love' && Object.hasOwn(PICK_UP, m.state);
+  // What waits on the orchestrator: the owner's message, or an external session's (domain.mjs threadOf's who).
+  const waits = (m) => m.who === 'love' || m.who === 'external';
+  const isPending = (m) => waits(m) && Object.hasOwn(PICK_UP, m.state);
   const repliesOf = (a) => (a.eventId && a.reply ? (a.replies?.length ? a.replies : [a.reply]) : []);
-  const answeredAt = (m) => (m.who === 'love' && ['answered', 'replied'].includes(m.state)
+  const answeredAt = (m) => (waits(m) && ['answered', 'replied'].includes(m.state)
     ? [m.answeredBy, ...(m.answers || [m]).flatMap(repliesOf).map((r) => r.at)].filter(Boolean).map(String).sort()[0] : undefined);
   const LAST = '~';
   // A window's top edge as it is kept: a line drawn at its own time is that time alone, any other its whole place.
@@ -206,7 +208,7 @@
     })
     : m.kind === 'reviewer' ? reviewerMessage(m, links)
     : m.kind === 'agent' ? statusLine(`agent ${m.finished ? 'finished' : 'started'}${m.planner ? ' planner' : ''}`, mark(AGENT_DOT) + escText(m.text), m.ts, { after: m.eta && esc(etaLine(m.eta)) }) : `<div class="msg ${copied(m) ? m.via : fromBuilder(m) ? 'builder' : m.who === 'love' ? 'love' : m.who === 'claude' ? 'claude' : 'other'}"${m.eventId ? ` data-event="${esc(m.eventId)}"` : m.sendId ? ` data-send="${esc(m.sendId)}"` : ''}>
-        <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'love' ? (m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
+        <div class="who">${copied(m) ? `${esc(m.by)} · via ${VIA[m.via].slice(3)}` : fromBuilder(m) ? 'Builder' : m.who === 'external' ? esc(m.by) : m.who === 'love' ?(m.by ? esc(m.by) : 'You') : m.who === 'claude' ? (m.asked && m.by ? esc(m.by) : 'Orchestrator') : esc(m.who)}</div>
         ${globalThis.BoardUI.clamped(`<div class="body${m.html ? '' : ' md'}">${m.html ? linkHtml(m.html, links) : markdown(m.text, links)}</div>`, 16)}${m.note ? `<blockquote class="quote">${linkText(m.note, links)}</blockquote>` : ''}${sentFiles(m.files, m.uploads)}${m.script ? scriptCard(m.script) : ''}
         ${m.link ? `<div class="small">${cardLink(m.link) || anyLink(m.link, m.link)}</div>` : ''}
         ${msgFooter(m, [m.recommend && recommendTag(m),!copied(m) && VIA[m.via]?.slice(3), m.via && esc(actedBy(m)), m.moved && 'Moved', m.edited && 'Edited'].filter(Boolean))}
@@ -303,7 +305,7 @@
   const { isMessage } = globalThis.BoardUI;
   // Only Claude's and GitHub's messages and the board's fault lines are unread, as on the badge (domain.mjs othersAt,
   // ui-cards.js unreadCount); the orchestrator's answer to a builder's ask never is.
-  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && m.kind !== 'builder-answer' && (m.who === 'claude' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
+  const unread = (m, seenAt) => Boolean(seenAt) && (m.fault || (isMessage(m) && m.kind !== 'builder-answer' && (m.who === 'claude' || m.who === 'external' || m.via === 'github' || m.via === 'board'))) && String(m.ts) > seenAt;
   // The window opens from the oldest unread message, at most UNREAD_CAP messages back.
   function threadWindow(lines, { seenAt = null, more = 0, upto = null, from = null }) {
     const counted = lines.flatMap((m, i) => (isMessage(m) && (!upto || String(m.ts) <= upto) ? [i] : []));

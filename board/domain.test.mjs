@@ -1104,13 +1104,37 @@ test("a routed ask's thread opens with a blue status line naming where it came f
   assert.equal(msgs[0].mark, 'ask-link');
   assert.equal(threadOf('w/T-1', { events: [askAt('b2', '2026-10-23T09:40:00Z')], fromAsk: 'b2' }).length, 1, 'an ask the router never saw has no routed line');
   const handed = askAt('b3', '2026-10-23T09:41:00Z', { data: { text: 'Retry checkout', routed: { reason: 'checkout fix named this board', via: 'handoff', by: 'checkout fix', at: '2026-10-23T09:40:59Z' } } });
-  assert.equal(threadOf('w/T-2', { events: [handed], fromAsk: 'b3' })[0].text, 'Routed here from a handoff: checkout fix named this board');
+  assert.equal(threadOf('w/T-2', { events: [handed], fromAsk: 'b3' })[0].text, 'Routed here from an external session: checkout fix named this board');
   const typed = askAt('b4', '2026-10-23T09:42:00Z', { data: { text: 'Retry checkout', routed: { reason: 'checkout is the shop', via: 'hub', by: 'love', at: '2026-10-23T09:41:59Z' } } });
   assert.equal(threadOf('w/T-3', { events: [typed], fromAsk: 'b4' })[0].text, 'Routed here from the hub: checkout is the shop');
   // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
   const passed = askAt('b5', '2026-10-23T09:43:00Z', { data: { text: 'Retry checkout', routed: { reason: 'next best', via: 'slack', by: 'Maya', at: '2026-10-23T09:42:59Z', passed: [{ route: 'shop', reason: 'not checkout' }, { route: 'web', reason: 'not this repo' }] } } });
   const [line] = threadOf('w/T-4', { events: [passed], fromAsk: 'b5' });
   assert.deepEqual([line.line, line.text, line.tone], ['ask-passed-on', 'Passed on by /web: not this repo', 'blue'], 'a passed-on ask names the last board that passed and why');
+});
+
+// docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md
+test("an ask a session handed off reads as an External session's message, not the owner's or the orchestrator's", () => {
+  const at = '2026-10-23T09:40:00Z';
+  const routedAsk = (routed, data = {}) => askAt('s1', at, { data: { text: 'Retry checkout', routed: { reason: 'r', at, ...routed }, ...data } });
+  const message = (e) => threadOf('w/T-1', { events: [e], fromAsk: 's1' }).find((m) => m.kind === 'ask');
+  const drawn = (e) => { const { who, by, asked } = message(e); return [who, by, asked]; };
+  assert.deepEqual(drawn(routedAsk({ via: 'handoff', by: 'checkout fix' })), ['external', 'External session · checkout fix', undefined]);
+  assert.deepEqual(drawn(routedAsk({ via: 'handoff', by: 'a session' })), ['external', 'External session', undefined], 'a handoff given no label');
+  assert.deepEqual(drawn(routedAsk({ via: 'external', by: 'External session' }, { asked: { by: 'external' } })), ['external', 'External session', undefined]);
+  assert.deepEqual(drawn(routedAsk({ via: 'hub', by: 'love' })), ['love', undefined, undefined]);
+  assert.deepEqual(drawn(askAt('s1', at, { data: { text: 'Retry checkout' } })), ['love', undefined, undefined], 'an ask the owner typed');
+  assert.equal(threadOf('w/T-1', { events: [routedAsk({ via: 'external' }, { asked: { by: 'external' } })], fromAsk: 's1' }).find((m) => m.line === 'ask-routed').text, 'Routed here from an external session: r');
+  // A moved ask carries its route with no reason, so it has no routed line.
+  const moved = askAt('s1', at, { data: { text: 'Retry checkout', from: { route: 'orch', id: 'e2' }, routed: { via: 'handoff', by: 'checkout fix' } } });
+  assert.deepEqual(threadOf('w/T-1', { events: [moved], fromAsk: 's1' }).map((m) => m.line || m.who), ['handed-from', 'external']);
+});
+
+test("a session's New ask names External session on its New strip entry, outside the Orchestrator group", () => {
+  const at = '2026-10-23T09:40:00Z';
+  const ask = askAt('s1', at, { data: { text: 'Retry checkout', routed: { reason: 'r', via: 'handoff', by: 'checkout fix', at } } });
+  const card = askBoard([ask], { items: [{ id: 'T-1', title: 'Retry', from_ask: 's1', lane: 'todo' }] }).items.find((i) => i.key === 'w/T-1');
+  assert.deepEqual([card.ask.by, card.ask.asked], ['External session · checkout fix', undefined]);
 });
 
 test("the owner's reply on a Done ask's card, sent on the card or the ask's old key, waits and works like a work item's thread message, and leaves the card in Done", () => {

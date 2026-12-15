@@ -1,0 +1,72 @@
+// Who an ask is from, and the lines its thread opens with: the router's, a move's from another board, and the author its
+// message is drawn under.
+import { HUB, hubLineOf, hubText } from './hub-lines.mjs';
+import { fillRefs } from '../shared/refs.mjs';
+
+// docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md: the routes a Claude session files
+// by, `kickflip handoff` and the hub's MCP request tool. Its ask's author is neither the owner nor the orchestrator.
+const SESSION_VIAS = ['handoff', 'external'];
+// The label a handoff given none files under (bin/kickflip-commands.mjs, hub/hub.mjs).
+const NO_LABEL = 'a session';
+
+const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : asked.by === 'external' ? 'External session' : `${asked.ref}'s ${asked.by}`);
+// Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
+export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : asked.by === 'external' ? 'an external session' : askerOf(asked));
+export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
+// An event or answer an ask was filed with: an ask the orchestrator filed names who asked.
+export const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});
+
+// An ask's message's author: a session's, else one the orchestrator filed (data.asked), else the owner's.
+export function authorOf(e) {
+  const routed = e.data?.routed;
+  if (SESSION_VIAS.includes(routed?.via)) {
+    const label = routed.via === 'handoff' && routed.by && routed.by !== NO_LABEL ? ` · ${routed.by}` : '';
+    return { who: 'external', by: `External session${label}` };
+  }
+  return e.data?.asked ? { who: 'claude', asked: true, ...byOf(e) } : { who: 'love' };
+}
+
+// What an ask moved to another board from `route` keeps of who filed it: the orchestrator's stays the orchestrator's,
+// from here, an external session's stays its own, and a session's keeps its route, with no reason, so it draws no
+// routed line.
+export function keptAsked(ask, route) {
+  const { asked, routed } = ask.data || {};
+  return {
+    ...(asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : asked?.by === 'external' ? { asked } : {}),
+    ...(SESSION_VIAS.includes(routed?.via) ? { routed: { via: routed.via, by: routed.by } } : {}),
+  };
+}
+
+// docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: a routed ask's status line, at its
+// routing time, just before the ask arrived, linked to the message it came from.
+const VIA_NAMES = { slack: 'Slack', handoff: 'an external session', hub: 'the hub', external: 'an external session' };
+// docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: one another board passed
+// on names that board and its reason instead.
+export function routedLine(e) {
+  const r = e.data?.routed;
+  if (!r?.reason) return [];
+  const last = r.passed?.at(-1);
+  const m = last ? { ts: r.at, who: 'claude', kind: HUB, line: 'ask-passed-on', text: hubText('ask-passed-on', { route: `/${last.route}`, reason: last.reason }) }
+    : { ts: r.at, who: 'claude', kind: HUB, line: 'ask-routed', text: hubText('ask-routed', { via: VIA_NAMES[r.via] || r.via, reason: r.reason }) };
+  return [{ ...m, ...hubLineOf(m), html: null, link: r.link || null, via: null }];
+}
+// docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
+// A handed ask's source, from its event's `from {route, key?, ref?, id?}` (asks.mjs handoff, moveAsk): its words,
+// "/<route> · <ref>" or "/<route>" for a moved ask, and a link to the card it came from there; or null.
+export function sourceOf(e) {
+  const from = e.data?.from;
+  if (typeof from?.route !== 'string') return null;
+  return { words: `/${from.route}${from.ref ? ` · ${from.ref}` : ''}`, link: `/${from.route}/#selectedCard=${encodeURIComponent(from.key || `ask:${from.id}`)}` };
+}
+// A handed ask's Handed from line, a moment before the ask so it opens the thread.
+export function handedLine(e) {
+  const source = sourceOf(e);
+  if (!source) return [];
+  const m = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'handed-from', text: hubText('handed-from', { source: source.words }) };
+  return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
+}
+
+// A card's thread as {ts, who, via, text} each, its replies the orchestrator's; a session's message is under its name.
+const replyText = (r) => String(r.md ?? r.html ?? JSON.stringify(r.json) ?? '').trim();
+export const entriesOf = (thread) => thread.flatMap((m) => [{ ts: m.ts, who: m.who === 'external' ? m.by : m.who, via: m.via ?? null, text: fillRefs(m.text, m.refs).trim() }, ...(m.replies || []).map((r) => ({ ts: r.at, who: 'claude', via: null, text: replyText(r) }))])
+  .sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

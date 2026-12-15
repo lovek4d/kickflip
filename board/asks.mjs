@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ANSWERS_WAIT_FOR_REPLY_FROM, LANES, boardAsksOf, filedFromOf, implementAsk, OUTSIDE, outsideOf } from './domain.mjs';
+import { keptAsked } from './ask-from.mjs';
 import { BRIEF_KINDS, PLANNER_PHASE, builds, RESEARCH } from './agent-kinds.mjs';
 import { appendEvent, isListening, listBoards, samePath } from '../hub/boards.mjs';
 import { currentRoute, routeRecord } from '../hub/routes.mjs';
@@ -505,10 +506,6 @@ async function askNotNew(site, eventId, events) {
   if (started) return { why: `${named} became ${started.key}, which has started or been answered` };
   return items.length ? { items: items.map((i) => i.key) } : null;
 }
-
-// An ask the orchestrator filed stays its words when it moves: the one it arrives as is its orchestrator's, from route.
-// An ask carrying the owner's own text stays the owner's.
-const keptAsked = (ask, route) => (ask.data?.asked?.by === 'orchestrator' ? { asked: { by: 'orchestrator', route } } : ask.data?.asked?.by === 'external' ? { asked: ask.data.asked } : {});
 
 // What an ask asks for beside its words, which goes with it to another board: its request and its quick.
 const intentOf = (ask) => Object.fromEntries(['request', 'quick'].filter((k) => ask.data[k] !== undefined).map((k) => [k, ask.data[k]]));

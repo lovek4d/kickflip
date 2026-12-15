@@ -625,11 +625,11 @@ The hub's one-shot Haiku call that sends an incoming request naming no board (a 
 _Avoid_: uber orchestrator, classifier, hub orchestrator
 
 **Session handoff**:
-`/kickflip handoff [board]` (`kickflip handoff`): a Claude session sends its objective to a board, where it becomes a New task like any ask, its thread opening "Routed here from a handoff: <label> named this board"; with no board the **Router** picks one. A board's orchestrator moving one of its own tickets uses `board.mjs handoff` instead, which leaves a pointer behind. The skill's other entry points are `/kickflip page <route>` and `/kickflip board <route>` ([/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md)).
+`/kickflip handoff [board]` (`kickflip handoff`): a Claude session sends its objective to a board, where it becomes a New task like any ask, its thread opening "Routed here from an external session: <label> named this board" and its message reading **External session** · <label>, never the owner's ([a session's ask is drawn as an External session's message](docs/adr/2026-12-15-1500-a-sessions-ask-is-drawn-as-an-external-sessions-message.md)); with no board the **Router** picks one. A board's orchestrator moving one of its own tickets uses `board.mjs handoff` instead, which leaves a pointer behind. The skill's other entry points are `/kickflip page <route>` and `/kickflip board <route>` ([/kickflip is handoff, page and board](docs/adr/2026-11-15-0014-kickflip-is-handoff-page-and-board.md)).
 _Avoid_: send-in, spin out
 
 **External session**:
-A Claude session on this host that no board launched, attached once with `kickflip attach`, which registers the hub's MCP endpoint (`kickflip-hub`) at user scope. It reads every board's tasks, threads, notes and waits, and files a new task only through the **Router**, which reads "Filed by an external session" on its thread; it works no board ([any session reads the boards and files through the hub's MCP endpoint](docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
+A Claude session on this host that no board launched, attached once with `kickflip attach`, which registers the hub's MCP endpoint (`kickflip-hub`) at user scope. It reads every board's tasks, threads, notes and waits, and files a new task only through the **Router**, which reads "Filed by an external session" on its thread; it works no board ([any session reads the boards and files through the hub's MCP endpoint](docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)). The author of an ask it filed, and of a **session handoff**'s, reads External session.
 _Avoid_: guest, reader session
 
 **Ticket subscription**:

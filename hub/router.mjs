@@ -24,6 +24,7 @@ import { appendEvent, listBoards, readJSON, readManifest, saveJSON } from './boa
 import { withFileLock } from './locks.mjs';
 import { claudeBin, inherited } from './sessions.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
+import { authorOf } from '../board/ask-from.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
 import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
@@ -369,6 +370,14 @@ async function taken(board, eventId, events) {
     || (await events()).some((e) => e.kind === 'ask-withdrawn' && e.data?.id === eventId);
 }
 
+// A row of a session's request names its author as its thread does, in place of its route (ask-from.mjs authorOf).
+function authorNamed(row) {
+  const { who, by } = authorOf({ data: { routed: row } });
+  if (who !== 'external') return row;
+  const { via: _, ...rest } = row;
+  return { ...rest, by };
+}
+
 // The hub page's New rows, newest first: each queued request, waiting, then each routed one with `to`, the card it
 // became, `moved`, where a later `ask move --to` sent it, passed, the boards that passed it, and trying while the board
 // it's on hasn't taken it; one every board passed is unplaced, with Haiku's answer (or why it has none) and places, the
@@ -392,5 +401,5 @@ export async function routedRows({ manifest = readManifest() } = {}) {
     return board && !(await taken(board, r.eventId, events(board))) ? { ...row, trying: true } : row;
   }));
   const dismissed = new Set(readJSON(ROUTED_DISMISSED, { dismissed: [] }).dismissed);
-  return [...waiting, ...routed, ...(await Promise.all(boards.map((b) => askedRows(b, boards)))).flat()].filter((r) => !dismissed.has(r.id)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return [...waiting.map(authorNamed), ...routed.map(authorNamed),...(await Promise.all(boards.map((b) => askedRows(b, boards)))).flat()].filter((r) => !dismissed.has(r.id)).sort((a, b) => String(b.at).localeCompare(String(a.at)));
 }

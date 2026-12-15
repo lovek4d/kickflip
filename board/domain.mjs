@@ -25,6 +25,7 @@ import { buildNameOf, buildScriptOf } from './build-script.mjs';
 import { HUB, WAIT_LINES, faultOf, hubLineOf, hubText, timeWords, timedUntil, waitsOver, withoutLogClause } from './hub-lines.mjs';
 import { ADAPTERS, providerOf } from '../shared/run-log.mjs';
 import { actorWord } from './actor.mjs';
+import { NOT_THE_OWNER, askedBy, authorOf, byOf, handedLine, routedLine, sourceOf } from './ask-from.mjs';
 import { startTitleFault } from './commit-message.mjs';
 import { scriptLogName } from './scripts.mjs';
 import { parseDep, outside, outsideLink } from './deps.mjs';
@@ -256,7 +257,7 @@ const TAP_DONE = 'Tap Done';
 // docs/adr/2026-11-04-0247-a-builder-asks-the-orchestrator-mid-build.md,
 // docs/adr/2026-11-09-1200-the-board-writes-status-lines-and-only-the-orchestrator-writes-messages.md).
 const QUIET_KINDS = ['status', 'agent', 'ask-link', 'command', MOVE, BUILDER_ASK.answer];
-const countsUnread = (m) => (m.who === 'claude' || m.via === 'github' || m.via === 'board') && (m.kind === HUB ? hubLineOf(m).fault : isMessage(m) && !QUIET_KINDS.includes(m.kind));
+const countsUnread = (m) => (m.who === 'claude' || m.who === 'external' || m.via === 'github' || m.via === 'board') && (m.kind === HUB ? hubLineOf(m).fault : isMessage(m) && !QUIET_KINDS.includes(m.kind));
 
 // What is left on a card stored Done: a Next set since it closed, or null. A close clears the Next it had
 // (cards.mjs changeItem).
@@ -1224,34 +1225,6 @@ const numberOf = (asked, id) => [...asked.keys()].indexOf(id) + 1;
 const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.question}`;
 // A Grill or Prototype request: bare (the request line) or carrying the owner's text, files or question (a message with
 // its status); a thread message has its button's label as its status (intentLabel).
-// docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: a routed ask's status line, at its
-// routing time, just before the ask arrived, linked to the message it came from.
-const VIA_NAMES = { slack: 'Slack', handoff: 'a handoff', hub: 'the hub', external: 'an external session' };
-// docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md: one another board passed
-// on names that board and its reason instead.
-function routedLine(e) {
-  const r = e.data?.routed;
-  if (!r) return [];
-  const last = r.passed?.at(-1);
-  const m = last ? { ts: r.at, who: 'claude', kind: HUB, line: 'ask-passed-on', text: hubText('ask-passed-on', { route: `/${last.route}`, reason: last.reason }) }
-    : { ts: r.at, who: 'claude', kind: HUB, line: 'ask-routed', text: hubText('ask-routed', { via: VIA_NAMES[r.via] || r.via, reason: r.reason }) };
-  return [{ ...m, ...hubLineOf(m), html: null, link: r.link || null, via: null }];
-}
-// docs/adr/2026-11-14-2340-handoff-moves-a-ticket-to-another-board-and-leaves-a-pointer.md
-// A handed ask's source, from its event's `from {route, key?, ref?, id?}` (asks.mjs handoff, moveAsk): its words,
-// "/<route> · <ref>" or "/<route>" for a moved ask, and a link to the card it came from there; or null.
-function sourceOf(e) {
-  const from = e.data?.from;
-  if (typeof from?.route !== 'string') return null;
-  return { words: `/${from.route}${from.ref ? ` · ${from.ref}` : ''}`, link: `/${from.route}/#selectedCard=${encodeURIComponent(from.key || `ask:${from.id}`)}` };
-}
-// A handed ask's Handed from line, a moment before the ask so it opens the thread.
-function handedLine(e) {
-  const source = sourceOf(e);
-  if (!source) return [];
-  const m = { ts: new Date(Date.parse(e.ts) - 1).toISOString(), who: 'claude', kind: HUB, line: 'handed-from', text: hubText('handed-from', { source: source.words }) };
-  return [{ ...m, ...hubLineOf(m), html: null, link: source.link, via: null }];
-}
 // docs/adr/2026-11-16-1100-a-task-the-orchestrator-files-comes-in-as-an-ask-through-new.md
 // An ask the orchestrator filed (askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
 // its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
@@ -1260,10 +1233,7 @@ function handedLine(e) {
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
 // An attached session's request the hub's router filed is asked {by: 'external'}
 // ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
-const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : asked.by === 'external' ? 'External session' : `${asked.ref}'s ${asked.by}`);
-// Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
-export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : asked.by === 'external' ? 'an external session' : askerOf(asked));
-export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
+export { askedBy, NOT_THE_OWNER };
 // The task an orchestrator-filed ask came from: the one --from named, else its first related unless it has a parent,
 // whose Created ticket and Created from lines already tell it. The card's own line reads Filed from it and the other's
 // reads Filed (cards.mjs postAskLinks), neither also Related to.
@@ -1273,6 +1243,8 @@ export const askedCard = (e) => {
   const asked = e.data?.asked;
   return !asked || asked.by === 'schedule' ? null : asked.by === 'orchestrator' ? filedFromOf(asked, e.data.links) || null : asked.key || null;
 };
+// What a New strip entry names of its ask's author: an asked one is grouped under Orchestrator, a session's is not.
+const namedAsker = (m) => (m.asked || m.who === 'external' ? { ...(m.asked ? { asked: true } : {}), by: m.by } : {});
 function askedLine(e, cards) {
   const asked = e.data?.asked;
   // A handed ask's Handed from line already names its source.
@@ -1291,8 +1263,6 @@ function askedLine(e, cards) {
   const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'onboarding' ? 'Filed by onboarding' : asked.by === 'external' ? 'Filed by an external session' : 'Filed by the orchestrator' }) };
   return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
 }
-// An ask the orchestrator filed names who asked.
-const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a message from outside the
 // board (outsideOf) reads under its sender's name (the owner's own without one), via its source, linking to it.
 const viaOf = (e) => {
@@ -1472,8 +1442,8 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
         ...(e.data.sendId ? { sendId: e.data.sendId } : {}), ...byOf(e) };
     }),
     ...inLogOrder(index, [...new Set(askIds)].map((id) => (index.asks.has(id) ? [index.asks.get(id)] : [])))
-      // An ask the orchestrator filed (data.asked) is its message, under its From line; any other is the owner's.
-      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, who: e.data?.asked ? 'claude' : 'love', via: 'ask', kind: e.kind, ...(e.data?.asked ? { asked: true } : {}), text: e.data?.text || '', files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...byOf(e), ...viaOf(e),
+      // The message is under its author (ask-from.mjs authorOf), an asked one below its From line.
+      .flatMap((e) => [...routedLine(e), ...handedLine(e), ...askedLine(e, cards), { ts: e.ts, via: 'ask', kind: e.kind, text: e.data?.text || '', files: e.data?.files || [], eventId: e.id, reply: e.reply, replies: e.replies, ...(e.data?.sendId ? { sendId: e.data.sendId } : {}), ...(moved.includes(e.id) ? { moved: true } : {}), ...authorOf(e), ...viaOf(e),
         ...(sourceOf(e) ? { from: sourceOf(e) } : {}), ...(typeof e.data?.note === 'string' ? { note: e.data.note } : {}), ...(BRIEF_KINDS.includes(e.data?.request) ? { status: COMMANDS[e.data.request] } : {}) },
         ...links.map((l) => naming({ ts: e.ts, who: 'claude', kind: 'ask-link', html: null, via: null }, l.folded ? 'Moved to' : l.became ? 'Became' : 'Added to', l.key, new Map([[l.key, l]])))]),
   ].sort((a, b) => String(a.ts).localeCompare(String(b.ts)) || isStatusLine(a) - isStatusLine(b));
@@ -1642,7 +1612,7 @@ export function buildBoard(snapshot) {
       card.askMsg = msgs.find((m) => m.kind === 'ask' && m.eventId === it.from_ask) || null;
       // docs/adr/2026-11-12-0228-new-asks-sit-in-a-new-strip-above-the-lanes.md: when the orchestrator ingested the ask
       // (asks.mjs leaveNew), and the owner's message and files, for the New strip's line to the card.
-      card.ingested = it.sorted_at && card.askMsg ? { at: it.sorted_at, text: card.askMsg.text, files: card.askMsg.files, ...(card.askMsg.asked ? { asked: true, by: card.askMsg.by } : {}) } : null;
+      card.ingested = it.sorted_at && card.askMsg ? { at: it.sorted_at, text: card.askMsg.text, files: card.askMsg.files, ...namedAsker(card.askMsg) } : null;
       storedLinks.set(key, { parent: it.parent ? linkKey(slug, it.parent) : null, related: (it.related || []).map((r) => linkKey(slug, r)) });
       if (card.lane === 'done') closedWork.set(key, card.closedAt || String(card.updatedAt || ''));
     });
@@ -1786,7 +1756,7 @@ export function buildBoard(snapshot) {
       delete it.askMsg;
       if (it.unsorted && m) {
         it.isNew = true;
-        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...(m.asked ? { asked: true, by: m.by } : {}) };
+        it.ask = { eventId: m.eventId, ...(m.sendId ? { sendId: m.sendId } : {}), state: m.state, ...(m.since ? { since: m.since } : {}), askedAt: m.ts, edited: Boolean(m.edited), canEdit: true, text: m.text, files: m.files, from: m.from || null, note: m.note || null, ...namedAsker(m) };
       }
     }
     // docs/adr/2026-11-09-1939-a-block-only-keeps-a-card-from-in-progress.md
@@ -2899,7 +2869,7 @@ export function ownerWordEnds(previous, current, built, now) {
     const thread = built.threadViews?.[w.key] || [];
     const replies = thread.filter((m) => m.reply?.at).map((m) => ({ ts: m.reply.at, who: 'claude', kind: 'reply', text: m.reply.md ?? m.reply.html ?? JSON.stringify(m.reply.json ?? '') }));
     // The line that ended it came after the message was handed over.
-    const handed = thread.find((m) => m.who === 'love' && String(m.ts) === w.since)?.handed || w.since;
+    const handed = thread.find((m) => m.who !== 'claude' && String(m.ts) === w.since)?.handed || w.since;
     const line = [...thread.filter(answersOwner), ...replies].filter((m) => String(m.ts) > handed)
       .sort((a, b) => String(a.ts).localeCompare(String(b.ts)))[0];
     const endedAt = line ? String(line.ts) : now.toISOString();
