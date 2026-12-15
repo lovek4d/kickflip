@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { droppedScripts, kickflipHas, onboardingCards, onboardingItems, onboardingTarget, refileDropped, repoHas, scriptAsks } from './onboarding.mjs';
+import { plannerBrief, researchBrief, reviewerBrief } from './agent-briefs.mjs';
 import { writeScript } from './build-script.mjs';
 import { cardTitleFault } from './commit-message.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
@@ -13,13 +14,13 @@ const dir = () => tempDir('onboarding-');
 const CONTEXT = 'chore(repo): write the CONTEXT.md glossary and the first ADR';
 const NONE = { test: false, build: false, targets: [], release: false };
 const titles = (cards) => cards.map((c) => c.title);
-const has = (repo = {}, kickflip = {}) => ({ ...NONE, context: true, adr: true, ...repo, kickflip: { ...NONE, ...kickflip } });
+const has = (repo = {}, kickflip = {}) => ({ ...NONE, glossary: 'CONTEXT.md', adr: true, ...repo, kickflip: { ...NONE, ...kickflip } });
 
 // docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md
 test('a new board files its onboarding tasks straight into Todo, grilling and owing a grill brief, each with notes led by its title and where it came from', async () => {
   const folder = dir();
   const at = new Date('2026-12-08T02:00:00.000Z');
-  const cards = onboardingCards({ ...has(), context: false, adr: false }, 'My app');
+  const cards = onboardingCards({ ...has(), glossary: null, adr: false }, 'My app');
   const items = await onboardingItems(cards, folder, at);
   assert.deepEqual(items.map((it) => [it.id, it.title, it.lane, it.phase, it.briefs]), cards.map((c, i) => [`T-${i + 1}`, c.title, 'todo', 'grilling', [{ kind: 'grill', at: at.toISOString() }]]));
   for (const [i, it] of items.entries()) {
@@ -84,14 +85,19 @@ test('the CONTEXT card covers only the missing CONTEXT.md or ADR, and is left ou
   assert.equal(noAdr.title,'chore(repo): write the first ADR');
   assert.match(noAdr.notes, /Write the first ADR in docs\/adr/);
   assert.doesNotMatch(noAdr.notes, /Write CONTEXT\.md at the repo root/);
-  const [noContext] = onboardingCards({ ...has(all), context: false }, 'App');
+  const [noContext] = onboardingCards({ ...has(all), glossary: null }, 'App');
   assert.equal(noContext.title,'chore(repo): write the CONTEXT.md glossary');
   assert.match(noContext.notes, /Write CONTEXT\.md at the repo root/);
-  assert.deepEqual(titles(onboardingCards({ ...has(all), context: false, adr: false }, 'App')), [CONTEXT]);
+  assert.deepEqual(titles(onboardingCards({ ...has(all), glossary: null, adr: false }, 'App')), [CONTEXT]);
+  assert.deepEqual(titles(onboardingCards({ ...has(all), glossary: 'GLOSSARY.md' }, 'App')), []);
+  const [adrOnly] = onboardingCards({ ...has(all), glossary: 'GLOSSARY.md', adr: false }, 'App');
+  assert.match(adrOnly.notes, /This repo has its GLOSSARY\.md/);
+  assert.match(adrOnly.notes, /Use the words of GLOSSARY\.md/);
+  assert.doesNotMatch(adrOnly.notes, /CONTEXT\.md/);
 });
 
 test("every onboarding title passes the board's card title rule", () => {
-  const every = [{}, { context: false }, { adr: false }, { context: false, adr: false }]
+  const every = [{}, { glossary: null }, { adr: false }, { glossary: null, adr: false }]
     .flatMap((gaps) => onboardingCards({ ...has({ targets: ['a', 'b'] }), ...gaps }, 'My App'));
   assert.ok(every.length >= 6);
   for (const { title } of every) assert.equal(cardTitleFault(title), null, title);
@@ -135,11 +141,35 @@ const gitRepo = () => {
 test('repoHas reads executable test, build, each build-<target>, release, CONTEXT.md and docs/adr from a ref', () => {
   const { d, commit } = gitRepo();
   commit({ '.kickflip/release': 0o755, '.kickflip/test': 0o755, '.kickflip/build-web': 0o755, '.kickflip/build-ios': 0o644, 'CONTEXT.md': 0o644, 'docs/adr/a.md': 0o644 });
-  assert.deepEqual(repoHas(d, 'main'), { test: true, build: false, targets: ['web'], release: true, context: true, adr: true });
+  assert.deepEqual(repoHas(d, 'main'), { test: true, build: false, targets: ['web'], release: true, glossary: 'CONTEXT.md', adr: true });
+});
+
+test("repoHas names the root's glossary, CONTEXT.md before GLOSSARY.md, and no glossary below the root", () => {
+  const { d, commit } = gitRepo();
+  commit({ 'apps/web/GLOSSARY.md': 0o644 });
+  assert.equal(repoHas(d, 'main').glossary, null);
+  commit({ 'GLOSSARY.md': 0o644 });
+  assert.equal(repoHas(d, 'main').glossary, 'GLOSSARY.md');
+  assert.deepEqual(titles(onboardingCards({ ...repoHas(d, 'main'), kickflip: { ...NONE, test: true, build: true, release: true } }, 'App')), ['chore(repo): write the first ADR']);
+  commit({ 'CONTEXT.md': 0o644 });
+  assert.equal(repoHas(d, 'main').glossary, 'CONTEXT.md');
+});
+
+test("planner, research and reviewer briefs name the repo's glossary, CONTEXT.md when it has none", () => {
+  const { d, commit } = gitRepo();
+  const card = { route: 'shop', key: 'w/A1', ref: '#7', title: 't', notes: '/n/A1.md', thread: '/n/A1.jsonl', text: '', repo: d, base: 'main', worktree: '/wt', agent: 'reviewer-1', brief: { heading: 'Brief', text: 'x' } };
+  const briefs = () => [plannerBrief({ ...card, kind: 'grill' }), plannerBrief({ ...card, kind: 'prototype' }), researchBrief(card), reviewerBrief({ ...card, target: 'plan' })];
+  commit({ 'README.md': 0o644 });
+  for (const brief of briefs()) assert.match(brief, /CONTEXT\.md/);
+  commit({ 'GLOSSARY.md': 0o644 });
+  for (const brief of briefs()) {
+    assert.match(brief, /GLOSSARY\.md/);
+    assert.doesNotMatch(brief, /CONTEXT\.md/);
+  }
 });
 
 test('a repo with no commits, or a ref that does not exist, has nothing', () => {
-  const none = { ...NONE, context: false, adr: false };
+  const none = { ...NONE, glossary: null, adr: false };
   assert.deepEqual(repoHas(dir(), 'HEAD'), none);
   assert.deepEqual(repoHas(path.join(dir(), 'missing'), 'main'), none);
 });

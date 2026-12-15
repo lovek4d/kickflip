@@ -3,6 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { buildScriptError, listKickflipTargets, scriptsDirOf } from './build-script.mjs';
 import { appendEvent, editJSON } from './files.mjs';
+import { glossaryIn, lsTree } from './main-tree.mjs';
 import { askedOriginal, filedNotes, freeNotesName, owe, writeNotesFile } from './questions.mjs';
 
 // docs/adr/2026-11-07-1000-a-new-board-starts-with-onboarding-to-dos.md,
@@ -93,21 +94,21 @@ const CONTEXT_PART = `- Write CONTEXT.md at the repo root: a glossary of the ter
 const ADR_PART = `- Write the first ADR in docs/adr/, named docs/adr/YYYY-MM-DD-HHMM-<slug>.md, for the biggest decision the repo's shape shows: what was chosen and what was considered.
 `;
 
-// The cards a repo still needs, given what main already holds (has: test, build, targets, release, context, adr, and
+// The cards a repo still needs, given what main already holds (has: test, build, targets, release, glossary, adr, and
 // kickflip: {test, build, targets, release}, what the board's site holds): a task per script missing from both homes,
-// one to pick the build target when there are several and no plain build, and the CONTEXT card for only the missing
-// parts.
+// one to pick the build target when there are several and no plain build, and the glossary and ADR card for only the
+// missing parts.
 function cardsFor(has, board) {
   const cards = SCRIPTS.filter(({ name }) => !holds(has, name) && !holds(has.kickflip, name)).map((script) => scriptTask(script, board));
   const targets = allTargets(has);
   if (!has.build && !has.kickflip.build && targets.length > 1) cards.push(targetTask(targets, board));
-  const gaps = [!has.context && 'CONTEXT.md', !has.adr && 'ADR'].filter(Boolean);
+  const gaps = [!has.glossary && 'glossary', !has.adr && 'ADR'].filter(Boolean);
   if (gaps.length === 2) {
     cards.push({ title: 'chore(repo): write the CONTEXT.md glossary and the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This task writes them down.\n\nWhat this task does:\n${CONTEXT_PART}${ADR_PART}- If the repo already has a CONTEXT.md or ADRs, extend them rather than start again.\n` });
-  } else if (!has.context) {
+  } else if (!has.glossary) {
     cards.push({ title: 'chore(repo): write the CONTEXT.md glossary', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ADRs; this task writes down the words.\n\nWhat this task does:\n${CONTEXT_PART}` });
   } else if (!has.adr) {
-    cards.push({ title: 'chore(repo): write the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its CONTEXT.md; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of CONTEXT.md.\n` });
+    cards.push({ title: 'chore(repo): write the first ADR', notes: `Tasks in this repo are grilled and built against its own words and decisions. This repo has its ${has.glossary}; this task writes down the first decision.\n\nWhat this task does:\n${ADR_PART}- Use the words of ${has.glossary}.\n` });
   }
   return cards;
 }
@@ -119,17 +120,13 @@ const scriptsIn = (lines) => {
   return { test: names.includes('test'), build: names.includes('build'),
     targets: names.filter((n) => /^build-./.test(n)).map((n) => n.slice(6)).sort(), release: names.includes('release') };
 };
-const lsTree = (repo, ref, p) => {
-  try { return execFileSync('git', ['-C', repo, 'ls-tree', `${ref}:${p}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }); } catch { return ''; }
-};
-
-// What ref's tree in repo already holds: its executable .kickflip/ scripts (scriptsIn), a CONTEXT.md and a docs/adr
+// What ref's tree in repo already holds: its executable .kickflip/ scripts (scriptsIn), its glossary and a docs/adr
 // directory.
 export function repoHas(repo, ref) {
   const root = lsTree(repo, ref, '');
   return {
     ...scriptsIn(lsTree(repo, ref, '.kickflip')),
-    context: /^100\d+ blob \S+\tCONTEXT\.md$/m.test(root),
+    glossary: glossaryIn(root),
     adr: /^040000 tree \S+\tdocs$/m.test(root) && /^040000 tree \S+\tadr$/m.test(lsTree(repo, ref, 'docs')),
   };
 }

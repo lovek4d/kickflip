@@ -9,6 +9,7 @@ import { BRIEF_LINE_LIMIT } from './hub-lines.mjs';
 import { standardWords } from './commit-message.mjs';
 import { REVIEWER } from './agent-kinds.mjs';
 import { boardCli } from '../shared/board-cli.mjs';
+import { glossaryOf } from './main-tree.mjs';
 
 // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md
 // What the summary a build's done owes says (runs.mjs recordSummary).
@@ -40,6 +41,8 @@ const askBoardLine =(b, key) => `When this repo doesn't explain why something is
 // docs/adr/2026-11-18-2330-agents-read-the-cards-thread-and-notes-stop-copying-it.md: the thread is the owner's record,
 // read with item thread; the notes hold the orchestrator's and planners' decisions and never quote it.
 const threadCommand = (b, key) => `\`${b} item thread ${key}\``;
+// The glossary a brief tells its agent to read: the one at base's root, CONTEXT.md in a repo with none.
+const glossaryName = (repo, base) => glossaryOf(repo, base) ?? 'CONTEXT.md';
 const threadLine = (b, key) => `The task's thread is the owner's record: ${threadCommand(b, key)} prints it in order, the owner's messages (who: love), their Implement and Reply words, their answers, and the board's and agents' lines. Read it first, and live; the notes never quote it.`;
 
 // docs/adr/2026-11-04-1611-finishing-a-build-is-one-step.md: builder done finishes the card.
@@ -218,8 +221,9 @@ function requestLine({ text, files = [], question, note, choice }) {
 // prototype is the card's kept prototype answer (briefFacts), which the grill then never asks
 // (docs/adr/2026-11-11-1700-a-cards-gates-are-facts-it-keeps.md). A grill ends with no Implement ask and never on a
 // question offering one; a kept yes moves the card to prototyping (docs/adr/2026-11-18-0100-implement-is-only-the-cards-tap.md).
-export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
+export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo, base, brief, rules = [], links = [], text, files = [], asks = [], prototype = null }) {
   const b = cli(route);
+  const glossary = glossaryName(repo, base);
   const grill = kind === 'grill';
   return [
     `You are the headless ${grill ? 'grill' : 'prototype'} planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person: the owner answers on the board, and a later planner or builder picks up from their answers. Read and run in ${repo}; write no output code ${grill ? 'there' : `in ${repo} itself`}, never restart the hub or a board server, and never push.`,
@@ -227,7 +231,7 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
     ...orchestratorsBrief(brief, grill ? 'questions' : 'takes'),
     `1. Run \`${b} builder start ${key} --kind ${kind}\`. If it refuses, stop.`,
     notesStep(b, key),
-    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
+    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
     grill
       ? `4. Find every decision the task leaves open: read the code it touches and answer what the code answers yourself. Post each decision left as a question for the owner with \`${b} question add --file <json>\` on topic item:${key}, one per decision, your recommendation first. ${STANDALONE} ${REFS} Each question reaches the owner as you add it, so add one once it is final; the orchestrator settles any the board already answers.`
@@ -259,15 +263,16 @@ export function plannerBrief({ route, key, ref, title, notes, thread, kind, repo
 // The brief for a research planner on a Todo card in researching: it reads the code, measures in a scratch folder, and
 // reports, a page on the thread and its findings in the notes, then the board takes the card back to discussing. It
 // changes no code: research never gets a commit, an Implement or a land. card as plannerBrief's.
-export function researchBrief({ route, key, ref, title, notes, repo, brief, rules = [], links = [], text, files = [] }) {
+export function researchBrief({ route, key, ref, title, notes, repo, base, brief, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
+  const glossary = glossaryName(repo, base);
   return [
     `You are the headless research planner for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}, but change nothing there: never commit, never edit a tracked file, never restart the hub or a board server, and never push.`,
     '',
     ...orchestratorsBrief(brief, 'report'),
     `1. Run \`${b} builder start ${key} --kind research\`. If it refuses, stop.`,
     notesStep(b, key),
-    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and CONTEXT.md, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
+    `2. Gather the context yourself: ${notes ? `the task's notes, ${notes}, all sections, where later sections override earlier ones; ` : 'the task has no notes file yet; '}its thread, ${threadCommand(b, key)} (the owner's record, which the notes never quote), the repo's docs/adr and ${glossary}, and the tasks its notes and thread link. ${askBoardLine(b, key)}`,
     `3. Report progress with \`${b} builder progress ${key} "<plain, 80 characters or fewer>"\` at least every 10 minutes.`,
     '4. Answer the research question: read the code, and run what measures it (benchmarks, timings, counts) on the real artifact at the real scale, in a scratch folder outside the repo, such as in /tmp. Say where a number comes from and how it was taken; a timing taken while the host is busy is provisional, and says so. Stop every process you start before you finish.',
     `5. Write the report, one page that answers the question with its evidence, outside the repo (an .html page, or an .md report the board renders), and place it with \`${b} visual add ${key} --file <report.html> --title "<what it answers>"\` (or --file <report.md>), which links it on the thread. An .html page must scroll to its end at 390px and 1280px with no dialog, no fixed or sticky parts and no script errors; visual add names each fault it refuses, so fix it and add it again.`,
@@ -327,13 +332,14 @@ export function visualBrief({ route, key, ref, title, notes, thread, repo, agent
 export function reviewerBrief({ route, key, ref, title, notes, thread, repo, agent, brief, target, worktree, base, rules = [], links = [], text, files = [] }) {
   const b = cli(route);
   const diff = target === 'diff';
+  const glossary = glossaryName(repo, base);
   return [
     `You are the headless reviewer for task ${ref} (${key}, "${title}") on the kickflip board /${route}. The owner asked for a review in the task's thread: attack ${diff ? 'its diff' : 'its plan'} and report what is wrong with it. The board launched you; nobody watches this session, so never wait on a person. Read and run in ${repo}; write no code anywhere, never commit, never restart the hub or a board server, and never push.`,
     '',
     ...orchestratorsBrief(brief, 'review'),
     `1. Run \`${b} builder start ${key} --kind ${REVIEWER} --agent ${agent}\`. If it refuses, stop.`,
     notesStep(b, key, agent),
-    `2. Read what the task is for: ${notes ? `its notes, ${notes}, all sections, where later sections override earlier ones; ` : ''}its thread, ${threadCommand(b, key)}, and the repo's CONTEXT.md and docs/adr where they bear on it.`,
+    `2. Read what the task is for: ${notes ? `its notes, ${notes}, all sections, where later sections override earlier ones; ` : ''}its thread, ${threadCommand(b, key)}, and the repo's ${glossary} and docs/adr where they bear on it.`,
     ...(text ? [`   The owner wrote, asking for it: "${text}"`] : []),
     ...(files.length ? [`   The owner attached: ${files.map((f) => f.path).join(', ')}.`] : []),
     diff
