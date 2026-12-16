@@ -390,7 +390,7 @@ BoardView.part((B) => {
   // what counts, not the toggle.
   B.on(B.root, 'click', (ev) => {
     const card = ev.target.closest?.('details.item > summary')?.parentNode;
-    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm], button[data-recommend-dismiss]')) return;
+    if (!card || ev.target.closest('button[data-card-menu], button[data-card-bell], button[data-card-bump], button[data-confirm]')) return;
     if (card.open) { B.leaveCardNotes(card.dataset.key); return; }
     B.saveFragment({ selectedCard: card.dataset.key });
     B.followCardNotes(card.dataset.key);
@@ -668,15 +668,6 @@ BoardView.part((B) => {
     if (!b) return;
     ev.preventDefault();
     B.enqueue(b.dataset.cardBell, { kind: 'card-bell', fields: { on: !b.hasAttribute('data-on') } });
-  });
-
-  // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
-  // A recommended reply's Dismiss: it needs no answer from the owner. The button waits until the board answers.
-  B.on(B.root, 'click', (ev) => {
-    const b = ev.target.closest('button[data-recommend-dismiss]');
-    if (!b) return;
-    ev.preventDefault();
-    BoardUI.waitOn(b, B.send('recommend-dismiss', { key: b.dataset.key, id: b.dataset.recommendDismiss })).catch(B.failed);
   });
 
   B.on(B.root, 'click', (ev) => {

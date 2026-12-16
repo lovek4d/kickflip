@@ -6,7 +6,7 @@ owner's answer: a teammate's question, a reviewer asking something of the owner.
 judges each one, and one that warrants a response shows Action needed with Next "Reply to <Slack|GitHub|Linear>
 message", linking the message, and a private recommended reply in the thread, never posted and never mirrored (the full
 Linear mirror excepted), with Copy and Open message only. It clears when the hub reads the owner's own later message at
-that source, or on the owner's Dismiss.
+that source, or on the owner's Don't send.
 
 - **One command records it.** `item recommend <task> <message id> --text|--file` (`board/recommend.mjs`
   `recommendReply`) takes the message's event id (a Slack or Linear message on the task) or a PR comment id waiting on
@@ -34,6 +34,6 @@ that source, or on the owner's Dismiss.
   `hub/slack-intake.mjs` `followSlackAsks`, the owner's reply in the same Slack thread; `hub/github.mjs` `recordOnCard`,
   the owner's comment in the same inline thread, or any of theirs on the PR's conversation, which clears every
   recommendation on that PR; `tickets/linear-comments.mjs`, the owner's comment on the same issue. Each writes a grey
-  line, "Reply to <source> message cleared: you answered there". The owner's Dismiss, an X beside the card's Action
-  needed, posts `recommend-dismiss` and writes their grey line, "Dismissed Reply to <source> message"; it records no
-  event.
+  line, "Reply to <source> message cleared: you answered there". The owner's Don't send, in the reply's footer
+  ([The owner's confirmed tap sends a recommended reply](2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md)),
+  posts `recommend-dismiss` and writes their grey line, "Dismissed Reply to <source> message"; it records no event.

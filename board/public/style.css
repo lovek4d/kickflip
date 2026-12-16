@@ -600,19 +600,17 @@ div.status-line { padding-left: 33px; text-indent: -23px; }
 .msg-foot .send-again { margin: -6px 0 -6px auto; display: inline-flex; gap: 2px; }
 .msg-foot .send-again .icon, .status-line .send-again .icon, .new-line .send-again .icon { width: 28px; height: 28px; padding: 0; display: inline-grid; place-items: center; color: var(--color-danger); }
 /* A bare tap's failed line, and a New strip row's, keeps Retry and X on its line of text, the same bare 16px glyphs as
-   a message footer's, overlapping the line's height rather than growing it
+   a message footer's, not growing the line
    (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md). */
 .status-line .send-again, .new-line .send-again { display: inline-flex; gap: 2px; margin: -8px 0 -8px 4px; vertical-align: middle; text-indent: 0; }
 /* A pressed attach toggle reads as chosen. */
 button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
-/* INT-30: card line order */
 .line6 { margin-top: 4px; }
 .card-time time { font-variant-numeric: tabular-nums; }
 .card-alert { font-weight: 600; }
 .card-alert .sep { color: var(--muted); font-weight: 400; }
 .card-alert .card-action { color: var(--color-notice); }
 .card-alert .card-action.card-open-items { color: var(--color-info); }
-.card-alert .card-dismiss { width: 24px; height: 24px; margin-left: 2px; padding: 0; display: inline-grid; place-items: center; vertical-align: middle; color: var(--muted); }
 .card-alert .card-stalled { color: var(--color-danger); }
 .card-alert .card-not-sent { color: var(--color-danger); }
 .card-alert .card-unread { color: var(--color-info); }

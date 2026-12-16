@@ -2,7 +2,7 @@
 // (docs/adr/2026-11-14-1340-threads-ride-the-boards-sync.md). Needs app-core.js and ui-patch.js.
 BoardView.part((B) => {
   const { $, store, state, links } = B;
-  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, BUTTON } = BoardUI;
+  const { esc, setHTML, threadMessages, dropZone, sendButton, requestRow, requestOf, requestShown, requestBy, slashOf, doneButton, doneTone, waitOn, BUTTON } = BoardUI;
 
   const thread = (key) => `<div class="thread" data-thread="${esc(key)}"><div class="muted small">Loading thread…</div></div>`;
 
@@ -612,6 +612,13 @@ BoardView.part((B) => {
     if (!('retry' in b.dataset) && !(await B.confirm(ask, { ok: 'Send' }) && B.alive())) return;
     if (b.isConnected) b.parentElement.textContent = 'Private · sending…';
     try { await B.send('recommend-send', { key, id }); } catch (e) { B.failed(e); loadThread(key, { force: true }); }
+  });
+  // Don't send turns the reply down, with no confirm. The button waits until the board answers.
+  B.on(B.root, 'click', (ev) => {
+    const b = ev.target.closest('[data-thread] button[data-recommend-dismiss]');
+    if (!b) return;
+    const key = b.closest('[data-thread]').dataset.thread;
+    waitOn(b, B.send('recommend-dismiss', { key, id: b.dataset.recommendDismiss })).catch(B.failed);
   });
 
   Object.assign(B, {

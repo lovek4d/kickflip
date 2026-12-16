@@ -25,10 +25,14 @@ external message (e.g. gh reply). the footer should instead offer sending: '5:55
 - **Its state is stored on the recommendation.** `sent: {at, url}`, or `failed` with why, and `sending` only for a
   Slack one while the hub's queue holds it, since the queue's record or drop always settles it. A GitHub or Linear post
   is in flight only in the board server's memory, which refuses a second Send while it awaits; a server that dies
-  mid-post leaves the reply open, to Send again, rather than stuck reading sending with no Retry or Dismiss. The page
+  mid-post leaves the reply open, to Send again, rather than stuck reading sending with no Retry or Don't send. The page
   reads sending… from the tap until the board answers. The line's footer reads it each build (`board/recommend-state.mjs`):
   "Private · sending…", "Sent to <place> ↗" linking the post ("Private" drops), or "Private · not sent · Retry", whose
-  Retry sends the same words without the confirm again. A sent recommendation is off the card's Action needed, Next and
-  Dismiss, and the owner's later message there leaves it, so its line keeps reading Sent. One cleared, dismissed or
+  Retry sends the same words without the confirm again. A sent recommendation is off the card's Action needed and Next,
+  and the owner's later message there leaves it, so its line keeps reading Sent. One cleared, dismissed or
   replaced reads "Private · not posted" and sends no more.
+- **The footer turns it down too.** The owner (12/16): "In the footer: send external message ↗ · Don't send". While the
+  reply is open, or after a failed send, the footer's last part is "Don't send", which posts `recommend-dismiss` with
+  no confirm and waits until the board answers. It takes the place of the cross beside the card's Action needed, which
+  is gone. A sending or sent reply offers no "Don't send".
 - **Left out.** Editing the words before sending.

@@ -6105,6 +6105,21 @@ test("a script offer's Run sends only after a full hold, naming the script and i
   b.view.unmount();
 });
 
+// docs/adr/2026-12-14-1830-the-owners-confirmed-tap-sends-a-recommended-reply.md
+test("an open recommended reply's Don't send turns it down with no confirm, waiting until the board answers", async () => {
+  const line = { ts: '2026-11-13T10:00:00Z', who: 'claude', text: 'Friday.', recommend: { id: 'r1', source: 'slack', url: 'https://acme.slack.com/archives/D2/p2000', state: 'open' } };
+  const sends = heldSends();
+  const b = boardOnDom({ open: ['w/Z'], board: boardOf([workCard('Z', { lane: 'progress' })]), threads: { 'w/Z': [line] }, send: sends.send });
+  await b.settle();
+  const tap = () => b.root.querySelector('[data-thread="w/Z"] button[data-recommend-dismiss]');
+  b.page.fire(b.root, 'click', { target: tap(), detail: 1 });
+  await b.settle();
+  assert.deepEqual([JSON.parse(JSON.stringify(b.sent)), b.confirms, tap().disabled], [[['recommend-dismiss', { key: 'w/Z', id: 'r1' }]], [], true]);
+  sends.answer();
+  await b.settle();
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-18-2100-a-card-tap-logs-a-sending-line-and-its-button-just-disables.md: a card tap that doesn't go
 // through the outbox (a script's Run or Decline, a Serve or Kill) shows its line in the card's thread, sending… with the
 // one spinner, while its request is out, and its button is disabled with no spinner of its own.

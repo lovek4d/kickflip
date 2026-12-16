@@ -1214,7 +1214,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
               return json(res, 200, { id: eventId, board: await answerBoard(req, since) });
             } finally { scriptTaps.delete(id); }
           }
-          // The owner's Dismiss or Send of a recommended reply (recommend.mjs, its ADRs) records no event.
+          // The owner's Don't send or Send of a recommended reply (recommend.mjs, its ADRs) records no event.
           if (RECOMMEND_TAPS.has(kind)) {
             try { await RECOMMEND_TAPS.get(kind)(here, String(body.key || ''), String(body.id || ''), { sendId }); }
             catch (e) { if (e instanceof BoardError) return json(res, 400, { error: e.message }); throw e; }

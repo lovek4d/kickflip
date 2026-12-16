@@ -115,8 +115,8 @@ test("the hub's Slack queue posts a sent reply unsigned and records it sent, or 
   assert.deepEqual(sendShape(one), { id: one.id, what: "w/A1's recommended reply", channel: 'D2', thread_ts: '1.1', text: 'Words for r1.' });
   await one.record({ channel: 'D2', ts: '3.3', thread_ts: '1.1' });
   assert.equal(recOf('r1').sent.url, 'https://x/r1');
-  // While it waits in the queue it takes no Dismiss, and the owner's answer there leaves it.
-  await assert.rejects(dismissRecommend(dir(), 'w/A1', 'r2'), /the recommended reply r2 on w\/A1 is sending, so it takes no Dismiss/);
+  // While it waits in the queue it takes no Don't send, and the owner's answer there leaves it.
+  await assert.rejects(dismissRecommend(dir(), 'w/A1', 'r2'), /the recommended reply r2 on w\/A1 is sending, so it takes no Don't send/);
   await clearRecommends(dir(), 'w/A1', { source: 'slack', at: t(9), channel: 'D2', thread_ts: '1.1' });
   await two.drop('channel_not_found');
   assert.equal(recOf('r2').failed, 'channel_not_found');
