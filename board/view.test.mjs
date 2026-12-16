@@ -3956,7 +3956,7 @@ test("an open card shows its workflow buttons below a final details line of Note
     'w/A2': [['Open Items'], [], []],
     'w/A3': [['Open Items'], [], []],
     'w/A4': [[], [], []],
-    'w/A5': [['Unblock', 'Open Items'], [], []],
+    'w/A5': [['Unblock', 'Open Items'], [], ['Open Items']],
     'w/P1': [['Open Items'], [], ['Open Items']],
     'w/D1': [['Notes'], ['Install', 'Review draft on GitHub'], ['Review draft on GitHub']],
     'w/R1': [[], ['Install', 'Review on GitHub'], []],
@@ -9407,6 +9407,23 @@ test("a card's workflow buttons run quiet first: Block, Notes, Serve, then Quest
   assert.deepEqual(order('w/F1'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
   assert.deepEqual(order('w/F2'), ['Block', 'Notes', 'Serve', 'Merge']);
   assert.deepEqual(order('w/F3'), ['Block', 'Notes', 'Serve', 'Open Items', 'Merge']);
+});
+
+// docs/adr/2026-12-15-1655-the-open-items-button-is-orange-while-anything-is-open.md
+test("a card's Open Items button is orange while it has an open question, beside its action's own orange button, and plain with none open", async () => {
+  const ready = { state: 'OPEN', isDraft: false, number: 7, url: 'https://github.com/o/r/pull/7', checks: { state: 'pass' } };
+  const merge = { lane: 'review', pr: ready, action: { kind: 'merge', url: '#selectedCard=w%2FM1', label: 'Merge' } };
+  const cards = [
+    workCard('O1', { ...merge, questions: { first: 'q7', open: 1, state: 'open' } }),
+    workCard('O2', { ...merge, questions: { topic: 'item:w/O2', first: 'q1', open: 0, state: 'resolved' } }),
+  ];
+  const b = boardOnDom({ open: cards.map((c) => c.key), board: boardOf(cards), threads: {}, confirm: true });
+  await b.settle();
+  const tones = (key) => [...b.root.querySelectorAll(`details.item[data-key="${key}"] .action-row.workflow button`)]
+    .filter((el) => ['Open Items', 'Merge'].includes(el.textContent.trim())).map((el) => [el.textContent.trim(), el.classList.contains('resolves')]);
+  assert.deepEqual(tones('w/O1'), [['Open Items', true], ['Merge', true]]);
+  assert.deepEqual(tones('w/O2'), [['Open Items', false], ['Merge', true]]);
+  b.view.unmount();
 });
 
 // docs/adr/2026-11-09-1100-needs-you-button-reaches-the-prototypes.md
