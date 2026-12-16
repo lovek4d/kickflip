@@ -142,6 +142,13 @@ BoardView.part((B) => {
     if (escaped) menuOpen.focus();
   }
   B.on(menuOpen, 'click', () => { if (state.board) showMenu(menu.hidden); });
+  // A name that wraps makes a phone's bottom bar taller than usual; --bar-h lifts what sits above the bar with it
+  // (style.css --app-bottom). A bar hidden while typing keeps its last height, so the page does not move.
+  const bar = $('.top');
+  const rootStyle = document.documentElement.style;
+  const barSize = new ResizeObserver(() => { if (bar.offsetHeight) rootStyle.setProperty('--bar-h', `${bar.offsetHeight}px`); });
+  barSize.observe(bar);
+  B.atUnmount(() => { barSize.disconnect(); rootStyle.removeProperty('--bar-h'); });
   // Pause board from the menu: the duration chips (HubKit.durationPicker, as Board Settings draws them) in a sheet, and
   // Resume at one tap, each posting {pause} to api/pause (docs/adr/2026-11-05-1849-pause-board-and-pause-hub-pause-new-work-by-hand.md).
   const pauseSheet = $('#pauseSheet');

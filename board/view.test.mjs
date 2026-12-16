@@ -397,6 +397,22 @@ test('reduced motion uses short fades and a toast treats markup as text; leaving
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.toast-row\s*\{\s*transition: none;/);
 });
 
+test("a board name that wraps makes the phone's bottom bar taller, and what sits above the bar follows its height", async () => {
+  const b = boardOnDom({ board: boardOf([]), threads: {} });
+  const set = [];
+  Reflect.get(b.page.win.document.documentElement, 'style').setProperty = (name, value) => set.push([name, value]);
+  await b.settle();
+  const height = (px) => { Object.defineProperty(b.root.querySelector('.top'), 'offsetHeight', { configurable: true, value: px }); b.page.resized(); };
+  const followed = () => set.filter(([name]) => name === '--bar-h').map(([, value]) => value);
+  height(71);
+  assert.equal(followed().at(-1), '71px');
+  const before = followed().length;
+  height(0);
+  assert.equal(followed().length, before, 'a bar hidden while typing keeps its last height');
+  const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
+  assert.match(css, /--app-bottom: max\(calc\(49px \+ max\(4px, env\(safe-area-inset-bottom\)\)\), var\(--bar-h, 0px\)\);/);
+});
+
 // docs/adr/2026-11-06-0135-a-board-out-of-reach-keeps-its-copy-or-shows-a-landing.md
 // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md
 test('offline, the board stays readable with no toast and nothing held: the header time turns red, refresh retries, Settings still opens, and a tap reads waiting for the host until the link is back, when it goes out on its own', async () => {

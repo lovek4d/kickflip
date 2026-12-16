@@ -57,6 +57,21 @@ test("a board session's prompt push opens its board, and a prompt of a session t
   assert.equal(pushOf(ours).body, 'npm test');
 });
 
+// docs/adr/2026-12-16-0600-a-push-is-cut-only-to-the-push-services-limit.md
+test("a prompt push carries every question, option and the whole command, with no count or cut of its own", () => {
+  const questions = Array.from({ length: 5 }, (_, i) => ({ question: `Question ${i + 1}: ${'which way should it go, '.repeat(8)}?`, options: [{ label: `Yes ${i + 1}` }, { label: `No ${i + 1}` }] }));
+  const asked = pushOf(promptRecord({ session_id: 's1', tool_name: 'AskUserQuestion', tool_input: { questions } }, { board, live }));
+  assert.equal(asked.title, `Shop asks: ${questions[0].question}`);
+  assert.deepEqual(asked.body.split('\n'), ['Yes 1 · No 1', ...questions.slice(1).map((q, i) => `${q.question} Yes ${i + 2} · No ${i + 2}`)]);
+
+  const command = `npm test -- ${'--grep-something-long '.repeat(20)}`.trim();
+  assert.equal(pushOf(promptRecord(bash(command), { board, live })).body, command);
+
+  const input = { title: 'x'.repeat(900) };
+  const other = pushOf(promptRecord({ ...bash(''), tool_name: 'mcp__linear__save_issue', tool_input: input }, { board, live }));
+  assert.equal(other.body, JSON.stringify(input));
+});
+
 test('remembered rules persist by session and match only the exact command, path, domain or bare tool', () => {
   const writeFile = (file_path) => ({ ...bash(''), tool_name: 'Write', tool_input: { file_path, content: 'x' } });
   const fetchUrl = (url) => ({ ...bash(''), tool_name: 'WebFetch', tool_input: { url } });

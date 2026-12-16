@@ -190,6 +190,35 @@ test('every push reaches every subscribed device, now or from the queue, whateve
   assert.equal(titles(mac).at(-1), 'A3 waits on Merge');
 });
 
+// docs/adr/2026-12-16-0600-a-push-is-cut-only-to-the-push-services-limit.md
+test('a push within the push service limit goes whole, and a longer one is cut, body first, to exactly fit it', async () => {
+  const mac = addDevice('mac');
+  const apple = fakeDevice('https://web.push.apple.com/limit');
+  devices.push(apple);
+  write(pushFile('subs.json'), [device.subscription, apple.subscription, mac.subscription]);
+  const bytes = (m) => Buffer.byteLength(JSON.stringify(m));
+  const send = (title, body) => deliver({ title, body, url: '/orch/', tag: 't' }, { kind: 'prompt', immediate: true, at: NOON });
+
+  const whole = 'whole line\n'.repeat(300);
+  await send('Orch asks: fits?', whole);
+  assert.equal(device.received[0].body, whole);
+  assert.equal(apple.received[0].notification.body, whole);
+
+  // Multi-byte and escaped characters: the limit counts the bytes sent, and no character is split.
+  const long = '🛹"é\n'.repeat(2000);
+  await send('Orch asks: too long?', long);
+  for (const [sent, body, title] of [[device.received[1], device.received[1].body, device.received[1].title], [apple.received[1], apple.received[1].notification.body, apple.received[1].notification.title]]) {
+    assert.equal(title, 'Orch asks: too long?');
+    assert.ok(bytes(sent) <= push.PUSH_PAYLOAD_LIMIT, `${bytes(sent)} bytes`);
+    assert.ok(bytes(sent) > push.PUSH_PAYLOAD_LIMIT - 8, `${bytes(sent)} bytes leaves room unused`);
+    assert.ok(body.endsWith('…') && long.startsWith(body.slice(0, -1)) && body.isWellFormed(), body.slice(-10));
+  }
+
+  await send('t'.repeat(9000), 'body');
+  assert.ok(bytes(device.received[2]) <= push.PUSH_PAYLOAD_LIMIT);
+  assert.ok(device.received[2].title.endsWith('…'));
+});
+
 test('removing a subscription forgets that device alone, and one the hub never had changes nothing', () => {
   push.addSubscription({ endpoint: 'https://push.example/b', keys: { p256dh: 'p', auth: 'a' } }, 'https://hub.example/', '', home);
   assert.deepEqual([push.removeSubscription('https://push.example/b', home), push.removeSubscription('https://push.example/missing', home)], [1, 1]);

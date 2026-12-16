@@ -22,7 +22,7 @@
   // button can't sit inside a link. Restart waits (ui.js BUSY) until its POST answers, once the board is back up.
   function restartRow(s, sub, busy) {
     const href = esc(s.href);
-    return `<div class="row site-row"><a class="site-link" href="${href}">${s.icon}<span class="text"><span class="title">${esc(s.title)}</span><span class="sub wrap">${sub}</span></span></a>`
+    return `<div class="row site-row"><a class="site-link" href="${href}">${s.icon}<span class="text"><span class="title">${esc(s.title)}</span><span class="sub">${sub}</span></span></a>`
       + `<button type="button" class="btn quiet restart-btn" data-restart="${esc(s.route)}" data-title="${esc(s.title)}" aria-label="Restart ${esc(s.title)}"${busy ? BoardUI.BUSY : ''}>Restart</button>`
       + `<a class="chev" href="${href}" tabindex="-1" aria-hidden="true">›</a></div>`;
   }
@@ -41,7 +41,7 @@
       const busy = restarting.has(s.route);
       const lines = s.lines.length ? `<span class="links">${s.lines.map((l) => `<span><b>${esc(l.link)}</b> ${l.at ? `${esc(l.detail)} <span data-ago="${esc(l.at)}">${esc(BoardUI.ago(l.at))}</span>: ${esc(l.why)}` : esc(l.detail)}</span>`).join('')}</span>` : '';
       const sub = busy ? RESTARTING : `<span class="st ${esc(s.tone)}">${esc(s.word)}</span>${lines}`;
-      return (s.restart ? restartRow(s, sub, busy) : row({ icon: s.icon, title: esc(s.title), sub, wrap: true, trail: CHEVRON, href: s.href })) + rememberedHtml(s.remembered);
+      return (s.restart ? restartRow(s, sub, busy) : row({ icon: s.icon, title: esc(s.title), sub, trail: CHEVRON, href: s.href })) + rememberedHtml(s.remembered);
     };
     return groups.map((g) => `<h2 class="label">${esc(g.label)}</h2>\n<div class="group">${g.sites.map(site).join('')}</div>\n${g.label === 'Boards' ? routedHtml(routed, unsent, open) : ''}`).join('');
   }
@@ -62,7 +62,7 @@
     // (docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md).
     // An integration turned off (the tailnet, docs/adr/2026-11-18-0300-the-tailnet-is-opt-in-with-kickflip-tailnet.md) reads grey off, with the command that turns it on.
     const tone = (it) => it.limited || it.refused ? 'var(--color-danger)' : it.ready || it.off ? 'var(--color-quiet)' : 'var(--color-notice)';
-    const rows = integrations.map((it) => row({ icon: tile(it.id, tone(it)), title: esc(it.name), wrap: true, trail: keyButton(it),
+    const rows = integrations.map((it) => row({ icon: tile(it.id, tone(it)), title: esc(it.name), trail: keyButton(it),
       sub: it.off ? `<span class="st off">off</span> · ${esc(it.detail)}${missingLinks(it)}`
         : it.ready ? `<span class="st ok">ready</span> · ${esc(it.detail)}${devices(it)}`
         : `${it.limited ? '<span class="st down">rate limited</span>' : `<span class="st ${it.refused ? 'down' : 'wait'}">not ready</span>`} · ${esc(it.missing)}${missingLinks(it)}` })).join('');
@@ -75,8 +75,8 @@
   // (docs/adr/2026-11-01-1817-colour-says-whos-waiting.md). Unchecked posts nothing, which the hub reads as off. Off macOS it says why instead of a toggle.
   const AWAKE_NOTE = 'Runs <code>caffeinate -s</code> on the host so it doesn’t sleep while boards work, only while it is on AC power. On battery it holds nothing. The screen can still turn off.';
   const awakeRow = (a) => a.unsupported
-    ? HubUI.row({ icon: HubUI.tile('coffee', 'var(--color-quiet)'), title: 'Keep awake', sub: esc(a.unsupported), wrap: true, attrs: ' id="keep-awake"' })
-    : `<form class="row field" id="keep-awake" method="post" action="/_hub/settings/keep-awake">${HubUI.tile('coffee', a.on ? 'var(--color-notice)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Keep awake</span><span class="sub wrap">${AWAKE_NOTE}</span></span><input type="checkbox" id="awake" name="keep_awake" value="on" class="toggle" data-submit${a.on ? ' checked' : ''}></label></form>`;
+    ? HubUI.row({ icon: HubUI.tile('coffee', 'var(--color-quiet)'), title: 'Keep awake', sub: esc(a.unsupported), attrs: ' id="keep-awake"' })
+    : `<form class="row field" id="keep-awake" method="post" action="/_hub/settings/keep-awake">${HubUI.tile('coffee', a.on ? 'var(--color-notice)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Keep awake</span><span class="sub">${AWAKE_NOTE}</span></span><input type="checkbox" id="awake" name="keep_awake" value="on" class="toggle" data-submit${a.on ? ' checked' : ''}></label></form>`;
 
   // The pending prompts of sessions that own no board wait here (prompts.js); a board session's show on its board
   // (ui-prompts.js promptStrip).
@@ -97,8 +97,8 @@
       ? `<button type="button" class="st ${esc(d.hub.tone)}" data-restart-hub${restartingHub ? BoardUI.BUSY : ''}>${esc(d.hub.word)}</button>`
       : `<span class="st ${esc(d.hub.tone)}">${esc(d.hub.word)}</span>`;
     return `${HubUI.flash(flash)}${HubUI.pauseBanner(d.pause)}${HubUI.holdBanner(d.hold)}${usage}${promptsHtml(d.prompts || [], prompts)}<h2 class="label"${usage ? '' : ' style="margin-top:4px"'}>Health</h2>
-<div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`, wrap: true,
-    trail: d.hub.restart ? restartHubButton(restartingHub) : '' })}
+<div class="group">${row({ icon: tile('power', { ok: '#22c55e', wait: '#f59e0b' }[d.hub.tone] || '#ef4444'), title: 'Hub', sub: `${word} ·${esc(d.hub.detail)}`,
+    trail:d.hub.restart ? restartHubButton(restartingHub) : '' })}
 ${HubUI.machineRow(d.pause.machine)}
 ${awakeRow(d.awake)}
 ${d.empty ? row({ title: 'No sites yet', sub: 'In a Claude session, run <code>/kickflip &lt;route&gt;</code>.' }) : ''}</div>

@@ -723,10 +723,10 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .answer-banner .sep { flex: none; white-space: pre; }
 .answer-banner .text { min-width: 0; overflow-wrap: anywhere; }
 .answer-banner .answer-dismiss { flex: none; display: inline-flex; padding: 6px; color: var(--muted); }
-/* INT-37: one header row, the title cut with an ellipsis; the GitHub line's own refresh */
+/* INT-37: one header row, the title wrapping in its room; the GitHub line's own refresh */
 .top { gap: 8px; }
 .brand { flex: 1 1 auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand :is(h1, h2) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand :is(h1, h2) { min-width: 0; overflow-wrap: anywhere; }
 .top .nav { flex: none; }
 /* The away moon right of the board title (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md)
    fades in and out with the toasts' timings (toasts.js). */
@@ -828,10 +828,10 @@ main > * { transition: opacity .25s ease; }
 .lane-github .gh-links { position: relative; display: inline-flex; align-items: center; padding: 4px; margin: -4px -2px -4px -4px; font-size: inherit; line-height: 1; color: inherit; }
 .lane-github .links-dot { position: absolute; top: 1px; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--color-danger); box-shadow: 0 0 0 1.5px var(--bg); }
 /* docs/adr/2026-11-17-1500-the-board-menu-shows-how-to-join-the-orchestrator-in-a-terminal.md: the board's name opens
-   the board menu, a ▾ after it that stays in view when the name is cut short; the menu, a popup, drops under the name
+   the board menu, a ▾ after it, level with the middle of a name that wraps; the menu, a popup, drops under the name
    (above it on a phone, where the header is the bottom bar), and its Join in terminal opens the join sheet. */
 .top .brand { position: relative; }
-.title-menu { position: relative; display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.title-menu { position: relative; display: block; max-width: 100%; overflow-wrap: anywhere;
   border: 0; background: none; margin: 0; padding: 2px 20px 2px 4px; border-radius: 8px; font: inherit; color: inherit; text-align: left; }
 .title-menu::after { content: '▾'; position: absolute; right: 5px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--muted); }
 .title-menu:active, .title-menu[aria-expanded="true"] { background: var(--accent-soft); }
@@ -847,7 +847,7 @@ main > * { transition: opacity .25s ease; }
 /* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row reads what the board filter
    shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,
    then one choice per row with a radio and its count in its box's tone. While filtered, a small orange line under the
-   board's name says what shows, cut with … where the header runs out of room. */
+   board's name says what shows, wrapping where the header runs out of room. */
 .show-val { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); text-align: right; }
 .show-val.on { color: var(--color-notice); font-weight: 600; }
 .show-chev { color: var(--muted); font-size: 15px; line-height: 1; font-weight: 400; }
@@ -861,7 +861,7 @@ main > * { transition: opacity .25s ease; }
 .show-n.notice { color: var(--color-notice); background: color-mix(in srgb, var(--color-notice) 14%, transparent); }
 .show-n.info { color: var(--color-info); background: color-mix(in srgb, var(--color-info) 14%, transparent); }
 .show-n.success { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 14%, transparent); }
-.show-sub { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--color-notice); }
+.show-sub { display: block; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--color-notice); }
 .top .brand .title-menu.has-sub { line-height: 18px; padding-top: 1px; padding-bottom: 1px; }
 .menu-count:is(.tone-red, .tone-orange, .tone-grey) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-notice); color: #1c1407; font-size: 11px; font-weight: 700; line-height: 18px; }
 .menu-count.tone-red { background: var(--color-danger); color: #fff; }
@@ -1065,7 +1065,7 @@ main > * { transition: opacity .25s ease; }
 
 @media (max-width: 899px) {
   :root:has(body > .top, body.has-sidebar > :not(.sidebar) > .top) {
-    --app-bottom: calc(49px + max(4px, env(safe-area-inset-bottom)));
+    --app-bottom: max(calc(49px + max(4px, env(safe-area-inset-bottom))), var(--bar-h, 0px));
   }
   body > .top, body.has-sidebar > :not(.sidebar) > .top {
     position: fixed; top: auto; bottom: 0; left: 0; right: 0; z-index: 7;
@@ -1195,7 +1195,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-sheet[open] { display: flex; flex-direction: column; }
 .reader-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
 .reader-head h2 { flex: none; margin: 0; font-size: 15px; }
-.reader-ref { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reader-ref { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .reader-tools { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .reader-tools:empty { display: none; }
 .reader-tools button { height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; }
@@ -1367,7 +1367,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .pane-chip.success.on { --chip-tone: var(--color-success); }
   @keyframes pane-chip-glow { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--chip-tone) 15%, transparent); } }
   @media (prefers-reduced-motion: no-preference) { .pane-chip.on { animation: pane-chip-glow 1.6s ease-in-out infinite; } }
-  /* The board at a glance (app-pane.js glanceHtml): three blocks of one-line rows, each row one tap. */
+  /* The board at a glance (app-pane.js glanceHtml): three blocks of rows, each row one tap and wrapping to show its whole text. */
   .glance { width: 100%; max-width: 460px; margin-top: 8px; text-align: left; }
   .glance h3 { margin: 14px 2px 3px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .glance-lanes, .glance-building, .glance-landed { border-top: 1px solid var(--line); padding-top: 4px; }
@@ -1376,7 +1376,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .glance-mark { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--color-quiet); }
   .glance-mark.danger { background: var(--color-danger); } .glance-mark.notice { background: var(--color-notice); } .glance-mark.info { background: var(--color-info); }
   .glance-mark.success { background: var(--color-success); } .glance-mark.merged { background: var(--color-merged); }
-  .board-pane .glance-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  .glance-text { flex: 1; min-width: 0; }
   .glance-text b { font-weight: 600; margin-right: 6px; }
   .glance-end { flex: none; font-size: 12px; color: var(--muted); }
   .glance-end.danger { color: var(--color-danger); } .glance-end.notice { color: var(--color-notice); } .glance-end.success { color: var(--color-success); } .glance-end.merged { color: var(--color-merged); }
@@ -1398,7 +1398,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 }
 .pfile.retry { cursor: pointer; }
 .plain-link { color: inherit; text-decoration: none; cursor: pointer; }
-/* A task link's hover title (app-link-hover.js): one line, ellipsised at 48ch, taking no pointer so the link's click still lands. */
+/* A task link's hover title (app-link-hover.js): wrapping at 48ch, taking no pointer so the link's click still lands. */
 .link-tip { padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); font-size: 12px; pointer-events: none; }
-.link-tip span { display: block; max-width: 48ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-tip span { display: block; max-width: 48ch; overflow-wrap: anywhere; }
 .item > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

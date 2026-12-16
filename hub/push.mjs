@@ -157,6 +157,29 @@ function payloadFor(sub, message, badge, id) {
   return { web_push: 8030, notification, id };
 }
 
+// The most a push's JSON may be, in bytes: a push service need take no more than a 4096-byte body (RFC 8030 section
+// 7.2), of which encrypt adds 103 (salt 16, record size 4, key length 1, key 65, delimiter 1, tag 16)
+// ([A push is cut only to the push service's limit](../docs/adr/2026-12-16-0600-a-push-is-cut-only-to-the-push-services-limit.md)).
+export const PUSH_PAYLOAD_LIMIT = 4096 - 103;
+// The payload's JSON, its body and then its title cut short with … where it runs past PUSH_PAYLOAD_LIMIT.
+function payloadWithin(sub, message, badge, id) {
+  const json = (m) => JSON.stringify(payloadFor(sub, m, badge, id));
+  const fits = (m) => Buffer.byteLength(json(m)) <= PUSH_PAYLOAD_LIMIT;
+  let out = message;
+  for (const field of ['body', 'title']) {
+    if (fits(out)) break;
+    const chars = [...(out[field] || '')];
+    const start = (n) => ({ ...out, [field]: `${chars.slice(0, n).join('')}…` });
+    let [fitting, over] = [0, chars.length];
+    while (over - fitting > 1) {
+      const n = (fitting + over) >> 1;
+      if (fits(start(n))) fitting = n; else over = n;
+    }
+    out = start(fitting);
+  }
+  return json(out);
+}
+
 async function sendTo(allSubs, message, needs, { home, fetch }) {
   // A close push to Apple would show a notification of its own (every push there shows one), so Apple gets none.
   const subs = message.close ? allSubs.filter((sub) => !isApple(sub)) : allSubs;
@@ -164,7 +187,7 @@ async function sendTo(allSubs, message, needs, { home, fetch }) {
   const badge = (needs || await hubNeeds(fetch)).total;
   const id = crypto.randomBytes(4).toString('hex');
   const results = await Promise.all(subs.map(async (sub) => {
-    const payload = JSON.stringify(payloadFor(sub, message, badge, id));
+    const payload = payloadWithin(sub, message, badge, id);
     try {
       const r = await fetch(sub.endpoint, {
         method: 'POST',

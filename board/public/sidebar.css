@@ -47,7 +47,7 @@ html.sb-dot-update body.has-sidebar > .top .hub::after, html.sb-dot-update body.
 html.sb-dot-busy body.has-sidebar > .top .hub::after, html.sb-dot-busy body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-notice); }
 html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-sidebar > :not(.sidebar) > .top .hub::after { background: var(--color-danger); }
 .sidebar .sb-text { flex: 1; min-width: 0; }
-.sidebar .sb-title { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .sb-title { display: block; font-weight: 600; overflow-wrap: anywhere; }
 .sidebar .sb-moon { display: inline-block; margin-left: 5px; color: var(--muted); vertical-align: -1px; }
 .sidebar .sb-moon svg { display: block; }
 @media (hover: none) { .sidebar .sb-moon { pointer-events: none; } }
@@ -259,7 +259,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 /* A site's status (hub/home.mjs statusLine): the lane chips wrap on their own line, and the status word goes below them. */
 .sidebar .sb-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
 .sidebar .sb-head { display: flex; align-items: baseline; gap: 8px; }
-.sidebar .sb-head .sb-title { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.sidebar .sb-head .sb-title { flex: 1; min-width: 0; }
 .sidebar .sb-ctx { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sidebar .sb-ctx.notice { color: var(--color-notice); font-weight: 600; }
 .sidebar .sb-ctx.danger { color: var(--color-danger); font-weight: 600; }
@@ -328,7 +328,7 @@ html.sb-dot-down body.has-sidebar > .top .hub::after, html.sb-dot-down body.has-
 .sidebar .sb-hub-usage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar .sb-usage { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.3; }
 .sidebar .sb-usage .u-one { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.sidebar .sb-usage .u-line { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar .sb-usage .u-line { display: block; overflow-wrap: anywhere; }
 .sidebar .sb-usage .u-name { color: var(--text); font-weight: 600; }
 
 /* The shortcuts sheet (sidebar.js, h h): centred near the top of the window over the dimmed page, never on a phone. */

@@ -52,7 +52,7 @@ function detailOf(tool, input = {}) {
   if (tool === 'WebFetch') return String(input.url ?? '');
   if (tool === 'WebSearch') return String(input.query ?? '');
   const json = JSON.stringify(input);
-  return json === '{}' ? '' : cut(json, 600);
+  return json === '{}' ? '' : json;
 }
 
 // localSettings would write the board's repo, and setMode would take the session out of auto mode.
@@ -257,12 +257,15 @@ export const pendingFor = (route, store = readPrompts()) => pending(store).filte
 export const shown = ({ id, title, cwd, tool, action, detail, rule, questions, at }) => ({ id, title, cwd: tilde(cwd), tool, action, detail, rule, questions, at });
 
 // The push for a new record: "<board> wants to <action>", or for a question "<board> asks: <question>", opening the
-// board whose owner session asks, whose strip lists its prompts, else the hub page, which lists the rest.
+// board whose owner session asks, whose strip lists its prompts, else the hub page, which lists the rest. The title
+// asks the first question; the body has its options, then a line for each further question with its own. push.mjs cuts
+// what runs past the push service's limit.
 export function pushOf(r) {
-  const q = r.questions?.[0];
+  const [q, ...rest] = r.questions || [];
+  const options = (x) => x.options.map((o) => o.label).join(' · ');
   return {
-    title: q ? `${r.title} asks: ${cut(q.question, 90)}` : `${r.title} wants to ${r.action}`,
-    body: q ? q.options.map((o) => o.label).join(' · ') + (r.questions.length > 1 ? ` (+${r.questions.length - 1} more)` : '') : cut(r.detail, 160) || (r.route ? 'Answer on its board.' : 'Answer on the hub page.'),
+    title: q ? `${r.title} asks: ${q.question}` : `${r.title} wants to ${r.action}`,
+    body: q ? [options(q), ...rest.map((x) => `${x.question} ${options(x)}`)].join('\n') : r.detail || (r.route ? 'Answer on its board.' : 'Answer on the hub page.'),
     url: r.route ? `/${r.route}/` : '/_hub/',
     tag: `prompt-${r.id}`,
   };

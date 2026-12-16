@@ -38,7 +38,7 @@
       attrs: ` id="notifyOn" data-confirm="${esc(d.on.confirm)}"` });
     const weekendRow = toggle({ icon: tile('calendar', 'var(--color-quiet)'), set: 'weekends', title: 'Off on weekends', checked: d.weekends.on, attrs: ' data-submit' });
     // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-    const idleRow = `<form class="row field" method="post" action="/_hub/settings/idle-notification">${tile('moon', d.idle.on ? 'var(--accent)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Idle notification</span><span class="sub wrap">${esc(d.idle.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${d.idle.on ? ' checked' : ''}></label></form>`;
+    const idleRow = `<form class="row field" method="post" action="/_hub/settings/idle-notification">${tile('moon', d.idle.on ? 'var(--accent)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Idle notification</span><span class="sub">${esc(d.idle.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${d.idle.on ? ' checked' : ''}></label></form>`;
     // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
     const pushAfter = HubUI.countControl(`Push after ${d.pushAfter.minutes} minutes`, d.pushAfter.minutes, '/_hub/settings/push-minutes', esc(d.pushAfter.sub), { step: 5, min: 5, max: 240 });
     const reminders = d.reminders.summary ? `<span class="sub">${esc(d.reminders.summary)}</span>` : '';
@@ -64,10 +64,10 @@
   const RUN_COLOURS = { ok: 'var(--color-success)', failed: 'var(--color-danger)', never: 'var(--color-quiet)', off: 'var(--color-quiet)' };
   function nightlyRows(n) {
     const { tile } = HubUI;
-    const timeRow = (t, action, icon) => `<form class="row field" method="post" action="${action}">${tile(icon, 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(t.title)}</span><span class="sub wrap">${esc(t.sub)}</span></span><input type="time" name="at" value="${esc(t.at)}" required data-autosave></label></form>`;
+    const timeRow = (t, action, icon) => `<form class="row field" method="post" action="${action}">${tile(icon, 'var(--accent)')}<label class="body"><span class="text"><span class="title">${esc(t.title)}</span><span class="sub">${esc(t.sub)}</span></span><input type="time" name="at" value="${esc(t.at)}" required data-autosave></label></form>`;
     const time = timeRow(n, '/_hub/settings/nightly', 'moon') + timeRow(n.digest, '/_hub/settings/digest', 'slack');
-    const run = (last) => `<span class="sub wrap run ${last.tone}">${last.href ? `<a href="${esc(last.href)}">${esc(last.text)}</a>` : esc(last.text)}</span>`;
-    const job = (j) => `<form class="row field${j.on ? '' : ' off'}" method="post" action="/_hub/settings/overnight"><input type="hidden" name="job" value="${esc(j.id)}">${tile(j.icon, RUN_COLOURS[j.last.tone])}<label class="body"><span class="text"><span class="title">${esc(j.title)}</span><span class="sub wrap">${esc(j.sub)}</span>${run(j.last)}</span><input type="checkbox" name="value" value="on" class="toggle" aria-label="${esc(j.title)}" data-submit${j.on ? ' checked' : ''}></label></form>`;
+    const run = (last) => `<span class="sub run ${last.tone}">${last.href ? `<a href="${esc(last.href)}">${esc(last.text)}</a>` : esc(last.text)}</span>`;
+    const job = (j) => `<form class="row field${j.on ? '' : ' off'}" method="post" action="/_hub/settings/overnight"><input type="hidden" name="job" value="${esc(j.id)}">${tile(j.icon, RUN_COLOURS[j.last.tone])}<label class="body"><span class="text"><span class="title">${esc(j.title)}</span><span class="sub">${esc(j.sub)}</span>${run(j.last)}</span><input type="checkbox" name="value" value="on" class="toggle" aria-label="${esc(j.title)}" data-submit${j.on ? ' checked' : ''}></label></form>`;
     return `<div class="group">${time}</div><p class="quiet-hint">${esc(n.hint)}</p><h2 class="label">Jobs</h2><div class="group">${n.jobs.map(job).join('')}</div>`;
   }
 
@@ -77,11 +77,11 @@
     const busy = pending?.route === b.route ? `${pending.act === 'delete' ? 'deleting' : 'reopening'}…` : '';
     const fault = !busy && failed[b.route];
     const open = `<button type="button" class="row" data-closed-open="${esc(b.route)}" aria-haspopup="dialog"${pending ? ' disabled' : ''}><span class="body"><span class="text"><span class="title">${esc(b.title)}</span><span class="sub">${busy || `/${esc(b.route)}`}</span></span><span class="chev" aria-hidden="true">›</span></span></button>`;
-    return open + (fault ? HubUI.row({ title: '', sub: `<span class="danger">${esc(fault.error)}</span>`, wrap: true,
+    return open + (fault ? HubUI.row({ title: '', sub: `<span class="danger">${esc(fault.error)}</span>`,
       trail: `<button class="btn" type="button" data-closed-retry="${esc(b.route)}"${pending ? ' disabled' : ''}>Retry</button>` }) : '');
   }
   // A closed board's detail sheet: where it lived and when it closed, then Reopen and a red Delete.
-  const closedDetail = (b) => `<div class="group">${HubUI.row({ title: 'Route', trail: `<span class="muted">/${esc(b.route)}</span>` })}${b.closedAt ? HubUI.row({ title: 'Closed', trail: `<span class="muted">${esc(BoardUI.cardTime(b.closedAt))}</span>` }) : ''}${b.repo ? HubUI.row({ title: 'Repo', sub: esc(b.repo), wrap: true }) : ''}</div>`
+  const closedDetail = (b) => `<div class="group">${HubUI.row({ title: 'Route', trail: `<span class="muted">/${esc(b.route)}</span>` })}${b.closedAt ? HubUI.row({ title: 'Closed', trail: `<span class="muted">${esc(BoardUI.cardTime(b.closedAt))}</span>` }) : ''}${b.repo ? HubUI.row({ title: 'Repo', sub: esc(b.repo) }) : ''}</div>`
     + `<div class="closed-actions"><button class="btn" type="button" data-closed-reopen="${esc(b.route)}">Reopen</button><button class="btn danger" type="button" data-closed-delete="${esc(b.route)}">Delete</button></div>`;
   const reopenConfirm = (b) => `Reopen ${b.title}? /${b.route} and its port are taken back, and the hub starts its orchestrator when something waits on it.`;
   // What the Delete sheet says goes and stays.
@@ -195,7 +195,7 @@
           }
           const s = last.slack;
           B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
-            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`, wrap: true,
+            sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`,
             trail: s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn">Retry</button></form>' : '' })}</div>`;
         } else if (active === 'devices') {
           content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
