@@ -38,6 +38,7 @@ import { fixesDue, redOf } from './ci-fix.mjs';
 import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
 import { checksOf, requestedAt } from './board-checks.mjs';
 import { recommendStates } from './recommend-state.mjs';
+import { resumeOf, sectionRuns } from './resumed-rows.mjs';
 // The ask thread's line that says its card merged into another (hub-lines.mjs, asks.mjs relateAsk).
 const MERGED_LINE = 'card-merged';
 
@@ -122,7 +123,7 @@ export const LANDER = 'Lander';
 export const RESUME_GRACE = 5 * 60000;
 // docs/adr/2026-11-06-1546-only-a-run-that-changes-code-moves-an-in-review-card.md
 // Whether a build agent's run can change the card's code: not an install run, which builds the app from the branch,
-// nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (runs.mjs takeRerun)
+// nor a lander, unless builder resume marked the lander's record rerun: it resumes as the build (build-resume.mjs takeRerun)
 // ([A resume marked on a lander's record is the card's run](../docs/adr/2026-12-14-1928-a-resume-marked-on-a-landers-record-is-the-cards-run.md)).
 const changesCode = (agent) => agent.kind !== BUILDER_KIND.install && (agent.label !== LANDER || Boolean(agent.rerun));
 
@@ -505,7 +506,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     unplaced: thread.filter((m) => m.line === 'visual-unplaced').map((m) => m.ts).sort().pop() || null,
     pages: thread.filter((m) => m.kind === VISUAL).map((m) => m.ts),
     grillAt: requestAt('grill'), prototypeAt: requestAt('prototype'), refusedAt, unblockedAt: it.unblocked_at || null, unblockCheck: it.unblock_check || null, unblockTimed: it.unblock_timed,
-    // When the card's build last resumed from a pause (runs.mjs resumePaused's resumed line), for owedFrom.
+    // When the card's build last resumed from a pause (build-resume.mjs resumePaused's resumed line), for owedFrom.
     resumedAt: thread.filter((m) => m.kind === HUB && m.line === 'resumed').map((m) => String(m.ts)).sort().pop() || null,
     ownerWord: closed === null ? null : ownerWordOf(said, thread, closed),
     // docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md: each Slack message still owed its reply.
@@ -1378,16 +1379,18 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     ...agentList.flatMap((a) => [
       // Its started line carries its subagents' tally (snapshot.mjs subagentCounts); its finished line, whether it waits
       // on the orchestrator (runWaits).
-      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }) }] : []),
+      ...(a.started ? [{ ts: a.started, who: 'claude', kind: 'agent', text: `${agentName(a)} started`, agent: agentName(a), run: sectionOf(agentList, a), finished: false, eta: a.done ? null : a.eta, ...voiceOf(a), ...(subagents[a.started] && { subagents: subagents[a.started] }),
+        // A lander's start on the build's run resumes it.
+        ...(sectionOf(agentList, a) !== a.started && { resume: resumeOf({ from: 'lander', notes_from: null }) }) }] : []),
       ...(a.done ? [{ ts: a.done, who: 'claude', kind: 'agent', text: `${agentName(a)} finished`, agent: agentName(a), run: sectionOf(agentList, a), finished: true, waiting: runWaits(a, agentList, lines, replies), eta: null, ...voiceOf(a) }] : []),
       // docs/adr/2026-11-16-0830-a-builder-hands-back-with-a-summary-message.md: a finished build's summary, the
       // Builder's message at its finish, directly above its judgment calls.
-      ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary }] : []),
+      ...(a.done && a.summary ? [{ ts: a.done, who: 'builder', kind: 'builder-summary', text: a.summary, run: sectionOf(agentList, a) }] : []),
       // Its judgment calls, one entry under its lines: at its finish, or at its newest call while it runs
       // (docs/adr/2026-11-03-0514-a-builder-records-its-judgment-calls-and-the-session-verifies-them.md).
-      ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified }] : []),
+      ...(a.calls.length ? [{ ts: a.done || a.calls.at(-1).at, who: 'claude', kind: 'calls', text: agentName(a), calls: a.calls.map((c) => c.text), verified: a.verified, run: sectionOf(agentList, a) }] : []),
     ]),
-    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
+    ...lines.filter((m) => !m.live).map(withoutLogClause).map((m) => namedLine(m, key, cards)).map((m) => ({ ts: m.ts, who: m.who, ...(m.kind === 'status' ? { kind: 'status', ...(m.planner ? { planner: true } : {}), ...faultOf(m), ...agentOfLine(agentList, m) } : {}), ...(m.kind === VISUAL || m.kind === MOVE ? { kind: m.kind } : {}), ...(m.kind === REVIEWER ? { kind: m.kind, findings: m.findings || [], ...reviewerRun(agentList, m) } : {}), ...(m.kind === HUB ? { kind: HUB, line: m.line, ...(m.run ? { run: m.run } : {}), ...(m.run && m.resume ? { resume: resumeOf(m.resume) } : {}),...(m.line === 'planner-ended' ? { waiting: unanswered(m.ts, agentList, lines, replies) } : {}), ...hubLineOf(m), ...(waitsEnded.has(m.ts) ? { tone: 'grey' } : {}), ...(m.detail ? { detail: m.detail } : {}), ...(m.questions ? { questions: m.questions, open: m.questions.some(isOpen), ...(m.questions.some(isOpen) ? { tone: 'orange' } : {}) } : {}) } : {}), ...(m.command ? { ...commandLine(m.command, m.who), ...(m.sendId ? { sendId: m.sendId } : {}) } : {}), ...(m.card ? { card: m.card, words: m.words, ref: m.ref } : {}),
       ...(Object.values(BUILDER_ASK).includes(m.kind) ? { kind: m.kind, ask: m.ask } : {}), text: m.text, ...(m.refs ? { refs: m.refs } : {}), html: m.html || null, link: m.link || null, ...(m.ticket ? { ticket: m.ticket } : {}), via: m.via || null, ...(m.by ? { by: m.by } : {}), ...(m.script ? { script: scriptView(m.script) } : {}), ...(m.recommend ? { recommend: m.recommend } : {}),
       // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: who acted, as the page's "by" reads it; a line
       // written before the actor field has none.
@@ -1434,7 +1437,7 @@ export function threadOf(key, { lines = [], events = [], owner = {}, working = {
     // answered it, which the page draws it above. A Slack message and a submission only a reply answers have none.
     if (m.state === 'answered' && m.via !== 'slack' && !owesReply(m) && m.handed) m.answeredBy = claudeTimes.find((t) => t > String(m.handed));
   }
-  return foldSubmits(msgs);
+  return foldSubmits(sectionRuns(msgs, replies));
 }
 // docs/adr/2026-11-04-2130-a-button-tap-is-a-status-line-or-a-message-footer.md
 // One submit of several answers is one write, so its owner-answer events share a ts: they fold into one message at the
@@ -2662,7 +2665,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },
-    // Open until the board server takes the mark (runs.mjs takeRerun); a busy host holding the launch has it in hand.
+    // Open until the board server takes the mark (build-resume.mjs takeRerun); a busy host holding the launch has it in hand.
     resumeAt && !it.blocked && { kind: 'resuming', since: resumeAt, ...(it.busyHold ? { owed: null } : {}), next: `Its builder resume hasn't started a builder: read the rerun entries in the audit log (data/audit-<date>.jsonl), then builder resume ${it.key} again or start a new build` },
     answeredAt && !facts.writes.some((t) => t > String(answeredAt)) && { kind: 'answer', since: answeredAt, next: "Act on the owner's answer" },
     ...facts.answers.map((s) => ({ kind: 'answer', since: s.at, picked: s.picked, next: ANSWER_NEXT(s) })),

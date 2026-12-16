@@ -187,6 +187,8 @@
   const line = (m, links, folded = false) => lineHtml(m, m.refs ? { ...links, stored: m.refs } : links, folded);
   const lineHtml = (m, links, folded) => (m.kind === 'reply'
     ? `<div class="msg claude reply-msg"><div class="who">Orchestrator</div>${m.quote ? `<blockquote class="quote">${linkText(m.quote, links)}</blockquote>` : ''}<div class="body${m.reply.md ? ' md' : ''}">${replyBody(m.reply, links)}</div>${msgFooter(m, m.outside === undefined ? [] : [m.reply.posted ? postedTag(m.reply.posted) : VIA[m.outside].slice(3), m.to && `to ${esc(m.to)}`].filter(Boolean))}</div>`
+    // A run's row, whose first line may be any of its kinds (a resumed section's is the board's resume line).
+    : m.folded ? runRow(m)
     : m.kind === 'ask-link' ? statusLine('link', statusMark('ask-link') + named(m, links), m.ts)
     // docs/adr/2026-11-16-0514-prototypes-and-visuals-open-in-the-reader-sheet.md: the link is a card page, which the shell opens in the reader sheet.
     : m.kind === 'visual' ? statusLine('link visual', statusMark('visual') + linked(m.link, `${escText(m.text)} →`), m.ts, { by: byOf(m, folded) })
@@ -201,7 +203,6 @@
     : m.kind === 'hub' ? statusLine(`request hub${tone(m)}`, statusMark(m.mark) + (m.card ? named(m, links) : m.line === 'questions-added' && m.link && m.questions?.length ? questionsLink(m) : m.link ? linked(m.link, escText(m.text)) : m.ticket && !m.refs ? ticketLine(m) : linkText(m.text, links)), m.ts, { by: byOf(m, folded) })
     // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md: a card's move between lanes.
     : m.kind === 'move' ? statusLine('request move', statusMark('move') + escText(m.text), m.ts, { by: byOf(m, folded) })
-    : m.folded ? runRow(m)
     // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: a run's denial is red with the fault mark, and
     // folds its detail, the whole call and reason.
     : m.kind === 'status' && m.fault ? statusLine(`builder-status fault${m.detail ? ' fault-detail' : ''}`, statusMark('Fault') + linkText(m.text, links), m.ts, { by: byOf(m, folded), rest: faultFold(m) })
@@ -225,23 +226,39 @@
   // running while it works; waiting once it ended and the orchestrator owes its output an answer (threadOf's waiting);
   // failed when it died (the planner-ended line, whose own waiting says whether an answer is owed); else finished.
   const folds = (m) => m.run && (m.kind === 'status' || m.kind === 'agent' || m.kind === 'reviewer' || m.kind === 'hub');
-  function runSummary(lines) {
+  // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
+  // A run's row is its run and its section (threadOf's section, a resume's time), the first section having none.
+  const rowKey = (m) => (m.section ? `${m.run} ${m.section}` : m.run);
+  // A later section reads resumed and why (its first line's resume) under the agent of the run's first section; ended: a
+  // later section of the run follows, so this one reads finished.
+  function runSummary(lines, { agent, ended }) {
     const failed = lines.find((f) => f.line === 'planner-ended');
     const end = lines.findLast((f) => f.kind !== 'reviewer' && (!failed || f === failed));
-    const state = failed ? 'failed' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
+    const state = failed ? 'failed' : ended ? 'finished' : !end.finished ? 'running' : end.waiting ? 'waiting' : 'finished';
     const first = lines[0];
     const newest = lines.at(-1);
     // Its subagents' tally, summed over the records whose lines fold into it (a lander's beside its build's), else null.
     const subagents = lines.filter((f) => f.subagents).map((f) => f.subagents)
       .reduce((sum, s) => ({ count: (sum?.count || 0) + s.count, running: (sum?.running || 0) + s.running, failed: (sum?.failed || 0) + s.failed }), null);
-    return { run: first.run, agent: first.agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end, subagents,
+    const section = first.section ?? null;
+    return { run: first.run, section, why: section && first.resume.why, agent, planner: Boolean(first.planner), reviewer: Boolean(first.reviewer), lines, state, end, subagents,
       fault: Boolean(failed || newest.fault), tone: newest.tone && newest.tone !== 'grey' ? newest.tone : null };
   }
-  // A thread's runs, oldest first.
+  // A thread's runs, each section of one its own, oldest first. A run of several sections gives each its part of the
+  // run's one notes file, notes {from, to}: lines from where it resumed (its resume's notesFrom, 0 for the first) to
+  // where the next resumed (null: the end); null for a run of one section or a resume that keeps no notes length.
   function runsOf(msgs) {
-    const runs = new Map();
-    for (const m of msgs) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
-    return [...runs.values()].map(runSummary);
+    const rows = new Map();
+    for (const m of msgs) if (folds(m)) rows.set(rowKey(m), [...(rows.get(rowKey(m)) || []), m]);
+    const sections = [...rows.values()];
+    const startOf = (lines) => (lines[0].section ? lines[0].resume.notesFrom : 0);
+    return sections.map((lines) => {
+      const own = sections.filter((s) => s[0].run === lines[0].run);
+      const next = own[own.indexOf(lines) + 1];
+      const from = startOf(lines);
+      return { ...runSummary(lines, { agent: own[0][0].agent, ended: Boolean(next) }),
+        notes: own.length > 1 && from !== null ? { from, to: next ? startOf(next) : null } : null };
+    });
   }
   // A run is one line at its first line's place: "<agent> · <state> · notes · <time>", the whole line coloured by its newest
   // line's tone, else its state (style.css .run-row), the state counted while it runs or waits, "notes" a link that opens
@@ -251,8 +268,9 @@
   // its agent and its state, and takes the higher colour of itself and them (AGENTS.md colour priority): a failed one
   // reads "subagent failed" in red, and one still running after the run ended reads running in orange, over a planner's
   // blue too.
+  // A resumed row reads "<agent> · resumed · <why> · …", and its notes link names its section.
   function runRow(m) {
-    const run = runSummary(m.folded);
+    const run = m.folded;
     const kids = run.subagents;
     const kidsRun = Boolean(kids?.running) && run.state !== 'running';
     const word = kids?.failed && run.state !== 'failed' ? 'subagent failed' : kidsRun ? 'running'
@@ -260,9 +278,10 @@
     const fault = run.fault || Boolean(kids?.failed);
     const tone = kids?.running && run.tone !== 'red' ? 'orange' : run.tone;
     const classes = ['run-row', run.state, fault ? 'fault' : tone && `tone-${tone}`, !kids?.running && (run.planner ? 'planner' : run.reviewer && 'reviewer')].filter(Boolean).join(' ');
-    const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}">notes</a>`;
+    const notes = `<a class="run-notes" href="notes.html?run=${esc(encodeURIComponent(run.run))}${run.section ? `&amp;section=${esc(encodeURIComponent(run.section))}` : ''}">notes</a>`;
     const count = kids ? `${kids.count} ${kids.count === 1 ? 'subagent' : 'subagents'} · ` : '';
-    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)} · ${count}<span class="run-state">${word}</span> · ${notes}`, m.folded.at(-1).ts);
+    const resumed = run.section ? ` · resumed · ${escText(run.why)}` : '';
+    return statusLine(classes, `${mark(run.state === 'running' || kidsRun ? WORKING_DOT : AGENT_DOT)}${escText(run.agent)}${resumed} · ${count}<span class="run-state">${word}</span> · ${notes}`, run.lines.at(-1).ts);
   }
   // A run's lines as its notes sheet draws them under its notes, a status line leaving its dot's place empty.
   const runLines = (lines, links) => lines.map((f) => line(f, links, true)).join('');
@@ -293,14 +312,10 @@
     const chips = lanes.size ? `<div class="act-lanes">${chip('all', 'All')}${chip('main', 'Main')}${subagents.map((s) => chip(s.lane, `${lanes.get(s.lane).n} ${esc(s.description)}`)).join('')}</div>` : '';
     return { chips, steps: shown.map(step).join(''), count: shown.length };
   }
+  // Each run's row (runsOf) at its first line's place, as that line's folded; its other lines leave the thread.
   function foldStatus(lines) {
-    const runs = new Map();
-    for (const m of lines) if (folds(m)) runs.set(m.run, [...(runs.get(m.run) || []), m]);
-    return lines.flatMap((m) => {
-      const run = folds(m) ? runs.get(m.run) : null;
-      if (!run) return [m];
-      return m === run[0] ? [{ ...m, folded: run }] : [];
-    });
+    const rows = new Map(runsOf(lines).map((run) => [run.lines[0], run]));
+    return lines.flatMap((m) => (!folds(m) ? [m] : rows.has(m) ? [{ ...m, folded: rows.get(m) }] : []));
   }
 
   const STEP = 3;

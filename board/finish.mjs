@@ -80,7 +80,7 @@ export async function testHandBack(site, key) {
 // text is the card's closing line ("<what was checked>"), the builder's message, unless closing ([kind, inputs]) names
 // the board's status line instead; ownerStep land's and builder done's --owner-step, check its --check, repo --repo,
 // merge whether the land is the one a held card's Merge tap started. resume (builder verified's) makes a refusal
-// resume the build's own builder with it (runs.mjs landFailed), marking the refusal resumes: true; the mark is written
+// resume the build's own builder with it (build-resume.mjs landFailed), marking the refusal resumes: true; the mark is written
 // while the card's landing marker still stands, so no land pass sees the build neither landing nor marked
 // (docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md). A verified build with nothing to land waits for the
 // owner's Done instead (waitUnlanded). news (builder done's own finish) refuses, delivering it, the news that reached

@@ -20,7 +20,7 @@ async function ownerQuote(site, key, id) {
 // `builder resume <key> --text <t> [--quote <event id>]`, the orchestrator's: --quote puts the owner's message, word for
 // word, ahead of the text (the text may then be left out); on a running build the text is news for it, with a thread line
 // saying so; on a handed-back build it is news too, and the record is marked rerun {at, from, text} for the board server to
-// resume the builder's own session with it (runs.mjs takeRerun); so is an open build whose process is gone. A build already
+// resume the builder's own session with it (build-resume.mjs takeRerun); so is an open build whose process is gone. A build already
 // marked (an earlier resume, a failed land: landFailed) keeps its mark, and the text joins the news it resumes with.
 // An In Review task with an open PR goes back to building on it (reworkOnPR). → {running}
 export async function builderResume(site, key, said, quote) {

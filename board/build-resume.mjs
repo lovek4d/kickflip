@@ -1,0 +1,107 @@
+// The causes a card's build resumes for, apart from the launch passes that resume it (runs.mjs rerunBuild, resumeBuild):
+// the rerun mark a failed land or the orchestrator's builder resume leaves, a pause that cleared, the board server's take
+// of each under its launch claim, and the resume line each writes once its session is up.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { remove, writeJSON } from './files.mjs';
+import { sessionIdOf } from './headless.mjs';
+import { blockWordsOf, LANDER, PAUSE_CLEARS } from './domain.mjs';
+import { newsBuild, newsLines, newsPointer, openBuild, passNews } from './builder-news.mjs';
+import { appendStatus, shownCard } from './cards.mjs';
+import { clearNext } from './questions.mjs';
+import { readRecord } from './runs.mjs';
+import { runNotesDir } from './run-read.mjs';
+import { resumes } from '../shared/run-log.mjs';
+
+// Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
+export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
+
+// Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
+// (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
+// PR an In Review task's build resumes on (resume.mjs reworkOnPR). The mark goes first, so a record closed by its PR's
+// opening takes news (newsBuild).
+export async function markRerun(site, key, file, news, pr) {
+  const record = await readRecord(file);
+  if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) } });
+  await passNews(site, key, news);
+  if (record.session?.id) await remove(newsPointer(site, record.session.id));
+}
+
+// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
+// A land of a handed-back, verified build that refused (builder verified's finish: failing tests, a conflict, any other
+// refusal), why its first line: the build's own builder resumes with it (markRerun), joining any words the orchestrator
+// queued, and keeps its verification, so its builder done lands it; landable skips the card meanwhile (resuming), so no
+// lander takes it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
+// (no Claude session it launched) is left to the land pass. → whether its builder resumes
+export async function landFailed(site, key, why) {
+  if (blockWordsOf(await shownCard(site, key))) return false;
+  const build = await newsBuild(site, key);
+  if (!build?.record.handed_back || !resumable(build.record)) return false;
+  await markRerun(site, key, build.file, { from: 'land', text: why });
+  return true;
+}
+
+// [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md)
+// A resume of record's run, as its resume line stores it: the run, why it resumed (from: land, orchestrator, pr, or the
+// pause's cause) and how many lines its notes held as it resumed, where the resumed part of its notes begins. Taken
+// before the launch, so the resumed agent's first notes fall after it.
+async function resumeOf(site, record, from) {
+  const notes = record.notes ? await fs.readFile(path.join(runNotesDir(site), record.notes), 'utf8') : '';
+  return { run: record.started, resume: { from, notes_from: notes ? notes.replace(/\n$/, '').split('\n').length : 0 } };
+}
+// A resume line's run and resume when the run's own session carried on (session), else none: a fresh agent in its
+// place is a run of its own.
+const resumedRun = (session, resume) => (session ? resume : {});
+
+// The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
+// again, its hand-back, rerun mark and news off it (its label back to Builder when a lander's). → {news: the news's lines
+// for the resume's brief, undo(): puts them back, resumed(session): once the resume is up, clears the card's Next and
+// writes "Resumed: <text>", on the run when its own session carried on}, or null when no build is marked
+export async function takeRerun(site, key) {
+  const build = await newsBuild(site, key);
+  if (!build?.record.rerun) return null;
+  const { file, record: { done, handed_back, rerun, news = [], ...open } } = build;
+  // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
+  // pass would end.
+  const rest = open.label === LANDER ? { ...open, label: 'Builder' } : open;
+  await writeJSON(file, rest);
+  const resume = await resumeOf(site, open, rerun.pr ? 'pr' : rerun.from);
+  return {
+    news: newsLines(key, news),
+    undo: async () => {
+      const now = await openBuild(site, key);
+      if (now) await writeJSON(file, { ...now.record, done, handed_back, rerun, label: open.label, news: [...news, ...(now.record.news ?? [])] });
+    },
+    resumed: async (session) => {
+      await clearNext(site, key);
+      await appendStatus(site, key, 'builder-rerun', { text: rerun.text }, resumedRun(session, resume));
+    },
+  };
+}
+
+// The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
+// its record. → {undo(): puts the pause back, resumed(session): once the resume is up, the thread says why, on the run
+// when its own session carried on}, or null when it isn't paused
+export async function resumePaused(site, key) {
+  const open = await openBuild(site, key);
+  const pause = open?.record.pause;
+  if (!pause?.paused) return null;
+  const { pause: _, ...rest } = open.record;
+  await writeJSON(open.file, rest);
+  const resume = await resumeOf(site, rest, pause.cause);
+  return {
+    undo: async () => {
+      const now = await openBuild(site, key);
+      if (now) await writeJSON(now.file, { ...now.record, pause });
+    },
+    resumed: (session) => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }, resumedRun(session, resume)),
+  };
+}
+
+// A pause whose cause cleared before its builder stopped comes off its record with no line: the build never stopped.
+export async function dropPause(site, key) {
+  const open = await openBuild(site, key);
+  if (!open?.record.pause || open.record.pause.paused) return;
+  const { pause: _, ...rest } = open.record;
+  await writeJSON(open.file, rest);
+}

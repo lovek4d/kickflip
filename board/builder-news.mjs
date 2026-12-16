@@ -35,9 +35,9 @@ export async function openBuild(site, key) {
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // News is what reached a card In Progress for its builder after the build started: the orchestrator's builder resume,
 // the owner's words as the orchestrator relays them, a notes section added. It waits on the card's running build record, or its main build record handed back,
-// as news [{at, from: orchestrator|owner|notes|land, text}] (land: what a failed land hit, runs.mjs landFailed), until it reaches the builder: a running one at its next command
+// as news [{at, from: orchestrator|owner|notes|land, text}] (land: what a failed land hit, build-resume.mjs landFailed), until it reaches the builder: a running one at its next command
 // (runs.mjs builderReply), its PostToolUse hook (hooks-plugin board-messages.mjs, through data/builder-news/<session id>.json,
-// which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (runs.mjs takeRerun).
+// which names the card), or the refusal of its builder done; a handed-back one in the brief it is resumed with (build-resume.mjs takeRerun).
 const NEWS_FROM = { orchestrator: 'the orchestrator wrote: ', owner: 'the owner wrote: ', notes: 'its notes gained ', land: 'its land failed: ' };
 export const newsPointer = (site, session) => path.join(site, 'data', 'builder-news', `${session}.json`);
 export const newsLines = (key, news) => [...news.map((n) => `New on ${key} while you build: ${NEWS_FROM[n.from]}${n.text}`),

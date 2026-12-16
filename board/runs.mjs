@@ -41,13 +41,14 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { editJSON, itemSources, readEvents, readJSON, remove, writeJSON } from './files.mjs';
+import { editJSON, itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
 import { agentMayRun, hasBuilder, landByBuilder, launchBuilder, launchedAgents, launchLives, pidAlive, releaseLaunch, rerunBrief, resumeBrief, resumeBuilder, sessionIdOf, stopRuns, underClaim } from './headless.mjs';
 import { SUMMARY_HINT } from './agent-briefs.mjs';
 import { besideAgent, blockWordsOf, BUILD_REFUSED, BUILDER_ASK, bumpIn, byBump, handedBackAt, LANDER, landLeftAt, landSkipOf, LANES, landWordsOf, LOGGED_OUT_WORDS, modelName, MOVE, owesNext, PAUSE_CLEARS, PHASES, launchesDue, reviveSets, reviveStep, stoppedWords } from './domain.mjs';
 import { beside, PLANNER_PHASE, RESEARCH, builds, HELPER, LANDER_AGENT, ownsBuild, PLANNER_WORD, plans, queuedPlannerKey, REVIEWER, VISUAL } from './agent-kinds.mjs';
-import { newsBuild, newsLines, newsPointer, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
+import { newsBuild, newsLines, openBuild, passNews, refuseNews, takeNews } from './builder-news.mjs';
 export { newsBuild, passNews, refuseNews, takeNews };
+import { dropPause, landFailed, markRerun, resumable, resumePaused, takeRerun } from './build-resume.mjs';
 import { landStep } from './land-step.mjs';
 import { unpushedOf } from './unpushed.mjs';
 import { boardWorktree, builderRepo, helperWorktree, prWorktree, removeClosedWorktree } from './worktree.mjs';
@@ -704,7 +705,7 @@ async function resumeFor(site, key, io, pass, { entry, take, agent, record, kind
     if (!taken) return;
     failedAt.delete(failure);
     await trackLaunch(site, key, { kind, model: record.model, pid: launched.pid, log: launched.log, relaunched: false });
-    await taken.resumed();
+    await taken.resumed(launched.resumed);
     io.stale();
     io.log({ ...entry, result: launched.resumed ? 'resumed' : 'fresh builder' });
   } catch (e) {
@@ -733,7 +734,8 @@ async function resumeBuild(site, key, io, pass) {
   if (!record.session?.pid) {
     const taken = await take();
     if (!taken) return;
-    await taken.resumed();
+    // The session's own builder carries on in its own session.
+    await taken.resumed(true);
     io.stale();
     io.log({ ...entry, result: 'woke the orchestrator' });
     return io.event('builder-resume', { key, cleared });
@@ -1404,86 +1406,8 @@ async function builderReply(site, key, { dir, agent = 'main' }) {
 
 // News for the card's running build is builder-news.mjs's.
 
-// The orchestrator's builder resume is resume.mjs builderResume.
-
-// Whether the board can resume the build record's own session: one the board launched, of a kind that resumes.
-export const resumable = (record) => resumes(record.kind ?? 'claude') && Boolean(sessionIdOf(record.session));
-
-// Marks the card's build that isn't running, at file, rerun {at, from, text, pr?} for the board server to resume
-// (takeRerun), unless a mark already waits, whose resume the news joins, and adds news {from, text} to it; pr is the open
-// PR an In Review task's build resumes on (resume.mjs reworkOnPR). The mark goes first, so a record closed by its PR's
-// opening takes news (newsBuild).
-export async function markRerun(site, key, file, news, pr) {
-  const record = await readRecord(file);
-  if (!record.rerun) await writeJSON(file, { ...record, rerun: { at: new Date().toISOString(), from: news.from, text: news.from === 'land' ? `Its land failed: ${news.text}` : news.text, ...(pr ? { pr } : {}) } });
-  await passNews(site, key, news);
-  if (record.session?.id) await remove(newsPointer(site, record.session.id));
-}
-
-// docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
-// A land of a handed-back, verified build that refused (builder verified's finish: failing tests, a conflict, any other
-// refusal), why its first line: the build's own builder resumes with it (markRerun), joining any words the orchestrator
-// queued, and keeps its verification, so its builder done lands it; landable skips the card meanwhile (resuming), so no
-// lander takes it. A blocked card's refusal is no try: it lands once nothing blocks it. A build the board can't resume
-// (no Claude session it launched) is left to the land pass. → whether its builder resumes
-export async function landFailed(site, key, why) {
-  if (blockWordsOf(await shownCard(site, key))) return false;
-  const build = await newsBuild(site, key);
-  if (!build?.record.handed_back || !resumable(build.record)) return false;
-  await markRerun(site, key, build.file, { from: 'land', text: why });
-  return true;
-}
-
-// The board server's take of a handed-back build marked rerun, under its launch claim (resumeFor): the record opens
-// again, its hand-back, rerun mark and news off it (its label back to Builder when a lander's). → {news: the news's lines
-// for the resume's brief, undo(): puts them back, resumed(): once the resume is up, clears the card's Next and writes
-// "Resumed: <text>"}, or null when no build is marked
-export async function takeRerun(site, key) {
-  const build = await newsBuild(site, key);
-  if (!build?.record.rerun) return null;
-  const { file, record: { done, handed_back, rerun, news = [], ...open } } = build;
-  // A main record a lander ran on, from before landers kept their own, resumes as the build, not as a landing a land
-  // pass would end.
-  const rest = open.label === LANDER ? { ...open, label: 'Builder' } : open;
-  await writeJSON(file, rest);
-  return {
-    news: newsLines(key, news),
-    undo: async () => {
-      const now = await openBuild(site, key);
-      if (now) await writeJSON(file, { ...now.record, done, handed_back, rerun, label: open.label, news: [...news, ...(now.record.news ?? [])] });
-    },
-    resumed: async () => {
-      await clearNext(site, key);
-      await appendStatus(site, key, 'builder-rerun', { text: rerun.text });
-    },
-  };
-}
-
-// The card's paused build resumes, under its launch claim when the board launched it (resumeFor): its pause comes off
-// its record. → {undo(): puts the pause back, resumed(): once the resume is up, the thread says why}, or null when it
-// isn't paused
-export async function resumePaused(site, key) {
-  const open = await openBuild(site, key);
-  const pause = open?.record.pause;
-  if (!pause?.paused) return null;
-  const { pause: _, ...rest } = open.record;
-  await writeJSON(open.file, rest);
-  return {
-    undo: async () => {
-      const now = await openBuild(site, key);
-      if (now) await writeJSON(now.file, { ...now.record, pause });
-    },
-    resumed: () => appendStatus(site, key, 'resumed', { clear: PAUSE_CLEARS[pause.cause][1] }),
-  };
-}
-
-// A pause whose cause cleared before its builder stopped comes off its record with no line: the build never stopped.
-export async function dropPause(site, key) {
-  const open = await openBuild(site, key);
-  if (!open?.record.pause || open.record.pause.paused) return;
-  const { pause: _, ...rest } = open.record;
-  await writeJSON(open.file, rest);
-}
+// The orchestrator's builder resume is resume.mjs builderResume; the causes a build resumes for are build-resume.mjs's.
+export { dropPause, landFailed, markRerun, resumable, resumePaused, takeRerun };
 
 // docs/adr/2026-11-04-2130-the-hub-launches-every-agent-from-the-card.md
 // A build the board server started whose agent couldn't launch goes back to Todo: its open main record closes, the card

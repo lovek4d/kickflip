@@ -11,7 +11,7 @@ The owner (12/06) asked for reviewers and research runs to share the builder's s
 
 ## Consequences
 
-- A resumed run still adds to its own row; a resume opening its own row when other lines came between is a separate task.
+- A resumed run still adds to its own row; a resume opening its own row when other lines came between is a separate task, since decided in [a resumed run opens a new row when other lines came between](2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md).
 - A planner run ending on a task whose orchestrator was mid-turn reads waiting until the orchestrator writes on the task, even when its next step was already under way: the reply is owed by design.
 - The reviewer prompt's "no notes" now reads "no task notes", since a reviewer keeps run notes.
 

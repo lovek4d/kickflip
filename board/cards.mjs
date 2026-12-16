@@ -366,17 +366,19 @@ const checkThreadKey = async (site, key) => (String(key).startsWith('ask:') ? ch
  * @param {string} key
  * @param {string} kind
  * @param {Object} [inputs] the kind's inputs (hub-lines.mjs HUB_LINES)
- * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, anyway?: string[]}} [line]
+ * @param {{link?: string, questions?: string[], pid?: number, wait?: {for: string, retry?: boolean}, run?: string, resume?: {from: string, notes_from: number}, anyway?: string[]}} [line]
  * anyway: the open PRs' heads a merge refusal offers Merge anyway for (merge-card.mjs).
  */
-export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, anyway } = {}) {
+export async function appendStatus(site, key, kind, inputs = {}, { link, questions, pid, wait, run, resume, anyway } = {}) {
   needSite(site);
   await checkThreadKey(site, key);
   // run: the started time of the agent record the line belongs to, which folds it into that run's row.
+  // resume: on a run's resume line, {from, notes_from}, why it resumed and its notes' length then
+  // (resumed-rows.mjs sectionRuns).
   // refs: the PRs, issues and tickets the line names, which its text holds as {refN} (hub-lines.mjs hubLine).
   const { text, refs } = hubLine(kind, inputs);
   const ticket = isRef(inputs.ticket) ? longForm(inputs.ticket) : inputs.ticket;
-  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
+  const line = { ts: new Date().toISOString(), who: 'claude', kind: HUB, line: kind, ...(run ? { run } : {}), ...(resume ? { resume } : {}), text, ...(refs.length ? { refs } : {}), ...(detailOf(kind, inputs) ? { detail: detailOf(kind, inputs) } : {}), ...(link ? { link } : {}), ...(inputs.url ? { ticket: { id: ticket, url: inputs.url } } : {}), ...(questions ? { questions } : {}), ...(pid ? { pid } : {}), ...(anyway ? { anyway } : {}), ...(wait ? { waitFor: wait.for, ...(wait.retry ? { retry: true } : {}) } : {}) };
   await appendThreadLine(threadFile(site, key), line);
   return { line, lines: hubLineOf(line).fault ? await freshenPush(site, key, fillRefs(text, refs)) : [] };
 }
@@ -422,16 +424,6 @@ export async function readThreadLog(file) {
   const all = await readLog(file);
   const ended = new Set(all.filter((m) => m.kind === WAIT_OVER).map((m) => m.of));
   return all.filter((m) => !RECORDS.includes(m.kind)).map((m) => (ended.has(m.ts) ? { ...m, over: true } : m));
-}
-// The line a resumed builder posts, "Builder resumed", when something else came after the builder's section: a plain
-// message on the thread or an owner event on the card, newer than the newest status or hub line (the builder's, the
-// lander's, the board's). Resumes in a row, or right after the builder, post none.
-export async function appendBuilderResumed(site, key) {
-  const lines = await readThreadLog(threadFile(site, key));
-  const events = (await readEvents(site)).filter((e) => e.data?.key === key && ITEM_EVENTS.includes(e.kind));
-  const section = lines.filter((m) => m.kind === 'status' || m.kind === HUB).map((m) => String(m.ts)).sort().pop() ?? '';
-  const other = [...lines.filter((m) => !m.kind && !m.command), ...events].map((m) => String(m.ts));
-  if (other.some((ts) => ts > section)) await appendStatus(site, key, 'builder-resumed');
 }
 // key is <file>/<id>, or ask:<event id> for an ask's thread.
 // A message holds at most MESSAGE_LIMIT characters; a longer one is refused for the orchestrator to rewrite shorter or

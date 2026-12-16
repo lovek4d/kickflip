@@ -1197,7 +1197,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .reader-tools button[aria-pressed="true"] { color: var(--accent); background: var(--chip); }
 /* The dot right of the title while the run the sheet shows is live (app-reader.js). */
 .reader-live { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: reader-pulse 1.4s ease-in-out infinite; }
-.reader-live[hidden] { display: none; }
+.reader-live[hidden], .reader-new[hidden] { display: none; }
 @keyframes reader-pulse { 50% { opacity: .35; } }
 .reader-body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
 .reader-body > .muted { padding: 8px 14px; margin: 0; }
@@ -1248,16 +1248,17 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   .qs-resolved { margin: 0 -12px; padding: 0 12px; }
   .qs-foot { padding-left: 12px; padding-right: 12px; }
 }
-.reader-raw, .reader-text { margin: 0; padding: 2px 14px 8px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.act-tool code, .reader-raw, .reader-text { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.reader-raw, .reader-text { margin: 0; padding: 2px 14px 8px; }
 .reader-md { padding: 4px 16px 12px; overflow-wrap: anywhere; line-height: 1.5; }
 .reader-md h1 { font-size: 17px; margin: 10px 0 6px; }
 .reader-md h2, .reader-md h3 { font-size: 15px; }
 .reader-md pre, .reader-md code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .reader-md table { display: block; max-width: 100%; overflow-x: hidden; }
 .reader-new { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); border: 0; border-radius: 999px; padding: 7px 14px; background: var(--accent); color: var(--on-accent); font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
-.reader-new[hidden] { display: none; }
-/* A run's own lines under its notes, and the line that closes them once it ended. */
+/* A run's own lines under its notes, the line closing them once ended; a resumed row's notes. */
 .reader-run { padding: 4px 16px 8px; border-top: 1px solid var(--line); }
+.reader-resumed { border-left: 3px solid var(--accent); background: var(--accent-soft); }
 .reader-run .msg { margin: 6px 0; }
 /* A run's Activity: its latest steps, its words as written and each tool call as its name and its main argument. */
 .reader-activity { padding: 4px 16px 8px; }
@@ -1265,7 +1266,6 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
 .act-text { white-space: pre-wrap; }
 .act-tool { color: var(--muted); font-size: 12.5px; }
 .act-tool b { color: var(--text); font-weight: 600; }
-.act-tool code { white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .act-lanes { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; }
 .act-lanes .chip { min-height: 32px; white-space: normal; }
 .act-lanes .chip[aria-pressed="true"] { color: var(--accent); }

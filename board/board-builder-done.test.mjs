@@ -587,25 +587,6 @@ test("a tapped Merge whose rebase conflicts resumes the card's builder session, 
   assert.deepEqual(args.slice(0, 2), ['--resume', 'sess-1']);
   assert.match(args[3], /^The board resumes you, the builder of task A1/);
   assert.match(args[3], /rebasing me\/orch\/a1 onto main conflicts in shared\/notes\.md/);
-  assert.equal(threadOf().filter((l) => l.line === 'builder-resumed').length, 0, "the builder's section is still the thread's last thing");
-});
-
-test("Builder resumed is posted once, only when something came after the builder's section", async (t) => {
-  onHome(t);
-  heldBoard();
-  const { appendBuilderResumed } = await import('./store.mjs');
-  const orch = site('orch');
-  const file = site('orch', 'data', 'threads', 'w__A1.jsonl');
-  const add = (line) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.appendFileSync(file, JSON.stringify({ who: 'claude', ...line }) + '\n'); };
-  const resumed = () => threadOf().filter((l) => l.line === 'builder-resumed').map((l) => l.text);
-  add({ ts: '2026-11-14T10:00:00.000Z', kind: 'status', text: 'Landing: rebasing' });
-  await appendBuilderResumed(orch, 'w/A1');
-  assert.deepEqual(resumed(), [], 'right after the builder');
-  add({ ts: '2026-11-14T10:05:00.000Z', text: 'Take another look.' });
-  await appendBuilderResumed(orch, 'w/A1');
-  assert.deepEqual(resumed(), ['Builder resumed'], 'after an orchestrator line');
-  await appendBuilderResumed(orch, 'w/A1');
-  assert.deepEqual(resumed(), ['Builder resumed'], 'a second resume in a row adds none');
 });
 
 test("a tapped Merge refused for a reason no lander fixes says why in the thread and leaves the card waiting for its Merge", async () => {

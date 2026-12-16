@@ -164,14 +164,14 @@ BoardView.part((B) => {
   // Activity: the latest steps of its log, each tool call with its main argument and each text, newest at the bottom.
   // It opens on Notes, or on Activity while its notes are empty. GET /api/run answers both by card and start; read again
   // every 3 seconds while the run works, and once more as it ends, when a closing line ends the view. key: the card;
-  // run: the run's start, threadOf's `run`.
-  function openRunNotes(key, run) {
+  // run: the run's start, threadOf's `run`; section: a resumed row's (threadOf's `section`), null for the run's first.
+  function openRunNotes(key, run, section = null) {
     const n = show('notes', '');
-    runView = { key, run, view: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
+    runView = { key, run, section, view: null, markdown: null, activity: null, gone: false, subagents: [], lane: 'all' };
     flow = newFlow({ source: false });
     readRun(n);
   }
-  const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run);
+  const runOf = () => BoardUI.runsOf(state.threadCache.get(runView.key) || []).find((r) => r.run === runView.run && r.section === runView.section);
   async function readRun(n) {
     const run = runOf();
     let answer = null;
@@ -206,10 +206,21 @@ BoardView.part((B) => {
     }
     const links = linkContext(state.board?.items || [], runView.key);
     const md = runView.markdown;
+    const first = flow.lines === null;
     const notes = md === null ? '<p class="muted reader-empty">Nothing in its notes yet.</p>'
-      : flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : `<article class="plan reader-md">${markdown(md, links)}</article>`;
+      : flow.source ? `<pre class="reader-raw">${esc(md)}</pre>` : `<article class="plan reader-md">${run.notes ? rowNotes(md, run.notes, links) : markdown(md, links)}</article>`;
     const end = ended ? `<p class="reader-end">${ended} · notes are complete</p>` : '';
     drawFlow(`${notes}<div class="reader-run">${BoardUI.runLines(run.lines, links)}</div>${end}`, countLines(md || '') + run.lines.length + (end ? 1 : 0));
+    // [A resumed run opens a new row when other lines came between](../../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md):
+    // a row of a resumed run opens at its own part of the notes.
+    const part = first && body.querySelector('.reader-resumed');
+    if (part) { body.scrollTop += part.getBoundingClientRect().top - body.getBoundingClientRect().top; flow.following = atEnd(); drawFlowTools(); }
+  }
+  // A run's notes with one row's part, lines from to to (null: to the end) as runsOf gives it, marked.
+  function rowNotes(md, { from, to }, links) {
+    const lines = md.split('\n');
+    const end = to ?? lines.length;
+    return `${markdown(lines.slice(0, from).join('\n'), links)}<div class="reader-resumed">${markdown(lines.slice(from, end).join('\n'), links)}</div>${markdown(lines.slice(end).join('\n'), links)}`;
   }
   // docs/adr/2026-11-15-1200-notes-ride-the-boards-sync.md: a card's notes draw from state.notesCache, which the board's
   // sync keeps, at once and again whenever it brings them changed; a card the cache lacks (a Done page loaded later, a
@@ -442,7 +453,7 @@ BoardView.part((B) => {
     const views = [...under, { logFile, runView, notesKey, page }].map((v, i, all) => {
       if (v.page) return { page: v.page.url };
       if (v.logFile) return { log: v.logFile };
-      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run } };
+      if (v.runView) return { run: { key: v.runView.key, run: v.runView.run, section: v.runView.section } };
       return v.notesKey ? { notes: v.notesKey, auto: autoNotes && i === all.length - 1 } : null;
     }).filter(Boolean);
     return views.length ? views : null;
@@ -452,7 +463,7 @@ BoardView.part((B) => {
     for (const v of views) {
       if (v.page) openPage(v.page);
       else if (v.log) openLog(v.log);
-      else if (v.run) openRunNotes(v.run.key, v.run.run);
+      else if (v.run) openRunNotes(v.run.key, v.run.run, v.run.section ?? null);
       else if (state.board?.items.some((i) => i.key === v.notes)) openNotes(`?item=${encodeURIComponent(v.notes)}`, { auto: v.auto });
     }
   }
@@ -469,7 +480,7 @@ BoardView.part((B) => {
     const href = a.getAttribute('href');
     const search = new URLSearchParams(href.slice(href.indexOf('?')));
     if (href.startsWith('log.html')) openLog(search.get('file'));
-    else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'));
+    else if (search.has('run')) openRunNotes(a.closest('[data-thread]').dataset.thread, search.get('run'), search.get('section'));
     else openNotes(href.slice(href.indexOf('?')));
   });
   B.on(sheet, 'click', (ev) => {

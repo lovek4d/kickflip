@@ -15,7 +15,7 @@ import { builderRepo } from './worktree.mjs';
 import { git } from './git.mjs';
 import { BoardError } from './checks.mjs';
 import { claimed, claimLaunch, release } from '../shared/launch-claim.mjs';
-import { appendBuilderResumed, appendHoldEnd, appendStatus } from './cards.mjs';
+import { appendHoldEnd, appendStatus } from './cards.mjs';
 import { readBoardRules } from './settings.mjs';
 import { briefFacts, recordedSession, recordSession } from './runs.mjs';
 import { HELPER, LANDER_AGENT, plans, RESEARCH, REVIEWER, VISUAL } from './agent-kinds.mjs';
@@ -183,17 +183,20 @@ export const sessionIdOf = (session) => session?.id || (session?.log ? sessionId
 
 // docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md
 // docs/adr/2026-11-09-1500-a-builder-resumes-to-land-its-own-conflict.md
+// [A resumed run opens a new row when other lines came between](../docs/adr/2026-12-16-2330-a-resumed-run-opens-a-new-row-when-other-lines-came-between.md):
+// a resumed session's notes go on under a heading of their own, the part its resumed row opens at.
+const notesHeading = (why) => `Add what you do from here to the end of your notes log under a new heading, "## Resumed: ${why}", and send it with builder notes.`;
 // The words a paused builder's own session is resumed with, once its pause cleared ("nothing blocks it").
-export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again.`;
+export const resumeBrief = ({ ref, worktree, cleared }) => `The board paused your build of task ${ref}, and the pause has cleared: ${cleared}. Carry on where you stopped, in ${worktree}, following your brief as before. Your builder record is still open, so don't run builder start again. ${notesHeading(cleared)}`;
 
 // docs/adr/2026-11-16-0007-builder-resume-updates-a-running-builder-or-resumes-a-handed-back-one.md
 // docs/adr/2026-12-04-0900-a-failed-land-resumes-its-builder.md
 // The words a handed-back builder's own session is resumed with on the orchestrator's builder resume or a failed land:
-// the news since its hand-back (runs.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
+// the news since its hand-back (build-resume.mjs takeRerun's lines), what the land hit and the orchestrator's words among them.
 // land: the resume is a failed land's (its rerun mark from: land), else the orchestrator's; pr: the open PR an In Review
 // task's build resumes on (resume.mjs reworkOnPR), which its finish pushes to.
 export const rerunBrief = ({ ref, worktree, news, land = false, pr }) => [
-  `${land ? `The board resumes your handed-back build of task ${ref}: its land failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}. Your builder record is open again, so don't run builder start.`,
+  `${land ? `The board resumes your handed-back build of task ${ref}: its land failed.` : pr ? `The orchestrator resumes your build of task ${ref} on its open PR #${pr} to change it.` : `The orchestrator resumes your handed-back build of task ${ref} to change it.`} Carry on in ${worktree}, on the same branch, following your brief as before: amend your build to what follows, record your calls, and finish with builder done again; with no new calls it ${pr ? `pushes to PR #${pr} and the task goes back to In Review` : 'lands your build'}. Your builder record is open again, so don't run builder start. ${notesHeading(land ? 'land failed' : pr ? 'PR rework' : 'sent back')}`,
   ...news,
 ].join('\n');
 
@@ -274,7 +277,6 @@ export async function landByBuilder(site, { key, kind = 'claude', model }, { why
     if (!session) throw e;
     launched = await resumeBuilder(site, { key, kind, model, session: null, brief, freshLaunch, claim, launch, agent });
   }
-  if (launched?.resumed) await appendBuilderResumed(site, key);
   if (launched) await appendHoldEnd(site, key);
   return launched;
 }
