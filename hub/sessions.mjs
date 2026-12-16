@@ -37,7 +37,7 @@ import { deliver } from './push.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
 import { lastTurn as transcriptWrite, loginFailedAt } from './session-activity.mjs';
-import { loggedOutRoutes } from './claude-login.mjs';
+import { claudeEnv, inherited, loggedOutRoutes, TOKEN_SHELL, tokenFile } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -71,10 +71,6 @@ export function claudeBin() {
   const local = path.join(os.homedir(), '.local', 'bin', 'claude');
   return fs.existsSync(local) ? local : 'claude';
 }
-
-// A session's environment names its own session and parent; a claude started under it would take them as its own.
-// KICKFLIP_ACTOR is a launched agent's own stamp (board/actor.mjs), which no process it starts may pass on as its own.
-export const inherited = (k) => k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k.startsWith('CLAUDE_CODE_') || k === 'KICKFLIP_ACTOR';
 
 // tmux, for the hub board's foreground session. The hub service's PATH may lack Homebrew's or the system's bin.
 function tmuxBin() {
@@ -120,7 +116,7 @@ export async function closeTmux(route, { manifest = readManifest(), tmux = runTm
 // sets 0 (docs/adr/2026-12-06-0030-cli-sleeps-take-their-delay-from-the-environment.md).
 export function runClaude(argv, { cwd, timeout = 60_000, cutoff, settle = Number(process.env.KICKFLIP_CLAUDE_SETTLE_MS ?? 300) }) {
   const bin = claudeBin();
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  const env = claudeEnv();
   env.CLAUDE_BG_ISOLATION = 'none';
   env.PATH = withKickflip(env.PATH);
   if (path.isAbsolute(bin)) env.PATH = `${path.dirname(bin)}:${env.PATH}`;
@@ -241,12 +237,13 @@ export const hubArgv = ({ route, title, id, fresh = false }) => {
 };
 
 // Starts the hub board's session in a detached tmux session named tmuxName(route), in cwd. env drops the caller's
-// session variables, since tmux passes its own environment on. → the claude argv
+// session variables, since tmux passes its own environment on, and the pane's shell reads the setup-token (TOKEN_SHELL).
+// → the claude argv
 function startTmux(route, argv, { cwd, tmux }) {
   const bin = claudeBin();
   const unset = [...new Set(['CLAUDECODE', 'CLAUDE_BG_ISOLATION', ...Object.keys(process.env).filter(inherited)])].flatMap((k) => ['-u', k]);
   const r = tmux(['new-session', '-d', '-s', tmuxName(route), '-c', cwd, '/usr/bin/env', ...unset,
-    `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, bin, ...argv]);
+    `PATH=${path.isAbsolute(bin) ? `${path.dirname(bin)}:` : ''}${withKickflip(process.env.PATH)}`, '/bin/sh', '-c', TOKEN_SHELL, 'sh', tokenFile(), bin, ...argv]);
   if (r.status !== 0) throw new SessionError(`tmux new-session failed (${r.status}): ${(r.stderr || r.stdout).trim().slice(0, 300)}`, 'failed');
   return [bin, ...argv];
 }
@@ -666,14 +663,15 @@ export async function checkSessions({
       }
     } else if (action === 'push') {
       const verb = entry.restarted ? 'restart' : 'start';
-      const body = loginFailed(board) ? "Claude's login expired: run /login, then tap Restart"
+      const login = loginFailed(board);
+      const body = login ? "Claude's login expired: tap Reauth on the hub page"
         : entry.error ? `The hub couldn't ${verb} its orchestrator: ${entry.error}`
         : entry.restarted ? "The hub restarted it because it wasn't listening, and it still isn't."
           : isLive ? "Its session is running but hasn't launched its watcher."
             : `It still isn't listening after the hub started its orchestrator. Try kickflip resume ${board.route}, or claude agents.`;
       const why = `Its orchestrator didn't come back after the hub ${verb}ed it: ${body}`;
       try {
-        await push({ title: `${board.title}'s orchestrator didn't come back`, body, url: `/${board.route}/`, tag: `resume-${board.route}` }, { kind: 'fault', immediate: true, at: now });
+        await push({ title: `${board.title}'s orchestrator didn't come back`, body, url: login ? '/' : `/${board.route}/`, tag: `resume-${board.route}` }, { kind: 'fault', immediate: true, at: now });
         if (entry.restarted && !entry.error) logRestart({ board: board.route, what: 'session', why: NOT_LISTENING, outcome: 'not back' }, { now });
         out.pushed.push(board.route);
         logged('push', 'sent', why);

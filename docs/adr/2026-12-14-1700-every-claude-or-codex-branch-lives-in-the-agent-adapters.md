@@ -19,5 +19,5 @@
 ## Consequences
 
 - A third kind is a new entry in each half, `AGENTS` and `ADAPTERS`. No caller changes. The seam test names any caller that would need one.
-- `hub/sessions.mjs` imports `BG_SETTINGS` from `board/agents.mjs`, which imports `claudeBin` and `inherited` back from it. Neither side reads the other's binding while it loads, so the cycle is safe.
+- `hub/sessions.mjs` imports `BG_SETTINGS` from `board/agents.mjs`, which imports `claudeBin` back from it (`claudeEnv` and `inherited` come from `hub/claude-login.mjs`, each adapter's `env`). Neither side reads the other's binding while it loads, so the cycle is safe.
 - The tests that read `BG_SETTINGS` or the denial settings now import them from `board/agents.mjs`.

@@ -135,6 +135,7 @@
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
 //   /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
+//   /_hub/claude-login/start|code|cancel  the Claude login row's Reauth (claude-reauth.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
 //                     → /_hub/api/settings's JSON, or 400 {error}
 //   /_hub/settings/overnight POST job=<id> with value=on (absent for off) turns an Overnight work job on or off (overnight.mjs
@@ -251,7 +252,6 @@
 import { sweepStaleTempsUnder } from './stale-tmp.mjs';
 import { sweepLeftovers } from './leftovers.mjs';
 import http from 'node:http';
-import net from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -330,6 +330,8 @@ import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey,
 import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { slackEmoji, slackRoutes } from './slack-routes.mjs';
+import { claudeLoginRoutes, loginView, reauth } from './claude-reauth.mjs';
+import { httpProbe, portHolder, runsSite, tcpProbe } from './port-probes.mjs';
 import { createAnswering } from './answering.mjs';
 import { askedStop, auditStart, auditStop, auditUpdate, crashed } from './hub-runs.mjs';
 import { audit, boardAudit } from '../shared/audit.mjs';
@@ -376,42 +378,6 @@ const AGENT_PATHS = [
   ['DELETE', /^\/_hub\/prompts\/[\w-]+$/],
   ['GET', /^\/_hub\/(status|needs)\.json$/],
 ];
-
-// Whether something listens on the port, within PROBE_TIMEOUT.
-const PROBE_TIMEOUT = 2000;
-// The process listening on 127.0.0.1's port, {pid, command}, as lsof and ps name it; null when neither can.
-function portHolder(port) {
-  try {
-    const pid = Number(execFileSync('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'], { encoding: 'utf8' }).trim().split('\n')[0]);
-    return { pid, command: execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).trim() };
-  } catch { return null; }
-}
-
-// Whether a process's command line ends in the site's own last argument (its dir), exactly: a server for a folder whose
-// path merely contains this one's is another board's.
-function runsSite(command, site) {
-  return command.endsWith(' ' + site.cmd[site.cmd.length - 1]);
-}
-
-function tcpProbe(port) {
-  return new Promise((resolve) => {
-    const s = net.connect({ port, host: '127.0.0.1' });
-    const done = (ok) => { s.destroy(); resolve(ok); };
-    s.setTimeout(PROBE_TIMEOUT, () => done(false));
-    s.on('connect', () => done(true));
-    s.on('error', () => done(false));
-  });
-}
-
-// Whether a server on port answers HTTP: any response within PROBE_TIMEOUT. A server whose event loop is stuck still
-// accepts connections, which tcpProbe counts as up.
-function httpProbe(port) {
-  return new Promise((resolve) => {
-    const req = http.get({ host: '127.0.0.1', port, path: '/_claude/health', timeout: PROBE_TIMEOUT }, (res) => { res.destroy(); resolve(true); });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(false));
-  });
-}
 
 // Whether req came straight from this host over loopback, to a loopback Host, with no Origin and no forwarded header:
 // a local process, never a page or a device through tailscale serve.
@@ -1363,6 +1329,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
         remembered: new Map(listBoards(loadManifest()).map((b) => [b.route, rememberedFor(b.route)])), routed: await routedRows({ manifest: loadManifest() }), restarts: restartLines(clock()),
       }),
       prompts: pendingFor(null).map(shown),
+      login: loginView(),
       remembered: rememberedFor(null),
       drafts: await readDrafts(HOME),
     };
@@ -1376,6 +1343,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
   const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log });
+  const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
 
   async function hubRoute(req, res, url) {
     const send = (code, type, body, extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(body); };
@@ -1742,7 +1710,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (await slackRoute(req, res, p, json, sendJSON)) return;
+    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON)) return;
     if (p === '/_hub/api/issue-backlog' && req.method === 'GET') {
       const mode = url.searchParams.get('mode');
       if (!['assigned', 'all'].includes(mode)) return sendJSON(400, { error: 'mode takes assigned or all' });

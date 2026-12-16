@@ -30,8 +30,8 @@ test('a hub pane at the login prompt pushes once and holds until the pane clears
   const a = await run(pane('Not logged in · Please run /login'));
   assert.deepEqual(a.loggedOut, ['orch']);
   assert.equal(a.sent.length, 1);
-  assert.equal(a.sent[0][0].title, 'Claude is logged out: run /login');
-  assert.equal(a.sent[0][0].url, '/orch/');
+  assert.equal(a.sent[0][0].title, 'Claude is logged out: tap Reauth');
+  assert.equal(a.sent[0][0].url, '/', "the hub page, whose Claude login row's Reauth logs it back in");
   assert.equal(a.sent[0][1].kind, 'fault');
   assert.equal((await run(pane('Please run /login'))).sent.length, 0);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['orch']);
@@ -57,7 +57,7 @@ test('a headless run that ended on an auth error pushes once; an old one does no
 });
 
 test('a logged-out board row is red and says so', () => {
-  assert.deepEqual(siteStatus({ state: 'up', working: true, listen: 'logged-out' }), { shape: 'dot', colour: 'red', word: 'logged out: run /login' });
+  assert.deepEqual(siteStatus({ state: 'up', working: true, listen: 'logged-out' }), { shape: 'dot', colour: 'red', word: 'logged out: tap Reauth on the hub page' });
 });
 
 test("a board whose open run's log ends on the login error holds the episode under its route, and a log its open run names is not headless", async () => {
@@ -74,7 +74,7 @@ test("a board whose open run's log ends on the login error holds the episode und
   const check = () => checkLoggedOut({ manifest: other, now: NOW, tmux: none, logDir: logs, stateFile, login: () => null, push: async (m) => { sent.push(m); } });
   assert.deepEqual((await check()).loggedOut, ['app']);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].url, '/app/');
+  assert.equal(sent[0].url, '/');
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['app']);
   fs.writeFileSync(record, JSON.stringify({ started: '2026-11-14T11:00:00Z', session: { log: 'builder-T-9-y.log' } }));
   assert.deepEqual((await check()).loggedOut, ['headless'], 'a recent log no open run names stays headless');
@@ -118,7 +118,7 @@ test('a passed expiry reads every board logged out under one push, with no faile
   await check({ expires: at(-HOUR) });
   const a = await check({ expires: at(-HOUR) });
   assert.deepEqual(a.loggedOut, ['login', 'orch']);
-  assert.deepEqual(sent.map(([m, o]) => [m.title, o.kind]), [["Claude's login ran out: run /login", 'fault']]);
+  assert.deepEqual(sent.map(([m, o]) => [m.title, o.kind]), [["Claude's login ran out: tap Reauth", 'fault']]);
   assert.deepEqual([...loggedOutRoutes(stateFile)], ['login', 'orch']);
   assert.deepEqual(JSON.parse(fs.readFileSync(loginFile, 'utf8')), { expires_at: at(-HOUR), seen_at: null });
 });
@@ -141,7 +141,7 @@ test("an orchestrator whose last turn failed on the login reads logged out until
   const failedAt = () => NOW.getTime() - HOUR;
   const a = await check({ expires: at(30 * 24 * HOUR), failedAt });
   assert.deepEqual(a.loggedOut, ['orch']);
-  assert.equal(sent[0][0].body, "Orchestrator's orchestrator hit the login prompt. /login in any claude fixes them all.");
+  assert.equal(sent[0][0].body, "Orchestrator's orchestrator hit the login prompt. Reauth on the hub page logs every board back in.");
   const b = await check({ expires: at(31 * 24 * HOUR), failedAt });
   assert.deepEqual([b.resumed, b.loggedOut, ended], [['orch'], [], ['orch']], 'a turn that failed before the new login no longer counts');
 });

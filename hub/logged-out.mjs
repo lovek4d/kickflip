@@ -67,20 +67,20 @@ export async function checkLoggedOut({
   const left = record.expires_at ? Date.parse(record.expires_at) - now.getTime() : null;
   if (left !== null && left > 0 && left <= WARN_AHEAD_MS && record.warned !== record.expires_at) {
     try {
-      await push({ title: "Claude's login runs out tomorrow", body: `It runs out at ${record.expires_at}. /login in any claude renews it.`, url: '/', tag: 'login-expiry' }, { kind: 'action', at: now });
+      await push({ title: "Claude's login runs out tomorrow", body: `It runs out at ${record.expires_at}. Reauth on the hub page renews it.`, url: '/', tag: 'login-expiry' }, { kind: 'action', at: now });
       record = { ...record, warned: record.expires_at };
       out.pushed.push('login-expiry');
     } catch (e) { out.failed.push(`login: could not push that Claude's login runs out tomorrow (${e.message})`); }
   }
   if (JSON.stringify(record) !== JSON.stringify(saved)) saveJSON(loginFile, record);
   if (left !== null && left <= 0) {
-    found.push({ key: 'login', title: "Claude's login ran out: run /login", body: `It ran out at ${record.expires_at}. /login in any claude logs every board back in.`, url: '/' });
+    found.push({ key: 'login', title: "Claude's login ran out: tap Reauth", body: `It ran out at ${record.expires_at}. Reauth on the hub page logs every board back in.` });
     for (const board of boards) found.push({ key: board.route, quiet: true });
   }
   const hub = hubBoard(manifest);
   if (hub) {
     const name = tmuxName(hub.route);
-    if (tmux(['has-session', '-t', `=${name}`]).status === 0 && loggedOutText(tmux(['capture-pane', '-p', '-t', `=${name}:`]).stdout)) found.push({ key: hub.route, who: `${hub.title}'s session`, url: `/${hub.route}/` });
+    if (tmux(['has-session', '-t', `=${name}`]).status === 0 && loggedOutText(tmux(['capture-pane', '-p', '-t', `=${name}:`]).stdout)) found.push({ key: hub.route, who: `${hub.title}'s session` });
   }
   // A board whose open run's log ends on the login error is found under its route (it reddens that board's row),
   // a recent log no board's open run names under 'headless'.
@@ -89,10 +89,10 @@ export async function checkLoggedOut({
   for (const board of boards) {
     const logs = openRunLogs(path.join(board.dir, 'data', 'agents'));
     logs.forEach((l) => named.add(l));
-    if (logs.some((l) => runLoggedOut(path.join(logDir, l)))) found.push({ key: board.route, who: `${board.title}'s run`, url: `/${board.route}/` });
-    else if ((failedAt(board) ?? -Infinity) > since) found.push({ key: board.route, who: `${board.title}'s orchestrator`, url: `/${board.route}/` });
+    if (logs.some((l) => runLoggedOut(path.join(logDir, l)))) found.push({ key: board.route, who: `${board.title}'s run` });
+    else if ((failedAt(board) ?? -Infinity) > since) found.push({ key: board.route, who: `${board.title}'s orchestrator` });
   }
-  if (headlessLoggedOut(logDir, now, named)) found.push({ key: 'headless', who: 'a background run', url: '/' });
+  if (headlessLoggedOut(logDir, now, named)) found.push({ key: 'headless', who: 'a background run' });
   // A key found twice keeps its first finding: a passed expiry's quiet one ahead of a pane's or a run's push.
   for (const f of found) {
     if (out.loggedOut.includes(f.key)) continue;
@@ -100,7 +100,8 @@ export async function checkLoggedOut({
     if (state[f.key]) { next[f.key] = state[f.key]; continue; }
     if (f.quiet) { next[f.key] = { since: now.toISOString() }; continue; }
     try {
-      await push({ title: f.title ?? 'Claude is logged out: run /login', body: f.body ?? `${f.who} hit the login prompt. /login in any claude fixes them all.`, url: f.url, tag: `logged-out-${f.key}` }, { kind: 'fault', immediate: true, at: now });
+      // Each push opens the hub page, whose Claude login row comes first (claude-reauth.mjs).
+      await push({ title: f.title ?? 'Claude is logged out: tap Reauth', body: f.body ?? `${f.who} hit the login prompt. Reauth on the hub page logs every board back in.`, url: '/', tag: `logged-out-${f.key}` }, { kind: 'fault', immediate: true, at: now });
       next[f.key] = { since: now.toISOString() };
       out.pushed.push(f.key);
     } catch (e) { out.failed.push(`${f.key}: could not push that Claude is logged out (${e.message})`); }

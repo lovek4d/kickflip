@@ -16,7 +16,8 @@
 import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { claudeBin, inherited } from './sessions.mjs';
+import { claudeBin } from './sessions.mjs';
+import { claudeEnv } from './claude-login.mjs';
 
 // The claude.ai Slack connector's tools: every tool of the connector, and no other.
 export const SLACK_TOOLS = 'mcp__claude_ai_Slack';
@@ -67,7 +68,7 @@ export const slackArgs = (prompt) => ['-p', prompt, '--model', 'haiku', '--outpu
 // reaches no working Slack tools answers with its SLACK_UNREACHABLE word as unreachable, along with whatever it sent
 // before its tools failed.
 export async function slackConnector(batch, { timeout = 240_000 } = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  const env = claudeEnv();
   const { stdout } = await promisify(execFile)(claudeBin(), slackArgs(slackPrompt(batch)), { env, cwd: os.tmpdir(), timeout, maxBuffer: 8 << 20 });
   const out = JSON.parse(stdout);
   if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));

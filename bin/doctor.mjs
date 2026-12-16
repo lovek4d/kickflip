@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isTryPort } from '../hub/try.mjs';
 import { githubGitArgv, gitReachFault } from '../hub/repos.mjs';
 import { buildsLocally, isBoardSite } from '../hub/boards.mjs';
+import { tokenFile } from '../hub/claude-login.mjs';
 import { cloneRoot as runningClone, reposDir } from '../shared/repos.mjs';
 import { codexStatus } from '../shared/codex.mjs';
 import { REVIEW_SKILLS, SKILLS_SOURCE, addCommand, skillsState, updateCommand } from '../shared/skills.mjs';
@@ -96,6 +97,12 @@ export async function doctorReport({ home = os.homedir(), cloneRoot = runningClo
   const claude = installed('Claude Code', 'claude', ['--version'], 'npm i -g @anthropic-ai/claude-code');
   const claudeAuth = claude && execute('claude', ['auth', 'status']).status === 0;
   add('Claude Code signed in', claudeAuth ? 'ok' : 'yours', claudeAuth ? 'signed in' : claude ? 'not signed in' : 'needs Claude Code', 'claude auth login');
+  // [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
+  // whether the hub page's Reauth saved one and only its owner can read it, never what it holds.
+  const token = tokenFile(home);
+  const tokenMode = fs.statSync(token, { throwIfNoEntry: false })?.mode;
+  if (tokenMode === undefined) add('Claude setup-token', 'ok', 'none saved; the Claudes the hub starts use Claude Code’s own login');
+  else add('Claude setup-token', (tokenMode & 0o777) === 0o600 ? 'ok' : 'yours', `${token} is ${(tokenMode & 0o777).toString(8).padStart(4, '0')}`, `chmod 600 ${token}`);
   const unset = git ? ['user.name', 'user.email'].filter((key) => !execute('git', ['config', key]).stdout?.trim()) : [];
   add('git identity', git && !unset.length ? 'ok' : 'yours', !git ? 'needs git' : unset.length ? `git ${unset.join(' and ')} not set; builders’ commits need ${unset.length === 1 ? 'it' : 'them'}` : 'user.name and user.email set',
     unset.length ? unset.map((key) => `git config --global ${key} "<${key === 'user.name' ? 'your name' : 'your email'}>"`).join(' && ') : hints.git);

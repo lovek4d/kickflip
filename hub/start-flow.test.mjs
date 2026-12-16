@@ -160,11 +160,11 @@ test("a board whose orchestrator's last turn failed on the login pushes that the
   const check = (ms) => checkSessions({
     manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => false, waits: () => [wait('intake')],
     start: async () => ({ fresh: false }), loginFailed: (board) => board.route === 'shop',
-    push: /** @type {any} */ (async (msg) => { pushed.push([msg.title, msg.body]); }), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
+    push: /** @type {any} */ (async (msg) => { pushed.push([msg.title, msg.body, msg.url]); }), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
   });
   await check(0);
   await check(COMEBACK_WAIT);
-  assert.deepEqual(pushed, [["Shop's orchestrator didn't come back", "Claude's login expired: run /login, then tap Restart"]]);
+  assert.deepEqual(pushed, [["Shop's orchestrator didn't come back", "Claude's login expired: tap Reauth on the hub page", '/']]);
 });
 
 test('a logged-out board starts nothing however many wakes queue, and a login resumes it with one prompt', async () => {

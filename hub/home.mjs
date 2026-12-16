@@ -30,7 +30,7 @@ export function readNeeds(body) {
 export function siteStatus({ state, working, building, listen, lessons } = {}) {
   const fault = (word) => ({ shape: 'dot', colour: 'red', word });
   if (state === 'down') return fault('down');
-  if (listen === 'logged-out') return fault('logged out: run /login');
+  if (listen === 'logged-out') return fault('logged out: tap Reauth on the hub page');
   if (listen === 'full') return fault('context full');
   if (listen === 'deaf') return fault('not listening');
   if (state === 'starting') return { shape: 'dot', colour: 'orange', word: 'starting' };

@@ -433,7 +433,7 @@ test('a card whose open run ended on the login error reads its words and flags i
   const agents = { A1: { main: { kind: 'claude', started: '2026-10-30T10:00:00Z' } } };
   const line = { ts: '2026-10-30T10:01:00Z', who: 'claude', kind: 'status', phase: 'building', text: 'Building: 2 test files' };
   const card = (loggedOut) => board({ now: Date.parse('2026-10-30T10:02:00Z'), agents, threads: { 'w/A1': [line] }, loggedOut }).items.find((i) => i.key === 'w/A1');
-  assert.deepEqual([card({ 'w/A1': true }).builder.words, card({ 'w/A1': true }).builder.loggedOut], ['Claude is logged out: run /login', true]);
+  assert.deepEqual([card({ 'w/A1': true }).builder.words, card({ 'w/A1': true }).builder.loggedOut], ['Claude is logged out: tap Reauth on the hub page', true]);
   assert.deepEqual([card({}).builder.words, 'loggedOut' in card({}).builder], ['Building · 2 test files', false]);
 });
 

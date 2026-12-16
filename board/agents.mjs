@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
-import { claudeBin, inherited } from '../hub/sessions.mjs';
+import { claudeBin } from '../hub/sessions.mjs';
+import { claudeEnv, inherited } from '../hub/claude-login.mjs';
 import { WAIT_MS } from '../hub/prompts.mjs';
 import { nodeBin, storedPath } from '../bin/install.mjs';
 import { backgroundArgv, onPath } from './background.mjs';
@@ -121,6 +122,8 @@ const AGENTS = {
       '--permission-mode', 'auto', '--model', model, '--output-format', 'stream-json', '--verbose',
     ],
     session: ADAPTERS.claude.session,
+    // With kickflip's setup-token when one is saved (hub/claude-login.mjs claudeEnv).
+    env: () => claudeEnv(),
   },
   // codex exec under workspace-write: a worker runs the board CLI, which writes the board's site folder, and commits,
   // which write the repo's .git outside a worktree, so both are writable too; network is on for gh. Its log is plain
@@ -133,6 +136,7 @@ const AGENTS = {
       '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,
+    env: () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k))),
   },
 };
 
@@ -159,7 +163,7 @@ function sessionOf(child, log, offset, session, wait) {
 }
 
 // Starts an agent of kind (claude | codex) on prompt at background priority (background.mjs), unless it is a builder and
-// Hub settings' Builders priority is Normal, detached in cwd, without the launching session's CLAUDE_* environment, its
+// Hub settings' Builders priority is Normal, detached in cwd, in its kind's env (no launching session's CLAUDE_*), its
 // output going to log as it runs. builder is false for a planner or reviewer, which stays at background priority.
 // role names the board's MCP tools a Claude agent gets (board/mcp-tools.mjs ROLES): builder, planner, visual or
 // reviewer; none, the CLI alone. A Codex agent keeps the CLI.
@@ -175,7 +179,7 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   fs.mkdirSync(path.dirname(log), { recursive: true });
   const out = fs.openSync(log, 'a');
   const offset = fs.fstatSync(out).size;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  const env = agent.env();
   // docs/adr/2026-12-07-2300-each-thread-line-names-who-acted.md: the run's stamp, which every board command it runs
   // reads as its actor (actor.mjs actorFromEnv).
   if (run && role) Object.assign(env, stampEnv(role, run));

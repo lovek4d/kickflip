@@ -890,7 +890,7 @@ function landingOf(lines, line) {
   return { word: 'Land failed', words: `Land failed: ${line.failed} test${line.failed === 1 ? '' : 's'}`, at: line.ts, failed: true };
 }
 // The words of a card whose run's log ends on Claude's login error, as its live line and its thread's status line.
-export const LOGGED_OUT_WORDS = 'Claude is logged out: run /login';
+export const LOGGED_OUT_WORDS = 'Claude is logged out: tap Reauth on the hub page';
 // loggedOut: whether an open run of the card ends on that error (snapshot.mjs readSnapshot), which reads in red until a run resumes.
 function builderOf(agents, lines = [], now, movedAt = null, alive = null, loggedOut = false) {
   const open = agents.filter((a) => a.started && !a.done && !beside(a));

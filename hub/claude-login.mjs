@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { readJSON } from './boards.mjs';
+import { readJSON, saveJSON } from './boards.mjs';
 
 const KEYCHAIN_ITEM = 'Claude Code-credentials';
 
@@ -23,9 +23,49 @@ function savedLogin({ platform, home, run }) {
 
 const runSecurity = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', timeout: 10_000 });
 
-// → {expires_at: ISO time the saved login runs out} | null when no login is saved or it records no expiry.
+// [Every Claude the hub starts reads kickflip's setup-token](../docs/adr/2026-12-16-1400-every-claude-the-hub-starts-reads-kickflips-setup-token.md):
+// the hub page's Reauth (claude-reauth.mjs) saves a `claude setup-token` token to tokenFile, 0600, and its own record
+// {saved_at, expires_at} to tokenRecordFile. Claude Code takes CLAUDE_CODE_OAUTH_TOKEN ahead of the Keychain's login.
+export const tokenFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'oauth-token');
+export const tokenRecordFile = (home = os.homedir()) => path.join(home, '.claude', 'kickflip', 'oauth-token.json');
+// Claude Code's docs and setup-token's own words give its token one year.
+const TOKEN_LIFE_MS = 365 * 24 * 3_600_000;
+
+// Writes token to tokenFile at 0600 through a 0600 temporary file, then the record. → the record
+export function saveToken(token, { home = os.homedir(), now = new Date() } = {}) {
+  const file = tokenFile(home);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
+  fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, file);
+  const record = { saved_at: now.toISOString(), expires_at: new Date(now.getTime() + TOKEN_LIFE_MS).toISOString() };
+  saveJSON(tokenRecordFile(home), record);
+  return record;
+}
+
+// A session's environment names its own session and parent; a claude started under it would take them as its own.
+// KICKFLIP_ACTOR is a launched agent's own stamp (board/actor.mjs), which no process it starts may pass on as its own.
+export const inherited = (k) => k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k.startsWith('CLAUDE_CODE_') || k === 'KICKFLIP_ACTOR';
+// The environment of a claude the hub or a board starts: env without what inherited names, and CLAUDE_CODE_OAUTH_TOKEN
+// from tokenFile while there is one, read at each start, since a Reauth replaces it.
+export function claudeEnv(env = process.env, { home = os.homedir() } = {}) {
+  const out = Object.fromEntries(Object.entries(env).filter(([k]) => !inherited(k)));
+  let token = '';
+  try { token = fs.readFileSync(tokenFile(home), 'utf8').trim(); } catch {}
+  if (token) out.CLAUDE_CODE_OAUTH_TOKEN = token;
+  return out;
+}
+// The hub board's tmux pane runs claude through this, `/bin/sh -c TOKEN_SHELL sh <tokenFile> <claude> <args…>`, so the
+// token is read in the pane and shows in no process's arguments.
+export const TOKEN_SHELL = 'f=$1; shift; if [ -s "$f" ]; then CLAUDE_CODE_OAUTH_TOKEN=$(cat "$f"); export CLAUDE_CODE_OAUTH_TOKEN; fi; exec "$@"';
+
+// → {expires_at: ISO time the login runs out} | null when no login is saved or it records no expiry: the setup-token's
+// record while its token is saved, else Claude Code's saved login.
 /** @param {{platform?: string, home?: string, run?: (cmd: string, args: string[]) => {status: number | null, stdout: string}}} [options] */
 export function readLogin({ platform = process.platform, home = os.homedir(), run = runSecurity } = {}) {
+  const token = fs.existsSync(tokenFile(home)) ? readJSON(tokenRecordFile(home), null) : null;
+  if (token?.expires_at) return { expires_at: token.expires_at };
   const text = savedLogin({ platform, home, run });
   if (!text) return null;
   let at;

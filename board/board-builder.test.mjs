@@ -1094,10 +1094,10 @@ test('noteLoggedOut puts the login words in the thread once, and again after ano
   const said = () => lines(site('audit', 'data', 'threads', 'audit__A1.jsonl')).filter((l) => l.kind === 'status').map((l) => l.text);
   await store.noteLoggedOut(site('audit'), 'audit/A1');
   await store.noteLoggedOut(site('audit'), 'audit/A1');
-  assert.deepEqual(said(), ['Claude is logged out: run /login']);
+  assert.deepEqual(said(), ['Claude is logged out: tap Reauth on the hub page']);
   assert.equal((await board('builder', 'progress', 'audit/A1', '--site', 'audit', '--phase', 'building', 'Back at it')).code, 0);
   await store.noteLoggedOut(site('audit'), 'audit/A1');
-  assert.deepEqual(said(), ['Claude is logged out: run /login', 'Building: Back at it', 'Claude is logged out: run /login']);
+  assert.deepEqual(said(), ['Claude is logged out: tap Reauth on the hub page', 'Building: Back at it', 'Claude is logged out: tap Reauth on the hub page']);
 });
 
 // docs/adr/2026-11-12-1300-builder-done-posts-no-line-to-the-thread.md

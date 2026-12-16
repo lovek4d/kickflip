@@ -22,7 +22,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { appendEvent, listBoards, readJSON, readManifest, saveJSON } from './boards.mjs';
 import { withFileLock } from './locks.mjs';
-import { claudeBin, inherited } from './sessions.mjs';
+import { claudeBin } from './sessions.mjs';
+import { claudeEnv } from './claude-login.mjs';
 import { readUsageGate } from '../shared/usage-gate.mjs';
 import { authorOf } from '../board/ask-from.mjs';
 import { boardAsksOf, refOf } from '../board/domain.mjs';
@@ -97,7 +98,7 @@ export const haikuArgs = (prompt, schema) => ['-p', prompt, '--model', 'haiku', 
 
 // One Haiku call (haikuArgs), run from the temp folder. → its structured answer
 async function askHaiku(prompt, { schema = RANKING, timeout = 120_000 } = {}) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k)));
+  const env = claudeEnv();
   const { stdout } = await promisify(execFile)(claudeBin(), haikuArgs(prompt, schema), { env, cwd: os.tmpdir(), timeout, maxBuffer: 4 << 20 });
   const out = JSON.parse(stdout);
   if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));

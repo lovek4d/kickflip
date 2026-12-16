@@ -10,7 +10,7 @@
 (function () {
   // The last data, which a return to the view paints at once.
   let last = null;
-  const { esc } = HubUI;
+  const { esc, loginRow } = HubUI;
 
   function rememberedHtml(sessions = []) {
     return sessions.map((s) => `<div class="remembered"><p>Always allow · session <code>${esc(s.session)}</code></p><ul>${s.rules.map((rule) => `<li><code>${esc(rule)}</code></li>`).join('')}</ul></div>`).join('');
@@ -152,7 +152,7 @@ ${integrationsHtml(d.integrations)}${sitesHtml(d.groups, restarting, d.routed ||
     className: 'hub-view view-hub',
     title: () => 'Hub',
     markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now', logoSrc: '/_hub/kickflip.png' })}
-<main class="has-top"><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
+<main class="has-top"><div class="claude-login"></div><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
 ${pinModalMarkup}
 ${BoardNewTask.markup()}`,
 
@@ -488,10 +488,62 @@ ${BoardNewTask.markup()}`,
         await fetch('/_hub/settings/auto-update', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ auto_update: e.target.checked ? 'on' : 'off' }) });
         load();
       });
+      // The Claude login row (HubUI.loginRow; hub/claude-reauth.mjs runs the login). It sits outside .hub-status, and the
+      // page's repaint leaves it be while its steps are open, so a refresh never drops a pasted code. Open sign-in steps
+      // keep their link in the page's store, so a page reloaded while the owner signs in comes back to them.
+      const loginBox = B.$('.claude-login');
+      let login = { step: null, url: '', code: '', error: '', restarting: false, ...B.store.get('login', null) };
+      const paintLogin = () => { if (last?.login) loginBox.innerHTML = loginRow(last.login, login); };
+      const setLogin = (change) => {
+        login = { ...login, ...change };
+        B.store.set('login', login.step === 'steps' ? { step: 'steps', url: login.url } : null);
+        paintLogin();
+      };
+      const loginPost = async (where, body = {}) => {
+        const r = await fetch(`/_hub/claude-login/${where}`, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const out = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(out.error || `the hub answered ${r.status}`);
+        return out;
+      };
+      async function openLogin() {
+        setLogin({ step: 'starting', url: '', code: '', error: '' });
+        try {
+          const { url } = await loginPost('start');
+          if (B.alive() && login.step === 'starting') setLogin({ step: 'steps', url });
+        } catch (e) { if (B.alive() && login.step === 'starting') setLogin({ step: 'failed', error: `Claude’s sign-in didn’t open: ${e.message}` }); }
+      }
+      async function sendCode() {
+        const code = login.code.trim();
+        if (!code) { B.toast('Paste the code first.'); return; }
+        setLogin({ step: 'waiting' });
+        try {
+          const out = await loginPost('code', { code });
+          if (!B.alive() || login.step !== 'waiting') return;
+          last = { ...last, login: out.login };
+          setLogin({ step: 'done', restarting: out.restarting });
+          load();
+        } catch (e) { if (B.alive() && login.step === 'waiting') setLogin({ step: 'failed', error: e.message }); }
+      }
+      // Cancel or Reauth on open steps ends the hub's login too; a login that finished or failed has none open.
+      const closeLogin = () => {
+        if (login.step !== 'done' && login.step !== 'failed') loginPost('cancel').catch(() => {});
+        setLogin({ step: null, url: '', code: '', error: '' });
+      };
+      B.on(loginBox, 'click', (e) => {
+        const act = e.target.closest?.('[data-login]')?.dataset.login;
+        if (act === 'reauth') { if (login.step) closeLogin(); else openLogin(); }
+        else if (act === 'retry') openLogin();
+        else if (act === 'cancel') closeLogin();
+        else if (act === 'submit') sendCode();
+        // A page served over plain http has no clipboard.
+        else if (act === 'copy') (navigator.clipboard ? navigator.clipboard.writeText(login.url) : Promise.reject()).then(() => B.toast('Link copied'), () => B.toast('Couldn’t copy the link'));
+      });
+      B.on(loginBox, 'input', (e) => { if (e.target.matches?.('.login-code')) login.code = e.target.value; });
       // A #keep-awake link scrolls to Health's Keep awake row once it is drawn.
       let scrollToAwake = ctx.view?.hash === '#keep-awake';
       const paint = () => {
         if (!last) return;
+        if (!login.step || !loginBox.innerHTML) paintLogin();
         main.innerHTML = html(last, { flash, prompts, restarting, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }

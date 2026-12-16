@@ -561,7 +561,7 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   const { options, calls, appRepo } = healthyDoctor();
   const items = await doctorReport(options);
   assert.deepEqual(items.map(({ group, item }) => `${group} ${item}`), [
-    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
+    'prereqs git', 'prereqs node on Claude’s PATH', 'prereqs Node 22+', 'prereqs gh', 'prereqs gh signed in', 'prereqs GitHub clone', 'prereqs Claude Code', 'prereqs Claude Code signed in', 'prereqs Claude setup-token', 'prereqs git identity', 'prereqs Tailscale', 'prereqs Tailscale signed in', 'prereqs tmux', 'prereqs Codex', 'prereqs mattpocock skills',
     'setup kickflip skill link', 'setup kickflip-hooks link', 'setup ~/.claude/statusline.sh', 'setup settings.json statusLine', 'setup settings.json watcher Stop hook', 'setup settings.json autoCompactEnabled', 'setup hub login item', 'setup Spotlight', 'setup install',
     'hub hub', 'hub tailscale /', 'hub try ports', 'hub /shop', 'hub /app repo',
   ]);
@@ -578,6 +578,22 @@ test('doctor reports every healthy item and the old hub, Tailscale and site deta
   assert.equal(pick(items, 'GitHub clone').detail, 'git reaches owner/private over https');
   assert.ok(!calls.some((call) => /^codex |^claude (?!--version$|auth status$)| login$| bootstrap | bootout /.test(call)));
   assert.deepEqual(await runDoctor({ ...options, write: () => {} }), { items, exitCode: 0 });
+});
+
+test("doctor says whether the hub page's Reauth saved a setup-token and only its owner can read it, never its content", async () => {
+  const { options } = healthyDoctor();
+  const file = path.join(home, '.claude', 'kickflip', 'oauth-token');
+  const report = () => doctorReport(/** @type {any} */ (options));
+  const item = async () => pick(await report(), 'Claude setup-token');
+  assert.equal((await item()).detail, 'none saved; the Claudes the hub starts use Claude Code’s own login');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'sk-ant-oat01-secret\n', { mode: 0o600 });
+  try {
+    assert.deepEqual(await item(), { group: 'prereqs', item: 'Claude setup-token', state: 'ok', detail: `${file} is 0600`, fix: null });
+    fs.chmodSync(file, 0o644);
+    assert.deepEqual(await item(), { group: 'prereqs', item: 'Claude setup-token', state: 'yours', detail: `${file} is 0644`, fix: `chmod 600 ${file}` });
+    assert.ok(!JSON.stringify(await report()).includes('secret'));
+  } finally { fs.rmSync(file); }
 });
 
 test('doctor shows the install choice init recorded, and that none was made yet', async () => {

@@ -25,7 +25,7 @@
   const tile = (key, color) => `<span class="icon sm solid" style="--c:${color}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TILE_PATHS[key]}</svg></span>`;
   const CHEVRON = '<span class="chev" aria-hidden="true">›</span>';
 
-  function row({ icon = '', title, sub = '', trail = '', href, attrs = '' }) {
+  function row({ icon = '', title, sub = '', trail = '', href = '', attrs = '' }) {
     const inner = `${icon}<span class="body"><span class="text"><span class="title">${title}</span>${sub ? `<span class="sub">${sub}</span>` : ''}</span>${trail}</span>`;
     return href ? `<a class="row" href="${esc(href)}"${attrs}>${inner}</a>` : `<div class="row"${attrs}>${inner}</div>`;
   }
@@ -161,5 +161,31 @@
     return `<section class="usage"><h2 class="label" style="margin-top:4px">Usage</h2><div class="group">${blocks}${buffer}</div></section>`;
   }
 
-  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, holdBanner, pauseBanner, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl };
+  // The Claude login row, first on the hub page (hub/claude-reauth.mjs): login is its {out, sub}, the subtitle green
+  // while logged in and red while out, and Reauth, the orange action while out, opens and closes the sign-in steps
+  // under it. s is the steps' state from view-hub.js: step (null, 'starting', 'steps', 'waiting', 'done', 'failed'),
+  // url, the sign-in link, error, why a step failed, and restarting, whether a login made while out restarts boards.
+  // No token is ever drawn: the hub never sends one.
+  function loginRow(login, s) {
+    const cancel = '<button type="button" class="btn quiet" data-login="cancel">Cancel</button>';
+    const block = (html) => `<div class="login-step">${html}</div>`;
+    const wait = (title, note) => block(`<p class="login-wait"><span class="login-spin" role="status" aria-label="${title}"></span><span><b>${title}</b><br><span class="note">${note}</span></span></p><div class="login-actions">${cancel}</div>`);
+    const steps = {
+      starting: () => wait('Opening sign-in…', 'Claude is making a sign-in link.'),
+      steps: () => block(`<p class="login-say">1. Sign in with Anthropic</p><div class="login-actions"><a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Open sign-in ↗</a><button type="button" class="btn quiet" data-login="copy">Copy link</button></div>`)
+        + block(`<p class="login-say">2. Paste the code it gives you</p><input class="login-code" aria-label="Code from Anthropic" placeholder="Paste code" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(s.code)}"><div class="login-actions"><button type="button" class="btn" data-login="submit">Log in</button>${cancel}</div>`)
+        + block('<p class="note">You can leave this page to sign in; it keeps your place.</p>'),
+      waiting: () => wait('Logging in…', 'Claude is checking the code.'),
+      done: () => block(`<p><span class="st ok">Logged in.</span> Claudes started from now on use this login. A running Claude keeps its own until it restarts.</p>${s.restarting ? '<p>The logged-out boards are restarting.</p>' : ''}<div class="login-actions"><button type="button" class="btn quiet" data-login="cancel">Close</button></div>`),
+      failed: () => block(`<p><span class="st down">Log in failed.</span> ${esc(s.error)}</p>${login.out ? '' : '<p>Your earlier login is kept and still in use.</p>'}<div class="login-actions"><button type="button" class="btn" data-login="retry">Try again</button>${cancel}</div>`),
+    };
+    return `<div class="group login-row" id="claude-login">${row({
+      icon: tile('key', login.out ? 'var(--color-danger)' : 'var(--color-quiet)'),
+      title: 'Claude login',
+      sub: `<span class="st ${login.out ? 'down' : 'ok'}">${esc(login.sub)}</span>`,
+      trail: `<button type="button" class="btn${login.out ? ' act' : ' quiet'}" data-login="reauth" aria-expanded="${Boolean(s.step)}">Reauth</button>`,
+    })}${s.step ? steps[s.step]() : ''}</div>`;
+  }
+
+  globalThis.HubUI = { esc, TILE_PATHS, tile, CHEVRON, row, flash, holdBanner, pauseBanner, machineRow, deviceRow, usageCard, boardDefaultsCard, capacityCard, priorityCard, countControl, loginRow };
 })();
