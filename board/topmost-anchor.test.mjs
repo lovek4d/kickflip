@@ -2,6 +2,9 @@
 // The real board scripts and stylesheet in headless Chrome, at phone and desktop widths, over a stub server: the topmost
 // card on screen keeps its place within 1px through an image loading above it, a card above it collapsing and a card
 // below it changing lane, and the page follows a card filling the screen when it moves lanes but stays put for a smaller one.
+// Each scenario's board reads its stream as open (streaming), as a live board does, so it loads only when the test
+// signals it: with the stream down, the page's 15 s down-check reloads the board on its own, and that repaint, landing
+// between a script scroll and its scroll event, scrolls the page back to the pinned card's place before the scroll.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -45,7 +48,7 @@ function scenario() {
   root.innerHTML = BoardView.markup({ title: 'A' });
   root.querySelector('.split > main').style.paddingBottom = '3000px';
   let signal = null;
-  BoardView.create(root, '/board-a', { signal: (fn) => { signal = fn; return () => {}; } }).mount();
+  BoardView.create(root, '/board-a', { signal: (fn) => { signal = fn; return () => {}; }, streaming: () => true }).mount();
 
   const el = (id) => root.querySelector(`details.item[data-key="w/${id}"]`);
   const top = (id) => el(id).getBoundingClientRect().top;
@@ -255,7 +258,7 @@ function linkScenario() {
   root.className = 'view-board';
   root.innerHTML = BoardView.markup({ title: 'A' });
   root.querySelector('.split > main').style.paddingBottom = '3000px';
-  BoardView.create(root, '/board-a', { signal: () => () => {} }).mount();
+  BoardView.create(root, '/board-a', { signal: () => () => {}, streaming: () => true }).mount();
   // The links the owner taps, pinned to the screen's bottom inside the board.
   const bar = root.appendChild(document.createElement('div'));
   bar.style.cssText = 'position:fixed;left:0;bottom:0;z-index:50;background:#fff';
@@ -395,7 +398,7 @@ function followScenario() {
   const main = () => /** @type {HTMLElement} */ (root.querySelector('.split > main'));
   main().style.paddingBottom = '3000px';
   let signal = null;
-  BoardView.create(root, '/board-a', { signal: (fn) => { signal = fn; return () => {}; } }).mount();
+  BoardView.create(root, '/board-a', { signal: (fn) => { signal = fn; return () => {}; }, streaming: () => true }).mount();
 
   const desk = () => innerWidth >= 900;
   const scroller = () => (desk() ? main() : window);
