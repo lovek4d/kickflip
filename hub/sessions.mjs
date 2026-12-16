@@ -35,9 +35,9 @@ import { readUsageGate, heldUsageEvent } from '../shared/usage-gate.mjs';
 import { liveSessions, sessionRecords, processStarts, verifiedProcess } from './live.mjs';
 import { deliver } from './push.mjs';
 import { readOrchestratorModel, setOrchestratorModel } from '../shared/hub-settings.mjs';
-import { actionOf, pending, readPrompts, shown } from './prompts.mjs';
 import { BG_SETTINGS } from '../board/agents.mjs';
-import { lastTurn as transcriptWrite, sessionActivity } from './session-activity.mjs';
+import { lastTurn as transcriptWrite, loginFailedAt } from './session-activity.mjs';
+import { loggedOutRoutes } from './claude-login.mjs';
 import { storedPath, watcherCommand } from '../bin/install.mjs';
 import { joinHandshake, setUpBoard } from './board-join.mjs';
 import { needsOrchestrator } from '../board/domain.mjs';
@@ -45,7 +45,7 @@ import { reposDir } from '../shared/repos.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { isClone } from './repos.mjs';
 import { trustFolder } from './trust.mjs';
-import { audit, boardAudit, hubAudit } from '../shared/audit.mjs';
+import { audit, boardAudit } from '../shared/audit.mjs';
 import { logRestart, restartHeld } from './auto-restarts.mjs';
 
 const SKILL_DIR = storedPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
@@ -53,76 +53,6 @@ export const COMEBACK_WAIT = 5 * 60_000;
 export const RESTART_AFTER = 2 * 60_000;
 // Why a session restart happens, as auto-restarts.jsonl and the board's Hub row say it.
 const NOT_LISTENING = 'not listening';
-export const STARTING_WAIT = 15 * 60_000;
-// A course (new-course.mjs) runs /teach's research before lesson 1 and its join, so it waits longer.
-export const COURSE_WAIT = 45 * 60_000;
-
-// Whether a Starting record didn't start: its start recorded an error, or it hasn't joined STARTING_WAIT (a course
-// COURSE_WAIT) after it was asked.
-const startFailed = (rec, now = Date.now()) => Boolean(rec.error) || now - Date.parse(rec.asked_at || rec.since) >= (rec.kind === 'course' ? COURSE_WAIT : STARTING_WAIT);
-
-// A Starting record's step: cloning, a New board's only one
-// (docs/adr/2026-12-08-0200-new-board-is-the-clone-and-the-board-opens-after-it.md); or starting, a course's or
-// `kickflip start`'s session, from the clone's end, if any, until it joins.
-// → {step, stepAt}, stepAt when the step began
-function startStep(rec) {
-  if (rec.phase === 'cloning') return { step: 'cloning', stepAt: rec.asked_at };
-  return { step: 'starting', stepAt: rec.phase_at || rec.asked_at || rec.since };
-}
-
-// A starting session's signals (docs/adr/2026-11-16-2300-a-starting-board-shows-its-sessions-liveness-activity-and-prompt.md),
-// read only while the record is starting orchestrator with its session known and not yet joined: running,
-// liveSessions' Map (null when ps gave no answer); activity, its transcript's last step (session-activity.mjs); prompt,
-// its oldest pending prompt (prompts.mjs). → {running, activity, prompt} | {}
-export function startSignals(rec, { running, store = readPrompts(), home = os.homedir() }) {
-  if (!rec.session || rec.joined_at || startStep(rec).step !== 'starting') return {};
-  return { running, activity: sessionActivity(rec.repo, rec.session, { home }), prompt: pending(store).find((p) => p.session === rec.session) || null };
-}
-
-// How long a starting session's transcript may stay quiet, with no prompt waiting on the owner, before its row reads stalled.
-export const STALL_AFTER = 3 * 60_000;
-
-// A Starting record's state from its signals (startSignals): failed when startFailed says or its session has ended;
-// else, while starting orchestrator, its last activity, the prompt it waits on, or stalled once quiet for STALL_AFTER
-// since its last activity or its session's start, whichever is later.
-// → {failed, error?, ended?, activity?, prompt?, stalled?, quietSince?}
-export function startHealth(rec, { running, activity, prompt } = {}, now = Date.now()) {
-  if (startFailed(rec, now)) return { failed: true, ...(rec.error ? { error: rec.error } : {}) };
-  if (running && rec.session && !running.has(rec.session) && startStep(rec).step === 'starting') {
-    return { failed: true, ended: true, error: `Its session ended before it joined the hub${activity ? `; its last step was ${activity.text}` : ''}.` };
-  }
-  if (prompt) return { failed: false, ...(activity ? { activity: activity.text } : {}), prompt: shown(prompt) };
-  if (!activity) return { failed: false };
-  const quietSince = Math.max(activity.at, Date.parse(rec.since || rec.phase_at || rec.asked_at));
-  return { failed: false, activity: activity.text, ...(now - quietSince >= STALL_AFTER ? { stalled: true, quietSince: new Date(quietSince).toISOString() } : {}) };
-}
-
-// The sidebar's Starting rows, one for each record whose route has no site yet. clonePercent(route) is a running
-// clone's percent (new-board.mjs), which a cloning row carries. signals(rec) is a record's startSignals. A course's row
-// (course: true) goes once its page joins.
-export function startingBoards(manifest, now = Date.now(), clonePercent = () => undefined, signals = () => ({})) {
-  return Object.entries(manifest.starting || {}).filter(([route]) => !routeRecord(manifest.sites, route)).map(([route, rec]) => {
-    const { failed, error, ...health } = startHealth(rec, signals(rec), now);
-    return {
-      route, title: rec.title || rec.label || route, repo: rec.repo, ...startStep(rec), ...(rec.kind === 'course' ? { course: true } : {}),
-      ...(rec.phase === 'cloning' && clonePercent(route) !== undefined ? { percent: clonePercent(route) } : {}),
-      ...(rec.branch ? { branch: rec.branch, tickets: rec.tickets } : {}),
-      askedAt: rec.asked_at || rec.since, failed, ...(error ? { error } : {}), ...health,
-    };
-  });
-}
-
-// Each prompt a starting session raises goes in the hub's audit log with its tool and input, so the start's
-// BG_SETTINGS can allow it up front next time. input: the PermissionRequest hook's. → the route logged, or null for a
-// session that isn't a start's.
-export function logStartPrompt(input, { manifest = readManifest(), now = new Date() } = {}) {
-  const [route] = Object.entries(manifest.starting || {}).find(([, rec]) => rec.session && rec.session === input.session_id && !rec.joined_at) || [];
-  if (!route) return null;
-  const asked = input.tool_name === 'AskUserQuestion' ? `asked: ${input.tool_input?.questions?.[0]?.question || 'a question'}` : `asked to ${actionOf(input.tool_name, input.tool_input)}`;
-  audit(hubAudit(), { call: 'start-prompt', result: 'asked', reason: `/${route}'s starting session ${asked}.`, inputs: { route, session: input.session_id, tool: input.tool_name, input: input.tool_input } }, { now });
-  return route;
-}
-
 export class SessionError extends Error {
   // reason: 'none' (no session or folder recorded), 'hub' (no hub board), 'live' (the session runs), 'unknown' (ps gave
   // no answer, so whether the session runs is unknown), 'failed' (claude or tmux refused)
@@ -650,12 +580,15 @@ export async function orchestratorStep(entry, { listening, live, waiting, counts
 // startOrchestrator, and held(board, record) says what holds a deaf session's stop (auto-restarts.mjs restartHeld).
 // While its usage is paused, a board starts only for a line its session hasn't heard that its usage doesn't hold
 // (usage-gate.mjs heldUsageEvent).
-// Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl.
+// Each start of a deaf session and whether it brought the board back go to auto-restarts.jsonl. loginFailed(board):
+// whether its orchestrator's last turn failed on Claude's login, which its didn't-come-back push then names. loggedOut:
+// the open logged-out episodes' keys (claude-login.mjs loggedOutRoutes); a board among them, or under 'login', starts nothing.
 // → {started: [route], restarted: [route], stopped: [route], pushed: [route], failed: [message]}
 export async function checkSessions({
   manifest = readManifest(), now = new Date(), live = liveSessions,
   listening = (board, running) => isListening(board, { now: now.getTime(), running }),
   waits = waitsOf, lastTurn = (board) => transcriptWrite(board.owner.repo, board.owner.session),
+  loginFailed = (board) => loginFailedAt(board.owner?.repo, board.owner?.session) !== null, loggedOut = loggedOutRoutes(),
   poll, start = (route, options) => startOrchestrator(route, { live, now: now.getTime(), poll, ...options }),
   stop = (board) => withSessionLock(board.route, () => stopSession(sessionOf(readManifest(), board.route), { live })),
   push = deliver, held = (board, record) => restartHeld({ dir: board.dir, record }),
@@ -704,6 +637,14 @@ export async function checkSessions({
       const pending = Object.entries(watchedParts(board)).flatMap(([file, parts]) => unseen(parts, routeRecord(heard, file)));
       if (!pending.some((line) => !heldUsageEvent(line))) { action = 'none'; delete entry.started_at; }
     }
+    // A logged-out board starts nothing: each start's prompt would fail and queue up for the session to replay at once
+    // after the login. The new login ends its outage (logged-out.mjs checkLoggedOut), so one start follows.
+    if (action === 'start' && (loggedOut.has(board.route) || loggedOut.has('login'))) {
+      action = 'none';
+      delete entry.started_at;
+      delete entry.restarted;
+      logged(deaf ? 'session-restart' : 'session-start', 'held', "Claude is logged out; the next login starts it.", { once: true });
+    }
     if (action === 'start') {
       const why = !deaf ? 'A wait needed the orchestrator while none listened.'
         : landed ? 'An event landed while its session sat idle without listening.'
@@ -725,7 +666,8 @@ export async function checkSessions({
       }
     } else if (action === 'push') {
       const verb = entry.restarted ? 'restart' : 'start';
-      const body = entry.error ? `The hub couldn't ${verb} its orchestrator: ${entry.error}`
+      const body = loginFailed(board) ? "Claude's login expired: run /login, then tap Restart"
+        : entry.error ? `The hub couldn't ${verb} its orchestrator: ${entry.error}`
         : entry.restarted ? "The hub restarted it because it wasn't listening, and it still isn't."
           : isLive ? "Its session is running but hasn't launched its watcher."
             : `It still isn't listening after the hub started its orchestrator. Try kickflip resume ${board.route}, or claude agents.`;

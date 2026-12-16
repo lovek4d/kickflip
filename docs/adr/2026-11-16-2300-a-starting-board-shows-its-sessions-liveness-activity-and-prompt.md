@@ -4,7 +4,7 @@ This extends [a new board shows its start steps and live clone progress](2026-11
 
 ## What the row reads
 
-While a record is starting orchestrator with its session recorded, the hub reads three signals for it on each sidebar copy (`sessions.mjs startSignals`):
+While a record is starting orchestrator with its session recorded, the hub reads three signals for it on each sidebar copy (`starting-boards.mjs startSignals`):
 
 - **liveness**: `liveSessions`. A session that no longer runs fails the row at once: it reads **session ended** in red. Its sheet's error is "Its session ended before it joined the hub", plus its last step when known, and the sheet offers Dismiss and Retry. When ps gives no answer, nothing reads ended.
 - **activity**: the session's transcript (`session-activity.mjs`): its last tool call, thinking or text, worded as "loading the kickflip skill", "joining the hub", "running kickflip doctor"… That wording replaces the step name in the caption, and the seconds stay. The transcript's last write is when it last moved.

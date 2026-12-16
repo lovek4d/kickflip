@@ -5,7 +5,7 @@ import { boardFiles, freePort } from './board-site.mjs';
 import { isListening, listBoards, readManifest, withManifestLock, writeManifest } from './boards.mjs';
 import { ROUTE_RE, routeFromName, routeRecord, routeTaken } from './routes.mjs';
 import { repoService, validateGithub, validateBranch, validateRemote } from './repos.mjs';
-import { startHealth, startSignals } from './sessions.mjs';
+import { startHealth, startSignals } from './starting-boards.mjs';
 import { liveSessions } from './live.mjs';
 import { LINEAR_NEEDS_KEY, linearWorks, savedClient } from '../tickets/linear.mjs';
 import { boardOnFolder, folderInfo, makeRepo } from './folders.mjs';
@@ -184,7 +184,7 @@ export async function requestBoard(input, { repos = repoService(), changed = () 
   return { route, started: start(route, { ...board, repo }, { repos, changed, opened }) };
 }
 
-// The route's Starting record when its start failed or stalled (sessions.mjs startHealth, a course's session read in
+// The route's Starting record when its start failed or stalled (starting-boards.mjs startHealth, a course's session read in
 // running, liveSessions' Map), else refuses with action's verb.
 function failedStart(manifest, route, action, running) {
   const pending = routeRecord(manifest.starting, route);

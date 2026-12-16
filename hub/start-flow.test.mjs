@@ -154,6 +154,41 @@ test("the check stops a running deaf session through the start, logs it to auto-
   assert.deepEqual(readRestarts({ now: NOW }).map((e) => [e.board, e.outcome]), [['deaf', 'restarted'], ['deaf', 'not back']]);
 });
 
+test("a board whose orchestrator's last turn failed on the login pushes that the login expired", async () => {
+  const manifest = setup(['shop']);
+  const pushed = [];
+  const check = (ms) => checkSessions({
+    manifest, now: new Date(T0 + ms), live: () => new Map(), listening: () => false, waits: () => [wait('intake')],
+    start: async () => ({ fresh: false }), loginFailed: (board) => board.route === 'shop',
+    push: /** @type {any} */ (async (msg) => { pushed.push([msg.title, msg.body]); }), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
+  });
+  await check(0);
+  await check(COMEBACK_WAIT);
+  assert.deepEqual(pushed, [["Shop's orchestrator didn't come back", "Claude's login expired: run /login, then tap Restart"]]);
+});
+
+test('a logged-out board starts nothing however many wakes queue, and a login resumes it with one prompt', async () => {
+  const manifest = setup(['shop', 'deaf']);
+  const started = [];
+  let loggedOut = new Set(['shop', 'deaf']);
+  const check = (ms) => checkSessions({
+    manifest, now: new Date(T0 + ms), live: () => new Map([['s-deaf', { pid: 1, kind: 'bg', status: 'idle' }]]), listening: () => false,
+    waits: () => [wait('intake')], start: async (route, o) => { started.push([route, o.deaf]); return { fresh: false }; }, held: async () => null,
+    loggedOut, push: /** @type {any} */ (async () => {}), gateOf: () => /** @type {any} */ ({ state: 'normal' }),
+  });
+  for (const ms of [0, RESTART_AFTER, COMEBACK_WAIT, 60 * MIN, 90 * MIN]) await check(ms);
+  assert.deepEqual(started, [], 'no wake queues a prompt while logged out');
+  const held = readAudit(path.join(manifest.sites.shop.dir, 'data', 'audit.jsonl'), { now: NOW }).filter((e) => e.result === 'held');
+  assert.deepEqual(held.map((e) => [e.call, e.reason]), [['session-start', 'Claude is logged out; the next login starts it.']], 'held once in the audit log');
+  loggedOut = new Set(['login']);
+  await check(91 * MIN);
+  assert.deepEqual(started, [], 'a passed login expiry holds every board');
+  loggedOut = new Set();
+  await check(92 * MIN);
+  await check(93 * MIN);
+  assert.deepEqual(started, [['shop', false], ['deaf', true]], 'one start each after the login');
+});
+
 test('the check stops a listening orchestrator idle past its prompt cache, and the next wait starts it', async () => {
   const manifest = setup(['shop', 'busy']);
   const stopped = [];

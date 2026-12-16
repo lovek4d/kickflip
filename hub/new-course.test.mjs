@@ -14,7 +14,7 @@ fs.writeFileSync(claudeConfig, '{}');
 const trusted = (dir) => JSON.parse(fs.readFileSync(claudeConfig, 'utf8')).projects?.[dir]?.hasTrustDialogAccepted === true;
 const { requestCourse, resumeCourse, courseLessons, pagesHome } = await import('./new-course.mjs');
 const { settleStarts, dismissBoard } = await import('./new-board.mjs');
-const { startingBoards, STARTING_WAIT, COURSE_WAIT } = await import('./sessions.mjs');
+const { startingBoards, STARTING_WAIT, COURSE_WAIT } = await import('./starting-boards.mjs');
 const { saveJSON, readManifest } = await import('./boards.mjs');
 const manifestFile = path.join(home, '.claude', 'kickflip', 'manifest.json');
 const sessionsDir = path.join(home, '.claude', 'sessions');

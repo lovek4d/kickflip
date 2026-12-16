@@ -53,9 +53,8 @@ export function lastTurn(folder, session, { home = os.homedir() } = {}) {
   return file ? fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? null : null;
 }
 
-// → {at: the transcript's last write (ms), text: its last step, or 'reading its prompt' before it took one}, or null
-// when no transcript of the session can be read.
-export function sessionActivity(folder, session, { home = os.homedir() } = {}) {
+// The session's transcript's last TAIL_BYTES: → {at: its last write (ms), lines}, or null when none can be read.
+function transcriptTail(folder, session, home) {
   if (typeof session !== 'string' || !/^[\w-]+$/.test(session)) return null;
   const file = transcriptFile(folder, session, home);
   if (!file) return null;
@@ -66,7 +65,26 @@ export function sessionActivity(folder, session, { home = os.homedir() } = {}) {
       const from = Math.max(0, size - TAIL_BYTES);
       const buf = Buffer.alloc(size - from);
       fs.readSync(fd, buf, 0, buf.length, from);
-      return { at: mtimeMs, text: lastStep(buf.toString('utf8').split('\n')) || 'reading its prompt' };
+      return { at: mtimeMs, lines: buf.toString('utf8').split('\n') };
     } finally { fs.closeSync(fd); }
   } catch { return null; }
+}
+
+// → {at: the transcript's last write (ms), text: its last step, or 'reading its prompt' before it took one}, or null
+// when no transcript of the session can be read.
+export function sessionActivity(folder, session, { home = os.homedir() } = {}) {
+  const tail = transcriptTail(folder, session, home);
+  return tail && { at: tail.at, text: lastStep(tail.lines) || 'reading its prompt' };
+}
+
+// When the session's last assistant entry failed on Claude's login: the time (ms) of that entry when it carries Claude
+// Code's error field "authentication_failed", else null (another last entry, or no transcript).
+export function loginFailedAt(folder, session, { home = os.homedir() } = {}) {
+  for (const l of transcriptTail(folder, session, home)?.lines.toReversed() ?? []) {
+    let event;
+    try { event = JSON.parse(l); } catch { continue; }
+    if (event?.type !== 'assistant') continue;
+    return event.error === 'authentication_failed' ? Date.parse(event.timestamp) : null;
+  }
+  return null;
 }

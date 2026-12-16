@@ -415,7 +415,8 @@ test('start, join and resume accept routes named after object properties', async
 });
 
 test('route lookups ignore inherited site and starting records, including __proto__', async () => {
-  const { sessionOf, startingBoards } = await import('./sessions.mjs');
+  const { sessionOf } = await import('./sessions.mjs');
+  const { startingBoards } = await import('./starting-boards.mjs');
   const { routeRecord } = await import('./routes.mjs');
   for (const route of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
     const owner = { session: 's-own', repo };
