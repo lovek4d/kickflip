@@ -2,7 +2,7 @@
 // kickflip posts as the owner on Linear, Slack and GitHub and reads each place back, so every reader asks here whether a
 // post is ours before it takes it as the owner's (or anyone's) word. Each post is noted where it goes out, at one spot
 // per place: the Linear client's postComment (tickets/linear.mjs), before it posts, and the Slack poll's recordSends
-// (slack-poll.mjs), after.
+// (slack-poll.mjs), once the call answers with the message's ts and before its record.
 // GitHub notes nothing: each post Claude writes there carries CLAUDE_MARK in its body, written as the owner.
 // ~/.claude/kickflip/our-posts.json {linear: {<comment id>: at}, slack: {<message ts>: at}}, written under its lock by
 // any process; an entry stays KEEP_DAYS, dropped by age rather than once read, since several listeners read one post.
@@ -11,7 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { withFileLock } from './locks.mjs';
-import { isSignedOff } from './slack.mjs';
 import { keepBadBytes } from '../shared/keep-bad.mjs';
 
 // The hidden marker that ends every GitHub post Claude writes.
@@ -43,14 +42,12 @@ export function noteOurs(place, id, now = new Date()) {
   });
 }
 
-// Whether a post read back on place is one of ours. id: a Linear comment's id or a Slack message's ts; text: its words;
-// mine: whether its author is the account we post as. Linear goes by the noted id. Slack by the noted ts, else, for a
-// post made before it was noted, the owner's own message signed off (slack.mjs isSignedOff). GitHub by the owner's
-// own post carrying CLAUDE_MARK.
+// Whether a post read back on place is one of ours. Linear and Slack go by the noted id (a comment's id, a message's
+// ts) alone; the signature is words for people and decides nothing. GitHub goes by the owner's own post (mine)
+// carrying CLAUDE_MARK in its text.
 /** @param {{ place: string, id?: string, text?: string, mine?: boolean }} post */
 export function isOurs({ place, id = undefined, text = '', mine = false }) {
   if (place === 'github') return mine && String(text).includes(CLAUDE_MARK);
   if (!PLACES.includes(place)) throw new Error(`no record of our posts on ${place}`);
-  if (id !== undefined && Object.hasOwn(readJSON(fileOf(), {})[place] || {}, id)) return true;
-  return place === 'slack' && mine && isSignedOff(text);
+  return id !== undefined && Object.hasOwn(readJSON(fileOf(), {})[place] || {}, id);
 }

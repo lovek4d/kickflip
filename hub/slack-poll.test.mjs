@@ -10,7 +10,8 @@ import { fakeDevice } from './fake-device.mjs';
 // push.mjs, boards.mjs and store.mjs read HOME as they load, so it is set before they are imported.
 const home = tempDir('slack-poll-');
 process.env.HOME = home;
-const { slackPoll } = await import('./slack-poll.mjs');
+const { slackPoll, recordSends } = await import('./slack-poll.mjs');
+const { noteOurs } = await import('./our-posts.mjs');
 const { slackStatus } = await import('./slack.mjs');
 const { slackOwed, recordSent, skipSend } = await import('./slack-out.mjs');
 const store = await import('../board/store.mjs');
@@ -182,7 +183,8 @@ test('a kickflip in a 1:1 DM is filed once and routed at once, with its thread u
   const opener = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'the export button 500s' });
   const ask = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip can you look?', thread_ts: opener });
   p.connector.say({ channel: 'G5', user: 'U2', name: 'Bob', text: 'kickflip in a group DM' });
-  p.connector.say({ channel: 'D2', user: 'U0', text: `kickflip, our own post${SIGN}` });
+  // Our own post is passed over by its noted ts, as recordSends notes it.
+  await noteOurs('slack', p.connector.say({ channel: 'D2', user: 'U0', text: `kickflip, our own post${SIGN}` }));
   await p.tick();
   assert.ok(p.connector.calls[1].reads.asks_since);
   const [queued] = read(kf('route-queue.json')).queue;
@@ -262,6 +264,13 @@ test("each message the poll posts is noted as ours, so following its thread pass
   assert.deepEqual([Object.hasOwn(noted, reply.ts), Object.hasOwn(noted, asked)], [true, false]);
   await p.tick();
   assert.deepEqual(eventLog(site).filter((e) => e.kind === 'item-message'), [], 'our reply is not copied back onto its task');
+});
+
+test('a message the call posted is noted as ours even when recording it throws', async () => {
+  const sends = [{ id: 's1', what: 'the reply', record: async () => { throw new Error('disk full'); } }];
+  const sent = await recordSends(sends, { sent: [{ id: 's1', channel: 'D1', ts: '1792790001.000100' }], failed: [] });
+  assert.deepEqual(sent.failed, ['recording the reply: disk full']);
+  assert.ok(Object.hasOwn(read(kf('our-posts.json')).slack, '1792790001.000100'));
 });
 
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)

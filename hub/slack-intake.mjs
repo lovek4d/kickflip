@@ -53,8 +53,7 @@ export async function fileSlackAsks({ asks, boards = listBoards(), now = new Dat
   const horizon = Math.max(Number(saved.since), now.getTime() / 1000 - KEEP_DAYS * 86400);
   const state = { since: saved.since, threads: Object.fromEntries(Object.entries(saved.threads).filter(([, ts]) => Number(ts) > horizon)) };
   const key = (m) => `${m.channel}:${m.thread_ts || m.ts}`;
-  const owner = readSlack().owner_slack_user;
-  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isOurs({ place: 'slack', id: m.ts, text: m.text, mine: m.user === owner }) && !state.threads[key(m)])
+  const fresh = asks.filter((m) => m.channel?.startsWith('D') && Number(m.ts) > Number(saved.since) && m.user !== SLACKBOT && !m.bot && namesKickflip(m.text) && !isOurs({ place: 'slack', id: m.ts }) && !state.threads[key(m)])
     .sort((a, b) => Number(a.ts) - Number(b.ts));
   const filedBefore = new Set();
   if (fresh.length) {
@@ -117,7 +116,7 @@ export async function followSlackAsks({ follows, threads }) {
     try {
       for (const m of read.messages.filter((x) => Number(x.ts) > Number(thread.heard)).sort((a, b) => Number(a.ts) - Number(b.ts))) {
         const text = [m.text, ...(m.files || []).map((f) => `${f.name}: ${f.permalink}`)].filter((t) => t?.trim()).join('\n');
-        if (!m.bot && text && !isOurs({ place: 'slack', id: m.ts, text: m.text, mine: m.user === owner })) {
+        if (!m.bot && text && !isOurs({ place: 'slack', id: m.ts })) {
           const origin = domain ? `https://${domain}.slack.com` : new URL(thread.link).origin;
           const link = `${origin}/archives/${thread.channel}/p${m.ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}`;
           const theirs = m.user === owner && namesKickflip(m.text) ? null : m.name || m.user;

@@ -95,7 +95,7 @@ export async function hearReviews({ hears, threads }) {
     const heard = thread.heard || thread.ts;
     try {
       for (const m of read.messages.filter((x) => Number(x.ts) > Number(heard)).sort((a, b) => Number(a.ts) - Number(b.ts))) {
-        if (!m.bot && !isOurs({ place: 'slack', id: m.ts, text: m.text, mine: m.user === owner })) {
+        if (!m.bot && !isOurs({ place: 'slack', id: m.ts })) {
           const from = m.user === owner ? 'owner' : 'reviewer';
           await appendEvent(board, 'slack-question', { reviewer: thread.reviewer, channel: thread.channel, thread_ts: thread.ts, ts: m.ts, from, answer: namesKickflip(m.text), name: m.name || m.user, text: m.text });
           sent.push(`${board.route}: slack-question from ${from === 'owner' ? 'the owner' : thread.reviewer}`);

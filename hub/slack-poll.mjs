@@ -26,11 +26,12 @@ import { CLOCKS } from '../shared/polls.mjs';
 const ERROR_LOG_MS = 60 * 60_000;
 
 // Each send's record runs in the order the call posted them; a reply's thread_of is read as the thread_ts its header
-// got. Each message posted, queued ones included, is noted as ours after its record, so no reader hears it as the
-// owner's ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md));
+// got. Each message posted, queued ones included, is noted as ours first, in its own step, so a record that throws
+// still leaves it known and no reader hears it as the owner's
+// ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md));
 // a reaction's ts is the message it went on, which is not ours. A failure counts against its send only when the call
 // reached Slack. → {posted: [what], failed: [why], dropped: [each send this call gave up, with why]}
-async function recordSends(sends, answer) {
+export async function recordSends(sends, answer) {
   const posted = [];
   const failed = [];
   const dropped = [];
@@ -40,9 +41,11 @@ async function recordSends(sends, answer) {
     const send = byId.get(r.id);
     if (!send) continue;
     const thread_ts = send.thread_ts || (send.thread_of && at.get(send.thread_of)?.ts);
+    if (!send.react) {
+      try { await noteOurs('slack', r.ts); } catch (e) { failed.push(`noting ${send.what} as ours: ${e.message}`); }
+    }
     try {
       await send.record({ channel: r.channel, ts: r.ts, ...(thread_ts ? { thread_ts } : {}) });
-      if (!send.react) await noteOurs('slack', r.ts);
       posted.push(send.what);
     } catch (e) { failed.push(`recording ${send.what}: ${e.message}`); }
   }

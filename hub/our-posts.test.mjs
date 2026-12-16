@@ -21,11 +21,9 @@ test('a noted Linear comment or Slack message is ours by its id, on its own plac
   assert.ok(!isOurs({ place: 'linear', id: 'c-2', text: signedOff('words'), mine: true }), 'Linear goes by the noted id alone');
 });
 
-test("a Slack message from before the record is ours when it is the owner's and signed off", () => {
-  assert.ok(isOurs({ place: 'slack', id: '1.0', text: signedOff('A digest.'), mine: true }));
-  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: signedOff('A digest.'), mine: false }), "someone else's signed text is theirs");
-  assert.ok(isOurs({ place: 'slack', id: '1.0', text: 'A digest.\n_- written by Claude Opus :skateboard:_', mine: true }), 'and one signed with no blank line above, as older posts are');
-  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: 'Plain words.', mine: true }), "the owner's own plain message is theirs");
+test("a Slack message goes by the noted ts alone: the owner's own message signed off, never noted, is the owner's", () => {
+  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: signedOff('A digest.'), mine: true }));
+  assert.ok(!isOurs({ place: 'slack', id: '1.0', text: 'A digest.\n_- written by Claude Opus :skateboard:_', mine: true }));
 });
 
 test("a GitHub post is ours when it is the owner's and carries the marker; nothing is noted for GitHub", async () => {

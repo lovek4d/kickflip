@@ -57,18 +57,15 @@ export async function setPREmoji(kind, name) {
 }
 
 // docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md
-// slack.json's sign_off_emoji: Hub › Slack's pick of the sign-off line's emoji, SIGN_OFF_DEFAULT without one; and
-// sign_off_past, every emoji picked before it, by which the hub still knows the messages it signed off with them.
+// slack.json's sign_off_emoji: Hub › Slack's pick of the sign-off line's emoji, SIGN_OFF_DEFAULT without one.
 export const readSignOff = () => { const name = read(fileOf()).sign_off_emoji; return typeof name === 'string' && name ? name : SIGN_OFF_DEFAULT; };
-const pastSignOffs = (all) => (Array.isArray(all.sign_off_past) ? all.sign_off_past.filter((name) => typeof name === 'string') : []);
-// Picks name for the sign-off; an empty name goes back to the default.
+// Picks name for the sign-off; an empty name goes back to the default. A sign_off_past an earlier build kept goes with
+// the save.
 export async function setSignOff(name) {
   needEmojiName(name);
   return withFileLock(fileOf(), () => {
-    const saved = read(fileOf());
-    const { sign_off_emoji: was, sign_off_past: _, ...all } = saved;
-    const past = [...new Set([...pastSignOffs(saved), was])].filter((e) => typeof e === 'string' && e && e !== name && !SIGNED_OFF_ALWAYS.includes(e));
-    save({ ...all, ...(name ? { sign_off_emoji: name } : {}), ...(past.length ? { sign_off_past: past } : {}) });
+    const { sign_off_emoji: _, sign_off_past: __, ...all } = read(fileOf());
+    save({ ...all, ...(name ? { sign_off_emoji: name } : {}) });
   });
 }
 
@@ -202,22 +199,11 @@ export const githubSignOffLine = () => signatureLine((STANDARD_EMOJI.find((e) =>
 export const SIGN_OFF_DEFAULT = 'skateboard';
 // The last line of each Slack message that carries a model's words, with the emoji picked in Hub › Slack (readSignOff).
 export const signOffLine = () => signatureLine(`:${readSignOff()}:`);
-// A post's words, a blank line, then its signature as the last line, where isSignedOff reads it
+// A post's words, a blank line, then its signature as the last line
 // (docs/adr/2026-12-16-1100-a-blank-line-sets-the-signature-apart.md). No words, the signature alone.
 export const withSignature = (words, line) => [words.trimEnd(), line].filter(Boolean).join('\n\n');
 // A Slack message's text, signed off.
 export const signedOff = (text = '') => withSignature(text, signOffLine());
-// The sign-off the hub used before the pick, while the workspace had it: :claude_kickflip:.
-const SIGNED_OFF_ALWAYS = ['claude_kickflip'];
-// Whether a message is one of ours, by the last line of its text: a sign-off with the picked emoji, one picked before
-// it, or the one the hub used before the pick, followed on a message an earlier build edited by its edit time. The
-// line names any Claude model, or none on a post from before the model was named (“- :emoji:”). Our posts go out as the
-// owner, so the hub hears past one it noted no ts for by this (our-posts.mjs isOurs).
-export function isSignedOff(text) {
-  const last = String(text || '').split('\n').at(-1);
-  const emoji = last.match(/^(?:_- written by Claude [A-Z][a-z]+ :([a-z0-9_+'-]+):_|- :([a-z0-9_+'-]+):)( · _updated \d\d:\d\d_)?$/)?.slice(1, 3).find(Boolean);
-  return Boolean(emoji) && [...SIGNED_OFF_ALWAYS, readSignOff(), ...pastSignOffs(read(fileOf()))].includes(emoji);
-}
 
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
 // docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md

@@ -13,11 +13,13 @@ on a board's issue woke that board, and a board's comments reached a following s
   `CommentCreateInput` takes), notes it, then posts, so a poll that reads the comment before the post returns already
   knows it. A post that fails keeps its id noted: Linear may have made the comment all the same (a timed-out request),
   an id never used again harms nothing, and it ages out as any entry does. Slack: the poll's `recordSends`, which records every message the
-  connector posted, queued ones included; a reaction's ts is the message it went on, so it is not noted.
+  connector posted, queued ones included, noting its ts before its record; a reaction's ts is the message it went on,
+  so it is not noted.
 - **GitHub notes nothing.** Every post Claude writes there carries `CLAUDE_MARK`, so the owner's post carrying it is ours.
   The marker moved into the module; `hub/pr-report.mjs` re-exports it.
-- **Slack's sign-off stays a fallback.** A message posted before the record began, or noted nowhere, is still ours when
-  it is the owner's and signed off (`isSignedOff`). The sign-off stays on LLM-written posts as words for people.
+- **The sign-off decides nothing.** A Slack message goes by its noted ts alone; the sign-off stays on LLM-written posts
+  as words for people ([our posts are told by their recorded ids, never by the signature](2026-12-16-1519-our-posts-are-told-by-their-recorded-ids-never-by-the-signature.md),
+  which dropped the fallback this first kept).
 - **One file, hub-wide.** `~/.claude/kickflip/our-posts.json` `{linear: {id: at}, slack: {ts: at}}`, written under its
   lock by any process. An entry is dropped after 30 days, not once read, since several listeners read one post.
 
