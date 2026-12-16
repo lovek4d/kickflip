@@ -113,7 +113,7 @@ test("the orchestrator's reply to a woken Linear comment posts back on its issue
   await runCommand('reply', [woken.id], { text: ['The poll reads every issue twice, kickflip says.'] }, { site: b.dir });
   b.world.now = new Date(Date.now() + 3_600_000).toISOString();
   assert.deepEqual((await b.poll()).failed, []);
-  assert.deepEqual(b.world.issues['ENG-1'].comments, [`The poll reads every issue twice, kickflip says.\n${githubSignOffLine()}`]);
+  assert.deepEqual(b.world.issues['ENG-1'].comments, [`The poll reads every issue twice, kickflip says.\n\n${githubSignOffLine()}`]);
   assert.deepEqual((await b.poll()).failed, []);
   assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted once');
   assert.deepEqual([b.woken().length, b.thread('lin-reply/T-1').filter((m) => m.via === 'linear')], [1, []], 'the posted reply, though it names kickflip, is not heard back');
@@ -235,7 +235,7 @@ test("Mirror Linear issues on: every comment wakes, kickflip named or not, and t
   await runCommand('thread', ['lin-mirror/T-1'], { text: ['Found it: the poll reads twice.'] }, { site: b.dir });
   assert.deepEqual((await b.poll()).failed, []);
   assert.deepEqual(b.woken().map((e) => [e.data.text, e.data.sendId]), [['Why is it slow?', `linear:${asked}`]], 'a comment without kickflip wakes');
-  assert.deepEqual(b.world.issues['ENG-1'].comments, [`**claude:** Reading the profile.\n\n**claude:** Found it: the poll reads twice.\n${githubSignOffLine()}`],
+  assert.deepEqual(b.world.issues['ENG-1'].comments, [`**claude:** Reading the profile.\n\n**claude:** Found it: the poll reads twice.\n\n${githubSignOffLine()}`],
     "one signed comment holding the poll's new lines, the Linear comment's own line left out");
   assert.equal(b.world.issues['ENG-2'].comments, undefined, 'a task with no new line posts nothing');
 
@@ -247,7 +247,7 @@ test("Mirror Linear issues on: every comment wakes, kickflip named or not, and t
   await runCommand('thread', ['lin-mirror/T-1'], { text: ['Fixed.'] }, { site: b.dir });
   assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'data/linear-comments.json'), 'utf8')).replies, undefined, 'no reply queues: the mirror posts it');
   assert.deepEqual((await b.poll()).failed, []);
-  assert.deepEqual(b.world.issues['ENG-1'].comments.at(-1), `**claude:** Safari too.\n\n**claude:** Fixed.\n${githubSignOffLine()}`, 'the reply posts once, with the other lines');
+  assert.deepEqual(b.world.issues['ENG-1'].comments.at(-1), `**claude:** Safari too.\n\n**claude:** Fixed.\n\n${githubSignOffLine()}`, 'the reply posts once, with the other lines');
   assert.deepEqual((await b.poll()).failed, []);
   assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'each line posts once');
   assert.equal(b.woken().length, 2, 'our mirrored comments are not heard back');

@@ -22,7 +22,7 @@ import path from 'node:path';
 import { readJSON, saveJSON } from '../hub/boards.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
-import { githubSignOffLine } from '../hub/slack.mjs';
+import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { liveSessions } from '../hub/live.mjs';
 import { githubIssues, signed } from '../hub/pr-report.mjs';
 import { isOurs } from '../hub/our-posts.mjs';
@@ -251,7 +251,7 @@ export async function commentAs(session, { ticket, text, answers = undefined }, 
     if (!namesKickflip(asked.text)) refuse(`${asked.by}'s comment names no kickflip, so it gets no words back: only a message naming kickflip is answered`);
   }
   const [, repo, n] = issue ? ISSUE.exec(issue) : [];
-  return issue ? github.comment(repo, Number(n), signed(words)) : linear.commentIssue(id, `${words}\n${githubSignOffLine()}`);
+  return issue ? github.comment(repo, Number(n), signed(words)) : linear.commentIssue(id, withSignature(words, githubSignOffLine()));
 }
 
 // An entry as one line of text: what came in, on which ticket, by whom. With words, a comment's words follow, and a

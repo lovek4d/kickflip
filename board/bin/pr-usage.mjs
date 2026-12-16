@@ -5,8 +5,9 @@ export const PR_USAGE = `  pr <file>/<id>   one JSON line per PR on the task, in
   pr comment <pr> --body <text> [--answers <id,…>]   posts Claude's words on PR <pr> through gh, a number in the
       board's repo or owner/repo#<n> for a task's PR in another,
   pr reply <pr> <comment id> --body <text>   or replies in that review comment's thread, as the board's github-login
-      (else gh's account), ending them with the signature, a blank line and <!-- claude-bridge -->, the marker pr
-      reads as Claude's own. Refuses words that already carry either. Prints the post's url. A reply clears the
+      (else gh's account), ending them with a blank line, the signature, a blank
+      line and <!-- claude-bridge -->, the marker pr reads as Claude's own. Refuses words that already carry either.
+      Prints the post's url. A reply clears the
       waiting inline comment it answers and the replies in its thread; --answers clears the waiting comments and
       reviews it names, refusing one not waiting before anything posts. Words go back only to a comment naming
       kickflip: a reply needs one waiting in its thread, --answers every one it names, and a comment with no

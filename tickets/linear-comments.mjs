@@ -19,7 +19,7 @@
 // changes (subscriptions.mjs hearTicketNews).
 import { appendEvent } from '../hub/boards.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
-import { githubSignOffLine } from '../hub/slack.mjs';
+import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { linearProject, openIssueTasks } from './issue-pull.mjs';
 import { appendMessage, threadEntries } from '../board/cards.mjs';
@@ -30,8 +30,7 @@ import { hearTicketNews, subscriberHearings } from './subscriptions.mjs';
 import { recordPost } from '../board/outside-posts.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 
-// A post's words: its text, then the signature on a line of its own.
-const signed = (text) => `${text.trimEnd()}\n${githubSignOffLine()}`;
+const signed = (text) => withSignature(text, githubSignOffLine());
 
 // board's open tasks on its Linear project's issues: [{key, ticket}], none for a board not on Linear.
 function linearTasks(board) {

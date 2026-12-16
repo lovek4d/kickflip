@@ -202,8 +202,11 @@ export const githubSignOffLine = () => signatureLine((STANDARD_EMOJI.find((e) =>
 export const SIGN_OFF_DEFAULT = 'skateboard';
 // The last line of each Slack message that carries a model's words, with the emoji picked in Hub › Slack (readSignOff).
 export const signOffLine = () => signatureLine(`:${readSignOff()}:`);
-// A message's text with the sign-off as its last line.
-export const signedOff = (text) => (text ? `${text}\n${signOffLine()}` : signOffLine());
+// A post's words, a blank line, then its signature as the last line, where isSignedOff reads it
+// (docs/adr/2026-12-16-1100-a-blank-line-sets-the-signature-apart.md). No words, the signature alone.
+export const withSignature = (words, line) => [words.trimEnd(), line].filter(Boolean).join('\n\n');
+// A Slack message's text, signed off.
+export const signedOff = (text = '') => withSignature(text, signOffLine());
 // The sign-off the hub used before the pick, while the workspace had it: :claude_kickflip:.
 const SIGNED_OFF_ALWAYS = ['claude_kickflip'];
 // Whether a message is one of ours, by the last line of its text: a sign-off with the picked emoji, one picked before

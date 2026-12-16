@@ -169,7 +169,7 @@ test("a session comments only on what it follows, answers only a comment naming 
   assert.equal(b.w.issues['ENG-2'].comments, undefined, 'nothing posted while refused');
   await commentAs('s-c', { ticket: 'eng-3', text: 'The poll reads twice.', answers: asked }, { linear: b.client });
   await commentAs('s-c', { ticket: 'ENG-2', text: 'Status: looking into it.' }, { linear: b.client });
-  assert.deepEqual([b.w.issues['ENG-3'].comments, b.w.issues['ENG-2'].comments], [[`The poll reads twice.\n${githubSignOffLine()}`], [`Status: looking into it.\n${githubSignOffLine()}`]]);
+  assert.deepEqual([b.w.issues['ENG-3'].comments, b.w.issues['ENG-2'].comments], [[`The poll reads twice.\n\n${githubSignOffLine()}`], [`Status: looking into it.\n\n${githubSignOffLine()}`]]);
   readNews('s-c');
   for (const c of b.w.issueComments.slice(-2)) c.createdAt = new Date(Date.now() + 3_600_000).toISOString();
   await b.poll();

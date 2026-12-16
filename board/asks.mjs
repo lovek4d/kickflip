@@ -12,7 +12,7 @@ import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, re
 import { notePassed } from '../hub/routed-log.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { HUB, hubText } from './hub-lines.mjs';
-import { postReview, prHead, reviewsSince, CLAUDE_MARK } from '../hub/pr-report.mjs';
+import { postReview, prHead, reviewsSince, signed, CLAUDE_MARK } from '../hub/pr-report.mjs';
 import { githubSignOffLine } from '../hub/slack.mjs';
 import { hasPR, parsePRRef } from '../shared/card-prs.mjs';
 import { refuseOtherRefs } from './reply-refs.mjs';
@@ -788,7 +788,7 @@ export async function postIncomingReview(site, number, { words, readAt, task }) 
     const repo = target.repo || fail('review post needs a board on GitHub; this board has no repo there');
     const newer = await reviewsSince({ repo, pr: target.number, since: readAt });
     if (newer.length) fail(`PR #${target.number} got ${newer.length === 1 ? `a ${newer[0].kind}` : `${newer.length} reviews and comments`} after ${readAt} (${newer.map((r) => `${r.login} at ${r.at}`).join(', ')}); reread the PR and review again`);
-    const review_url = await postReview({ repo, pr: target.number, head: target.head, body: `${header}\n\n${text}\n${githubSignOffLine()}\n\n${CLAUDE_MARK}`, login });
+    const review_url = await postReview({ repo, pr: target.number, head: target.head, body: signed(`${header}\n\n${text}`), login });
     if (pr) await saveReview(site, pr, { state: 'posted', text, review_url });
     return { lines: [`posted review on PR #${target.number}: ${review_url}${pr ? '' : `; reply to ${task}'s message with it`}`] };
   } catch (e) { if (e instanceof BoardError) throw e; fail(e.message); }

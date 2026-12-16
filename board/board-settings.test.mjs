@@ -344,9 +344,9 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
   const elsewhere = await cli('pr', 'comment', 'o/site#1', '--body', 'Linked from o/r#7.');
   assert.equal(elsewhere.out, 'posted on PR o/site#1: https://github.com/o/site/issues/1/comments\n');
   assert.deepEqual(posts(), [
-    ['repos/o/r/issues/7/comments', 'body=Fixed in abc1234.\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', null],
-    ['repos/o/r/pulls/7/comments/901/replies', 'body=Not changed: the owner kept it.\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', 'token-owner'],
-    ['repos/o/site/issues/1/comments', 'body=Linked from o/r#7.\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', 'token-owner'],
+    ['repos/o/r/issues/7/comments', 'body=Fixed in abc1234.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', null],
+    ['repos/o/r/pulls/7/comments/901/replies', 'body=Not changed: the owner kept it.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', 'token-owner'],
+    ['repos/o/site/issues/1/comments', 'body=Linked from o/r#7.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->', 'token-owner'],
   ]);
 
   for (const [args, err] of [
@@ -558,7 +558,7 @@ test("review post posts the session's words as one Comment review on a listed in
   const done = await cli('review', 'post', '437', '--file', file, '--read-at', '2026-11-05T09:00:00Z');
   assert.equal(done.code, 0, done.err);
   assert.equal(done.out, 'posted review on PR #437: https://github.com/o/incoming/pull/437#pullrequestreview-1\n');
-  assert.deepEqual(posts(), [[['repos/o/incoming/pulls/437/reviews', '-f', `body=Claude review from the ${title} board\n\nOne point: the retry loops.\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->`, '-f', 'event=COMMENT', '-f', 'commit_id=abc'], 'token-owner']]);
+  assert.deepEqual(posts(), [[['repos/o/incoming/pulls/437/reviews', '-f', `body=Claude review from the ${title} board\n\nOne point: the retry loops.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->`, '-f', 'event=COMMENT', '-f', 'commit_id=abc'], 'token-owner']]);
   const { at: postedAt, ...rec } = read(site('orch', 'data', 'reviews.json'))['437'];
   assert.ok(Date.parse(postedAt));
   assert.deepEqual(rec, { ...pr, state: 'posted', text: 'One point: the retry loops.', review_url: 'https://github.com/o/incoming/pull/437#pullrequestreview-1' });
@@ -640,7 +640,7 @@ test("applyReviewAnswer records a held review posted for Skip, posts its held te
   write(site('orch', 'data', 'reviews.json'), { 437: held });
   await applyReviewAnswer(site('orch'), 437, 'post');
   assert.deepEqual([rec().state, rec().review_url, posts().length], ['posted', 'https://github.com/o/incoming/pull/437#pullrequestreview-1', 1]);
-  assert.match(posts()[0].args.find((a) => a.startsWith('body=')), /Clashes with #47\.\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->$/);
+  assert.match(posts()[0].args.find((a) => a.startsWith('body=')), /Clashes with #47\.\n\n_- written by Claude Opus 🛹_\n\n<!-- claude-bridge -->$/);
 
   write(site('orch', 'data', 'reviews.json'), { 437: held });
   writeReviews(dir, 437, [{ id: 5, user: { login: 'ann' }, submitted_at: '2026-11-05T10:00:00Z', body: '', state: 'COMMENTED' }]);

@@ -1,6 +1,6 @@
 // GitHub's raw PR data and the session's report (docs/adr/2026-11-01-2314-the-hub-reads-github-itself.md).
 import { gh as ghRun, PRIMARY } from '../shared/gh.mjs';
-import { githubSignOffLine } from './slack.mjs';
+import { githubSignOffLine, withSignature } from './slack.mjs';
 import { CLAUDE_MARK, isOurs } from './our-posts.mjs';
 
 export { CLAUDE_MARK };
@@ -21,7 +21,7 @@ async function gh(args, { env, account } = {}) {
 // reader takes as Claude's own.
 // Words posted to GitHub as Claude end with the signature and the hidden marker, so the PR poll never reads them as the
 // owner's: they go out through the owner's gh login.
-export const signed = (words) => `${words}\n${githubSignOffLine()}\n\n${CLAUDE_MARK}`;
+export const signed = (words) => `${withSignature(words, githubSignOffLine())}\n\n${CLAUDE_MARK}`;
 
 // gh as login when given (its token from gh's own store, read each time since it can be rotated), else as gh's active
 // account. → {env, account} for gh

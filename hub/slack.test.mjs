@@ -80,9 +80,11 @@ test("Hub › Slack's Retry calls the connector at once while the poll is backed
 });
 
 test('every message the hub sends ends with an italic “_- written by Claude Opus :skateboard:_” line by default, the Orchestrators model and the signature picked in Hub › Slack', async () => {
-  assert.equal(signedOff('one'), 'one\n_- written by Claude Opus :skateboard:_');
+  assert.equal(signedOff('one'), 'one\n\n_- written by Claude Opus :skateboard:_');
+  assert.equal(signedOff('one\n\n\n'), 'one\n\n_- written by Claude Opus :skateboard:_', "one blank line, however the words end");
+  assert.equal(signedOff(''), '_- written by Claude Opus :skateboard:_');
   await setSignOff('tada');
-  assert.equal(signedOff('two\nlines'), 'two\nlines\n_- written by Claude Opus :tada:_');
+  assert.equal(signedOff('two\nlines'), 'two\nlines\n\n_- written by Claude Opus :tada:_');
   assert.equal(read(kf('slack.json')).sign_off_emoji, 'tada');
   await assert.rejects(setSignOff(':tada:'), /emoji must be an emoji name/);
   await setOrchestratorModel('sonnet');
@@ -116,6 +118,7 @@ test('a message signed off with the picked emoji reads as ours, and so does one 
 
 test('a post signed by another model, or with the bare “- :emoji:” line from before the model was named, still reads as ours', () => {
   assert.ok(isSignedOff('words\n_- written by Claude Sonnet :skateboard:_'));
+  assert.ok(isSignedOff(signedOff('words')), 'a blank line above the signature, as posts go out now');
   assert.ok(isSignedOff('words\n- :skateboard:'));
   assert.ok(isSignedOff('words\n- :skateboard: · _updated 14:05_'));
   assert.ok(!isSignedOff('words\n_- written by Bob :skateboard:_'));

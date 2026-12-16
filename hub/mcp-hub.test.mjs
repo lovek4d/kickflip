@@ -73,7 +73,7 @@ test('a session follows and drops a Linear ticket, lists it, and comments on it 
   assert.equal(await text('tickets_subscribe', { ticket: 'ENG-7' }), 'error: tickets_subscribe needs session');
   assert.match(await text('ticket_comment', { session: 's-mcp', ticket: 'ENG-7', text: 'On it.' }), /^posted on ENG-7: comment comment-\d+$/);
   assert.match(await text('tickets_show', { session: 's-mcp', ticket: 'ENG-7' }), /^ENG-7: ENG-7\nTodo · unassigned · https:\/\/linear\.app\/acme\/issue\/ENG-7\n/);
-  assert.deepEqual(world.issues['ENG-7'].comments, [`On it.\n${githubSignOffLine()}`]);
+  assert.deepEqual(world.issues['ENG-7'].comments, [`On it.\n\n${githubSignOffLine()}`]);
   assert.equal(await text('tickets_unsubscribe', { session: 's-mcp', team: 'ENG', project: 'backend audit' }), 'you follow ENG-7');
   assert.equal(await text('tickets_unsubscribe', { session: 's-mcp', ticket: 'ENG-7' }), 'you follow nothing');
   client = null;
