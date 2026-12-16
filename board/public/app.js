@@ -335,8 +335,7 @@ window.BoardView = (function () {
     function show(it, reply) {
       B.saveFragment({ selectedCard: it.key });
       if (it.isNew) {
-        const row = $(`#newStrip .new-entry[data-key="${CSS.escape(it.key)}"]`);
-        if (row) { row.scrollIntoView({ block: 'center' }); B.highlight(row); }
+        showNew(it);
         return;
       }
       // The address stays until the owner answers; a no drops the card from it. The saved copy leaves the asking to
@@ -350,9 +349,35 @@ window.BoardView = (function () {
       const s = store.get('lanes', {}); s[it.lane] = true; store.set('lanes', s);
       render();
       const el = $(`details.item[data-key="${CSS.escape(it.key)}"]`);
-      if (!el) return;
+      if (!el) { if (loaded) unshown(it); return; }
       B.land(el);
       if (reply) focusReply(it.key);
+    }
+    // A New task's row: the New strip and the Orchestrator group under it that hold it open first, as a shut <details>
+    // gives the row no box to scroll to; a row the search keeps out of the strip asks to end the search
+    // ([A link to a New task opens its shut group](docs/adr/2026-12-15-1630-a-link-to-a-new-task-opens-its-shut-group.md)).
+    function showNew(it) {
+      const row = () => $(`#newStrip .new-entry[data-key="${CSS.escape(it.key)}"]`);
+      if (!row()) {
+        if (B.searchWords().length && loaded) showHidden(() => show(it), () => B.saveFragment({ selectedCard: null }));
+        else if (loaded) unshown(it);
+        return;
+      }
+      const shut = [];
+      for (let d = row().closest('details:not([open])'); d; d = d.parentElement.closest('details:not([open])')) shut.push(d.dataset.lane);
+      if (shut.length) {
+        const s = store.get('lanes', {});
+        for (const lane of shut) s[lane] = true;
+        store.set('lanes', s);
+        render();
+      }
+      row().scrollIntoView({ block: 'center' });
+      B.highlight(row());
+    }
+    // A card on the board that drew nowhere: a notice says so, and the address drops it.
+    function unshown(it) {
+      B.saveFragment({ selectedCard: null });
+      B.notice(`Task ${it.ref || it.key} is on this board but couldn't be shown.`);
     }
     // A tap that opens card key: a new address adds a Back entry and its hashchange opens the card; the address already
     // naming it fires none, so the card opens here.

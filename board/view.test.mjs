@@ -11081,3 +11081,34 @@ test("a failed send in the outbox doesn't hold the ones behind it: the second an
   assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)).map((m) => m.text), ['First']);
   b.view.unmount();
 });
+
+// docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
+test("a task link always lands: a ticketed card in any lane or past Done's Show more, a New task the orchestrator filed in its shut Orchestrator group, which opens, and a New task the search hides asks to reset it", async () => {
+  const done = Array.from({ length: 15 }, (_, i) => workCard(`D${i}`, { lane: 'done', sortAt: `2026-10-${String(29 - i).padStart(2, '0')}T00:00:00.000Z` }));
+  const ticketed = workCard('T-1', { ref: '#12', repo: 'o/r', ticket: { id: '#12', url: 'https://github.com/o/r/issues/12' } });
+  const filed = { ...newAsk('a1', '2026-10-30T09:00:00.000Z'), ref: '#13', ticket: { id: '#13', url: 'https://github.com/o/r/issues/13' } };
+  filed.ask = { ...filed.ask, asked: { by: 'orchestrator', route: 'board-a' } };
+  const b = boardOnDom({ board: boardOf([ticketed, workCard('R1', { lane: 'review' }), workCard('P1', { lane: 'progress' }), ...done, filed, newAsk('a2', '2026-10-30T09:10:00.000Z')]), threads: {}, width: 1280 });
+  await b.settle();
+  const scrolled = [];
+  b.root.constructor.prototype.scrollIntoView = function scrollIntoView() { scrolled.push(this.dataset.new ? `new:${this.dataset.new}` : this.dataset.key); };
+  const follow = async (hash) => { b.page.win.location.hash = hash; b.page.fire(vm.runInContext('window', b.page.win), 'hashchange'); await b.settle(); };
+  for (const k of ['T-1', 'R1', 'P1', 'D0', 'D14']) await follow(`#selectedCard=w%2F${k}`);
+  assert.deepEqual(scrolled, ['w/T-1', 'w/R1', 'w/P1', 'w/D0', 'w/D14']);
+  const group = () => b.root.querySelector('#newStrip details.new-orchestrator');
+  assert.equal(group().open, false, 'the Orchestrator group starts shut');
+  scrolled.length = 0;
+  await follow('#selectedCard=w%2Fa1');
+  assert.deepEqual([scrolled, group().open, group().querySelector('.new-entry[data-new="a1"]').classList.contains('tint')], [['new:a1'], true, true]);
+  // The search keeps a2's row out of the strip: the link asks to reset it, and the yes lands on the row.
+  const field = b.root.querySelector('#searchField');
+  field.value = 'nothing-matches';
+  b.page.fire(b.root, 'input', { target: field });
+  await b.settle();
+  assert.equal(b.root.querySelector('#newStrip .new-entry[data-new="a2"]'), null);
+  scrolled.length = 0;
+  b.answers.confirm = true;
+  await follow('#selectedCard=w%2Fa2');
+  assert.deepEqual([b.confirms.at(-1), scrolled], ['This task is not currently visible, reset filters?', ['new:a2']]);
+  b.view.unmount();
+});
