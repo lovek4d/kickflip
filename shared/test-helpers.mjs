@@ -122,10 +122,10 @@ export function fakeLinear(world) {
     }
     if (query.includes('commentCreate')) {
       if (world.failComments) return [200, { errors: [{ message: world.failComments }] }];
-      (world.issues[variables.input.issueId].comments ||= []).push(variables.input.body);
-      const id = `comment-${++next}`;
-      (world.issueComments ||= []).push({ id, issue: variables.input.issueId, body: variables.input.body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
-      return ok({ commentCreate: { success: true, comment: { id, url: `https://linear.app/${world.org.urlKey}/issue/${variables.input.issueId}#comment-${id}` } } });
+      const { id = crypto.randomUUID(), issueId, body } = variables.input;
+      (world.issues[issueId].comments ||= []).push(body);
+      (world.issueComments ||= []).push({ id, issue: issueId, body, createdAt: world.now || new Date().toISOString(), user: world.viewer });
+      return ok({ commentCreate: { success: true, comment: { id, url: `https://linear.app/${world.org.urlKey}/issue/${issueId}#comment-${id}` } } });
     }
     if (query.includes('comments(first') && variables.filter.issue) {
       const { issue: { or: matches }, createdAt } = variables.filter;

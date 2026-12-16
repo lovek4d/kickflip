@@ -1,7 +1,8 @@
 // [One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)
 // kickflip posts as the owner on Linear, Slack and GitHub and reads each place back, so every reader asks here whether a
 // post is ours before it takes it as the owner's (or anyone's) word. Each post is noted where it goes out, at one spot
-// per place: the Linear client's postComment (tickets/linear.mjs) and the Slack poll's recordSends (slack-poll.mjs).
+// per place: the Linear client's postComment (tickets/linear.mjs), before it posts, and the Slack poll's recordSends
+// (slack-poll.mjs), after.
 // GitHub notes nothing: each post Claude writes there carries CLAUDE_MARK in its body, written as the owner.
 // ~/.claude/kickflip/our-posts.json {linear: {<comment id>: at}, slack: {<message ts>: at}}, written under its lock by
 // any process; an entry stays KEEP_DAYS, dropped by age rather than once read, since several listeners read one post.
@@ -30,7 +31,7 @@ function saveJSON(file, value) {
   fs.renameSync(tmp, file);
 }
 
-// Notes id, a post just made on place (linear or slack), and drops each entry older than KEEP_DAYS.
+// Notes id, a post on place (linear or slack), and drops each entry older than KEEP_DAYS.
 export function noteOurs(place, id, now = new Date()) {
   if (!PLACES.includes(place)) throw new Error(`our posts are noted on ${PLACES.join(' or ')}, not ${place}`);
   const horizon = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();

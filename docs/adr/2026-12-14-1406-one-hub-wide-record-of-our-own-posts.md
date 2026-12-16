@@ -9,7 +9,10 @@ on a board's issue woke that board, and a board's comments reached a following s
 - **One module.** `hub/our-posts.mjs` owns it: `noteOurs(place, id)` where a post goes out, and
   `isOurs({place, id, text, mine})` at every reader.
 - **Noted at one spot per place.** Linear: the client's `postComment` (`tickets/linear.mjs`), which every Linear comment
-  goes through, a board's, the hub's or a session's. Slack: the poll's `recordSends`, which records every message the
+  goes through, a board's, the hub's or a session's. It makes the comment's id (a UUID v4, which Linear's
+  `CommentCreateInput` takes), notes it, then posts, so a poll that reads the comment before the post returns already
+  knows it. A post that fails keeps its id noted: Linear may have made the comment all the same (a timed-out request),
+  an id never used again harms nothing, and it ages out as any entry does. Slack: the poll's `recordSends`, which records every message the
   connector posted, queued ones included; a reaction's ts is the message it went on, so it is not noted.
 - **GitHub notes nothing.** Every post Claude writes there carries `CLAUDE_MARK`, so the owner's post carrying it is ours.
   The marker moved into the module; `hub/pr-report.mjs` re-exports it.
@@ -24,6 +27,5 @@ and the sessions' `posted` lists.
 
 Gaps that stay:
 
-- A comment the Linear poll fetches before its poster notes it is still heard, as before.
 - A Slack thread one of our posts opened before the record began is not known as ours to DM intake, which knew it from
   the boards' stored timestamps; an @kickflip reply in such a thread files as an ask.

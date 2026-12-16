@@ -16,6 +16,7 @@ const { listBoards } = await import('../hub/boards.mjs');
 const { runCommand } = await import('../board/commands.mjs');
 const { githubSignOffLine } = await import('../hub/slack.mjs');
 const { isOurs } = await import('../hub/our-posts.mjs');
+const { linearClient } = await import('./linear.mjs');
 
 const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
@@ -156,6 +157,40 @@ test('a ticket comment posted while the poll is reading is not heard back either
   assert.deepEqual((await b.poll()).failed, []);
   assert.equal(b.world.issues['ENG-1'].comments.length, 1, 'posted during the poll');
   assert.deepEqual(b.woken(), []);
+});
+
+test('a poll that reads a just-posted comment before the post returns passes over it', async (t) => {
+  const b = await linearBoard(t, 'lin-early', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'progress' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  const poster = linearClient(b.world.key, {
+    fetch: async (url, init) => {
+      const answer = await fetch(url, init);
+      assert.deepEqual((await b.poll()).failed, []);
+      return answer;
+    },
+  });
+  const id = await poster.commentIssue('ENG-1', 'The poll reads twice.');
+  assert.equal(b.world.issueComments.at(-1).id, id, 'Linear takes the id we made');
+  assert.deepEqual([b.woken(), b.thread('lin-early/T-1')], [[], []]);
+});
+
+test("a post that fails after Linear made the comment keeps its id, so it is still not heard as the owner's", async (t) => {
+  const b = await linearBoard(t, 'lin-lost', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'progress' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.world.now = new Date(Date.now() + 3_600_000).toISOString();
+  const poster = linearClient(b.world.key, {
+    fetch: async (url, init) => {
+      await fetch(url, init);
+      throw new Error('timed out');
+    },
+  });
+  await assert.rejects(poster.commentIssue('ENG-1', 'The answer never came back.'), /timed out/);
+  assert.equal(b.world.issueComments.length, 1, 'Linear made it');
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual([b.woken(), b.thread('lin-lost/T-1')], [[], []]);
 });
 
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)

@@ -14,3 +14,5 @@ comments the hub itself posted, so it read these back as the owner's messages, a
   comment should not decide whether it is the owner's.
 
 One gap stays: a poll whose query returns a comment before the poster has written its id hears it.
+It is closed since: the client makes each comment's id and records it before posting
+([One hub-wide record of our own posts](2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).

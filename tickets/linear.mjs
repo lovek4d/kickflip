@@ -136,13 +136,16 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     async commentIssue(identifier, body) {
       return (await this.postComment(identifier, body)).id;
     },
-    // A comment on issue identifier, as commentIssue posts it, noted as ours so no listener hears it as the owner's
+    // A comment on issue identifier, as commentIssue posts it, under an id made here and noted as ours before it goes,
+    // so no listener hears it as the owner's, even one that reads it before this returns. A failed post keeps its id
+    // noted: Linear may have made the comment all the same
     // ([One hub-wide record of our own posts](../docs/adr/2026-12-14-1406-one-hub-wide-record-of-our-own-posts.md)).
     // → {id, url}
     async postComment(identifier, body) {
-      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { issueId: identifier, body } });
+      const id = crypto.randomUUID();
+      await noteOurs('linear', id);
+      const d = await call('mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id url } } }', { input: { id, issueId: identifier, body } });
       if (!d.commentCreate.success) throw new LinearError('Linear did not post the comment.');
-      await noteOurs('linear', d.commentCreate.comment.id);
       return d.commentCreate.comment;
     },
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
