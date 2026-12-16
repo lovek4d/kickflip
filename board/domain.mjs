@@ -609,23 +609,21 @@ function openItemsOf(it, questionById) {
 
 // docs/adr/2026-12-05-0249-the-footer-reads-action-needed-and-next-names-whats-yours.md
 // docs/adr/2026-12-07-1200-a-cards-next-reads-the-order-of-its-action.md
-// What a card's Next line names in place of its Next while its action is one of these: the first thing of the owner's
-// in the order actionOf picks them, a script, their Done (an owner step in its own words), the manual steps or the
-// Merge, then open questions or a pick, and how many more wait behind it. Null for any other action, whose card keeps
-// its Next.
+// What a card's Next line names in place of its Next while its action is one of these: each thing of the owner's, in
+// the order actionOf picks them, a script, their Done (an owner step in its own words), the manual steps or the
+// Merge, then open questions or a pick. Null for any other action, whose card keeps its Next.
 const NAMED_ACTIONS = new Set([ACTION_KIND.pick, ACTION_KIND.questions, ACTION_KIND.script, ACTION_KIND.steps, ACTION_KIND.merge, ACTION_KIND.close, ACTION_KIND.respond]);
 function ownerNextOf(it, autoMerge) {
   if (!NAMED_ACTIONS.has(it.action?.kind)) return null;
   const open = !closedLane(it);
-  const [first, ...more] = [
+  return [
     it.scriptWaiting && 'Run the script',
     open && !asking(it) && (it.ownerWait === 'close' || it.doneWait) && (it.doneWait?.step || 'Done'),
     open && !it.blocked && stepsOwed(it) && 'Run the steps',
     open && mergeOwed(it, autoMerge) && !(stepsOwed(it) && !it.blocked) && 'Merge',
     ...it.recommends.map(respondLabel),
     asking(it) && plural(it.action.kind === ACTION_KIND.pick ? 1 : it.questions.open, 'open item'),
-  ].filter(Boolean);
-  return more.length ? `${first} +${more.length}` : first;
+  ].filter(Boolean).join(', ') || null;
 }
 
 // docs/adr/2026-11-28-2345-a-done-wait-is-a-close-action.md: the owner's Done as an action, for the orchestrator's
@@ -2953,8 +2951,7 @@ export function idleSummary(items, since) {
   const after = (i) => String(i.closedAt || '') > since;
   const landed = items.filter((i) => i.kind === 'work' && i.lane === 'done' && !unlanded(i) && after(i));
   if (!landed.length) return 'Nothing closed since the last idle notification.';
-  const refs = landed.slice(0, 3).map((i) => i.ref).join(', ') + (landed.length > 3 ? ` and ${landed.length - 3} more` : '');
-  return `${landed.length} ${landed.length === 1 ? 'task' : 'tasks'} landed: ${refs}`;
+  return `${landed.length} ${landed.length === 1 ? 'task' : 'tasks'} landed: ${landed.map((i) => i.ref).join(', ')}`;
 }
 
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):

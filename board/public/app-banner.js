@@ -16,12 +16,9 @@ BoardView.part((B) => {
     const el = $('#answers');
     el.hidden = !shown.length;
     if (!shown.length) { el.innerHTML = ''; return; }
-    const [newest] = shown;
-    const more = shown.length > 1 ? `<span class="more"> and ${shown.length - 1} more</span>` : '';
-    const head = plural(shown.length, 'answer');
-    el.innerHTML = `<button type="button" class="answer-open" data-answer="${esc(newest.key)}">
-        <strong>${head}</strong><span class="sep"> · </span><span class="text">${esc(newest.text)}</span>${more}
-      </button>
+    const head = `<strong>${plural(shown.length, 'answer')}</strong><span class="sep"> · </span>`;
+    const rows = shown.map((a, i) => `<button type="button" class="answer-open" data-answer="${esc(a.key)}">${i ? '' : head}<span class="text">${esc(a.text)}</span></button>`);
+    el.innerHTML = `<div class="answer-list">${rows.join('')}</div>
       <button type="button" class="ghost icon answer-dismiss" aria-label="Dismiss" title="Dismiss">${svg('<path d="M18 6 6 18M6 6l12 12"/>', 16)}</button>`;
   }
 

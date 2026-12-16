@@ -2125,17 +2125,14 @@ test('a work card reads its title, then its next step or builder, its chips, and
   assert.doesNotMatch(workLines(followup), /follow-up/);
 });
 
-test('a card blocked by many tasks names the first 5 and +N more, whose tap opens the card, and grows to fit its footer', () => {
-  const blockedBy = Array.from({ length: 30 }, (_, i) => ({ key: `site/S${i + 10}`, ref: `INT-${i + 10}`, lane: 'todo' }));
+test('a card blocked by many tasks names every one, and grows to fit its footer', () => {
+  const blockedBy = Array.from({ length: 7 }, (_, i) => ({ key: `site/S${i + 10}`, ref: `INT-${i + 10}`, lane: 'todo' }));
   const card = { ...workCard, key: 'site/S3', id: 'S3', ref: 'INT-3', pr: null, prs: [], next: null, lane: 'todo', blockedBy, blockReason: 'ships after them' };
   const html = workLines(card);
-  assert.equal(lines(html).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14 , +25 more , ships after them');
-  assert.match(html, /<span class="sep">, <\/span><span class="card-blocked">\+25 more<\/span>/);
-  assert.doesNotMatch(html, /INT-15/);
-  // Five or fewer read whole.
-  assert.equal(lines(workLines({ ...card, blockedBy: blockedBy.slice(0, 5), blockReason: null })).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14');
+  assert.equal(lines(html).at(-1), 'blocked by INT-10 , INT-11 , INT-12 , INT-13 , INT-14 , INT-15 , INT-16 , ships after them');
+  assert.doesNotMatch(html, /\+\d+ more/);
   // The footer is the card's own last row, and no rule on the card, its rows or its lane's list caps a height or clips.
-  assert.match(html, /<div class="line6 sub card-time">[^]*\+25 more[^]*<\/div>$/);
+  assert.match(html, /<div class="line6 sub card-time">[^]*INT-16[^]*<\/div>$/);
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   for (const sel of ['.lane .list', '.item', '.item > summary', '.title-wrap', '.sub', '.line6']) {
     const body = css.match(new RegExp(`(^|\\n)${sel.replace(/[.>]/g, '\\$&')} \\{([^}]*)\\}`))[2];
@@ -3422,12 +3419,12 @@ test("a card's menu holds Bump or Unbump when it can be bumped and Notify me on 
 });
 
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
-test("a work card's tags read as chips right of its ticket badge, two at most then +N", () => {
+test("a work card's tags all read as chips right of its ticket badge", () => {
   const head = (it) => workLines({ ...workCard, lane: 'todo', bumpable: false, ...it }).split('</div>')[1];
   assert.doesNotMatch(head({}), /tag-chip/);
-  const chips = (html) => [...html.matchAll(/<span class="tag-chip( more)?"(?: role="button" tabindex="0" data-tag-filter="[^"]*")? title="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[3], m[2]]);
+  const chips = (html) => [...html.matchAll(/<span class="tag-chip" role="button" tabindex="0" data-tag-filter="[^"]*" title="([^"]*)">([^<]*)<\/span>/g)].map((m) => [m[2], m[1]]);
   assert.deepEqual(chips(head({ tags: ['phone'] })), [['phone', 'phone']]);
-  assert.deepEqual(chips(head({ tags: ['phone', 'sidebar', 'perf', 'docs'] })), [['phone', 'phone'], ['sidebar', 'sidebar'], ['+2', 'perf, docs']]);
+  assert.deepEqual(chips(head({ tags: ['phone', 'sidebar', 'perf', 'docs'] })), [['phone', 'phone'], ['sidebar', 'sidebar'], ['perf', 'perf'], ['docs', 'docs']]);
   // The chips sit after the ticket's badge and before the title.
   assert.match(head({ tags: ['phone'] }), /ENG-1<\/a>.*tag-chip.*Five/s);
   assert.match(head({ tags: ['<b>'] }), /title="&lt;b&gt;">&lt;b&gt;</);

@@ -21,7 +21,6 @@ export function suiteDue(now, s, state = {}) {
   return state.night === night ? null : night;
 }
 
-const FAILURES_SHOWN = 10;
 // The New task a failed run files: its first line is its title.
 function failureText(base, sha, tests) {
   const total = tests.pass + tests.fail;
@@ -30,7 +29,7 @@ function failureText(base, sha, tests) {
   const failures = tests.failures || [];
   return [
     `Nightly full suite failed on ${base} at ${sha}: ${what}.`,
-    ...(failures.length ? ['', ...failures.slice(0, FAILURES_SHOWN).map((f) => `- ${f}`), ...(failures.length > FAILURES_SHOWN ? [`- and ${failures.length - FAILURES_SHOWN} more`] : [])] : ['', tests.error || 'The runner named no failing test.']),
+    ...(failures.length ? ['', ...failures.map((f) => `- ${f}`)] : ['', tests.error || 'The runner named no failing test.']),
     '',
     tests.log ? `Full output: ${tests.log}` : tests.logError || 'The full output was not saved.',
   ].join('\n');

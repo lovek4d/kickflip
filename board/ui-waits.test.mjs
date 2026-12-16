@@ -19,7 +19,7 @@ const toneAt = (kind, minutes) => (kind === 'limbo' ? 'grey' : minutes >= 30 ? '
 const wait = (ref, kind, minutes, title = `Task ${ref}`) => ({ key: `b/${ref}`, ref, title, kind, since: ago(minutes), tone: toneAt(kind, minutes) });
 const triage = (id, minutes) => ({ key: id, ref: '2026-11-13', title: 'Overnight triage 2026-11-13', kind: 'triage', since: ago(minutes), tone: toneAt('triage', minutes) });
 
-test("one row per card, for its oldest wait the orchestrator owes now, saying how many more; a lander's checking is not listed, an investigate only alone, and each no-card wait is its own row", () => {
+test("one row per card, for its oldest wait the orchestrator owes now, naming the others too; a lander's checking is not listed, an investigate only alone, and each no-card wait is its own row", () => {
   const rows = waitsRows([
     wait('T-1', 'answer', 5), wait('T-2', 'calls', 20), wait('T-1', 'reply', 9), wait('T-1', 'ask', 2),
     wait('T-3', 'checking', 40),
@@ -27,8 +27,8 @@ test("one row per card, for its oldest wait the orchestrator owes now, saying ho
     wait('T-5', 'investigate', 7),
     triage('ev-1', 1), triage('ev-2', 4),
   ]);
-  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => [r.key, r.kind, r.more]))), [
-    ['b/T-1', 'reply', 2], ['b/T-2', 'calls', 0], ['b/T-4', 'reply', 0], ['b/T-5', 'investigate', 0], ['ev-1', 'triage', 0], ['ev-2', 'triage', 0],
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => [r.key, r.kind, r.others.map((w) => w.kind)]))), [
+    ['b/T-1', 'reply', ['answer', 'ask']], ['b/T-2', 'calls', []], ['b/T-4', 'reply', []], ['b/T-5', 'investigate', []], ['ev-1', 'triage', []], ['ev-2', 'triage', []],
   ]);
   assert.equal(waitsRows([wait('T-3', 'checking', 40)]).length, 0,'a checked build alone waits on its lander');
 });
@@ -38,7 +38,7 @@ test('a freshly triaged card reads one row, and a card with two waits reads one'
   assert.equal(text(waitsList(triaged, [{ key: 'b/T-458' }])), 'T-458 Task T-458 investigate the task');
   const two = waitsRows([wait('T-458', 'investigate', 1), wait('T-458', 'answer', 0)]);
   assert.equal(text(waitsList(two, [{ key: 'b/T-458' }])), "T-458 Task T-458 act on the owner's answer");
-  assert.equal(text(waitsList(waitsRows([wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)]), [{ key: 'b/T-1' }])), "T-1 Task T-1 act on the owner's answer (9m) +1 more");
+  assert.equal(text(waitsList(waitsRows([wait('T-1', 'answer', 9), wait('T-1', 'reply', 3)]), [{ key: 'b/T-1' }])), "T-1 Task T-1 act on the owner's answer (9m) act on the owner's reply (3m)");
 });
 
 test("the count takes the strongest tone the server sent, red over orange over grey, whatever the wait's age, and limbo stays grey", () => {
@@ -83,7 +83,7 @@ test('every kind a wait can carry has plain words', () => {
 test("each PR comment waiting is its own row, with who wrote it, its first words and a link to it, beside the card's own row", () => {
   const comment = (id, minutes, who, words) => ({ ...wait('T-812', 'pr-comment', minutes), id, who, words, url: `https://github.com/o/app/pull/312#issuecomment-${id}` });
   const rows = waitsRows([wait('T-812', 'reply', 3), comment(1, 12, 'quinn-r', 'This still drops the actor'), comment(2, 20, 'chatgpt-codex-connector[bot]', 'P2: <not idempotent>')]);
-  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => [r.kind, r.id ?? null, r.more]))), [['reply', null, 0], ['pr-comment', 1, 0], ['pr-comment', 2, 0]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(rows.map((r) => [r.kind, r.id ?? null, r.others.length]))), [['reply', null, 0], ['pr-comment', 1, 0], ['pr-comment', 2, 0]]);
   const html = waitsList(rows, [{ key: 'b/T-812' }]);
   assert.deepEqual(html.split('<li').slice(1).map((row) => text(`<li${row}`)), [
     "T-812 Task T-812 act on the owner's reply (3m)",

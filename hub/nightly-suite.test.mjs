@@ -37,7 +37,7 @@ function makeRepo(name) {
 }
 const asks = (dir) => eventLog(dir).filter((e) => e.kind === 'ask');
 const passed = (dir) => eventLog(dir).filter((e) => e.kind === 'suite-passed').map((e) => e.data);
-const failing = { ok: false, pass: 10, fail: 2, failures: ['a > breaks\n  board/a.test.mjs:3:1\n  AssertionError: no'], log: '/logs/land-1.tap', error: 'test runner exited 1' };
+const failing = { ok: false, pass: 10, fail: 2, failures: ['a > breaks\n  board/a.test.mjs:3:1\n  AssertionError: no', ...Array.from({ length: 11 }, (_, i) => `t > ${i + 1}`)], log: '/logs/land-1.tap', error: 'test runner exited 1' };
 const passing = { ok: true, pass: 12, fail: 0 };
 const eases = async () => {};
 
@@ -72,6 +72,8 @@ test("every board's main runs one at a time, on a clean checkout of main; a fail
   const [filed] = asks(sites.beta.dir);
   assert.match(filed.data.text, /^Nightly full suite failed on main at [0-9a-f]{7,}: 2 of 12 tests failed\./);
   assert.match(filed.data.text, /a > breaks/);
+  assert.match(filed.data.text, /^- t > 11$/m, 'every failing test is named');
+  assert.doesNotMatch(filed.data.text, /and \d+ more/);
   assert.deepEqual(filed.data.asked, { by: 'nightly' }, "the suite's ask is not the owner's words");
   assert.match(filed.data.text, /Full output: \/logs\/land-1\.tap/);
   assert.equal(asks(sites.nofolder.dir).length, 0, "a board that couldn't run files nothing");

@@ -69,19 +69,19 @@ const rec = (id, source, minute, extra = {}) => ({ id, source, at: t(minute), ur
 const built = (item) => buildBoard({ now: Date.parse(t(59)), owner: {}, events: [], threads: {}, working: {}, delivered: {},
   files: [{ slug: 'w', agents: {}, itemFile: { internal: true, repo: 'o/r', items: [{ id: 'A1', title: 'One', created: t(0), lane: 'todo', phase: 'discussing', ...item }] } }] }).items[0];
 
-test('a recommendation is the owner\'s Action needed, Reply to <source> message linking it, the first of several with +N; the card keeps its lane and owes the orchestrator nothing', () => {
+test('a recommendation is the owner\'s Action needed, Reply to <source> message linking it, Next naming each of several; the card keeps its lane and owes the orchestrator nothing', () => {
   const one = built({ recommends: [rec('r1', 'slack', 6)] });
   assert.deepEqual(one.action, { kind: 'respond', url: 'https://x/r1', label: 'Reply to Slack message', id: 'r1' });
   assert.equal(one.ownerNext, 'Reply to Slack message');
   assert.equal(one.lane, 'todo');
   const three = built({ recommends: [rec('r1', 'github', 6), rec('r2', 'linear', 7), rec('r3', 'slack', 8)] });
   assert.equal(three.action.label, 'Reply to GitHub message');
-  assert.equal(three.ownerNext, 'Reply to GitHub message +2');
+  assert.equal(three.ownerNext, 'Reply to GitHub message, Reply to Linear message, Reply to Slack message');
   // Open questions come after it, as after any owed action.
   const asking = buildBoard({ now: Date.parse(t(59)), owner: { items: [{ id: 'q1', topic: 'item:w/A1', question: 'Keep it?', options: [{ id: 'A', label: 'Keep' }] }] }, events: [], threads: {}, working: {}, delivered: {},
     files: [{ slug: 'w', agents: {}, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', created: t(0), lane: 'todo', phase: 'discussing', recommends: [rec('r1', 'slack', 6)] }] } }] });
   assert.equal(asking.items[0].action.kind, 'respond');
-  assert.equal(asking.items[0].ownerNext, 'Reply to Slack message +1');
+  assert.equal(asking.items[0].ownerNext, 'Reply to Slack message, 1 open item');
   // A Done card still shows it: a PR comment after the merge still wants the owner's answer.
   assert.equal(built({ lane: 'done', phase: 'closed', closed_at: t(3), recommends: [rec('r1', 'github', 6)] }).action.kind, 'respond');
   assert.deepEqual(orchestratorWaits(buildBoard({ now: Date.parse(t(59)), owner: {}, events: [], threads: {}, working: {}, delivered: {},

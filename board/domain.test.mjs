@@ -2786,6 +2786,8 @@ test("the idle push sums up the cards landed since the last idle push", () => {
   assert.equal(idleSummary(built.items, '2026-11-04T10:00:00Z'), `2 tasks landed: ${ref('A3')}, ${ref('A2')}`);
   assert.equal(idleSummary(built.items, '2026-11-04T10:15:00Z'), `1 task landed: ${ref('A3')}`);
   assert.equal(idleSummary(built.items, '2026-11-04T10:30:00Z'), 'Nothing closed since the last idle notification.');
+  const many = Array.from({ length: 7 }, (_, i) => ({ kind: 'work', lane: 'done', ref: `B${i}`, closedAt: '2026-11-04T10:20:00Z', prs: [] }));
+  assert.equal(idleSummary(many, '2026-11-04T10:00:00Z'), '7 tasks landed: B0, B1, B2, B3, B4, B5, B6');
 });
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md: the board groups events by card once per build,

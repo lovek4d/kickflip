@@ -103,15 +103,11 @@
   // docs/adr/2026-11-17-0300-a-task-with-no-ticket-shows-its-t-n-on-the-badge.md: a card with no ticket is a task, its
   // T-<n> on the quiet badge.
   const taskChip = (it) => badge('quiet', esc(it.ref), { title: `${it.ref} · a task, no ticket` });
-  // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md: a card's tags as chips right of its ticket badge, two at
-  // most, then +N naming the rest in its title. A long name cuts with an ellipsis; its title holds it whole.
-  const TAGS_SHOWN = 2;
-  // An archived tag (it.archivedTags, the card's tags the board archived) is drawn grey.
+  // docs/adr/2026-12-15-1720-a-list-on-the-board-shows-every-entry.md: all of a card's tags as chips right of its
+  // ticket badge. An archived tag (it.archivedTags, the card's tags the board archived) is drawn grey.
   function tagChips(it) {
     const tagChip = (name) => `<span class="tag-chip${(it.archivedTags || []).includes(name) ? ' archived' : ''}" role="button" tabindex="0" data-tag-filter="${esc(name)}" title="${esc(name)}">${esc(name)}</span>`;
-    const tags = it.tags || [];
-    const rest = tags.slice(TAGS_SHOWN);
-    return tags.slice(0, TAGS_SHOWN).map(tagChip).join('') + (rest.length ? `<span class="tag-chip more" title="${esc(rest.join(', '))}">+${rest.length}</span>` : '');
+    return (it.tags || []).map(tagChip).join('');
   }
   // The board's tags for the Tags row's search, each with the count of work cards carrying it, most used first, then by name.
   // Names differing only in case are one tag, spelled as first met.
@@ -305,12 +301,10 @@
     const label = `Answer ${n} question${n === 1 ? '' : 's'}`;
     return `<a class="card-action card-open-items" href="${esc(`questions.html#${it.questions.first}`)}" title="${esc(label)}" aria-label="${esc(`${word}: ${label}`)}">${word}</a>`;
   }
-  // The server's blocked entry (domain.mjs footerOf): its first 5 deps linking to their cards after the lead ("blocked
-  // by #53, #54"), then "+N more" past 5, words that open the card on a tap, then its tail's words
-  // (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
+  // The server's blocked entry (domain.mjs footerOf): every dep linking to its card after the lead ("blocked by #53,
+  // #54"), then its tail's words (docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md).
   function blockedWords(e) {
-    const refs = e.deps.slice(0, 5).map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url }));
-    if (e.deps.length > 5) refs.push(`<span class="card-blocked">+${e.deps.length - 5} more</span>`);
+    const refs = e.deps.map((d, i) => globalThis.BoardUI.taskLink(d.key, d.ref, d.lane, { cls: 'card-blocked', lead: i ? '' : e.lead, url: d.url }));
     return refs.join('<span class="sep">, </span>') + (e.tail ? `<span class="card-blocked">${esc(e.tail)}</span>` : '');
   }
   // The open card's Merge (docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md): it confirms and

@@ -6212,6 +6212,9 @@ test("the banner's ✕ marks each answer it shows read on the board, so the answ
   await b.settle();
   const banner = b.root.querySelector('#answers');
   assert.match(banner.textContent, /2 answers/);
+  assert.match(banner.textContent, /Work A2[^]*Work A1/, 'each answer is listed');
+  assert.doesNotMatch(banner.textContent, /and \d+ more/);
+  assert.deepEqual([...banner.querySelectorAll('[data-answer]')].map((el) => el.dataset.answer), ['w/A2', 'w/A1']);
   b.page.fire(banner, 'click', { target: banner.querySelector('.answer-dismiss') });
   await b.settle();
   assert.equal(banner.hidden, true);
