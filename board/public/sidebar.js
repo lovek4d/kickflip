@@ -280,12 +280,10 @@
     function openLoad() {
       if (document.getElementById('loadSheet')) return;
       const TOP_MS = 15000;
-      const previous = document.activeElement;
-      const el = document.createElement('dialog');
-      el.setAttribute('id', 'loadSheet');
-      el.setAttribute('class', 'sheet');
-      el.setAttribute('aria-labelledby', 'loadSheetTitle');
-      el.innerHTML = loadSheet(null);
+      const el = BoardUI.makeSheet({
+        id: 'loadSheet', labelledBy: 'loadSheetTitle', html: loadSheet(null), centred: true,
+        closed: () => { offHold(); toasts?.destroy(); clearInterval(ticker); clearInterval(topTicker); },
+      });
       let data = null;
       let hours = 1;
       let reading = false;
@@ -336,7 +334,7 @@
         ask: async (button) => BoardDialogs.confirm(`Stop ${button.closest('.ls-item').querySelector('.ls-cmd').textContent} (pid ${button.dataset.stop})? It ends the process and anything it's doing.`),
       });
       el.addEventListener('click', (e) => {
-        if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-load-close]')) { el.close(); return; }
+        if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-load-close]')) { BoardUI.closeSheet(el); return; }
         const fold = e.target.closest('[data-fold]');
         if (fold) {
           const inner = fold.nextElementSibling;
@@ -350,19 +348,8 @@
           drawTop();
         }
       });
-      el.addEventListener('close', () => {
-        offHold();
-        toasts?.destroy();
-        el.remove();
-        if (previous?.isConnected) previous.focus({ preventScroll: true });
-      });
-      document.body.appendChild(el);
-      BoardUI.swipeToDismiss(el);
-      el.showModal();
-      BoardUI.focusIn(el);
       const ticker = setInterval(() => BoardUI.recountAges(el), 1000); // poll: load-sheet-ages
       const topTicker = setInterval(() => read({ top: true }), TOP_MS); // poll: load-sheet-top
-      el.addEventListener('close', () => { clearInterval(ticker); clearInterval(topTicker); });
       read();
     }
     // A failed start's sheet (docs/adr/2026-11-02-2006-a-failed-start-retries-from-its-sheet.md). Dismiss deletes its Starting
@@ -370,14 +357,9 @@
     function openFailed(route) {
       const s = (data?.starting || []).find((x) => x.route === route && x.failed);
       if (!s || document.getElementById('failedStartSheet')) return;
-      const previous = document.activeElement;
-      const el = document.createElement('dialog');
-      el.setAttribute('id', 'failedStartSheet');
-      el.setAttribute('class', 'sheet');
-      el.setAttribute('aria-labelledby', 'failedStartTitle');
-      el.innerHTML = failedStart(s, { home: data.home });
+      const el = BoardUI.makeSheet({ id: 'failedStartSheet', labelledBy: 'failedStartTitle', html: failedStart(s, { home: data.home }), centred: true });
       let sending = false;
-      const done = () => { if (!sending) el.close(); };
+      const done = () => { if (!sending) BoardUI.closeSheet(el); };
       // The tapped button waits (ui.js waitOn), the other disabled, until the hub answers.
       async function act(button, request, after) {
         sending = true;
@@ -388,7 +370,7 @@
           if (!response.ok) throw new Error(await response.text());
           after();
           sending = false;
-          el.close();
+          BoardUI.closeSheet(el);
           refresh().catch(() => {});
         } catch (e) {
           sending = false;
@@ -412,13 +394,6 @@
         }
       });
       el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
-      el.addEventListener('close', () => {
-        el.remove();
-        if (previous?.isConnected) previous.focus({ preventScroll: true });
-      });
-      document.body.appendChild(el);
-      BoardUI.swipeToDismiss(el);
-      el.showModal();
       (el.querySelector('[data-failed-retry]') || el.querySelector('[data-failed-dismiss]')).focus({ preventScroll: true });
     }
     document.addEventListener('click', (e) => {
@@ -452,38 +427,22 @@
     // A framed page's event comes from another window, so its target is checked by duck type, not instanceof.
     const inField = (t) => Boolean(t?.closest?.(FIELD));
 
-    // help: {el, previous} while the shortcuts sheet shows, previous holding the focus to give back.
+    // help: the shortcuts sheet until it has closed; closing gives the focus back to what had it.
     let help = null;
     let lastH = -Infinity;
     function closeHelp() {
-      if (!help) return;
-      const { el, previous } = help;
-      help = null;
-      if (el.open) el.close();
-      el.remove();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      if (help) BoardUI.closeSheet(help);
     }
     function toggleHelp() {
       if (help) { closeHelp(); return; }
-      const el = document.createElement('dialog');
-      el.setAttribute('id', 'shortcutsSheet');
-      el.setAttribute('class', 'sheet shortcuts-sheet');
-      el.setAttribute('aria-labelledby', 'shortcutsTitle');
-      el.innerHTML = shortcuts();
-      el.addEventListener('cancel', (e) => { e.preventDefault(); closeHelp(); });
-      el.addEventListener('close', closeHelp);
-      el.addEventListener('click', (e) => { if (BoardUI.onBackdrop(e, el)) closeHelp(); });
-      help = { el, previous: document.activeElement };
-      document.body.appendChild(el);
-      BoardUI.swipeToDismiss(el);
-      el.showModal();
-      BoardUI.focusIn(el);
+      const el = BoardUI.makeSheet({ id: 'shortcutsSheet', className: 'shortcuts-sheet', labelledBy: 'shortcutsTitle', html: shortcuts(), centred: true, closed: () => { help = null; } });
+      el.addEventListener('click', (e) => { if (BoardUI.onBackdrop(e, el) || e.target.closest('[data-shortcuts-close]')) closeHelp(); });
+      help = el;
     }
 
     function keydown(e) {
       if (MODIFIERS.has(e.key) || e.isComposing || e.defaultPrevented) return;
       const mods = e.metaKey || e.ctrlKey || e.altKey || e.shiftKey;
-      if (help && e.key === 'Escape') { e.preventDefault(); closeHelp(); return; }
       if (switching) {
         if (e.key === 'Escape') { e.preventDefault(); endSwitch(); return; }
         if (mods || inField(e.target)) { endSwitch(); return; }

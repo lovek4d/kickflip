@@ -5,7 +5,7 @@ globalThis.BoardNewTask = (function () {
   const markup = () => `<button id="compose" class="fab" type="button" aria-label="New task" title="New task (press n twice)" aria-haspopup="dialog" aria-expanded="false"><svg width="35" height="35" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
   <form id="askForm" data-composer="ask">
-    <div class="sheet-head"><h2 id="sheetTitle">New task</h2><button type="button" class="ghost" id="sheetClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'sheetTitle', title: 'New task', close: 'id="sheetClose"' })}
     ${BoardUI.dropZone(`<textarea id="askText" rows="4" maxlength="${BoardDraftBox.CAP}" placeholder="Ask a question or give me a task…" autofocus></textarea>`)}
     <div class="note-tools"><div class="pending-files" data-files></div>${BoardUI.requestRow('ask')}</div>
     <div class="send-actions">${BoardUI.sendButton('Implement', 1, ' data-intent="quick"')}${BoardUI.sendButton('Discuss', 0, ' data-intent="discuss"')}</div>

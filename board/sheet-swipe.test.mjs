@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const context = vm.createContext({ document: { addEventListener() {} }, location: { hostname: 'mac.ts.net', host: 'mac.ts.net:443' }, navigator: { onLine: true }, setTimeout, clearTimeout, Event });
-for (const file of ['ui-icon-text.js', 'ui.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const { swipeVerdict } = context.BoardUI;
 
 test('a slow release past 30% of the height dismisses', () => {
@@ -32,8 +32,10 @@ test('every sheet that is shown as a modal registers the swipe first', () => {
   let sites = 0;
   for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.js'))) {
     const src = fs.readFileSync(new URL(file, dir), 'utf8');
-    // ui.js's own openSheet is the one showModal call that opens whatever sheet it is handed.
-    const shown = [...src.matchAll(/\b(\w+)\.showModal\(\)|\bBoardUI\.openSheet\((\w+)/g)].filter((m) => file !== 'ui.js' || m[2]);
+    // ui-sheet.js's own openSheet is the one showModal call that opens whatever sheet it is handed, and its makeSheet
+    // registers the swipe for each sheet it makes. dialogs.js's other showModal is the confirm card, no sheet: it
+    // doesn't drag.
+    const shown = [...src.matchAll(/\b(\w+)\.showModal\(\)|\bBoardUI\.openSheet\((\w+)/g)].filter((m) => !['ui-sheet.js', 'dialogs.js'].includes(file) || m[2]);
     for (const [, shownSheet, openedSheet] of shown) {
       const sheet = shownSheet ?? openedSheet;
       sites++;

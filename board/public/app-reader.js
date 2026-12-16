@@ -2,7 +2,7 @@
 // runRow), a card's or a wave's Notes (app-cards.js, app-lanes.js) and a script's output log open over the board in one
 // sheet in place of notes.html and log.html, which still open on their own. It closes on its ✕, Escape, a tap on the dim
 // area (from 900px it is not modal: no dim area, and the left pane stays live). It makes no history entry.
-// A link in it to a card page, a log or notes opens over what it shows, a page of its own (ui.js pushPage) with its
+// A link in it to a card page, a log or notes opens over what it shows, a page of its own (ui-sheet.js pushPage) with its
 // layer: its ✕, Escape, a swipe and a tap on the dim area show the page beneath again as it was, and
 // only the last closes the sheet. A question of the board opens the questions sheet stacked on it; any other link
 // closes it first, then opens through the shell.
@@ -125,7 +125,7 @@ BoardView.part((B) => {
   function dropUnder() {
     for (const view of under.splice(0)) view.body.remove();
   }
-  // Opened while the sheet is open, from a tap inside the stack or as an auto-open over the owner's (ui.js opensOver),
+  // Opened while the sheet is open, from a tap inside the stack or as an auto-open over the owner's (ui-sheet.js opensOver),
   // the page opens over the one it shows; opened any other way, the sheet shows it alone. auto: an auto-open.
   function show(title, ref, { auto = false } = {}) {
     BoardUI.cutClose(sheet);
@@ -377,7 +377,7 @@ BoardView.part((B) => {
     if (!AppShell.open(to)) location.assign(to);
   }
   // A link tapped in the sheet: a card page, a log or notes opens over the page shown; a question of this board
-  // opens the questions sheet stacked on this one (ui.js openSheet), which closing returns to; any other link leaves.
+  // opens the questions sheet stacked on this one (ui-sheet.js openSheet), which closing returns to; any other link leaves.
   function takeLink(href) {
     if (isCardPage(href)) { openPage(href); return; }
     const view = AppRouter.viewOf(href, { boards: here });
@@ -506,7 +506,7 @@ BoardView.part((B) => {
   // replaceWith), leaves through the sheet.
   B.on(sheet, 'reader-leave', (ev) => leave(ev.detail));
   B.atUnmount(BoardUI.swipeToDismiss(sheet));
-  // The view going takes its sheet out of the sheet stack (ui.js openSheet).
+  // The view going takes its sheet out of the sheet stack (ui-sheet.js openSheet).
   B.atUnmount(() => sheet.close());
   B.on(sheet, 'cancel', (ev) => { ev.preventDefault(); close(); });
   function scrolled() {

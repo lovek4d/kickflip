@@ -12,12 +12,12 @@ import { tempDir } from '../shared/temp-dir.mjs';
 const chrome = sharedChrome();
 const pub = fileURLToPath(new URL('./public/', import.meta.url));
 
-// Two sheets, each closing through its own cancel as a view's does, a confirm outside the stack, and ui.js.
+// Two sheets, each closing through its own cancel as a view's does, a confirm outside the stack, and ui-sheet.js.
 async function load() {
   const file = path.join(tempDir('escape-'), 'page.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
 <dialog id="a"><button id="a1">a</button></dialog><dialog id="b"><input id="b1" autofocus></dialog><dialog id="c"><button id="c1">c</button></dialog>
-<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script>
 const later = (ms, fn) => fn();
 for (const id of ['a', 'b']) { const el = document.getElementById(id); el.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(el, later); }); }
 window.state = () => ({ a: a.open, b: b.open, active: document.activeElement.id });

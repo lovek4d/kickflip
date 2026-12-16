@@ -204,11 +204,6 @@
   // A disabled Next or Start says why above the buttons.
   function repoSheet({ save, course, onClose = () => {} }) {
     if (document.getElementById('newBoardSheet')) return () => {};
-    const previous = document.activeElement;
-    const el = document.createElement('dialog');
-    el.setAttribute('id', 'newBoardSheet');
-    el.setAttribute('class', 'sheet');
-    el.setAttribute('aria-labelledby', 'newBoardTitle');
     const { esc } = BoardUI;
     const draft = { name: '', purpose: '', github: '', remote: '', folder: '', branch: '', tickets: { source: 'none' } };
     const courseDraft = { name: '', learn: '', typed: '' };
@@ -216,7 +211,18 @@
     let tickets, field = null, list = null;
     let selected, edited = false, sending = false, closed = false, generation = 0, linear;
     const controller = new AbortController();
-    el.innerHTML = `<form class="nb-form"><div class="sheet-head"><h2 id="newBoardTitle" tabindex="-1" autofocus>New</h2><button type="button" data-cancel-new aria-label="Close sheet">✕</button></div>${course ? '<div class="segments nb-kind" role="group" aria-label="What to make"><button type="button" data-nb-kind="board" aria-pressed="true">Board</button><button type="button" data-nb-kind="course" aria-pressed="false">Course</button></div>' : ''}<div class="nb-body" data-repo-content></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><p class="nb-reason" data-nb-reason hidden></p><div class="nb-actions"><button type="button" data-cancel-new>Cancel</button><button type="button" class="primary" data-nb-next hidden disabled>Next</button><button type="submit" class="primary" hidden disabled>Start</button></div></div></form>`;
+    const el = BoardUI.makeSheet({
+      id: 'newBoardSheet', labelledBy: 'newBoardTitle', centred: true,
+      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'newBoardTitle', title: 'New', close: 'data-cancel-new', focus: true })}${course ? '<div class="segments nb-kind" role="group" aria-label="What to make"><button type="button" data-nb-kind="board" aria-pressed="true">Board</button><button type="button" data-nb-kind="course" aria-pressed="false">Course</button></div>' : ''}<div class="nb-body" data-repo-content></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><p class="nb-reason" data-nb-reason hidden></p><div class="nb-actions"><button type="button" data-cancel-new>Cancel</button><button type="button" class="primary" data-nb-next hidden disabled>Next</button><button type="submit" class="primary" hidden disabled>Start</button></div></div></form>`,
+      closed: () => {
+        closed = true;
+        leave();
+        controller.abort();
+        stopFitting();
+        onClose();
+      },
+    });
+    const stopFitting = fitSheet(el);
     const content = el.querySelector('[data-repo-content]');
     const form = el.querySelector('form');
     const start = el.querySelector('[type="submit"]');
@@ -359,7 +365,7 @@
       if (s.status !== 'ok') return;
       if (s.place) { place = s.place; folderDetails(); } else pick(s.repo);
     }
-    const done = () => { if (!sending) el.close(); };
+    const done = () => { if (!sending) BoardUI.closeSheet(el); };
     form.addEventListener('click', (e) => {
       if (sending) return;
       if (e.target.closest('[data-cancel-new]')) done();
@@ -397,33 +403,18 @@
           const s = field.state();
           await BoardUI.waitOn(start, course({ name: courseDraft.name.trim(), learn: courseDraft.learn.trim(), ...courseSource(s) }, s.repo));
           sending = false;
-          el.close();
+          BoardUI.closeSheet(el);
           return;
         }
         const repo = draft.folder ? { folder: draft.folder, ...(place.git ? {} : { git_init: true }) } : draft.remote ? { remote: draft.remote } : { github: draft.github };
         // Start waits (ui.js waitOn) until the hub answers; a new board's own start then shows in the sidebar.
         await BoardUI.waitOn(start, save({ name: draft.name.trim(), purpose: draft.purpose.trim(), ...repo, branch: draft.branch, tickets: tickets.read() }, selected));
         sending = false;
-        el.close();
+        BoardUI.closeSheet(el);
       } catch (e) { sending = false; fail(e); sync(); }
     });
     el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
     el.addEventListener('click', (e) => { if (BoardUI.onBackdrop(e, el)) done(); });
-    el.addEventListener('close', () => {
-      if (closed) return;
-      closed = true;
-      leave();
-      controller.abort();
-      stopFitting();
-      el.remove();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-      onClose();
-    });
-    document.body.appendChild(el);
-    const stopFitting = fitSheet(el);
-    BoardUI.swipeToDismiss(el);
-    el.showModal();
-    BoardUI.focusIn(el);
     picker();
     loadRepos();
     return () => { sending = false; el.close(); };
@@ -432,19 +423,24 @@
   // stacked over settings, saved through save({branch})
   // (docs/adr/2026-11-30-1200-a-boards-repo-is-fixed-only-its-branch-changes.md).
   function branchSheet({ repo, save, onClose = () => {} }) {
-    const previous = document.activeElement;
     const { esc } = BoardUI;
-    const el = document.createElement('dialog');
-    el.setAttribute('id', 'branchSheet');
-    el.setAttribute('class', 'sheet');
-    el.setAttribute('aria-labelledby', 'branchSheetTitle');
-    el.innerHTML = `<form class="nb-form"><div class="sheet-head"><h2 id="branchSheetTitle" tabindex="-1" autofocus>Change branch</h2><button type="button" data-cancel-branch aria-label="Close sheet">✕</button></div><div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New implementers branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`;
+    const controller = new AbortController();
+    let sending = false, closed = false;
+    const el = BoardUI.makeSheet({
+      id: 'branchSheet', labelledBy: 'branchSheetTitle',
+      html: `<form class="nb-form">${BoardUI.sheetHead({ id: 'branchSheetTitle', title: 'Change branch', close: 'data-cancel-branch', focus: true })}<div class="nb-body"><div class="nb-selected"><strong>${esc(repo.github || repo.remote)}</strong></div><label class="nb-field"><span>Branch</span><select name="branch" disabled><option value="">Loading branches…</option></select><span class="nb-help">New implementers branch from it. Open tasks keep their worktrees.</span></label></div><p class="nb-error" role="alert" hidden></p><div class="nb-foot sheet-actions"><div class="nb-actions"><button type="button" data-cancel-branch>Cancel</button><button type="submit" class="primary" disabled>Use branch</button></div></div></form>`,
+      closed: () => {
+        closed = true;
+        controller.abort();
+        stopFitting();
+        onClose();
+      },
+    });
+    const stopFitting = fitSheet(el);
     const select = el.querySelector('select');
     const use = el.querySelector('[type="submit"]');
     const error = el.querySelector('[role="alert"]');
-    const controller = new AbortController();
-    let sending = false, closed = false;
-    const done = () => { if (!sending) el.close(); };
+    const done = () => { if (!sending) BoardUI.closeSheet(el); };
     el.addEventListener('click', (e) => { if (e.target.closest('[data-cancel-branch]') || BoardUI.onBackdrop(e, el)) done(); });
     const form = el.querySelector('form');
     form.addEventListener('change', (e) => { if (e.target === select) use.disabled = select.value === repo.branch; });
@@ -457,24 +453,10 @@
       try {
         await BoardUI.waitOn(use, save({ branch: select.value }));
         sending = false;
-        el.close();
+        BoardUI.closeSheet(el);
       } catch (e) { sending = false; use.disabled = false; error.textContent = e.message; error.hidden = false; }
     });
     el.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
-    el.addEventListener('close', () => {
-      if (closed) return;
-      closed = true;
-      controller.abort();
-      stopFitting();
-      el.remove();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-      onClose();
-    });
-    document.body.appendChild(el);
-    const stopFitting = fitSheet(el);
-    BoardUI.swipeToDismiss(el);
-    el.showModal();
-    BoardUI.focusIn(el);
     fetch(`/_hub/branches?${repo.remote ? 'remote' : 'github'}=${encodeURIComponent(repo.github || repo.remote)}`, { signal: controller.signal })
       .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || 'Could not load branches. Try again.'); return d; })
       .then((d) => {
@@ -550,7 +532,7 @@
   // true; ask is the caller's confirm above. The long-press menu stays shut on the button.
   const HOLD_MS = 900;
   const KEYS = new Set([' ', 'Enter']);
-  // How far down a finger moves before the press is a swipe: where a sheet's drag starts (ui.js SWIPE.slop).
+  // How far down a finger moves before the press is a swipe: where a sheet's drag starts (ui-sheet.js SWIPE.slop).
   const SWIPE_SLOP = 8;
   function hold(root, { selector, words, fire, ask, toast }) {
     let holding = null;
@@ -621,27 +603,18 @@
   function choose(title, message, choices) {
     const { esc } = BoardUI;
     return new Promise((resolve) => {
-      const previous = document.activeElement;
-      const el = document.createElement('dialog');
-      el.setAttribute('class', 'sheet choose-sheet');
-      el.setAttribute('aria-labelledby', 'chooseTitle');
-      el.innerHTML = `<h2 id="chooseTitle" tabindex="-1">${esc(title)}</h2><p>${esc(message)}</p><div class="sheet-actions">`
-        + choices.map((c, i) => `<button type="button" class="${i ? 'ghost' : 'primary'}" data-choose="${esc(c.value)}">${esc(c.label)}</button>`).join('')
-        + '<button type="button" class="ghost" data-choose-cancel>Cancel</button></div>';
       let answer = null;
+      const el = BoardUI.makeSheet({
+        className: 'choose-sheet', labelledBy: 'chooseTitle', closed: () => resolve(answer),
+        html: `${BoardUI.sheetHead({ id: 'chooseTitle', title: esc(title), close: 'data-choose-cancel' })}<p>${esc(message)}</p><div class="sheet-actions">`
+          + choices.map((c, i) => `<button type="button" class="${i ? 'ghost' : 'primary'}" data-choose="${esc(c.value)}"${i ? '' : ' autofocus'}>${esc(c.label)}</button>`).join('')
+          + '<button type="button" class="ghost" data-choose-cancel>Cancel</button></div>',
+      });
       el.addEventListener('click', (e) => {
         const b = e.target.closest?.('[data-choose]');
         if (b) answer = b.dataset.choose;
-        if (b || e.target.closest?.('[data-choose-cancel]') || BoardUI.onBackdrop(e, el)) el.close();
+        if (b || e.target.closest?.('[data-choose-cancel]') || BoardUI.onBackdrop(e, el)) BoardUI.closeSheet(el);
       });
-      el.addEventListener('close', () => {
-        el.remove();
-        if (previous?.isConnected) previous.focus({ preventScroll: true });
-        resolve(answer);
-      });
-      document.body.appendChild(el);
-      el.showModal();
-      el.querySelector('[data-choose]')?.focus({ preventScroll: true });
     });
   }
   globalThis.BoardDialogs = { confirm, notice, hold, HOLD_MS, choose, fitSheet, focusField, repoSheet, branchSheet };

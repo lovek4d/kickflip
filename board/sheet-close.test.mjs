@@ -29,7 +29,7 @@ const context = vm.createContext({
   setTimeout: (fn, ms) => timers.push({ fn, ms }), clearTimeout, matchMedia: () => reduced, history, Event,
   addEventListener: (type, fn) => page.addEventListener(type, fn),
 });
-for (const file of ['ui-icon-text.js', 'ui.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
+for (const file of ['ui-icon-text.js', 'ui.js', 'ui-sheet.js']) vm.runInContext(fs.readFileSync(new URL(`./public/${file}`, import.meta.url), 'utf8'), context);
 const later = (ms, fn) => timers.push({ fn, ms });
 const { closeSheet: close, cutClose, tappedIn } = context.BoardUI;
 const closeSheet = (sheet, done) => close(sheet, later, done);
@@ -219,12 +219,12 @@ test('a page a sheet stacks on itself is a layer of its own, which popPage takes
 });
 
 test('the sheet stack never touches the browser history', () => {
-  assert.doesNotMatch(src('ui.js'), /history\.|popstate|afterSheets/);
+  assert.doesNotMatch(src('ui-sheet.js'), /history\.|popstate|afterSheets/);
   assert.doesNotMatch(src('app-reader.js'), /afterSheets|entry: true|page-back/);
 });
 
 test('closing a sheet never scrolls the board: no window scroll, no scrollToFocus, no scroll restoration in the sheet code', () => {
-  for (const file of ['ui.js', 'app-reader.js']) assert.doesNotMatch(src(file), /scrollTo\(|scrollBy\(|scrollIntoView|scrollToFocus|scrollRestoration/, file);
+  for (const file of ['ui-sheet.js', 'app-reader.js']) assert.doesNotMatch(src(file), /scrollTo\(|scrollBy\(|scrollIntoView|scrollToFocus|scrollRestoration/, file);
 });
 
 test('swapSheet is gone: a sheet opened from another stacks on it', () => {
@@ -312,7 +312,7 @@ test('a dialog takes focus in its heading when it has no autofocus field, modal 
 });
 
 test('every hand-built modal focuses itself through focusIn after it opens', () => {
-  for (const [file, count] of [['sidebar.js', 3], ['dialogs.js', 2], ['linear-key.js', 1], ['app-lightbox.js', 1]]) {
+  for (const [file, count] of [['dialogs.js', 1], ['app-lightbox.js', 1]]) {
     assert.ok((src(file).match(/BoardUI\.focusIn\(/g) || []).length >= count, file);
   }
 });

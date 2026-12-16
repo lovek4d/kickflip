@@ -137,7 +137,7 @@
   function shortcuts() {
     const keycaps = (keys) => `<span class="sc-keys">${keys.map((k) => `<kbd class="sc-key">${esc(k)}</kbd>`).join('')}</span>`;
     const rowHtml = (r) => `<div class="sc-row"><span class="sc-what">${esc(r.what)}${r.sub ? `<span class="sc-sub">${esc(r.sub)}</span>` : ''}</span>${keycaps(r.keys)}</div>`;
-    return `<div class="sheet-body"><div class="sheet-head"><h2 id="shortcutsTitle">Keyboard shortcuts</h2></div>`
+    return `<div class="sheet-body">${globalThis.BoardUI.sheetHead({ id: 'shortcutsTitle', title: 'Keyboard shortcuts', close: 'data-shortcuts-close' })}`
       + SHORTCUTS.map((g) => `<section class="sc-group" aria-label="${esc(g.group)}"><h3>${esc(g.group)}</h3>${g.rows.map(rowHtml).join('')}</section>`).join('')
       + '<p class="sc-foot">Press h twice anywhere to open this. Esc to close.</p></div>';
   }
@@ -166,7 +166,7 @@
   // New board's clone records a branch, and only that clone can run again, so a row without one has no Retry.
   function failedStart(s, { home, now = Date.now() } = {}) {
     const fact = (name, value) => (value ? `<dt>${name}</dt><dd>${value}</dd>` : '');
-    return `<div class="sheet-body"><div class="sheet-head"><h2 id="failedStartTitle">${esc(s.title)} failed to start</h2><button type="button" data-failed-close aria-label="Close sheet">✕</button></div>`
+    return `<div class="sheet-body">${globalThis.BoardUI.sheetHead({ id: 'failedStartTitle', title: `${esc(s.title)} failed to start`, close: 'data-failed-close' })}`
       + `<p class="fs-error">${esc(s.error || (s.course ? "Its session didn't answer within 45 minutes." : "Its clone didn't finish within 15 minutes."))}</p>`
       + `<dl class="fs-facts">${fact('Repo', s.repo && esc(repoLabel(s.repo, home)))}${fact('Branch', s.branch && `<code>${esc(s.branch)}</code>`)}`
       + `${fact('External tickets', s.tickets && esc(ticketsLabel(s.tickets)))}${fact('Asked', s.askedAt && esc(askedWhen(s.askedAt, now)))}</dl>`
@@ -247,7 +247,7 @@
     return `<div class="ls-top">${cpu}${memory}</div>`;
   };
   function loadSheet(data, { open = new Set(), now = Date.now(), hours = 1 } = {}) {
-    const head = `<div class="sheet-head"><h2 id="loadSheetTitle">Host load</h2><button type="button" data-load-close aria-label="Close sheet">✕</button></div>`;
+    const head = globalThis.BoardUI.sheetHead({ id: 'loadSheetTitle', title: 'Host load', close: 'data-load-close' });
     if (!data) return `<div class="sheet-body">${head}<p class="ls-note" role="status">Reading the host…</p></div>`;
     const load = loadTop(data, { hours, now });
     const row = (r, orphan) => `<div class="ls-item"><div class="ls-row"><span class="ls-txt"><span class="ls-cmd">${esc(r.cmd)}</span><span class="ls-facts">${ageSpan(r.startedAt, now)}${r.owner ? ` · ${esc(r.owner)}` : ''}${orphan ? ` · pid ${r.pid}` : ''}</span></span>`

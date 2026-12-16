@@ -120,11 +120,14 @@
       finished = true;
       key?.destroy();
       unfit();
-      dialog.close();
+      globalThis.BoardUI.closeSheet(dialog);
+    }
+    dialog.addEventListener('close', () => {
+      if (dialog.open) return; // shown again in its place (ui-sheet.js restack)
       wrap.remove();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
       resolve(works(key?.state()));
-    }
+    });
     function close() {
       if (!key?.busy()) { finish(); return; }
       if (closing) return;
@@ -139,8 +142,7 @@
     });
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
     BoardUI.swipeToDismiss(dialog);
-    dialog.showModal();
-    BoardUI.focusIn(dialog);
+    BoardUI.openSheet(dialog);
     fetch('/_hub/api/settings', { cache: 'no-store', headers: { accept: 'application/json' } }).then((r) => (r.ok ? r.json() : Promise.reject())).then((out) => {
       if (finished) return;
       key = mount(content, { state: out.linear, worked: finish, busy: (on) => doneBusy(wrap.querySelectorAll('[data-lk-done]'), on) });

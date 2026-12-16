@@ -24,7 +24,10 @@ function page() {
   const click = (target) => listeners.filter((l) => l.type === 'click' && l.target?.contains?.(target)).forEach((l) => l.fn({ target }));
   return { document, listeners, Element, B, click };
 }
-const BOARD_UI = { BUSY: ' disabled aria-busy="true"', onBackdrop: (ev, backdrop) => ev.target === backdrop, outsideBox: () => true,
+// The sheets' header is the board's own (ui-sheet.js sheetHead).
+const SHEET = vm.createContext({ BoardUI: {} });
+vm.runInContext(fs.readFileSync(new URL('../board/public/ui-sheet.js', import.meta.url), 'utf8'), SHEET);
+const BOARD_UI = { sheetHead: SHEET.BoardUI.sheetHead, BUSY: ' disabled aria-busy="true"', onBackdrop: (ev, backdrop) => ev.target === backdrop, outsideBox: () => true,
   swipeToDismiss: () => () => {}, openSheet: (sheet) => sheet.showModal(), newStrip: () => '' };
 
 test('Show PIN opens Sign in a device on the PIN and the address, drains to orange, renews at 0 after voiding the old PIN, and voids the live one on close or pagehide', async () => {

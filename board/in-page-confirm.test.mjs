@@ -19,7 +19,7 @@ async function load({ width = 390, height = 700 } = {}) {
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${colors}"><link rel="stylesheet" href="${pub}style.css"></head><body>
 <button id="done">Done</button>
-<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}dialogs.js"></script><script>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script src="${pub}dialogs.js"></script><script>
 window.answers = [];
 window.escapes = 0;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) window.escapes++; });

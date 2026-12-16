@@ -17,7 +17,7 @@ const FIXTURE = (kb) => `<!doctype html><html><head><meta name="viewport" conten
 <link rel="stylesheet" href="${pub}../../shared/colors.css"><link rel="stylesheet" href="${pub}style.css"></head>
 <body><header class="top"></header><main></main>
 <script>window.BoardView = { part() {} };</script>
-<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}app-questions-sheet.js"></script>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script src="${pub}app-questions-sheet.js"></script>
 <script>{
   document.body.insertAdjacentHTML('beforeend', BoardQuestionsSheet.markup());
   const sheet = document.querySelector('dialog.questions-sheet');

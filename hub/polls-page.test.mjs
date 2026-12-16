@@ -49,8 +49,9 @@ test('the hub serves the Polls page, and hub settings link it', async (t) => {
   assert.match(html, /<a class="back" href="\/_hub\/">‹ Hub<\/a><h1>Polls<\/h1>/);
   assert.match(html, /hub\/hub\.mjs:\d+/);
 
-  const context = { HubUI: { esc: (s) => String(s) }, HubKit: { durationPicker: () => '' } };
+  const context = { HubUI: { esc: (s) => String(s) }, HubKit: { durationPicker: () => '' }, BoardUI: {} };
   context.globalThis = context;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'board/public/ui-sheet.js'), 'utf8'), context);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'board/public/view-hub-settings.js'), 'utf8'), context);
   assert.match(context.HubSettings.markup(), /<a class="hub-setting" id="polls" href="\/_hub\/polls">.*Polls.*<\/a>/);
 });

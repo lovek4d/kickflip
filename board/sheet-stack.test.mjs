@@ -24,7 +24,7 @@ async function load({ width = 390, height = 760, modal = true } = {}) {
 <link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; }</style></head><body><button id="board" style="position:fixed;left:10px;top:200px">board</button>
 ${SHEET('a', 'b')}${SHEET('b', 'c')}${SHEET('c', 'a')}
 <dialog id="m" class="settings-modal"><div class="settings-head"><h2>Settings</h2></div><p>body</p></dialog>
-<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script>
+<script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script>
 const later = (ms, fn) => fn();
 const open = (el, opts) => BoardUI.openSheet(el, { modal: ${modal}, ...opts });
 m.addEventListener('cancel', (ev) => { ev.preventDefault(); BoardUI.closeSheet(m, later); });

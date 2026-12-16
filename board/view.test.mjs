@@ -22,7 +22,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
   return { ...patchSince(now.sync, now.board, held.sync.n, map(threads.to), notesOf(to, notes.to)), since: from.version, version: to.version };
 }
 
-const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
+const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
@@ -2642,7 +2642,8 @@ function repoPage(wide = true) {
   doc.getElementById = (id) => doc.body.querySelector(`#${id}`);
   doc.querySelector = (sel) => doc.body.querySelector(sel);
   doc.querySelectorAll = (sel) => doc.body.querySelectorAll(sel);
-  win.matchMedia = () => Object.assign(new page.Target(), { matches: wide });
+  // Wide or not, motion is reduced, so a sheet closes at once.
+  win.matchMedia = (q) => Object.assign(new page.Target(), { matches: q === '(prefers-reduced-motion: reduce)' || wide });
   return { ...page, doc, Element };
 }
 const tick = () => new Promise(setImmediate);
@@ -3696,10 +3697,12 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
   const { body } = win.document;
   const aside = body.appendChild(new Element('aside'));
   const scrim = body.appendChild(new Element('div'));
+  // No popup is ever open here (the stack's Escape asks for one), and motion is reduced so a sheet closes at once.
+  const query = (sel) => (sel === ':popover-open' ? null : body.querySelector(sel));
   Object.assign(win.document, { getElementById: (id) => ({ sidebar: aside, sidebarScrim: scrim })[id] || null,
-    querySelector: (sel) => body.querySelector(sel), querySelectorAll: (sel) => body.querySelectorAll(sel) });
+    querySelector: query, querySelectorAll: (sel) => body.querySelectorAll(sel) });
   const desktop = { matches: true };
-  win.matchMedia = (q) => (q === '(hover: hover) and (pointer: fine)' ? desktop : Object.assign(new page.Target(), { matches: false }));
+  win.matchMedia = (q) => (q === '(hover: hover) and (pointer: fine)' ? desktop : Object.assign(new page.Target(), { matches: q === '(prefers-reduced-motion: reduce)' }));
   win.Sidebar.mount({ here: 'shop', data: { sites: [{ route: 'shop', title: 'Shop', board: true, icon: '' }] } });
 
   const field = body.appendChild(new Element('textarea'));
@@ -3737,7 +3740,6 @@ test("h h on a desktop shows the shortcuts sheet listing each shortcut's keys, a
   const lanes = body.appendChild(new Element('div'));
   let focused = 0;
   lanes.focus = () => { focused += 1; };
-  const query = (sel) => body.querySelector(sel);
   win.document.querySelector = (sel) => (sel === '#lanes' ? lanes : query(sel));
   twice();
   assert.ok(sheet(), 'another open dialog no longer blocks h h');

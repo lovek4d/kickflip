@@ -10,7 +10,7 @@
 // while it is open stays as it was, with the resolved border and badge, until the sheet next opens.
 // It is the reader sheet's shape (app-reader.js): modal below 900px, over the pane and not modal from it, closed by its
 // ✕, Escape, the dim area and a swipe down. It makes no history entry of its own; opened over another sheet it stacks on
-// it with one (ui.js openSheet).
+// it with one (ui-sheet.js openSheet).
 // docs/adr/2026-11-16-2100-a-question-sets-answers-send-as-one.md: Send puts the answered questions in the answer
 // outbox as one set, sends it as one owner-answers and closes the sheet at once; the unanswered questions stay open
 // with their picks and notes. The set reads as one message in the card's thread, "sending…" at once, or "not sent" with
@@ -462,14 +462,14 @@ globalThis.BoardQuestionsSheet = (sheet, { board, threads = () => [], send, onli
     const q = questionsOf(topic).find((x) => x.id === request.closest('section.q').dataset.q);
     if (q) ask(q, BoardUI.requestOf(request));
   });
-  // Back on top from a sheet opened over it (ui.js openSheet), such as a prototype whose Choose this drafted a pick, it
+  // Back on top from a sheet opened over it (ui-sheet.js openSheet), such as a prototype whose Choose this drafted a pick, it
   // draws its questions again from their drafts.
   on(sheet, 'sheet-return', redraw);
   atUnmount(BoardUI.swipeToDismiss(sheet));
-  // The view going takes its sheet out of the sheet stack (ui.js openSheet).
+  // The view going takes its sheet out of the sheet stack (ui-sheet.js openSheet).
   atUnmount(() => sheet.close());
   on(sheet, 'cancel', (ev) => { ev.preventDefault(); close(); });
-  // A sheet closed and not shown again (ui.js restack closes and shows it at once) stops following the keyboard.
+  // A sheet closed and not shown again (ui-sheet.js restack closes and shows it at once) stops following the keyboard.
   on(sheet, 'close', () => { if (!sheet.open) unfitted(); });
   atUnmount(unfitted);
 

@@ -318,7 +318,6 @@ main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .sheet.kb form { padding-bottom: 10px; }
 /* BoardDialogs.choose: a question and a row of answers, its first the default. */
 .choose-sheet { padding: 14px 16px; }
-.choose-sheet h2 { font-size: 15px; margin: 0 0 6px; }
 .choose-sheet .sheet-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 /* BoardDialogs.confirm and notice: the page's own card, centred over the dimmed page at every width. The dialog is only
    the card's box, so a tap outside the card lands on its backdrop; a long message scrolls inside the card. */
@@ -1101,7 +1100,7 @@ main > * { transition: opacity .25s ease; }
     height: var(--standard-height); max-height: var(--standard-height); padding-bottom: 0;
     border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.18); }
 }
-/* A stack reads as stacked (ui.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
+/* A stack reads as stacked (ui-sheet.js restack): each sheet beneath the top one is a peek strip, its top edge --peek above
    the sheet over it, scaled back and fainter by its --depth, its head's title drawn up into the strip and its buttons
    hidden. Each sheet over another stands that much lower by its --below. Only the bottom sheet dims the board, so the
    strips show undimmed. */
@@ -1335,7 +1334,7 @@ button.thread-more[aria-busy="true"]::after { inset: 0 auto 0 12px; margin: auto
   body.has-sidebar { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2); }
   body.has-sidebar .view-board { --toast-centre: calc(50vw + var(--sidebar-w, 0px) / 2 - var(--pane-w, calc((100vw - var(--sidebar-w, 0px)) / 2)) / 2); }
   /* The reader sheet (app-reader.js) is a panel over the pane's half, at the width the seam gives it, while it is open. */
-  /* A sheet stacked over another lies above it by its --layer (ui.js openSheet). */
+  /* A sheet stacked over another lies above it by its --layer (ui-sheet.js openSheet). */
   .sheet.reader-sheet { position: fixed; z-index: calc(30 + var(--layer, 0)); inset: 56px 0 0 auto; margin: 0; width: var(--sheet-w); max-width: none;
     height: auto; max-height: none; border-width: 0 0 0 1px; border-radius: 0; box-shadow: none; }
   .sheet.reader-sheet[open] { animation: reader-in .22s ease-out; }

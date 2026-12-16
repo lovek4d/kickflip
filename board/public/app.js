@@ -685,7 +685,7 @@ window.BoardView = (function () {
 ${BoardNewTask.markup()}
 <dialog id="mainLogSheet" class="sheet" aria-labelledby="mainLogTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="mainLogTitle"></h2><button type="button" class="ghost" id="mainLogClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'mainLogTitle', title: '', close: 'id="mainLogClose"' })}
     <p id="mainLogSource" class="main-log-source muted small"></p>
     <pre id="mainLogLines" class="main-log-lines" tabindex="0" aria-label="Main’s build log"></pre>
     <p id="mainLogReason" class="small" role="status" hidden></p>
@@ -694,20 +694,20 @@ ${BoardNewTask.markup()}
 </dialog>
 <dialog id="holdSheet" class="sheet hold-sheet" aria-labelledby="holdTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="holdTitle" tabindex="-1"></h2><button type="button" class="ghost" id="holdClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'holdTitle', title: '', close: 'id="holdClose"', focus: true })}
     <p id="holdLede" class="hold-lede muted"></p>
     <div id="holdPicker"></div>
   </div>
 </dialog>
 <dialog id="waitsSheet" class="sheet waits-sheet" aria-labelledby="waitsTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="waitsTitle"></h2><button type="button" class="ghost" id="waitsClose" aria-label="Close sheet">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'waitsTitle', title: '', close: 'id="waitsClose"' })}
     <div id="waitsBody"></div>
   </div>
 </dialog>
 <dialog id="archSheet" class="sheet arch-sheet" aria-labelledby="archTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="archTitle">Architecture review</h2><button type="button" class="ghost" id="archClose" aria-label="Close sheet">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'archTitle', title: 'Architecture review', close: 'id="archClose"' })}
     <div id="archBody" class="arch-body"></div>
   </div>
 </dialog>
@@ -724,19 +724,19 @@ ${BoardQuestionsSheet.markup(' id="questionsSheet" aria-label="questions"')}
 </dialog>
 <dialog id="joinSheet" class="sheet join-sheet" aria-labelledby="joinTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="joinTitle">Join in terminal</h2><button type="button" class="ghost" id="joinClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'joinTitle', title: 'Join in terminal', close: 'id="joinClose"' })}
     <div id="joinBody"></div>
   </div>
 </dialog>
 <dialog id="pauseSheet" class="sheet" aria-labelledby="pauseTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="pauseTitle">Pause board</h2><button type="button" class="ghost" id="pauseClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'pauseTitle', title: 'Pause board', close: 'id="pauseClose"' })}
     <div id="pauseBody"></div>
   </div>
 </dialog>
 <dialog id="linksSheet" class="sheet" aria-labelledby="linksTitle">
   <div class="sheet-body">
-    <div class="sheet-head"><h2 id="linksTitle">Hub links</h2><button type="button" class="ghost" id="linksClose" aria-label="Close">✕</button></div>
+    ${globalThis.BoardUI.sheetHead({ id: 'linksTitle', title: 'Hub links', close: 'id="linksClose"' })}
     <div id="linksList"></div>
   </div>
 </dialog>`;
