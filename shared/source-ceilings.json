@@ -7,9 +7,9 @@
   "board/public/style.css": 124840,
   "board/public/ui-cards.js": 66719,
   "board/public/view-settings.js": 60119,
-  "board/questions.mjs": 80532,
+  "board/questions.mjs": 79874,
   "board/runs.mjs": 155666,
-  "board/server.mjs": 161041,
+  "board/server.mjs": 158551,
   "hub/hub.mjs": 149335,
   "hub/try.mjs": 69039
 }

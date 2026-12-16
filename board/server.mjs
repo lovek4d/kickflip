@@ -264,7 +264,8 @@
 //                                Neither appends an event.
 //                                With the hub's Triage overnight on, once a night (../hub/schedule.mjs nightAt),
 //                                an idle board with two or more cards waiting on open questions (domain.mjs
-//                                triageOf) gets overnight-triage {date, topic, cards} first, unless nothing changed
+//                                triageOf) gets overnight-triage {date, task, cards} first, task the night's own
+//                                or the last night's still open (overnight-triage.mjs), unless nothing changed
 //                                since the last triage, tracked in data/triaged.json. A board due a description check
 //                                (settings.mjs descriptionDue) gets it too, with description: true, and cards [] when
 //                                no two cards wait. Until Claude
@@ -387,11 +388,11 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, triageOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, closeBound } from './domain.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
-import { inNight, localDay, nightAt, settingsOf as scheduleOf } from '../hub/schedule.mjs';
-import { overnightOn } from '../hub/overnight.mjs';
+import { localDay } from '../hub/schedule.mjs';
+import { overnightTriage } from './overnight-triage.mjs';
 import { startTitleBrief, startTitleFault } from './commit-message.mjs';
 import { realFileUnder } from '../hub/files.mjs';
 import { hubText } from './hub-lines.mjs';
@@ -412,9 +413,9 @@ import { cardName, checkBlocker, refsOf, readScriptOffer, readAgents, tapMerge, 
 import { saveUpload, sendUpload } from './uploads.mjs';
 import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
-import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, addTopic, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
+import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, descriptionDue, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -1703,67 +1704,8 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     child.unref();
   }
 
-  // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
-  // The night an overnight triage would go out now: the host day the night began (../hub/schedule.mjs nightAt), else
-  // null. settings.json is read each time, as the owner edits it.
-  const hubSchedule = async () => scheduleOf(await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {}));
-  async function triageNight() {
-    const night = nightAt(now(), await hubSchedule());
-    return night && localDay(night);
-  }
-
-  // data/triaged.json {seen}: what the last triage saw (domain.mjs triageOf), kept current until that triage's reply so
-  // its own merges and dedupes don't read as a change. The event log says when the last triage went out. No new triage
-  // goes out while the last has no reply.
-  async function checkTriage(log, items, ready) {
-    const file = path.join(data, 'triaged.json');
-    const marker = await readJSON(file, {});
-    const { waiting, seen } = triageOf(items);
-    const save = () => writeJSON(file, { seen }, { told: false });
-    const last = log.filter((e) => e.kind === 'overnight-triage').at(-1);
-    if (last && !(await withReply(last)).reply) { if (marker.seen !== seen) await save(); return; }
-    if (!(await triageOn()) || !ready) return;
-    // docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md: a description due a check sends
-    // the triage alone, naming no cards, so it holds no pull.
-    const answers = waiting.length >= 2 && seen !== marker.seen;
-    const description = describeNightly && await descriptionDue(here, now());
-    if (!answers && !description) return;
-    const date = await triageNight();
-    if (!date || last?.data?.date === date) return;
-    const topic = `overnight-triage-${date}`;
-    const owner = await readJSON(path.join(data, 'owner.json'), { topics: [] });
-    if (!(owner.topics || []).some((t) => t.id === topic)) await addTopic(here, { id: topic, title: `Overnight triage ${date}` });
-    const cards = answers ? waiting : [];
-    const why = [answers && `${waiting.length} tasks wait on answers`, description && 'the board\'s description is due a check'].filter(Boolean).join(' and ');
-    logCall({ call: 'triage', result: 'sent', reason: `Auto triage is on, ${why}, and tonight's triage hadn't gone out.`, inputs: { date, cards } });
-    await appendEvent('overnight-triage', { date, topic, cards, ...(description ? { description: true } : {}) });
-    await save();
-  }
-
-  // The last overnight-triage event when the session hasn't replied to it, else null.
-  async function unansweredTriage(log) {
-    const last = log.filter((e) => e.kind === 'overnight-triage').at(-1);
-    return last && !(await withReply(last)).reply ? last : null;
-  }
-
-  // The cards an unanswered overnight triage holds back from the pull: the ones it names, until the night ends.
-  async function triageHold(log) {
-    const last = await unansweredTriage(log);
-    return last && inNight(now(), await hubSchedule()) ? last.data.cards || [] : [];
-  }
-
-  // The hub's Triage overnight switch (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md),
-  // read from settings.json each time, since the owner flips it there.
-  async function triageOn() {
-    return overnightOn('triage', await readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {}));
-  }
-
-  // Whether the minute check runs the Auto jobs for an overnight triage: the hub's Triage overnight is on, and tonight's hasn't gone out.
-  async function triageDue() {
-    if (!(await triageOn())) return false;
-    const date = await triageNight();
-    return Boolean(date) && (await readEvents(here)).filter((e) => e.kind === 'overnight-triage').at(-1)?.data?.date !== date;
-  }
+  // The overnight triage (overnight-triage.mjs): when it goes out, the task it files and what an unanswered one holds.
+  const { checkTriage, unansweredTriage, triageHold, triageDue } = overnightTriage({ here, home, now, logCall, appendEvents, withReply, describeNightly });
 
   // A push this server sends on its own (cards.mjs sendPush), logged with why, under the card it is about when key names
   // one, and what it read; one kickflip push refuses is logged as not sent and left at that, so a missing device isn't

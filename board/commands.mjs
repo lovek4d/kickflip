@@ -140,7 +140,6 @@ export const COMMANDS = {
   'artifact add': VISUAL_ADD,
   'reviewer post': [['file/id'], ['file'], (site, [key], f) => store.postFindings(site, key, f)],
   'item brief': [['file/id'], ['kind', 'file'], (site, [key], f) => store.writeBrief(site, key, f)],
-  'topic add': [['id'], ['title', 'summary'], (site, [id], f) => store.addTopic(site, { id, ...f })],
   'question add': [[], ['file', '...ref'], async (site, _, f) => {
     const read = readJSONInput(f.file);
     const input = questionsWithRefs(read, refsWith(f, questionWords(read)));
@@ -496,10 +495,9 @@ const builderOf = (f) => (f.agent === undefined || f.agent === 'main' ? 'builder
 const SAID = {
   reply: async (site, [id], f, { asked, key }) => (f['no-reply'] ? `marked ${id} needing no reply on ${await card(site, key)}` : id.includes('/') ? `answered ${await card(site, id)}: it reads discussing, the owner's turn; ${asked ? askedAfter(asked) : 'ask any open point with reply --questions <json>, not in prose'}` : `reply written to ${await store.eventCard(site, id)}${asked ? `; ${askedAfter(asked)}` : ''}`),
   thread: async (site, [key], f, { asked }) => `thread line on ${await card(site, key)}${asked ? `; ${askedAfter(asked)}` : ''}`,
-  'topic add': (site, [id]) => `topic ${id} added`,
   'question add': async (site, _, f, { asked }) => {
     const topics = [...new Set(asked.map((q) => q.topic))];
-    const on = topics.length !== 1 ? '' : topics[0].startsWith('item:') ? ` on ${await card(site, topics[0].slice(5))}` : ` on topic ${topics[0]}`;
+    const on = topics.length !== 1 ? '' : ` on ${await card(site, topics[0].slice(5))}`;
     return `${plural(asked.map((q) => q.id), 'question')} added${on}`;
   },
   'question resolve': (site, [id]) => `question ${id} resolved`,

@@ -3883,8 +3883,11 @@ test("tapPlan records a planner request, then clears the card's owner mark and o
   for (const [kind, body, brief, ask, ...after] of rows) {
     assert.deepEqual(tapPlan(tapCard(), kind, { key: 'w/A1', ...body }), [EVENT, { do: 'clearOwnerWait' }, { do: 'plan', kind: brief, ask }, ...after], `${kind} ${JSON.stringify(body)}`);
   }
-  assert.deepEqual(tapPlan(undefined, 'grill-more', { text: 'no card' }), [EVENT], 'a request with no card is only recorded');
-  assert.deepEqual(tapPlan(undefined, 'review-request', { question: 'q1' }), [EVENT, { do: 'settle' }], 'a question off the tasks is settled too');
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
+  const nowhere = { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
+  for (const [kind, body] of [['grill-more', { text: 'no card' }], ['review-request', { question: 'q1' }], ['visual-request', { question: 'q1' }]]) {
+    assert.deepEqual(tapPlan(undefined, kind, body), nowhere, `${kind} naming no task is refused, not dropped`);
+  }
 });
 
 test("tapPlan moves a bumped card's queued lands after its event, then writes the owner's line", () => {

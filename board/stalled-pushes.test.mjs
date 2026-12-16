@@ -22,7 +22,7 @@ test("each wait on the orchestrator that no card holds pushes once after the min
   const t0 = '2026-12-05T10:00:00.000Z';
   const event = (id, kind, more) => `${JSON.stringify({ id, ts: t0, kind, data: more })}\n`;
   fs.writeFileSync(path.join(data, 'events.jsonl'), [
-    event('etriage', 'overnight-triage', { date: '2026-12-05', topic: 'x', cards: [] }),
+    event('etriage', 'overnight-triage', { date: '2026-12-05', task: 'i/T-1', cards: [] }),
     event('eask', 'board-ask', { text: 'How long does a request wait?', from: { route: 'ios', title: 'iOS', ref: 'T-3' } }),
     event('eslack', 'slack-question', { reviewer: 'Ann', from: 'reviewer', answer: true }),
     event('ereview', 'pr-review', { pr: 12, head: 'aaa', title: 'Fix limiter' }),

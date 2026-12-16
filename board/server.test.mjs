@@ -305,6 +305,13 @@ test("a review or visual request from a question settles it at once, noted with 
     assert.deepEqual([card.phase, card.briefs.map((x) => x.kind)], ['discussing', ['reviewer']]);
     await ok200(send({ kind: 'visual-request', key: 't/RV2', question: 'look', note: '', choice: 'B' }));
     assert.equal(stored()[1].resolved, 'Visual requested · B. Icon');
+    // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request naming no task is refused, not dropped.
+    fs.writeFileSync(ownerFile, JSON.stringify({ topics: [{ id: 'old', title: 'Old' }], items: [{ ...ask('stray', 'RV2'), topic: 'old' }] }));
+    for (const kind of ['visual-request', 'grill-more']) {
+      const refused = await send({ kind, question: 'stray', note: 'Draw it', choice: null });
+      assert.equal(refused.status, 400, kind);
+      assert.equal(stored()[0].resolved, undefined, kind);
+    }
   } finally { fs.writeFileSync(ownerFile, '{"items":[]}'); }
 });
 
@@ -1971,8 +1978,8 @@ test('the watcher prints the hub rules, then the board rules, the board settings
     assert.equal(pinged[1], 'ping ping1 from the hub answered');
     assert.equal(pinged[2], 'new reply on A1: inbox read t/A1');
     // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
-    const triage = () => appendEvents(site, [['overnight-triage', { date: '2026-11-03', topic: 'overnight-triage-2026-11-03', cards: ['w/A1', 'w/A2'] }, 'tt1']]);
-    assert.equal((await watch('triage', triage))[1], 'Overnight triage 2026-11-03 asks Claude to reply: 2 tasks wait on open questions; run the triage, then board.mjs reply tt1');
+    const triage = () => appendEvents(site, [['overnight-triage', { date: '2026-11-03', task: 'w/T-9', cards: ['w/A1', 'w/A2'] }, 'tt1']]);
+    assert.equal((await watch('triage', triage))[1], 'Overnight triage 2026-11-03 asks Claude to reply: 2 tasks wait on open questions; run the triage on w/T-9, then board.mjs reply tt1');
     assert.ok(Date.parse(JSON.parse(fs.readFileSync(path.join(site, 'data', 'working.json'), 'utf8')).events.tt1));
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
@@ -1987,7 +1994,7 @@ test('a reply written after an event\'s Working mark clears it for /api/working 
   await putWave(JSON.stringify({ internal: true, items: [{ id: 'R1', title: 'Reply', lane: 'progress' }] }));
   const sent = await (await fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'item-message', key: 't/R1', text: 'Question' }) })).json();
   const triage = 'tt-reply';
-  fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: triage, ts: at, kind: 'overnight-triage', data: { date: '2026-11-03', topic: 'x', cards: [] } }) + '\n');
+  fs.appendFileSync(path.join(site, 'data', 'events.jsonl'), JSON.stringify({ id: triage, ts: at, kind: 'overnight-triage', data: { date: '2026-11-03', task: 't/T-1', cards: [] } }) + '\n');
   fs.writeFileSync(path.join(site, 'data', 'working.json'), JSON.stringify({ events: { [sent.id]: at, [triage]: at } }));
   await heard(path.join(site, 'data', 'events.jsonl'), path.join(site, 'data', 'working.json'));
   const ids = async () => (await (await fetch(`${base}/api/working`)).json()).working.map((w) => w.id);

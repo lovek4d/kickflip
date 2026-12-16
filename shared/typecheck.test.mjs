@@ -170,7 +170,7 @@ const CEILINGS = {
   'board/script-offer.test.mjs': 1,
   'board/search-bar-phone.test.mjs': 1,
   'board/server-merge.test.mjs': 1,
-  'board/server.mjs': 26,
+  'board/server.mjs': 24,
   'board/server.test.mjs': 16,
   'board/settings.mjs': 1,
   'board/sheet-close.test.mjs': 3,

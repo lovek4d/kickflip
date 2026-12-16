@@ -21,16 +21,6 @@ import { actorNow } from './actor.mjs';
 import { passNews, checkAskQuestion, builderFiles } from './runs.mjs';
 import { ownerFile, readOwner, readThreadLog, threadFile, parseKey, loadItem, readReplyIndex, appendStatus, appendMessage, messageText, appendCommand, cardName, askCardOf, checkAsk, shownCard, leftTodo, checkSpec, namedTasks, linkedWith, ticketWrite, setItem, readArchive } from './cards.mjs';
 
-export async function addTopic(site, { id, title, summary }) {
-  needSite(site);
-  const owner = await readOwner(site, { topics: [], items: [] });
-  const topics = owner.topics || [];
-  if (topics.some((t) => t.id === text(id, 'the topic id'))) fail(`topic "${id}" already exists`);
-  topics.push({ id: id.trim(), title: text(title, '--title'), ...(summary === undefined ? {} : { summary: text(summary, '--summary') }) });
-  await writeJSON(ownerFile(site), { ...owner, topics, items: owner.items || [] });
-  return ownerFile(site);
-}
-
 // docs/adr/2026-10-29-1639-a-questions-takes-show-inline.md: rows of at most 4 boxes {text, tone?, to?}, `to` naming boxes of the
 // next row, and a diagram always comes with its practice lines.
 const DIAGRAM_TONES = ['quiet', 'info', 'notice', 'danger', 'success'];
@@ -253,7 +243,6 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
   const owner = await readOwner(site, { topics: [], items: [] });
   const items = owner.items || [];
   const taken = new Set(items.map((q) => q.id));
-  const topics = new Set((owner.topics || []).map((t) => t.id));
   for (const [i, q] of questions.entries()) {
     const name = `question ${q?.id ?? i + 1}`;
     onlyKeys(q, ['id', 'topic', 'source', 'question', 'context', 'url', 'urgent', 'options', 'round_of', 'reask_of', 'ask', 'suggested', 'prototype_gate'], name);
@@ -268,7 +257,8 @@ export async function checkQuestions(site, input, renderCheck = async () => {}) 
     } else if (q.topic.startsWith('item:')) {
       await loadItem(site, q.topic.slice(5));
     }
-    else if (!topics.has(q.topic)) fail(`topic "${q.topic}" is not declared; add it with: topic add ${q.topic} --title <t>`);
+    // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
+    else fail(`${name}.topic "${q.topic}" is not a task's; every question sits on a task: item:<file>/<id>`);
     text(q.question, `${name}.question`);
     const long = lineFault(q.question);
     if (long) fail(`${name}.question ${long}; keep the question to one line and move the detail into context or the option details, which take markdown`);
@@ -368,12 +358,11 @@ export async function publishQuestions(site, owner, items, questions) {
 }
 
 // docs/adr/2026-11-06-0130-every-grill-ends-with-a-prototype-question-the-board-acts-on.md
-// A gate flag set true goes on a card's own topic with exactly its gate's options, in order. field names the flag.
-// → whether the flag is set
+// A gate flag set true takes exactly its gate's options, in order (its question is on a task, as every question is).
+// field names the flag. → whether the flag is set
 function checkGate(flag, q, field) {
   bool(q[flag], field);
   if (!q[flag]) return false;
-  if (!q.topic.startsWith('item:') || q.topic.startsWith('item:ask:')) fail(`${field} goes on a task's topic, item:<file>/<id>`);
   const options = Object.keys(GATES[flag].keeps);
   if (q.options?.map((o) => o.id).join() !== options.join()) fail(`${field} takes exactly the options ${options.join(', ')}, in that order; mark the pick with \`recommended: true\`, don't reorder them`);
   return true;

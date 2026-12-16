@@ -18,14 +18,15 @@ test('an unanswered overnight triage is an orchestrator wait naming the reply co
 });
 
 // docs/adr/2026-12-04-2330-what-only-the-skill-carried-moves-into-its-moments-words.md
-test("an overnight triage's wait gives its steps, and the description check only when the event asks for it", () => {
-  const event = { id: 'tt1', ts: '2026-11-06T13:17:00.000Z', data: { date: '2026-11-06', cards: ['w/A1', 'w/A2'] } };
+// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: its steps name the night's task, where its questions go.
+test("an overnight triage's wait gives its steps on the night's task, and the description check only when the event asks for it", () => {
+  const event = { id: 'tt1', ts: '2026-11-06T13:17:00.000Z', data: { date: '2026-11-06', task: 'w/T-9', cards: ['w/A1', 'w/A2'] } };
   const next = triageWaitOf(event).next;
-  assert.match(next, /^Run the overnight triage: merge questions across its tasks that ask the same thing \(question move <id>,<id> --to <the task built first> --block <the others, in build order>\)/);
+  assert.match(next, /^Run the overnight triage on w\/T-9: merge questions across its tasks that ask the same thing \(question move <id>,<id> --to <the task built first> --block <the others, in build order>\)/);
   assert.match(next, /where the owner's earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself/);
-  assert.match(next, /read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt, all in one question add/);
+  assert.match(next, /read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt on item:w\/T-9, all in one question add/);
   assert.match(next, /then reply: board\.mjs reply tt1$/);
   assert.doesNotMatch(next, /description/);
-  const described = triageWaitOf({ ...event, data: { date: '2026-11-06', description: true } }).next;
+  const described = triageWaitOf({ ...event, data: { date: '2026-11-06', task: 'w/T-9', description: true } }).next;
   assert.match(described, /the board's description is due: board\.mjs description checked when it still says what the board is for, else item add "chore\(board\): update \/<route>'s description" with one question, Keep current or Use this \(your text, 240 characters at most\); then reply: board\.mjs reply tt1$/);
 });

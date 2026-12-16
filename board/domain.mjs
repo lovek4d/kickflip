@@ -1190,7 +1190,7 @@ const numbered = (asked, q) => `Question ${numberOf(asked, q.id)} · ${q.questio
 // An ask the orchestrator filed (askItem), from its event's asked {by, key?, ref?}: who asked, by name, under
 // its message, and a blue From line a moment before it, linked to the task a builder or planner asked from.
 // A schedule's fire (schedules.mjs fireSchedules) is asked {by: 'schedule', schedule: its id}, and a new board's first
-// tasks (onboarding.mjs) {by: 'onboarding'}.
+// tasks (onboarding.mjs) {by: 'onboarding'}. The overnight triage's task (overnight-triage.mjs checkTriage) is {by: 'triage', date}.
 // An orchestrator's ask sent from another board (asked.route, set by handoff and carried by moveAsk) is that board's.
 // An attached session's request the hub's router filed is asked {by: 'external'}
 // ([Any session reads the boards and files through the hub's MCP endpoint](../docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md)).
@@ -1221,7 +1221,7 @@ function askedLine(e, cards) {
   }
   // A schedule's fire links its last fire's task.
   const from = asked.by === 'schedule' ? e.data.links?.related?.[0] : null;
-  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'onboarding' ? 'Filed by onboarding' : asked.by === 'external' ? 'Filed by an external session' : 'Filed by the orchestrator' }) };
+  const m = { ...base, text: hubText('asked-from', { phrase: asked.by === 'schedule' ? `From schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Filed by the nightly suite' : asked.by === 'triage' ? 'Filed by the overnight triage' : asked.by === 'onboarding' ? 'Filed by onboarding' : asked.by === 'external' ? 'Filed by an external session' : 'Filed by the orchestrator' }) };
   return [{ ...m, ...hubLineOf(m), html: null, link: from ? `#selectedCard=${encodeURIComponent(from)}` : null, via: null }];
 }
 // docs/adr/2026-11-15-1530-later-replies-in-a-slack-filed-tasks-thread-land-on-the-task.md: a message from outside the
@@ -2225,8 +2225,10 @@ const UNCHECKED_CLAIM = (key) => `If it rests on a claim nobody has checked (a n
 const filedByAgent = (e) => ['builder', 'planner'].includes(e.data?.asked?.by);
 // docs/adr/2026-11-21-2300-each-board-takes-a-routed-ask-or-passes-it-down-haikus-ranking.md
 const ROUTED = (e) => (e.data?.routed?.id ? `The hub's Router filed it here: when it isn't this board's, don't triage it; pass it on with ask move ${e.id} --next "<why, 76 characters at most>". ` : '');
+// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the overnight triage's own task is sorted as it is titled.
+const TRIAGE_TASK_NEXT = (key, e) => `The overnight triage of ${e.data.asked.date} filed this as its task: item triage ${key} --title "${e.data.text}" --phase discussing ${TRIAGE_SUMMARY}, then run the overnight triage, its questions on ${key}.`;
 const INTAKE_NEXT = {
-  ask: (key, hints, e, events) => ROUTED(e) + (implementAsk(events, e.id)
+  ask: (key, hints, e, events) => e.data?.asked?.by === 'triage' ? TRIAGE_TASK_NEXT(key, e) : ROUTED(e) + (implementAsk(events, e.id)
     ? `Triage the new task first, from what you know of the board, reading no code: ${e.data?.asked?.by === 'schedule' ? `${askedBy(e.data.asked)} filed it to build on its cadence` : 'the owner tapped Implement'}, so item triage ${key} --title "<type>(<scope>): <summary>" ${TRIAGE_SUMMARY} ${TRIAGE_LINKS} stages it, taking no --phase. Then judge it as any staged task: item notes, then the checks a staged task gets (${STAGING_CHECKS}), then item set ${key} --phase ready --text "<what you checked>" at any size, or --phase grilling or prototyping with a thread line saying why.${hints}`
     : `Triage the new task ${e.data?.asked ? `${askedBy(e.data.asked)} asked, ${NOT_THE_OWNER},` : 'first,'} from what you know of the board, reading no code: ${TRIAGE(key)}. Then investigate: item notes, questions, a reply ${key}.${filedByAgent(e) ? ` ${UNCHECKED_CLAIM(key)}` : ''}${hints}`),
   'card-added': (key, hints) => `Triage the task an agent added, from what you know of the board: ${TRIAGE(key)}. Then investigate: item notes.${hints}`,
@@ -2470,7 +2472,9 @@ export function tapPlan(card, kind, body) {
   // brief, and ends an Implement or Close mark (docs/adr/2026-11-12-0700-reply-implement-marks-a-card-ready-to-implement.md).
   // docs/adr/2026-12-05-1657-a-request-from-a-question-settles-it-on-the-tap.md
   const settle = body.question && SETTLING_REQUESTS.includes(kind) ? [{ do: 'settle' }] : [];
-  if (!body.key) return [event, ...settle];
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: a request names its task, so one naming none, as from an
+  // old question with no task, is refused rather than dropped.
+  if (!body.key) return { refuse: { status: 400, words: 'That question isn’t on a task, so the request has nowhere to go; nothing changed.' } };
   // docs/adr/2026-11-19-1500-a-staged-card-moves-only-by-the-orchestrators-review.md: a typed /grill, /prototype, /visual
   // or /review on a staged card is refused as its buttons are disabled; only Cancel and the orchestrator's review move it.
   if (card?.lane === 'todo' && card.storedPhase === 'staging') return { refuse: { status: 409, words: `${card.ref || key} is staged, so only your Cancel or my review moves it; nothing changed.` } };
@@ -2730,12 +2734,13 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
 // Its Next is the triage's steps (docs/adr/2026-11-05-1000-a-question-for-several-cards-moves-to-the-card-built-first.md,
 // docs/adr/2026-11-04-2200-overnight-triage-suggests-your-earlier-answers.md), and the description check when the event
 // carries description (docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md).
-const TRIAGE_STEPS = 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
+// docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night's own questions go on its task, the event's task.
+const TRIAGE_STEPS = (key) => 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
   + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
-  + 'read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt, all in one question add';
+  + `read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
 const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it still says what the board is for, else item add "chore(board): update /<route>\'s description" with one question, Keep current or Use this (your text, 240 characters at most)';
 export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
-  next: `Run the overnight triage: ${[event.data.cards?.length && TRIAGE_STEPS, event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
+  next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
 
 // docs/adr/2026-11-15-1200-an-event-with-no-task-waits-on-the-orchestrator-until-acted-on.md
 // The events no task holds that wait on the orchestrator until the command that acts on each runs, as orchestrator

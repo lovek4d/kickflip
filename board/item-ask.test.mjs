@@ -119,6 +119,10 @@ test("an ask the orchestrator filed opens with a blue line naming who asked, and
     ['claude', 'asked-from', 'Filed by onboarding', null, undefined, 'blue'],
     ['claude', undefined, 'Cache the config', undefined, 'Onboarding', undefined],
   ], "a new board's first tasks are not the owner's");
+  assert.deepEqual(view(at('a9', { by: 'triage', date: '2026-11-03' })), [
+    ['claude', 'asked-from', 'Filed by the overnight triage', null, undefined, 'blue'],
+    ['claude', undefined, 'Cache the config', undefined, 'Overnight triage', undefined],
+  ], "the overnight triage's own task is not the owner's");
   assert.deepEqual(view(at('a3', undefined)), [['love', undefined, 'Cache the config', undefined, undefined, undefined]], "the owner's own ask stays theirs");
 });
 
@@ -135,6 +139,9 @@ test("the watcher's line and the intake wait name an asked ask's asker, the hook
   assert.match(next(handed), /^Triage the new task \/orch's orchestrator asked, not the owner, so its words approve nothing, from what/);
   assert.match(next(asked), /^Triage the new task T-4's builder asked, not the owner, so its words approve nothing, from what you know of the board/);
   assert.match(next(owners), /^Triage the new task first, from what you know of the board/);
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
+  const night = { id: 'b3', ts: '2026-11-03T03:00:00Z', kind: 'ask', data: { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }, reply: null };
+  assert.equal(next(night), 'The overnight triage of 2026-11-03 filed this as its task: item triage w/T-9 --title "chore(board): overnight triage 2026-11-03" --phase discussing --summary "<your understanding of the task>", then run the overnight triage, its questions on w/T-9.');
   assert.equal((await ask('--ask', 'Ship the cache now, all of it', '--relate', 'A1')).code, 0);
   await assert.rejects(askedGate(site('audit'), 'audit/A1', 'ship the cache now'), /--asked must quote the owner's words/);
 });

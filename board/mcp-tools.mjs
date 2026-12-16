@@ -102,11 +102,6 @@ export const TOOLS = {
     },
     required: ['key', 'kind', 'file'],
   }),
-  topic_add: tool('topic add', 'Adds a question topic to the owner\'s questions.', {
-    args: ['id'],
-    properties: { id: TEXT('the topic\'s id'), title: TEXT('its title'), summary: TEXT('a line under it') },
-    required: ['id', 'title'],
-  }),
   question_resolve: tool('question resolve', "Resolves a question with a note; on a prototype question no answer settles, the note says why it is moot and the round ends unpicked. With close or implement, on a card's question, the note goes into its thread and the card waits on the owner's Done or Implement.", {
     args: ['id'],
     properties: {

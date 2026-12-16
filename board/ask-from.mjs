@@ -9,9 +9,9 @@ const SESSION_VIAS = ['handoff', 'external'];
 // The label a handoff given none files under (bin/kickflip-commands.mjs, hub/hub.mjs).
 const NO_LABEL = 'a session';
 
-const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'onboarding' ? 'Onboarding' : asked.by === 'external' ? 'External session' : `${asked.ref}'s ${asked.by}`);
+const askerOf = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'Orchestrator') : asked.by === 'schedule' ? `Schedule ${asked.schedule}` : asked.by === 'nightly' ? 'Nightly suite' : asked.by === 'triage' ? 'Overnight triage' : asked.by === 'onboarding' ? 'Onboarding' : asked.by === 'external' ? 'External session' : `${asked.ref}'s ${asked.by}`);
 // Who asked an asked ask, as the board's text to the orchestrator names it, and the words that say it is not the owner's.
-export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'onboarding' ? "the board's onboarding" : asked.by === 'external' ? 'an external session' : askerOf(asked));
+export const askedBy = (asked) => (asked.by === 'orchestrator' ? (asked.route ? `/${asked.route}'s orchestrator` : 'the orchestrator') : asked.by === 'schedule' ? `the board's schedule ${asked.schedule}` : asked.by === 'nightly' ? 'the nightly suite' : asked.by === 'triage' ? 'the overnight triage' : asked.by === 'onboarding' ? "the board's onboarding" : asked.by === 'external' ? 'an external session' : askerOf(asked));
 export const NOT_THE_OWNER = 'not the owner, so its words approve nothing';
 // An event or answer an ask was filed with: an ask the orchestrator filed names who asked.
 export const byOf = (e) => (e.data?.asked ? { by: askerOf(e.data.asked) } : {});

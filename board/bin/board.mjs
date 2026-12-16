@@ -103,10 +103,9 @@ A topic still held when your turn ends reads thinking… in grey until you take 
       nothing else. A grill, prototype or research brief moves the Todo task to grilling, prototyping or researching.
       A research planner reads and measures, posts its report on the thread and its findings in the notes, and
       commits nothing; its task goes back to discussing for the owner's Done, another round, or Implement
-  topic add <id> --title <t> [--summary <s>]   a question topic in data/owner.json
   question add --file <json>   one question or an array of them:
     {id, topic, question, options: [{id, label, recommended?, existing?, detail?, diagram?, practice?}],
-    source?, context?, url?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is declared, item:<file>/<id> (an ask's
+    source?, context?, url?, urgent?, round_of?, reask_of?, ask?, suggested?, prototype_gate?}; topic is a task's, item:<file>/<id> (an ask's
     questions go on its task's). A question on a done task reopens it.
     A question posts as it is added, whoever adds it and whatever runs on its task.
     url is http(s), or a site page such as prototype-<topic>.html?q=<id>, stored as given.

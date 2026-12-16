@@ -201,9 +201,9 @@ test('question resolve --close or --implement resolves the question, writes the 
   assert.deepEqual(resolved(), ['Close it.', 'Build it.', undefined]);
 });
 
+// An old question stored on a board topic, from before every question sat on a task.
 test('question resolve --close on a question with no card refuses and leaves it open', async () => {
-  write(path.join(home, 'q.json'), question('qs'));
-  assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
+  write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [question('qs', { topic: 'site' })] });
   assert.equal((await board('question', 'resolve', 'qs', '--site', 'orch', '--note', 'x', '--close')).code, 1);
   assert.equal(read(site('orch', 'data', 'owner.json')).items[0].resolved, undefined);
 });
@@ -225,7 +225,7 @@ test('question add with round_of starts the next prototype round on the question
   const file = site('orch', 'data', 'owner.json');
   for (const [q, err] of [
     [on('r1', { url: 'prototype-site.html?q=r1', round_of: 'nope' }), 'question r1.round_of names no question "nope" in owner.json'],
-    [on('r1', { url: 'prototype-site.html?q=r1', round_of: 'plain', topic: 'site' }), 'question r1.round_of names plain on topic item:w/A1; a round stays on its question\'s topic, site'],
+    [on('r1', { url: 'prototype-site.html?q=r1', round_of: 'plain', topic: 'item:w/ENG-1' }), 'question r1.round_of names plain on topic item:w/A1; a round stays on its question\'s topic, item:w/ENG-1'],
     [on('r1', { round_of: 'plain' }), 'question r1.round_of needs a url on a recorded prototype, prototype-<topic>.html?q=r1'],
   ]) assert.deepEqual(await add(q), { code: 1, out: '', err: err + '\n' });
   assert.deepEqual(read(file).items.map((q) => q.id), ['plain']);
@@ -247,7 +247,7 @@ test('question add with reask_of asks a resolved question again on its topic, re
   const file = site('orch', 'data', 'owner.json');
   for (const [q, err] of [
     [on('new', { reask_of: 'nope' }), 'question new.reask_of names no question "nope" in owner.json'],
-    [on('new', { reask_of: 'old', topic: 'site' }), 'question new.reask_of names old on topic item:w/A1; a re-ask stays on its question\'s topic, site'],
+    [on('new', { reask_of: 'old', topic: 'item:w/ENG-1' }), 'question new.reask_of names old on topic item:w/A1; a re-ask stays on its question\'s topic, item:w/ENG-1'],
     [on('new', { reask_of: 'live' }), 'question new.reask_of names live, which is not resolved; only a resolved question is asked again'],
   ]) assert.deepEqual(await add(q), { code: 1, out: '', err: err + '\n' });
   write(file, { ...read(file), items: read(file).items.map((q) => (q.id === 'old' ? { ...q, resolved: 'Picked A', resolved_at: '2026-10-23T10:00:00Z' } : q)) });
@@ -318,7 +318,7 @@ test('a question re-asked on the same topic with the same prototype resolves the
   const add = async (q) => { write(path.join(home, 'q.json'), q); return await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json')); };
   const on = (id, topic, page) => question(id, { topic, url: `prototype-${page}.html?q=${id}` });
   write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [{ ...on('done', 'item:w/A1', 'site'), resolved: 'Picked A.', resolved_at: '2026-10-23T00:00:00Z' }] });
-  for (const q of [on('moon', 'item:w/A1', 'site'), on('elsewhere', 'site', 'site'), on('different', 'item:w/A1', 'other')]) assert.deepEqual((await add(q)).out.split('\n').slice(1), ['']);
+  for (const q of [on('moon', 'item:w/A1', 'site'), on('elsewhere', 'item:w/ENG-1', 'site'), on('different', 'item:w/A1', 'other')]) assert.deepEqual((await add(q)).out.split('\n').slice(1), ['']);
   const r = await add(on('moon-2', 'item:w/A1', 'site'));
   assert.deepEqual(r, { code: 0, err: '', out: 'question moon-2 added on A1\nreplaced: moon\n' });
   const owner = read(site('orch', 'data', 'owner.json')).items;
@@ -375,19 +375,13 @@ test('question add on a card follows answered questions with the first new quest
   for (const id of ['open', 'resolved', 'other-card', 'declared']) {
     assert.deepEqual(items.find((q) => q.id === id), original.find((q) => q.id === id));
   }
-  const declared = await add(on('declared-next', { topic: 'site' }));
-  assert.equal(declared.code, 0, declared.err);
-  assert.deepEqual(declared.out.trim().split('\n').slice(1), []);
-  assert.deepEqual(read(file).items.find((q) => q.id === 'declared'), original.find((q) => q.id === 'declared'));
 });
 
-test('a new topic takes questions, and resolving one records when', async () => {
-  assert.equal((await board('topic', 'add', 'plan', '--site', 'orch', '--title', 'Plan', '--summary', 'The next wave.')).code, 0);
-  write(path.join(home, 'q.json'), question('q1', { topic: 'plan' }));
+test('resolving a question records when', async () => {
+  write(path.join(home, 'q.json'), question('q1'));
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
   assert.equal((await board('question', 'resolve', 'q1', '--site', 'orch', '--note', 'Kept it.')).code, 0);
   const owner = read(site('orch', 'data', 'owner.json'));
-  assert.deepEqual(owner.topics.at(-1), { id: 'plan', title: 'Plan', summary: 'The next wave.' });
   assert.equal(owner.items[0].resolved, 'Kept it.');
   assert.ok(Date.parse(owner.items[0].resolved_at) <= Date.now());
   assert.equal((await board('question', 'resolve', 'q9', '--site', 'orch', '--note', 'x')).code, 1);
@@ -431,7 +425,7 @@ test('question move puts a merged question on one card, resolves the duplicates 
 
 // docs/adr/2026-11-13-0130-a-questions-added-line-is-stored-and-stays-in-the-thread.md
 test("each batch of questions published on a card stores one Questions added line in its thread, holding its ids and linking to its first", async () => {
-  write(path.join(home, 'q.json'), [question('qa', { topic: 'item:w/A1' }), question('qb', { topic: 'item:w/A1' }), question('qc', { topic: 'item:w/ENG-1' }), question('qd')]);
+  write(path.join(home, 'q.json'), [question('qa', { topic: 'item:w/A1' }), question('qb', { topic: 'item:w/A1' }), question('qc', { topic: 'item:w/ENG-1' })]);
   assert.equal((await board('question', 'add', '--site', 'orch', '--file', path.join(home, 'q.json'))).code, 0);
   const added = (id) => threadOf(id).filter((m) => m.line === 'questions-added').map(({ who, kind, text, link, questions }) => ({ who, kind, text, link, questions }));
   assert.deepEqual(added('A1'), [{ who: 'claude', kind: 'hub', text: '2 questions added', link: 'questions.html#qa', questions: ['qa', 'qb'] }]);

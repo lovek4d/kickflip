@@ -90,13 +90,13 @@ export async function withDevice(fn) {
 }
 
 export const wave = () => ({ title: 'W', items: [{ id: 'A1', title: 'feat: one', next: 'Old' }, { id: 'ENG-1', title: 'feat: later', created: '2026-10-22', parent: 'A1' }] });
-export const question = (id, extra = {}) => ({ id, topic: 'site', question: 'Keep it?', options: [{ id: 'A', label: 'Keep', recommended: true }, { id: 'B', label: 'Drop' }], ...extra });
+export const question = (id, extra = {}) => ({ id, topic: 'item:w/A1', question: 'Keep it?', options: [{ id: 'A', label: 'Keep', recommended: true }, { id: 'B', label: 'Drop' }], ...extra });
 
 beforeEach(() => {
   home = tempDir('board-');
   write(at('waves', 'w', 'wave.json'), wave());
   write(site('orch', 'board.json'), { title: 'Orch', items: 'waves' });
-  write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'site', title: 'Site' }], items: [] });
+  write(site('orch', 'data', 'owner.json'), { topics: [], items: [] });
   write(site('orch', 'data', 'events.jsonl'), JSON.stringify({ id: 'e1', ts: '2026-10-23T10:00:00Z', kind: 'ask', data: {} }) + '\n');
   write(site('audit', 'board.json'), { title: 'Audit', items: 'data/items.json', slug: 'audit' });
   write(site('audit', 'data', 'items.json'), wave());

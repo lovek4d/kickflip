@@ -377,14 +377,22 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   await board.minute();
   assert.equal(triages().length, 1, 'the idle board triages overnight');
   const [first] = triages();
-  assert.deepEqual({ ...first.data, cards: first.data.cards.sort() }, { date: '2026-11-03', topic: 'overnight-triage-2026-11-03', cards: ['t/A2', 't/A3'] });
-  assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).topics, [{ id: 'overnight-triage-2026-11-03', title: 'Overnight triage 2026-11-03' }]);
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night files its own task, an ask by the triage in New.
+  const night = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.at(-1);
+  const triageKey = `t/${night.id}`;
+  assert.deepEqual({ ...first.data, cards: first.data.cards.sort() }, { date: '2026-11-03', task: triageKey, cards: ['t/A2', 't/A3'] });
+  const filed = eventLog(siteDir).find((e) => e.id === night.from_ask);
+  assert.deepEqual([night.title, night.phase, filed.kind, filed.data], ['chore(board): overnight triage 2026-11-03', undefined, 'ask', { text: 'chore(board): overnight triage 2026-11-03', asked: { by: 'triage', date: '2026-11-03' } }]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).topics, [], 'no board topic');
+  wave.items.push(night);
   // The triage's own changes wait for its reply.
   wave.items[2].title = 'feat: two, merged with a duplicate';
   writeWave();
   const markerFile = path.join(dataDir, 'triaged.json');
   await board.changed(waveFile);
   assert.ok(fs.existsSync(markerFile) && fs.readFileSync(markerFile, 'utf8').includes('merged with a duplicate'), 'the server saw the triage\'s own change');
+  ask('night-q', triageKey);
+  await board.changed(ownerFile);
   await board.changed(reply(first.id));
   await board.stop();
   await board.start();
@@ -406,7 +414,14 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   await board.minute();
   assert.equal(triages().length, 2, 'the minute check sends a changed board\'s triage the next night');
   const second = triages()[1].data;
-  assert.deepEqual({ ...second, cards: second.cards.sort() }, { date: '2026-11-05', topic: 'overnight-triage-2026-11-05', cards: ['t/A1', 't/A2', 't/A3'] });
+  // The last night's task is still open, so this night runs on top of it: no second task, the new night's title, and
+  // its open question replaced; it is no card the triage waits on.
+  assert.deepEqual({ ...second, cards: second.cards.sort() }, { date: '2026-11-05', task: triageKey, cards: ['t/A1', 't/A2', 't/A3'] });
+  const items = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items;
+  assert.deepEqual([items.length, items.at(-1).title], [wave.items.length, 'chore(board): overnight triage 2026-11-05']);
+  assert.equal(eventLog(siteDir).filter((e) => e.kind === 'ask').length, 1, 'one task, filed the first night');
+  assert.equal(JSON.parse(fs.readFileSync(ownerFile, 'utf8')).items.find((q) => q.id === 'night-q').resolved, 'Replaced by the overnight triage of 2026-11-05');
+  wave.items = items;
   await board.changed(reply(triages()[1].id));
 
   wave.items[1].title = 'feat: one, renamed';
@@ -451,7 +466,8 @@ test('a board with no description, or none checked in 7 days, sends the overnigh
   const board = server(t, siteDir, { describeNightly: true });
   await board.start();
   await board.minute();
-  assert.deepEqual(triages().map((e) => e.data), [{ date: '2026-11-03', topic: 'overnight-triage-2026-11-03', cards: [], description: true }], 'no description: tonight\'s triage, naming no cards');
+  const night = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.at(-1);
+  assert.deepEqual(triages().map((e) => e.data), [{ date: '2026-11-03', task: `t/${night.id}`, cards: [], description: true }], 'no description: tonight\'s triage on its own task, naming no cards');
 
   // The unanswered triage names no cards, so it holds no pull.
   put(waveFile, JSON.stringify({ items: [{ id: 'A1', title: 'feat: one', lane: 'todo', phase: 'ready' }] }));

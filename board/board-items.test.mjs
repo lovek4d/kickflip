@@ -345,7 +345,7 @@ test('item notes resolves only answered questions', async () => {
   write(path.join(home, 'settled.md'), 'Settled.');
   const file = site('orch', 'data', 'owner.json');
   const on = (id, extra = {}) => question(id, { topic: 'item:w/A1', ...extra });
-  const original = [on('answered'), on('open'), on('replied'), on('resolved', { resolved: 'Settled', resolved_at: '2026-10-24T00:00:00Z' }), question('declared'), on('other-card', { topic: 'item:w/ENG-1' })];
+  const original = [on('answered'), on('open'), on('replied'), on('resolved', { resolved: 'Settled', resolved_at: '2026-10-24T00:00:00Z' }), question('declared', { topic: 'site' }), on('other-card', { topic: 'item:w/ENG-1' })];
   write(file, { topics: [{ id: 'site', title: 'Site' }], items: original });
   addEvents(...['answered', 'replied', 'resolved', 'declared', 'other-card'].map((id) =>
     ({ id: `answer-${id}`, ts: '2026-10-23T11:00:00Z', kind: 'owner-answer', data: { id, choice: 'A' } })));
@@ -504,7 +504,7 @@ test("closing a card resolves its answered questions, refuses while one has no a
     question('q1', on('w/A1')),
     question('q2', { ...on('w/A1'), resolved: 'Kept.', resolved_at: '2026-10-23T10:00:00Z' }),
     question('q3', { ...on('w/A1'), resolved: 'Old.', resolved_at: '2026-10-23T12:00:00Z' }),
-    question('q4'),
+    question('q4', { topic: 'site' }),
     question('q5', on('w/A2')), question('q6', on('w/A2')), question('q7', on('w/A2')),
     question('q8', on('w/ENG-1')), question('q9', on('w/ENG-1')),
   ] });
@@ -975,7 +975,7 @@ test('a card records when its lane last changed, and only then', async () => {
 });
 
 // docs/adr/2026-11-14-1200-waves-are-dropped-deps-and-related-carry-order-and-grouping.md
-test('there is no wave command, no wave:<slug> dep or split target, and no wave or item-file topic for questions', async () => {
+test('there is no wave command, no wave:<slug> dep or split target, and no wave, item-file or board topic for questions', async () => {
   const file = site('audit', 'data', 'items.json');
   write(file, { title: 'W', items: [{ id: 'A1', title: 'One' }, { id: 'A2', title: 'Two' }] });
   for (const sub of ['create', 'add', 'set', 'remove', 'finish']) assert.match((await board('--site', 'audit', 'wave', sub, 'mon')).err, /^unknown command "wave /, sub);
@@ -984,10 +984,13 @@ test('there is no wave command, no wave:<slug> dep or split target, and no wave 
   assert.notEqual((await closeCard('audit', 'audit/A1', { splitInto: 'wave:mon' })).code, 0);
   assert.equal(read(file).items[0].lane, undefined);
   const q = path.join(home, 'q.json');
-  for (const [route, topic] of [['audit', 'wave:mon'], ['orch', 'file:w']]) {
+  // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md
+  write(site('orch', 'data', 'owner.json'), { topics: [{ id: 'plan', title: 'Plan' }], items: [] });
+  for (const [route, topic] of [['audit', 'wave:mon'], ['orch', 'file:w'], ['orch', 'plan']]) {
     write(q, question('t1', { topic }));
-    assert.match((await board('--site', route, 'question', 'add', '--file', q)).err, /is not declared/, topic);
+    assert.equal((await board('--site', route, 'question', 'add', '--file', q)).err, `question t1.topic "${topic}" is not a task's; every question sits on a task: item:<file>/<id>\n`, topic);
   }
+  assert.match((await board('--site', 'orch', 'topic', 'add', 'plan', '--title', 'Plan')).err, /^unknown command "topic /);
 });
 
 
