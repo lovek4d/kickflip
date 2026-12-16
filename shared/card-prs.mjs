@@ -14,6 +14,17 @@ export const storedPRs = (item) => item?.prs || [];
 // PR has no repo to read, so it is left out.
 export const cardPRs = (item, boardRepo) => storedPRs(item).map((p) => ({ repo: p.repo || boardRepo, number: p.number, ...(p.merged_at ? { merged_at: p.merged_at } : {}), ...(p.kept ? { kept: p.kept } : {}) })).filter((p) => p.repo);
 
+// The stored list with each of merged [{repo?, number, at?}] that the card holds marked with its merge time, merged_at.
+// repo is the board's, which a PR without one is in.
+export function markedMerged(item, merged, repo) {
+  const now = new Date().toISOString();
+  const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
+  return storedPRs(item).map((p) => {
+    const m = merged.find((q) => same(p, q));
+    return m && !p.merged_at ? { ...p, merged_at: m.at || now } : p;
+  });
+}
+
 // A card's PR's GitHub state as the board reads it, gh being the hub's read or null: one the board marked merged
 // (merged_at) reads merged while the hub's read still says open, so a card whose PRs have all merged waits on no merge.
 export const ghOf = (p, gh) => (p.merged_at && gh && gh.state !== 'MERGED' ? { ...gh, state: 'MERGED', mergedAt: gh.mergedAt || p.merged_at } : gh || null);

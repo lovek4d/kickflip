@@ -146,14 +146,18 @@ export function handedBackAt(agents) {
   return newest?.done && newest.handed_back ? newest.handed_back : null;
 }
 // docs/adr/2026-12-10-0530-a-verified-build-left-in-landing-lands-again.md
-// When the card's verified build waits to land though nothing marked it handed back: an In Progress card (lane) whose
+// When the card's verified build waits to land though nothing marked it handed back: an In Progress card (item) whose
 // newest build closed without the mark, verified with no call since, and no record of it open, as a builder resumed to
-// fix its land and closed with builder done --next leaves it. Its callers also need the card's own latest status line
-// to be the landing line, so a build that went back to work after its land isn't one. → the close's time, or null.
-export function landLeftAt(lane, agents) {
-  if (lane !== 'progress') return null;
+// fix its land and closed with builder done --next leaves it. A PR or pushed branch handed over since that
+// verification (handed_over_at) finished the land: it went to review
+// ([A land handed to review isn't left in Landing](../docs/adr/2026-12-16-0409-a-land-handed-to-review-isnt-left-in-landing.md)).
+// Its callers also need the card's own latest status line to be the landing line, so a build that went back to work
+// after its land isn't one. → the close's time, or null.
+export function landLeftAt(item, agents) {
+  if (item.lane !== 'progress') return null;
   const newest = newestBuild(agents);
   if (!newest?.done || newest.handed_back || !newest.verified) return null;
+  if (String(item.handed_over_at || '') > String(newest.verified.at)) return null;
   const open = agents.some((a) => a?.started && !a.done && a.kind !== BUILDER_KIND.install);
   const unverified = agents.some((a) => (a?.calls ?? []).some((c) => !a.verified || String(c.at) > String(a.verified.at)));
   return open || unverified ? null : newest.done;
@@ -270,7 +274,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   // Progress instead of In Review for the owner's Done (docs/adr/2026-11-07-1300-a-next-set-after-a-reopen-keeps-the-card-in-progress.md).
   const followUp = Boolean(reopenAt) && Boolean(it.next) && String(it.next_at || '') > String(it.reopened_at || closed || '');
   if (reopenAt && !followUp) it = { ...it, next: undefined };
-  const checkingAt = handedBackAt(agents) || (landing ? landLeftAt(it.lane, agents) : null);
+  const checkingAt = handedBackAt(agents) || (landing ? landLeftAt(it, agents) : null);
   // The owner's reply to a reopened card that Claude hasn't answered, since its oldest message still owed one.
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);

@@ -33,7 +33,7 @@ export { readActedOn, readDelivered, readWorking } from './marks.mjs';
 import { SCRIPT_LIMIT, runsAs, scriptLogName, scriptSha } from './scripts.mjs';
 import { HUB, WAIT_OVER, AUDIT, RECORDS, MESSAGE_LIMIT, hubLineOf, hubLine, hubText, detailOf, timeWords } from './hub-lines.mjs';
 import { marked } from '../hub/pr-report.mjs';
-import { cardPRs, hasPR, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
+import { cardPRs, hasPR, markedMerged, parsePRRef, prComments, prRefOf, storedPRs } from '../shared/card-prs.mjs';
 import { parseDep, outside } from './deps.mjs';
 import { parseCheck, checkText } from '../shared/owner-check.mjs';
 import { actorNow } from './actor.mjs';
@@ -882,16 +882,6 @@ function closingLine(site, key, merged, text, repo, closing) {
   if (text === undefined && site) fail(`closing ${key} needs its closing text, which becomes the task's last thread line`);
   return text === undefined ? null : { text };
 }
-// Marks each of merged [{repo?, number, at?}] that the card holds with its merge time, merged_at.
-function markMerged(item, merged, repo) {
-  const now = new Date().toISOString();
-  const same = (a, b) => a.number === b.number && (a.repo || repo || null) === (b.repo || repo || null);
-  item.prs = storedPRs(item).map((p) => {
-    const m = merged.find((q) => same(p, q));
-    return m && !p.merged_at ? { ...p, merged_at: m.at || now } : p;
-  });
-}
-
 const RISKS = ['low', 'medium', 'high'];
 // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
 // → the item file, and when a dep finishes the items it unblocked as `unblocked: <key>` lines; closing (done) adds a
@@ -1044,7 +1034,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (unpicked) fail(`${key} has no take picked: the owner's answer to ${unpicked.id} picks none${unpicked.note ? ` ("${clip(unpicked.note)}")` : ''}, so it prototypes again: draw the next round from that note, or grill when the note asks a question, and build once a take is picked`);
   const resolve = done ? await closeQuestions(site, key, 'close', force) : async () => [];
   const lastLine = done ?closingLine(site, key, merged, said, boardRepoOf(site, itemFile), closing) : null;
-  if (merged) markMerged(item, merged, boardRepoOf(site, itemFile));
+  if (merged) item.prs = markedMerged(item, merged, boardRepoOf(site, itemFile));
   // docs/adr/2026-12-05-1444-a-next-set-on-a-landed-task-holds-it-in-review.md: a close clears the Next the card had
   // while it was open, as the owner's own Done does one left on it since.
   if (clearNext || (done && (item.lane !== 'done' || ownerClosed))) { delete item.next; delete item.next_at; delete item.next_on_questions; }
@@ -1057,6 +1047,8 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (start && next === undefined && item.next_on_questions) { delete item.next; delete item.next_at; delete item.next_on_questions; }
   // The In Review lane sorts by this first arrival, which no later PR, push, merge-ready, tap or land rewrites.
   if ((handover || nothingLanded) && !item.review_since) item.review_since = new Date().toISOString();
+  // A PR or pushed branch handed over ends the land of whatever was verified before it (domain.mjs landLeftAt).
+  if (pr !== undefined || pushed !== undefined) item.handed_over_at = new Date().toISOString();
   // docs/adr/2026-12-05-1500-a-verified-build-with-nothing-to-land-waits-for-your-done.md: since when the card has waited
   // for the owner's Done on a build that landed nothing; a close (placeIn) or the next build's start ends it.
   if (nothingLanded) { item.nothing_landed_at = new Date().toISOString(); delete item.merge_ready; }

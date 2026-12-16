@@ -7,8 +7,9 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fakeGh, calls } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
-import { landable } from './runs.mjs';
-import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, remoteBoard, onHome } from './board-fixture.mjs';
+import { landable, landingLine } from './runs.mjs';
+import { fixesDue } from './ci-fix.mjs';
+import { boardWith, home, at, site, write, read, commit, boardWorktree as worktree, launched, record, itemOf, remoteBoard, onHome, onOrch } from './board-fixture.mjs';
 
 const lander = () => read(at('waves', 'w', 'agents', 'A1@lander.json'));
 // The card as the board draws it, and whether the land pass would land it.
@@ -55,4 +56,36 @@ test('a PR a verified build opened, and the one a lander pushes to, keep the car
   // Once GitHub reads it, the open draft keeps it there.
   write(at('kickflip', 'github-state.json'), { prs: { 'owner/project#100': { state: 'OPEN', isDraft: true } } });
   assert.deepEqual(await shown(), { lane: 'review', landable: [] });
+
+  // Red CI on the ready PR, the card stored In Progress. Its land went to the PR, so it isn't left in Landing: no
+  // lander and no wait on a check, and it sits In Review with a CI fix run due.
+  write(at('kickflip', 'github-state.json'), { prs: { 'owner/project#100': { state: 'OPEN', isDraft: false, checks: { state: 'fail' }, failing: ['unit'], headRefOid: 'a'.repeat(40), headRefName: 'me/orch/a1' } } });
+  const red = read(at('waves', 'w', 'wave.json'));
+  red.items.find((i) => i.id === 'A1').lane = 'progress';
+  write(at('waves', 'w', 'wave.json'), red);
+  assert.deepEqual(await shown(), { lane: 'review', landable: [] });
+  const card = await store.shownCard(site('orch'), 'w/A1');
+  assert.deepEqual([card.waitsOn, card.land], [null, null]);
+  assert.deepEqual(fixesDue([card], {}).map((d) => d.failing), [['unit']]);
+});
+
+test("a verified build pushed for its merge isn't left in Landing once its card is In Progress again", async (t) => {
+  onHome(t);
+  remoteBoard((dir) => ({ remote: dir }));
+  launched('orch', 'w/A1');
+  assert.equal((await onOrch('builder', 'start', 'w/A1', '--kind', 'build')).code, 0);
+  commit(worktree(), 'work.txt', 'built\n', 'feat: work\n\nRefs: A1');
+  assert.equal((await onOrch('builder', 'call', 'w/A1', 'Kept the name')).code, 0);
+  const handed = await onOrch('builder', 'done', 'w/A1', '--summary', 'Built it.', '--text', 'Checked it.');
+  assert.equal(handed.code, 0, handed.err);
+  const verified = await onOrch('builder', 'verified', 'w/A1');
+  assert.equal(verified.code, 0, verified.err);
+  assert.match(verified.out, /pushed me\/orch\/a1 for its merge/);
+
+  // In Progress again, a lander's landing line the card's latest.
+  await landingLine(site('orch'), 'w/A1');
+  const wave = read(at('waves', 'w', 'wave.json'));
+  wave.items.find((i) => i.id === 'A1').lane = 'progress';
+  write(at('waves', 'w', 'wave.json'), wave);
+  assert.deepEqual((await landable(site('orch'))).map((c) => c.key), []);
 });

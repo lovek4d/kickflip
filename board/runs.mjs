@@ -1993,7 +1993,7 @@ export async function landable(site) {
       const records = (await Promise.all((await builderFiles(source.dir, item.id)).map((f) => readRecord(f)))).filter(Boolean);
       const key = `${source.slug}/${item.id}`;
       // The thread is read only for a build left in Landing.
-      if (!handedBackAt(records) && !(landLeftAt(item.lane, records) && await isLanding(site, key))) continue;
+      if (!handedBackAt(records) && !(landLeftAt(item, records) && await isLanding(site, key))) continue;
       const verified = records.map((r) => r.verified?.at).filter(Boolean).sort().at(-1);
       if (!verified || records.some((r) => unverifiedCalls(r).length)) continue;
       const builds = records.filter((r) => r.kind !== HELPER).sort((a, b) => String(b.started).localeCompare(String(a.started)));

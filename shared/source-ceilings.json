@@ -1,7 +1,7 @@
 {
   "bin/kickflip-commands.mjs": 59434,
   "board/asks.mjs": 60576,
-  "board/cards.mjs": 174400,
+  "board/cards.mjs": 174184,
   "board/commands.mjs": 53412,
   "board/domain.mjs": 263322,
   "board/public/style.css": 125814,
@@ -9,7 +9,7 @@
   "board/public/ui.js": 63085,
   "board/public/view-settings.js": 66046,
   "board/questions.mjs": 80532,
-  "board/runs.mjs": 155671,
+  "board/runs.mjs": 155666,
   "board/server.mjs": 162065,
   "hub/hub.mjs": 150586,
   "hub/sessions.mjs": 52018,

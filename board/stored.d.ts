@@ -69,6 +69,8 @@ export interface Item {
   last_reopened_at?: string;
   reopened_at?: string;
   review_since?: string;
+  // When a PR or a pushed branch was last handed over (cards.mjs changeItem): a build verified before it went to review.
+  handed_over_at?: string;
   pr_comments?: unknown;
   gh_since?: string;
   merge_ready?: { branch: string; at: string; tapped?: string; stopped?: string };
