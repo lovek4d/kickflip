@@ -48,7 +48,7 @@
     <select id="buildTarget" disabled><option value="">Default</option></select></label>
   <p class="muted small" id="buildTargetStatus" role="status"></p>
   <h2>Scripts</h2>
-  <p class="muted small">Each script runs from the repo’s <code>.kickflip/</code>, from each task’s branch, unless kickflip keeps its own copy here: one copy for every task and main, which overrides the repo’s.</p>
+  <p class="muted small">Each script runs from the repo’s <code>.kickflip/</code>, from each task’s branch, unless kickflip keeps its own copy here: one copy for every task and main, which overrides the repo’s while Use kickflip’s copy is ticked.</p>
   <p class="muted small" id="scriptsStatus" role="status"></p>
   <div id="scriptsList"></div>
   <form id="scriptAdd" class="row script-add"><label class="muted small" for="scriptTarget">build-</label><input id="scriptTarget" placeholder="target" autocomplete="off" spellcheck="false"><button type="submit">Add build target</button></form>
@@ -713,9 +713,9 @@
     // default .kickflip/build (docs/adr/2026-11-05-1823-board-settings-picks-which-build-script-a-board-runs.md).
     // A saved target the tip no longer has stays listed, marked, so the picker shows what the hub runs.
     // The list holds kickflip's build-*s too, and the subtitle names the home of the one that runs: kickflip's copy
-    // overrides the repo's (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
+    // overrides the repo's while it is on (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md).
     const buildNameOf = (target) => (target ? `build-${target}` : 'build');
-    const buildInKickflip = (target) => Boolean(scriptsView && savedText(buildNameOf(target)));
+    const buildInKickflip = (target) => scripts.runsKickflip(buildNameOf(target));
     const buildScriptOf = (target) => (buildInKickflip(target) ? `kickflip’s ${buildNameOf(target)}` : `.kickflip/${buildNameOf(target)}`);
     const buildTargetSub = (target) => (buildInKickflip(target)
       ? `The hub runs kickflip’s <code>${esc(buildNameOf(target))}</code> for each task and for main. Edit it under Scripts.`
@@ -753,103 +753,10 @@
       }
     });
 
-    // Scripts (docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md): each script is a
-    // code box for kickflip's copy, with a line naming the home that runs it. Save replaces kickflip's copy through POST
-    // api/scripts, which from then on overrides the repo's; Delete, offered while the repo has its own, removes it so the
-    // repo's runs again. Add build target opens an empty box for build-<target>, which the server keeps once saved. An
-    // unsaved box marks #scriptsList [data-dirty]. A save or a Delete lists the build targets and Run release script's
+    // Scripts (settings-scripts.js). A change to a script or its home lists the build targets and Run release script's
     // switch again, since both follow the scripts.
-    let scriptsView = null;
-    const scriptDrafts = new Map();
-    // As the server's kickflipScripts sorts (shared/a-to-z.mjs).
-    const scriptOrder = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-    const savedText = (name) => scriptsView.scripts.find((s) => s.name === name)?.text ?? '';
-    const scriptNames = () => {
-      const added = [...scriptDrafts.keys()].filter((name) => !scriptsView.scripts.some((s) => s.name === name));
-      const builds = [...scriptsView.scripts.map((s) => s.name), ...scriptsView.repo, ...added].filter((name) => name.startsWith('build-')).sort(scriptOrder.compare);
-      return ['build', ...new Set(builds), 'release', 'test'];
-    };
-    const homeLine = (name) => {
-      const inRepo = scriptsView.repo.includes(name), inKickflip = Boolean(savedText(name));
-      if (inKickflip) return inRepo ? `Runs kickflip’s copy, over the repo’s <code>.kickflip/${esc(name)}</code>.` : 'Runs kickflip’s copy. The repo has none.';
-      return inRepo ? `Runs the repo’s <code>.kickflip/${esc(name)}</code>. A save here overrides it.` : 'None yet, in the repo or here.';
-    };
-    const markScriptsDirty = () => {
-      const dirty = [...scriptDrafts].some(([name, text]) => text !== savedText(name));
-      if (dirty) $('#scriptsList').setAttribute('data-dirty', ''); else $('#scriptsList').removeAttribute('data-dirty');
-    };
-    const showScripts = () => {
-      if (!scriptsView) return;
-      const list = $('#scriptsList');
-      list.innerHTML = scriptNames().map((name) => `<div class="script-box"><label class="small" for="script-${esc(name)}"><code>${esc(name)}</code>
-        <span class="muted small sub" data-script-home="${esc(name)}">${homeLine(name)}</span></label>
-        <textarea id="script-${esc(name)}" rows="8" spellcheck="false" autocomplete="off" data-script="${esc(name)}"></textarea>
-        <div class="row"><button type="button" data-script-save="${esc(name)}" disabled>Save</button>${savedText(name) && scriptsView.repo.includes(name) ? `<button type="button" data-script-delete="${esc(name)}">Delete</button>` : ''}</div>
-        <p class="muted small" id="script-${esc(name)}Status" role="status"></p></div>`).join('');
-      for (const name of scriptNames()) {
-        const text = scriptDrafts.get(name) ?? savedText(name);
-        $(`[data-script="${name}"]`).value = text;
-        $(`[data-script-save="${name}"]`).disabled = text === savedText(name);
-      }
-      markScriptsDirty();
-    };
-    const savedWords = (name) => (name === 'release' ? 'Saved. The next release task’s land runs it.' : name === 'test' ? 'Saved. The next land runs it.'
-      : name === buildNameOf(buildTarget) ? 'Saved. Main rebuilds with it; each task takes it from its next build.' : 'Saved. Pick it under Build target to run it.');
     const reloadPermissions = () => get(site.url('api/permissions')).then(({ ok, body }) => { if (ok && B.alive()) drawPermissions(body); }, () => {});
-    const scriptsChanged = () => { loadBuildTargets(); reloadPermissions(); };
-    get(site.url('api/scripts')).then(({ ok, body }) => {
-      if (!B.alive()) return;
-      if (!ok) { $('#scriptsStatus').textContent = body.error || 'Could not read the scripts.'; return; }
-      scriptsView = body;
-      showScripts();
-      showBuildTargets();
-    }).catch(() => { if (B.alive()) $('#scriptsStatus').textContent = 'Could not read the scripts. Is the host awake?'; });
-    // POST api/scripts body from button. → the scripts view, after a save or a Delete
-    const postScript = (button, body) => BoardUI.waitOn(button, (async () => {
-      const r = await fetch(site.url('api/scripts'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error);
-      return out;
-    })());
-    B.on($('#scriptsList'), 'input', (e) => {
-      const box = e.target.closest?.('textarea[data-script]');
-      if (!box) return;
-      const name = box.dataset.script;
-      scriptDrafts.set(name, box.value);
-      $(`[data-script-save="${name}"]`).disabled = box.value === savedText(name);
-      markScriptsDirty();
-    });
-    B.on($('#scriptsList'), 'click', async (e) => {
-      const button = e.target.closest?.('[data-script-save], [data-script-delete]');
-      if (!button) return;
-      const deleting = button.dataset.scriptDelete !== undefined;
-      const name = deleting ? button.dataset.scriptDelete : button.dataset.scriptSave;
-      const text = $(`[data-script="${name}"]`).value;
-      try {
-        const out = await postScript(button, deleting ? { name, delete: true } : { name, text });
-        if (!B.alive()) return;
-        scriptsView = out;
-        if (deleting || scriptDrafts.get(name) === text) scriptDrafts.delete(name);
-        showScripts();
-        showBuildTargets();
-        scriptsChanged();
-        $(`[id="script-${name}Status"]`).textContent = deleting ? `Deleted. The repo’s .kickflip/${name} runs again.` : savedWords(name);
-      } catch (err) {
-        if (B.alive()) $(`[id="script-${name}Status"]`).textContent = err.message || `Could not ${deleting ? 'delete' : 'save'}. Is the host awake?`;
-      }
-    });
-    B.on($('#scriptAdd'), 'submit', (e) => {
-      e.preventDefault?.();
-      const input = $('#scriptTarget');
-      const target = input.value.trim();
-      if (!/^[A-Za-z0-9][\w.-]{0,63}$/.test(target)) { $('#scriptAddStatus').textContent = 'A target is letters, digits, “.”, “_” or “-”.'; return; }
-      $('#scriptAddStatus').textContent = '';
-      input.value = '';
-      const name = `build-${target}`;
-      if (!scriptNames().includes(name)) scriptDrafts.set(name, '');
-      showScripts();
-      $(`[data-script="${name}"]`).focus?.();
-    });
+    const scripts = globalThis.BoardScripts.mount(B, { get, buildTarget: () => buildTarget, showBuildTargets, scriptsChanged: () => { loadBuildTargets(); reloadPermissions(); } });
 
     // Description saves on blur, with no Save or Cancel; an empty one is refused and the saved text comes back. The
     // source line says how it was last set (store.mjs readBoardDescription).

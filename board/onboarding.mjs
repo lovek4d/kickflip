@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { buildScriptError, listKickflipTargets, scriptsDirOf } from './build-script.mjs';
+import { buildScriptError, listKickflipTargets, listRepoScripts, scriptsDirOf } from './build-script.mjs';
+import { turnBackOn } from './script-homes.mjs';
 import { appendEvent, editJSON } from './files.mjs';
 import { glossaryIn, lsTree } from './main-tree.mjs';
 import { askedOriginal, filedNotes, freeNotesName, owe, writeNotesFile } from './questions.mjs';
@@ -156,7 +157,8 @@ const seenFile = (site) => path.join(site, 'data', 'scripts-main.json');
 // Each time the hub's tick sees board's main, ref in repo: when main moved since the sha it last saw, by a land, a pull or
 // a PR merged on GitHub, files the chore(kickflip) ask again for each script the move left the board without
 // (droppedScripts) whose task isn't open. Its first sight of main only records it, so a script the repo never had is
-// never filed again. board is its listBoards entry. → [name] filed
+// never filed again. Any move, the first sight too, turns kickflip's copy back on for each script main no longer has
+// (script-homes.mjs turnBackOn). board is its listBoards entry. → [name] filed
 export async function refileDropped(board, repo, ref) {
   let sha;
   try { sha = execFileSync('git', ['-C', repo, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).trim(); } catch { return []; }
@@ -164,6 +166,7 @@ export async function refileDropped(board, repo, ref) {
   try { seen = JSON.parse(fs.readFileSync(seenFile(board.dir), 'utf8')).sha; } catch {}
   if (seen === sha) return [];
   seen = await editJSON(seenFile(board.dir), (state) => { const was = state.sha; state.sha = sha; return was; });
+  await turnBackOn(board.dir, await listRepoScripts(repo, sha));
   if (!seen || seen === sha) return [];
   const open = new Set(board.files.flatMap(({ itemFile }) => itemFile.items).filter((it) => it.lane !== 'done').map((it) => it.title));
   const asks = scriptAsks(droppedScripts(repo, seen, sha, board.dir), board.title).filter((ask) => !open.has(ask.text));

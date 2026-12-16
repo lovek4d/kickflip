@@ -2167,13 +2167,13 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
   const save = (body) => fetch(`${base}/api/scripts`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const read = async () => (await fetch(`${base}/api/scripts`)).json();
   try {
-    assert.deepEqual(await read(), { repo: [], scripts: [{ name: 'build', text: '' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
+    assert.deepEqual(await read(), { repo: [], scripts: [{ name: 'build', text: '' }, { name: 'release', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
     fs.writeFileSync(path.join(folder, '.kickflip', 'build'), '#!/bin/sh\n', { mode: 0o755 });
     git('add', '.');
     git('commit', '--quiet', '-m', 'build');
     assert.deepEqual((await read()).repo, ['build']);
     const saved = await (await save({ name: 'build-web', text: '#!/bin/sh\necho web\n' })).json();
-    assert.deepEqual(saved, { repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '' }, { name: 'test', text: '' }] });
+    assert.deepEqual(saved, { repo: ['build'], scripts: [{ name: 'build', text: '' }, { name: 'build-web', text: '#!/bin/sh\necho web\n' }, { name: 'release', text: '' }, { name: 'test', text: '' }], off: [], back_on: [], to_repo: {} });
     assert.equal(fs.statSync(path.join(site, 'scripts', 'build-web')).mode & 0o777, 0o700);
     assert.deepEqual(await (await fetch(`${base}/api/build-targets`)).json(), { targets: ['web'] });
     await save({ name: 'build', text: '#!/bin/sh\necho local\n' });
@@ -2181,7 +2181,7 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
     assert.deepEqual([kept.status, (await kept.json()).error], [400, "the repo's main has no .kickflip/build-web, so kickflip's build-web stays: deleting it would leave the board without one"]);
     const deleted = await (await save({ name: 'build', delete: true })).json();
     assert.deepEqual(deleted.scripts.map((x) => [x.name, x.text]), [['build', ''], ['build-web', '#!/bin/sh\necho web\n'], ['release', ''], ['test', '']], "the repo's build runs again");
-    for (const bad of [{ name: '../x', text: '#!/bin/sh\n' }, { name: 'setup', text: '#!/bin/sh\n' }, { name: 'build', text: '  ' }, { name: 'build' }, { name: '../x', delete: true }]) {
+    for (const bad of [{ name: '../x', text: '#!/bin/sh\n' }, { name: 'setup', text: '#!/bin/sh\n' }, { name: 'build', text: '  ' }, { name: 'build' }, { name: '../x', delete: true }, { name: '../x', use_kickflip: false }, { name: 'build-web', use_kickflip: false }, { name: 'build', to_repo: true }]) {
       const r = await save(bad);
       assert.equal(r.status, 400, JSON.stringify(bad));
       assert.ok((await r.json()).error);
@@ -2191,6 +2191,7 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
     fs.rmSync(path.join(site, 'scripts'), { recursive: true, force: true });
+    fs.rmSync(path.join(site, 'data', 'scripts-home.json'), { force: true });
     fs.rmSync(manifest, { force: true });
     fs.rmSync(folder, { recursive: true, force: true });
   }

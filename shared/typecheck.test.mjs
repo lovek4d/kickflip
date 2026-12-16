@@ -155,7 +155,7 @@ const CEILINGS = {
   'board/public/view-hub-settings.js': 45,
   'board/public/view-hub.js': 62,
   'board/public/view-notes.js': 4,
-  'board/public/view-settings.js': 43,
+  'board/public/view-settings.js': 42,
   'board/questions.mjs': 4,
   'board/recommend-page.test.mjs': 1,
   'board/recommend.mjs': 5,

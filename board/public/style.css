@@ -901,11 +901,6 @@ main > * { transition: opacity .25s ease; }
 .view-settings .add { display: flex; gap: 6px; margin-top: 8px; }
 .view-settings .add input { flex: 1; min-width: 0; }
 .view-settings .add.pick { flex-direction: column; }
-/* Scripts: a code box per kickflip-held script, its Save below it. */
-.view-settings .script-box { display: grid; gap: 6px; margin-bottom: 12px; }
-.view-settings .script-box textarea { width: 100%; resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto; font-family: ui-monospace, Menlo, monospace; line-height: 1.45; }
-.view-settings .script-add { display: flex; align-items: center; gap: 6px; }
-.view-settings .script-add input { flex: 1; min-width: 0; }
 .view-settings .login-row { display: flex; gap: 6px; }
 .view-settings .login-row input { flex: 1; min-width: 0; }
 .view-settings .chip { display: inline-flex; align-items: center; align-self: flex-start; gap: 6px; padding: 4px 6px 4px 12px; border-radius: 14px; border: 1px solid var(--accent); font-size: 14px; }

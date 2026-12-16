@@ -1,0 +1,12 @@
+/* Board Settings' Scripts (settings-scripts.js): a code box per script, its Save below it, and where kickflip holds a
+   copy, the Use kickflip’s copy checkbox at the row's right beside Delete or Add to repo, wrapping above that button
+   when a row is too narrow for both. */
+.view-settings .script-box { display: grid; gap: 6px; margin-bottom: 12px; }
+.view-settings .script-box textarea { width: 100%; resize: vertical; tab-size: 2; white-space: pre; overflow-x: auto; font-family: ui-monospace, Menlo, monospace; line-height: 1.45; }
+.view-settings .script-box p { margin: 0; }
+.view-settings .script-box p:empty { display: none; }
+.view-settings .script-own { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 14px; margin-left: auto; min-width: 0; }
+.view-settings .script-copy { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.view-settings .script-copy:has(input:disabled) { color: var(--muted); cursor: default; }
+.view-settings .script-add { display: flex; align-items: center; gap: 6px; }
+.view-settings .script-add input { flex: 1; min-width: 0; }

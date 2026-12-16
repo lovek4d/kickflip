@@ -33,14 +33,25 @@ const validScriptName = (name) => name === 'build' || name === 'release' || name
 // <site>/scripts/<name> once it holds one, one copy for every card and main, which overrides the repo's; else each run's
 // worktree or checkout's .kickflip/<name>. A run with no board (board.mjs land or test without --site) runs the repo's.
 export const scriptsDirOf = (site) => path.join(site, 'scripts');
-// → 'kickflip' or 'repo', where the board in site runs script name from
-export const scriptHomeOf = (site, name) => (site && fs.existsSync(path.join(scriptsDirOf(site), name)) ? 'kickflip' : 'repo');
+// [Board Settings turns kickflip's copy of a script off](../docs/adr/2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md):
+// the site's data/scripts-home.json {off: [name], back_on: [name], to_repo: {name: key}} (script-homes.mjs writes it).
+export const scriptsHomeFile = (site) => path.join(site, 'data', 'scripts-home.json');
+/** @returns {{ off?: string[], back_on?: string[], to_repo?: Record<string, string> }} */
+export const readScriptsHome = (site) => { try { return JSON.parse(fs.readFileSync(scriptsHomeFile(site), 'utf8')); } catch { return {}; } };
+// → 'kickflip' or 'repo', where the board in site runs script name from: kickflip's copy unless Board Settings turned
+// it off, when the repo's runs. A run in dir whose tree lacks .kickflip/<name>, a branch older than main's copy, runs
+// kickflip's all the same, so it is never left without one.
+export const scriptHomeOf = (site, name, dir = null) => {
+  if (!site || !fs.existsSync(path.join(scriptsDirOf(site), name))) return 'repo';
+  if (!readScriptsHome(site).off?.includes(name)) return 'kickflip';
+  return dir && !fs.existsSync(path.join(dir, '.kickflip', name)) ? 'kickflip' : 'repo';
+};
 // → the absolute file a run in dir (a worktree or the repo checkout) spawns for the board in site's script name
-export const scriptFileOf = (site, name, dir) => (scriptHomeOf(site, name) === 'kickflip' ? path.join(scriptsDirOf(site), name) : path.join(dir, '.kickflip', name));
+export const scriptFileOf = (site, name, dir) => (scriptHomeOf(site, name, dir) === 'kickflip' ? path.join(scriptsDirOf(site), name) : path.join(dir, '.kickflip', name));
 // → how the board's messages name script name in home, by default the one it runs: kickflip's file, else `.kickflip/<name>`
 export const scriptShownOf = (site, name, home = scriptHomeOf(site, name)) => (home === 'kickflip' ? path.join(scriptsDirOf(site), name) : `.kickflip/${name}`);
 
-const checkName = (name) => {
+export const checkName = (name) => {
   if (!validScriptName(name)) throw new BoardError(`no script "${name}": a board's scripts are build, build-<target>, release and test`);
 };
 // board.mjs script show: the text of the board's kickflip-held script name.
@@ -72,6 +83,7 @@ export const MAIN_BUILD_STARTED = "main's build started; log data/try/main.log";
 // names rebuilds main.
 export function savedScriptLines(site, name, file) {
   const { build_target: target } = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
+  if (scriptHomeOf(site, name) === 'repo') return [`saved ${file}`, `kickflip’s copy is off in Board Settings, so this board runs the repo’s .kickflip/${name}`];
   return [`saved ${file}`, `this board runs it over the repo’s .kickflip/${name}`, ...(name === buildNameOf(validBuildTarget(target) ? target : null) ? [MAIN_BUILD_STARTED] : [])];
 }
 

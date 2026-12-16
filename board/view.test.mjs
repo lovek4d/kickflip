@@ -24,7 +24,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
   'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
-  'overrides.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
+  'overrides.js', 'settings-scripts.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
 // (docs/adr/2026-11-13-1417-ui-tests-freeze-date-in-their-sandbox.md). Local noon, so a day either side stays a day.
@@ -540,7 +540,7 @@ function settingsPage({ settings = {}, overrides = {}, defaults = {}, board = {}
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return s.confirmAnswer; };
   page.win.BoardDialogs.choose = async (...args) => { s.chosen.push(args); return s.chooseAnswer; };
   page.win.fetch = async (url, opts = {}) => {
-    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], scripts: [] }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
+    let body = url.endsWith('/api/board') ? board : Object.entries({ '/api/scripts': { repo: [], scripts: [], off: [], back_on: [], to_repo: {} }, ...routes }).find(([end]) => url.endsWith(end))?.[1] ?? {};
     if (url.endsWith('/api/description')) {
       if (opts.method === 'POST') {
         s.descriptionPosts.push(JSON.parse(opts.body));
@@ -766,12 +766,17 @@ test("Board Settings' Build target lists the repo's build scripts with a default
 
 // docs/adr/2026-12-04-2345-onboarding-files-a-task-per-script-missing-from-both-homes.md
 // A Board Settings page whose server keeps the scripts view: GET and POST api/scripts, a save or a Delete.
-function scriptsPage({ repo = [], kickflip = {} } = {}) {
+// off, back_on and to_repo are the view's (board/script-homes.mjs): use_kickflip and to_repo POSTs change off and to_repo.
+function scriptsPage({ repo = [], kickflip = {}, off = [], back_on = [], to_repo = {} } = {}) {
   const s = settingsPage({ dom: true });
   s.scripts = { ...kickflip };
+  s.off = [...off];
+  s.toRepo = { ...to_repo };
+  s.backOn = [...back_on];
   s.scriptPosts = [];
   s.reads = { targets: 0, permissions: 0 };
-  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).sort(), 'release', 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })) });
+  const view = () => ({ repo, scripts: [...new Set(['build', ...Object.keys(s.scripts).sort(), 'release', 'test'])].map((name) => ({ name, text: s.scripts[name] ?? '' })),
+    off: s.off, back_on: s.backOn.splice(0), to_repo: s.toRepo });
   const answer = (body, ok = true) => ({ ok, status: ok ? 200 : 400, text: async () => JSON.stringify(body), json: async () => body });
   const base = s.page.win.fetch;
   s.page.win.fetch = async (url, opts = {}) => {
@@ -782,7 +787,9 @@ function scriptsPage({ repo = [], kickflip = {} } = {}) {
     const body = JSON.parse(opts.body);
     s.scriptPosts.push(body);
     if (s.refuse) return answer({ error: s.refuse }, false);
-    if (body.delete) delete s.scripts[body.name]; else s.scripts[body.name] = body.text;
+    if (typeof body.use_kickflip === 'boolean') s.off = body.use_kickflip ? s.off.filter((n) => n !== body.name) : [...s.off, body.name];
+    else if (body.to_repo) s.toRepo = { ...s.toRepo, [body.name]: { key: 'audit/T-9', title: `chore(kickflip): ${body.name} script into the repo for Audit` } };
+    else if (body.delete) { delete s.scripts[body.name]; s.off = s.off.filter((n) => n !== body.name); } else s.scripts[body.name] = body.text;
     return answer(view());
   };
   s.$ = (sel) => s.root.querySelector(sel);
@@ -791,8 +798,59 @@ function scriptsPage({ repo = [], kickflip = {} } = {}) {
   s.save = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-save="${name}"]`) }); await tick(); await tick(); };
   s.remove = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-delete="${name}"]`) }); await tick(); await tick(); };
   s.type = (name, text) => { const box = s.$(`#script-${name}`); box.value = text; s.page.fire(s.$('#scriptsList'), 'input', { target: box }); };
+  s.own = (name) => s.$(`[data-script-own="${name}"]`);
+  s.tick = async (name) => { const box = s.own(name); box.checked = !box.checked; s.page.fire(s.$('#scriptsList'), 'change', { target: box }); await tick(); await tick(); };
+  s.toRepoTap = async (name) => { s.page.fire(s.$('#scriptsList'), 'click', { target: s.$(`[data-script-to-repo="${name}"]`) }); await tick(); await tick(); };
   return s;
 }
+
+// docs/adr/2026-12-16-1432-board-settings-turns-kickflips-copy-of-a-script-off.md
+test("Board Settings' Scripts: Use kickflip's copy is ticked on each kickflip box, disabled with no repo copy, turns kickflip's off, and Add to repo files its task and links it", async () => {
+  const s = await scriptsPage({ repo: ['build', 'build-ios', 'test'], kickflip: { build: '#!/bin/sh\necho mine\n', 'build-ios': '#!/bin/sh\necho ios\n', 'build-mac': '#!/bin/sh\necho mac\n', 'build-web': '#!/bin/sh\necho web\n', release: '#!/bin/sh\necho ship\n' },
+    off: ['build-ios'], back_on: ['release'], to_repo: { 'build-web': { key: 'audit/T-4', title: 'chore(kickflip): build-web script into the repo for Audit' } } }).mount();
+  await tick();
+  const names = ['build', 'build-ios', 'build-mac', 'build-web', 'release', 'test'];
+  assert.deepEqual(names.map(s.home), [
+    'Runs kickflip’s copy, over the repo’s <code>.kickflip/build</code>.',
+    'Runs the repo’s <code>.kickflip/build-ios</code>.',
+    'Runs kickflip’s copy. The repo has none.',
+    'Runs kickflip’s copy. The repo has none.',
+    'Runs kickflip’s copy. The repo has none.',
+    'Runs the repo’s <code>.kickflip/test</code>. A save here overrides it.',
+  ]);
+  assert.deepEqual(names.map((n) => s.own(n) && [s.own(n).checked, s.own(n).disabled]), [[true, false], [false, false], [true, true], [true, true], [true, true], null], 'the checkbox: ticked unless off, disabled with no repo copy, none on a repo-only box');
+  assert.match(s.$('[for="own-build"]').textContent, /Use kickflip’s copy/);
+  assert.deepEqual(names.map((n) => [Boolean(s.$(`[data-script-delete="${n}"]`)), Boolean(s.$(`[data-script-to-repo="${n}"]`))]),
+    [[true, false], [true, false], [false, true], [false, false], [false, true], [false, false]], 'Delete with a repo copy; Add to repo without, until its task is filed');
+  assert.match(s.$('[data-script-to-repo="build-mac"]').closest('.script-box').innerHTML, /On until the repo has <code>\.kickflip\/build-mac<\/code>\./);
+  assert.equal(s.$('#script-build-webStatus').innerHTML, 'Filed <a href="#selectedCard=audit%2FT-4">chore(kickflip): build-web script into the repo for Audit</a>');
+  assert.equal(s.$('#script-releaseStatus').innerHTML, 'Turned back on: main no longer has <code>.kickflip/release</code>.');
+  assert.match(s.$('#buildTargetSub').innerHTML, /kickflip’s <code>build<\/code>/);
+
+  const reads = { ...s.reads };
+  await s.tick('build');
+  assert.deepEqual(s.scriptPosts.at(-1), { name: 'build', use_kickflip: false });
+  assert.deepEqual([s.own('build').checked, s.home('build')], [false, 'Runs the repo’s <code>.kickflip/build</code>.']);
+  assert.match(s.$('#buildTargetSub').innerHTML, /<code>\.kickflip\/build<\/code> from each task’s branch/, 'Build target names the copy that runs');
+  assert.deepEqual([s.reads.targets > reads.targets, s.reads.permissions > reads.permissions], [true, true], 'the targets and Run release script follow');
+  assert.equal(s.$('#script-releaseStatus').innerHTML, '', 'the turned back on line shows once');
+  s.type('build', '#!/bin/sh\necho edited\n');
+  await s.save('build');
+  assert.deepEqual([s.own('build').checked, s.$('#script-buildStatus').textContent], [false, 'Saved. kickflip’s copy is off, so the repo’s .kickflip/build still runs.'], 'Save keeps the checkbox as it is');
+  await s.remove('build-ios');
+  assert.equal(s.$('#script-build-iosStatus').textContent, 'Deleted. The repo’s .kickflip/build-ios runs, as it did.');
+  await s.tick('build');
+  assert.deepEqual([s.scriptPosts.at(-1), s.own('build').checked], [{ name: 'build', use_kickflip: true }, true]);
+
+  await s.toRepoTap('build-mac');
+  assert.deepEqual(s.scriptPosts.at(-1), { name: 'build-mac', to_repo: true });
+  assert.deepEqual([Boolean(s.$('[data-script-to-repo="build-mac"]')), s.$('#script-build-macStatus').innerHTML],
+    [false, 'Filed <a href="#selectedCard=audit%2FT-9">chore(kickflip): build-mac script into the repo for Audit</a>']);
+  s.refuse = 'chore(kickflip): release script into the repo for Audit is already filed';
+  await s.toRepoTap('release');
+  assert.deepEqual([Boolean(s.$('[data-script-to-repo="release"]')), s.$('#script-releaseStatus').textContent], [true, s.refuse]);
+  s.view.unmount();
+});
 
 test("Board Settings' Scripts names each script's home, kickflip's copy over the repo's, offers Delete only on a copy the repo has its own of, and a Delete runs the repo's again", async () => {
   const s = await scriptsPage({ repo: ['build-web', 'release', 'test'], kickflip: { build: '#!/bin/sh\necho kickflip\n', release: '#!/bin/sh\necho mine\n' } }).mount();
