@@ -2838,15 +2838,27 @@ const said = (n, text, extra) => ({ ts: clock(n), who: 'love', kind: 'item-messa
 const wrote = (n, text, extra) => ({ ts: clock(n), who: 'claude', text, ...extra });
 const drawn = (msgs) => ui.withReplies(msgs).map((m) => m.text ?? m.reply.md);
 
-test('a message still sending, waiting or thinking draws last, under every later line, the waiting ones in the order sent', () => {
-  for (const state of ['sending', 'held', 'failed', 'waiting', 'working']) {
+test('a message the orchestrator has not seen draws last, under every later line, the waiting ones in the order sent', () => {
+  for (const state of ['sending', 'held', 'failed', 'waiting']) {
     assert.deepEqual(drawn([said(1, 'Mine', { state }), wrote(2, 'A line'), wrote(3, 'Builder reading', { kind: 'status' })]), ['A line', 'Builder reading', 'Mine'], state);
   }
-  const msgs = [said(1, 'First', { state: 'working' }), said(2, 'Second', { state: 'replied', reply: { md: 'To second', at: clock(4) } }), said(3, 'Third', { state: 'waiting' }), wrote(5, 'Later')];
+  const msgs = [said(1, 'First', { state: 'waiting' }), said(2, 'Second', { state: 'replied', reply: { md: 'To second', at: clock(4) } }), said(3, 'Third', { state: 'waiting' }), wrote(5, 'Later')];
   assert.deepEqual(drawn(msgs), ['Second', 'To second', 'Later', 'First', 'Third']);
   // A bare tap's line moves as a message does; a builder's unverified calls are not the owner's, and keep their place.
   const tap = { ts: clock(1), who: 'love', kind: 'grill-more', request: true, text: 'Grill requested', eventId: 'g1', state: 'waiting' };
   assert.deepEqual(drawn([tap, wrote(2, 'calls', { kind: 'calls', state: 'waiting', calls: [] }), wrote(3, 'A line')]), ['calls', 'A line', 'Grill requested']);
+});
+
+test('a thinking message draws when the orchestrator picked it up, with later lines below it', () => {
+  // since is when the card became the orchestrator's topic, which can be before the message was sent: handed is the pick-up.
+  const thinking = said(2, 'Mine', { state: 'working', handed: clock(4), since: clock(1) });
+  const msgs = [wrote(1, 'Topic taken'), thinking, wrote(3, 'Before pick-up'), wrote(5, 'After pick-up')];
+  assert.deepEqual(drawn(msgs), ['Topic taken', 'Before pick-up', 'Mine', 'After pick-up']);
+  assert.equal(ui.withReplies(msgs)[2].ts, clock(2));
+  assert.deepEqual(drawn([said(1, 'Unseen', { state: 'waiting' }), thinking, wrote(5, 'Later')]), ['Mine', 'Later', 'Unseen']);
+  // A tap's line that starts a wait has no handover of its own, so it draws at its time.
+  const tap = { ts: clock(1), who: 'love', command: 'resume', text: 'Resumed', state: 'working', since: clock(3) };
+  assert.deepEqual(drawn([tap, wrote(2, 'A line')]), ['Resumed', 'A line']);
 });
 
 test('an answered message draws just above what answered it, with its own time; one cleared without a line keeps its place', () => {
@@ -2878,6 +2890,9 @@ test('the window opens at a waiting message without hiding it once it is answere
   const after = words(ui.threadMessages(answered, {}, { ...read, from }));
   assert.deepEqual(after.slice(after.indexOf('Three')), ['Three', 'Seven', 'Five', 'Six']);
   assert.ok(!after.includes('One') && !after.includes('Two'));
+  // Picked up, it moves up to its pick-up time, still inside the window.
+  const seen = [...msgs.slice(0, 2), { ...msgs[2], state: 'working', handed: clock(7) }, ...msgs.slice(3), wrote(8, 'Seven')];
+  assert.deepEqual(words(ui.threadMessages(seen, {}, { ...read, from })), ['Three', 'Seven', 'Five', 'Six']);
 });
 
 test('an HTML line and a reply link refs in their text but leave existing links and preformatted text alone', () => {

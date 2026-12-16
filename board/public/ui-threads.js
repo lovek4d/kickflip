@@ -67,13 +67,16 @@
   // and to: who it answered, '' for the owner's own (docs/adr/2026-11-24-2300-every-slack-message-on-a-task-waits-on-a-reply.md,
   // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md).
   // docs/adr/2026-12-05-0220-a-waiting-message-draws-last-and-an-answered-one-above-its-answer.md
-  // The order lines draw in, each keeping its own ts: an owner message still on its way to an answer (a PICK_UP state)
-  // is last, under everything; an answered one is just above what answered it, its first reply or the line threadOf
-  // names (answeredBy); every other line is at its ts. Each line's place, a string that sorts in that order, is what the
-  // window's top edge is kept as.
+  // The order lines draw in, each keeping its own ts: an owner message the orchestrator hasn't picked up (a PICK_UP state
+  // but working) is last, under everything; one it is thinking on is where it was picked up (threadOf's handed, not the
+  // thinking count's since, which is when the card became its topic); an answered one is just above what answered it,
+  // its first reply or the line threadOf names (answeredBy); every other line is at its ts. Each line's place, a string
+  // that sorts in that order, is what the window's top edge is kept as.
   // What waits on the orchestrator: the owner's message, or an external session's (domain.mjs threadOf's who).
   const waits = (m) => m.who === 'love' || m.who === 'external';
-  const isPending = (m) => waits(m) && Object.hasOwn(PICK_UP, m.state);
+  const isUnseen = (m) => waits(m) && m.state !== 'working' && Object.hasOwn(PICK_UP, m.state);
+  // A tap's line that starts a wait (domain.mjs markWaitStarts) has no handover of its own, so it stays at its ts.
+  const seenAtOf = (m) => String((waits(m) && m.state === 'working' && m.handed) || m.ts);
   const repliesOf = (a) => (a.eventId && a.reply ? (a.replies?.length ? a.replies : [a.reply]) : []);
   const answeredAt = (m) => (waits(m) && ['answered', 'replied'].includes(m.state)
     ? [m.answeredBy, ...(m.answers || [m]).flatMap(repliesOf).map((r) => r.at)].filter(Boolean).map(String).sort()[0] : undefined);
@@ -85,7 +88,7 @@
     // A folded submit's other answers each reply quoting their own block; a reply to its first answer is the whole
     // submission's (docs/adr/2026-12-04-2000-every-answer-submission-waits-on-the-orchestrators-reply-under-it.md).
     const out = msgs.flatMap((m, i) => {
-      const own = { m, last: isPending(m), at: answeredAt(m) || String(m.ts), i, part: 0 };
+      const own = { m, last: isUnseen(m), at: answeredAt(m) || seenAtOf(m), i, part: 0 };
       return [own, ...(m.answers || [m]).flatMap((a) => repliesOf(a).map((reply, k) => ({ m: { ts: reply.at || m.ts, who: 'claude', kind: 'reply', reply, ...(Object.hasOwn(VIA, m.via) ? { outside: m.via, to: m.by || '' } : {}) }, of: m, whole: a.eventId === m.eventId, quoted: a.eventId === m.eventId ? m.text : a.text, later: k > 0, last: !reply.at && own.last, at: String(reply.at || own.at), i, part: 1 })))];
     });
     out.sort((a, b) => a.last - b.last || a.at.localeCompare(b.at) || a.i - b.i || a.part - b.part);
@@ -327,7 +330,7 @@
   // above Show more, uncounted in it; every other draws in its place.
   const waitingRun = (m) => m.script?.state === 'waiting';
   // The edge of the oldest line the window draws, null when it hides none: the open card's `from`. A message drawn
-  // last moves up once answered, so a window opening at one is kept as everything after the line above those.
+  // last moves up once picked up or answered, so a window opening at one is kept as everything after the line above those.
   function threadFrom(msgs, view) {
     const lines = foldStatus(withReplies(msgs));
     const { start } = threadWindow(lines, view);
