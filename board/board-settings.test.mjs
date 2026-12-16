@@ -781,7 +781,7 @@ test('reviewDigest lists one item per hub-checked PR awaiting review, dates old 
   assert.deepEqual(digest.reviewers[0].items.map((i) => i.key), ['w/old', 'w/edge', 'w/recent', 'w/ci', 'w/liked']);
   const ann = digest.reviewers.find((r) => r.name === 'Ann');
   assert.deepEqual([ann.slack_user, ann.dm, ann.items.map((i) => i.key)], ['U1', 'D1', ['w/old', 'w/edge', 'w/recent', 'w/ci']]);
-  assert.deepEqual(ann.items[0], { key: 'w/old', pr: 'o/r#1', title: 'old', url: 'https://github.com/o/r/pull/1', sent_ts: ts(73), days_old: 3, message: { text: '*<https://github.com/o/r/pull/1|old>*\n_(3 days old)_' } });
+  assert.deepEqual(ann.items[0], { key: 'w/old', pr: 'o/r#1', title: 'old', url: 'https://github.com/o/r/pull/1', sent_ts: ts(73), days_old: 3, message: { text: '> **[old](https://github.com/o/r/pull/1)**\n> _(3 days old)_' } });
   for (const item of ann.items.slice(1)) assert.equal(Object.hasOwn(item, 'days_old'), false);
   // Before 09:00 and on a Sunday it is due as the owed links open the day's threads; past 17:00 the day still gets it.
   assert.equal(slackOwed('reviewDigest', '2026-11-02T16:59:00Z').due, true);
@@ -815,7 +815,7 @@ test("reviewDue lists each PR's owed links, thread replies and reactions, and th
   });
   write(at('kickflip', 'github-state.json'), { prs: { 'o/r#1': { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', head: 'h1', title: 'Open PR', additions: 1, deletions: 2, files: 3 }, 'o/r#2': { state: 'OPEN', isDraft: true }, 'o/r#3': { state: 'MERGED' } } });
   const owed = due();
-  assert.deepEqual(owed.links, [{ pr: 'o/r#1', key: 'w/A1', reviewer: 'Bob', slack_user: 'U2', text: '*<https://github.com/o/r/pull/1|Open PR>*\n+1/-2 · 3 files' }]);
+  assert.deepEqual(owed.links, [{ pr: 'o/r#1', key: 'w/A1', reviewer: 'Bob', slack_user: 'U2', text: '> **[Open PR](https://github.com/o/r/pull/1)**\n> _+1/-2 · 3 files_' }]);
   // A bump queued before bumps stopped is never owed.
   assert.equal('replies' in owed, false);
   // Ann's link already has the merge's reaction, recorded by an earlier build by its name; Bob's is owed it. With no

@@ -7,7 +7,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 import { slackArgs, slackPrompt, slackConnector, SLACK_TOOLS } from './slack-connector.mjs';
 
 const batch = {
-  sends: [{ id: 'h', what: 'a header', channel: 'U1', text: 'Orch Digest\n- :skateboard:' }, { id: 'r', what: 'a reply', channel: 'U1', thread_of: 'h', text: '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files\n- :skateboard:' }],
+  sends: [{ id: 'h', what: 'a header', channel: 'U1', text: 'Orch Digest' }, { id: 'r', what: 'a reply', channel: 'U1', thread_of: 'h', text: '> **[Fix limiter](https://github.com/o/r/pull/1)**\n> _+84/-12 · 5 files_' }],
   reads: { asks_since: '1792800000.000100', threads: [{ channel: 'D1', thread_ts: '1.0', after: '1.0' }] },
 };
 
@@ -42,8 +42,15 @@ test("a react item only reacts, and no send's log label reaches the connector to
 
 test("a send handed with since is first looked for where it goes, from that ts, and recorded rather than posted when it is there", () => {
   const prompt = slackPrompt({ ...batch, sends: [{ ...batch.sends[0], since: '1792800000.000000' }] });
-  assert.match(prompt, /For each item with "since".*at or after Slack ts "since".*exactly its text once leading and trailing whitespace is trimmed.*record that message in "sent"/s);
+  assert.match(prompt, /For each item with "since".*at or after Slack ts "since".*its text as Slack stores it.*once leading and trailing whitespace is trimmed.*record that message in "sent"/s);
   assert.ok(prompt.includes('"since":"1792800000.000000"'));
+});
+
+// docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
+test("the prompt hands each text as the Markdown the Slack tool reads, to post unchanged", () => {
+  const prompt = slackPrompt(batch);
+  assert.match(prompt, /it is Markdown, which your Slack tool reads; don't reformat, shorten or add to it/);
+  assert.doesNotMatch(prompt, /mrkdwn; don't reformat/);
 });
 
 // A stand-in for claude that answers with answer as its JSON result. → the env to run it with

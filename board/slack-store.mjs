@@ -11,7 +11,7 @@ import { prSize } from '../hub/pr-report.mjs';
 import { cardPRs, parsePRRef, prKeyOf, prURL } from '../shared/card-prs.mjs';
 import { reviewTime, reviewersOf } from './review.mjs';
 import { readiness } from '../hub/readiness.mjs';
-import { readSlack, slackDay, slackMrkdwn } from '../hub/slack.mjs';
+import { readSlack, slackDay, slackMarkdown } from '../hub/slack.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import { BoardError, domId, needSite, text } from './checks.mjs';
@@ -77,17 +77,19 @@ export const recordReaction = (site, due) => editJSON(prSlackFile(site), (all) =
 });
 
 // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
+// docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
 // A PR's message in a day thread, the one PR message format every sender uses (the first-day link, each digest reply):
-// Slack mrkdwn text, one line each in this order: the card's ticket id linking its issue (none without a ticket), the
-// PR's title in bold linking the PR, “+N/-M · K files · <risk> risk”, the size from GitHub and the card's risk (each
-// part left out without it), then from two days old “_(N days old)_”. No sign-off follows: code alone writes it.
+// one Markdown quote, so Slack draws its grey bar, a line each in this order: the card's ticket id linking its issue
+// (none without a ticket), the PR's title in bold linking the PR, then in italics “+N/-M · K files · <risk> risk”, the
+// size from GitHub and the card's risk (each part left out without it), and from two days old “(N days old)”. No
+// sign-off follows: code alone writes it.
 // ticket: ticketBadge's {id, url}; old: whole days since the PR's first link to that reviewer, when over two. → {text}
-function prLink(pr, gh, item, { ticket, old } = {}) {
+export function prLink(pr, gh, item, { ticket, old } = {}) {
   const [repo, number] = pr.split('#');
-  const title = String(gh.title || item.title || '').replace(/[<>|*]/g, '');
+  const title = String(gh.title || item.title || '').replace(/[[\]<>*]/g, '');
   const size = Number.isInteger(gh.additions) ? [`+${gh.additions}/-${gh.deletions}`, `${gh.files} file${gh.files === 1 ? '' : 's'}`] : [];
-  const line = [...size, item.risk && `${item.risk} risk`].filter(Boolean).join(' · ');
-  return { text: [ticket && `<${ticket.url}|${ticket.id}>`, `*<${prURL({ repo, number })}|${title}>*`, line, old && `_(${old} days old)_`].filter(Boolean).join('\n') };
+  const facts = [[...size, item.risk && `${item.risk} risk`].filter(Boolean).join(' · '), old && `(${old} days old)`].filter(Boolean).join(' ');
+  return { text: [ticket && `[${ticket.id}](${ticket.url})`, `**[${title}](${prURL({ repo, number })})**`, facts && `_${facts}_`].filter(Boolean).map((line) => `> ${line}`).join('\n') };
 }
 // docs/adr/2026-11-18-0434-a-prs-state-is-reactions-again-and-the-signature-is-picked.md
 // The state a PR's message to the reviewer whose github login is github is reacted to with: merged, closed, or approved
@@ -444,7 +446,7 @@ export async function slackAnswer(site, eventId, words) {
   const q = await slackQuestion(site, eventId);
   if (!namesKickflip(q.text)) fail(`slack answer posts words back only to a message that names kickflip; ${q.from === 'owner' ? "the owner's message" : `${q.reviewer}'s`} names none: act on it (slack task for a request for work) or slack skip it instead`);
   const message = orchestratorWords(words);
-  await queueSlack({ what: `an answer in ${q.reviewer}'s day thread`, channel: q.channel, thread_ts: q.thread_ts, text: slackMrkdwn(message) });
+  await queueSlack({ what: `an answer in ${q.reviewer}'s day thread`, channel: q.channel, thread_ts: q.thread_ts, text: slackMarkdown(message) });
   await slackHandled(site, eventId, 'answer');
   return { lines: [`queued the answer for ${q.reviewer}'s day thread; the hub posts it within a minute`] };
 }
@@ -472,7 +474,7 @@ export async function slackSay(site, name, words, { now = new Date() } = {}) {
   needSite(site);
   const message = orchestratorWords(words);
   const reviewer = await reviewerNamed(site, name);
-  await queueSlack({ what: `the orchestrator's words to ${reviewer.name}`, ...(await reviewerPlace(site, reviewer, now)), text: slackMrkdwn(message) });
+  await queueSlack({ what: `the orchestrator's words to ${reviewer.name}`, ...(await reviewerPlace(site, reviewer, now)), text: slackMarkdown(message) });
   return { lines: [`queued for ${reviewer.name}; the hub posts it within a minute`] };
 }
 

@@ -220,22 +220,20 @@ export function isSignedOff(text) {
 }
 
 // docs/adr/2026-11-28-1200-only-an-open-question-reaches-the-slack-requester.md
-// Markdown as Slack's mrkdwn shows it: **bold** and __bold__ as *bold*, *italic* as _italic_, ~~struck~~ as ~struck~,
-// [words](url) and ![words](url) as <url|words>, a heading as a bold line and a -, * or + bullet as •. Code, inline and
-// fenced, stays as written, a fence's language dropped; mrkdwn already there, such as <@U1> or <url|words>, passes
-// through. The orchestrator's and the router's words go through it before signedOff adds the sign-off.
-export function slackMrkdwn(markdown) {
+// docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
+// A post's text as Claude's Slack tool reads it, standard Markdown, which Slack then stores as mrkdwn. Bold, italics,
+// strikes, links and bullets stay as written; Slack has no headings or images, so a heading is a bold line and an
+// image a link; a mrkdwn link <url|words> becomes [words](url), and a mention such as <@U1> stays. Code, inline and
+// fenced, stays as written, a fence's language dropped. The orchestrator's and the router's words go through it before
+// signedOff adds the sign-off.
+export function slackMarkdown(markdown) {
   const kept = [];
   const keep = (s) => `\u0000${kept.push(s) - 1}\u0000`;
   return String(markdown)
     .replace(/```[^\n`]*\n([\s\S]*?)```/g, (_, code) => keep(`\`\`\`\n${code}\`\`\``))
     .replace(/`[^`\n]+`/g, keep)
-    .replace(/!?\[([^\]\n]+)\]\(([^)\s]+)\)/g, (_, words, url) => `<${keep(url)}|${words}>`)
+    .replace(/!\[([^\]\n]+)\]\(([^)\s]+)\)/g, '[$1]($2)')
+    .replace(/<((?:https?|mailto):[^|>\s]+)\|([^>\n]+)>/g, '[$2]($1)')
     .replace(/^#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/gm, (_, title) => `**${title.replace(/\*\*/g, '')}**`)
-    .replace(/^([ \t]*)[-*+][ \t]+/gm, '$1• ')
-    .replace(/\*\*(?=\S)([^\n]+?)\*\*|__(?=\S)([^\n]+?)__/g, (_, a, b) => `\u0001${a ?? b}\u0001`)
-    .replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?![*\w])/gm, '$1_$2_')
-    .replace(/~~(?=\S)([^\n]+?)~~/g, '~$1~')
-    .replace(/\u0001/g, '*')
     .replace(/\u0000(\d+)\u0000/g, (_, i) => kept[i]);
 }

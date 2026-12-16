@@ -33,3 +33,6 @@ Issue #1210: on a Slack-filed task, two things reached the requester's Slack thr
 
 Superseded in part by [a board post to the outside is a template](2026-12-08-2345-a-board-post-to-the-outside-is-a-template.md):
 the wait line posts fixed words, not the question's.
+
+Superseded in part by [a PR's Slack message is a Markdown quote](2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md):
+Claude's Slack tool reads Markdown, so posts are written as Markdown (`slackMarkdown`), not converted to mrkdwn.

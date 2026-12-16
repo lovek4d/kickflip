@@ -30,7 +30,7 @@ import { copyUpload } from '../board/uploads.mjs';
 import { eventsLog } from '../board/files.mjs';
 import { dayFilesOf } from '../shared/retention.mjs';
 import { ROUTED_LOG, changeEntry, changeRouted, readRouted } from './routed-log.mjs';
-import { slackMrkdwn } from './slack.mjs';
+import { slackMarkdown } from './slack.mjs';
 import { queueSlack } from './slack-queue.mjs';
 import { withoutKickflip } from './codeword.mjs';
 
@@ -256,7 +256,7 @@ export async function answerUnplaced({ ask = askHaiku, paused = () => readUsageG
       continue;
     }
     const answer = { text, at: new Date().toISOString() };
-    if (e.slack) answer.slack = await queueSlack({ what: `the router's answer to ${e.id}`, channel: e.slack.channel, thread_ts: e.slack.thread_ts, text: slackMrkdwn(text) });
+    if (e.slack) answer.slack = await queueSlack({ what: `the router's answer to ${e.id}`, channel: e.slack.channel, thread_ts: e.slack.thread_ts, text: slackMarkdown(text) });
     await changeEntry(e.id, (x) => ({ ...x, answer }));
     answered.push(e.id);
   }

@@ -15,7 +15,7 @@ import { settingsOf } from './settings.mjs';
 import { recordPost } from './outside-posts.mjs';
 import { postToPR, marked } from '../hub/pr-report.mjs';
 import { queueSlack } from '../hub/slack-queue.mjs';
-import { readSlack, slackMrkdwn } from '../hub/slack.mjs';
+import { readSlack, slackMarkdown } from '../hub/slack.mjs';
 import { LINEAR_NEEDS_KEY, savedClient } from '../tickets/linear.mjs';
 import { ticketRef } from '../shared/refs.mjs';
 
@@ -138,7 +138,7 @@ async function sendOnce(site, key, id, writers) {
   const line = (await readThreadLog(threadFile(site, key))).find((m) => m.recommend?.id === id) || fail(`no line on ${key} holds the recommended reply ${id}`);
   if (r.source === 'slack') {
     await setRec(site, key, id, { sending: new Date().toISOString(), failed: undefined });
-    await writers.queue({ what: `${key}'s recommended reply`, channel: r.channel, thread_ts: r.thread_ts, text: slackMrkdwn(line.text), signed: false, recommend: { site, key, id } });
+    await writers.queue({ what: `${key}'s recommended reply`, channel: r.channel, thread_ts: r.thread_ts, text: slackMarkdown(line.text), signed: false, recommend: { site, key, id } });
     return;
   }
   let url;

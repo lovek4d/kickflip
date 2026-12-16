@@ -3,7 +3,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signOffLine, signedOff, slackMrkdwn, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
+import { isSignedOff, slackDay, setPREmoji, readPREmoji, prEmojis, setSlack, readSlack, setSignOff, readSignOff, githubSignOffLine, signOffLine, signedOff, slackMarkdown, slackStatus, recordSlackCall, slackState, recordSlackRun } from './slack.mjs';
 import { readinessRows } from './readiness.mjs';
 import { clock } from './schedule.mjs';
 import { setOrchestratorModel } from '../shared/hub-settings.mjs';
@@ -179,18 +179,31 @@ test("Hub › Integrations › Slack reads the connector's calls: not reached ye
   assert.match(runRow().detail, /^Claude's Slack connector answers · DMs read [^·]+ · 1 of 4 runs failed in 24 hours \(25%\)$/);
 });
 
-test("markdown reads as Slack's mrkdwn: bold, italics, strikes, links, headings and bullets; code and mrkdwn stay as written", () => {
+test("a post is Markdown for Claude's Slack tool: bold, italics, strikes, links and bullets as written; headings bold, images and mrkdwn links as links", () => {
   const cases = [
-    ['**Boot bench:** 2.1s, __was__ 3s', '*Boot bench:* 2.1s, *was* 3s'],
-    ['an *italic* word, 2 * 3 * 4, and _one_ already', 'an _italic_ word, 2 * 3 * 4, and _one_ already'],
-    ['~~gone~~ now', '~gone~ now'],
-    ['see [the log](https://ci.example/a__b*c) and ![shot](https://x.example/s.png)', 'see <https://ci.example/a__b*c|the log> and <https://x.example/s.png|shot>'],
-    ['[**bold** words](https://x.example)', '<https://x.example|*bold* words>'],
-    ['## What changed\n# C#', '*What changed*\n*C#*'],
-    ['- one\n* two\n  + nested\n1. first', '• one\n• two\n  • nested\n1. first'],
-    ['run `a **b** [c](d)` now', 'run `a **b** [c](d)` now'],
-    ['```js\n**kept**\n- kept\n```\nafter **it**', '```\n**kept**\n- kept\n```\nafter *it*'],
-    ['<@U2> see <https://x.example|this>', '<@U2> see <https://x.example|this>'],
+    ['**Boot bench:** 2.1s, __was__ 3s', '**Boot bench:** 2.1s, __was__ 3s'],
+    ['an *italic* word, 2 * 3 * 4, and _one_ already', 'an *italic* word, 2 * 3 * 4, and _one_ already'],
+    ['~~gone~~ now', '~~gone~~ now'],
+    ['see [the log](https://ci.example/a__b*c) and ![shot](https://x.example/s.png)', 'see [the log](https://ci.example/a__b*c) and [shot](https://x.example/s.png)'],
+    ['[**bold** words](https://x.example)', '[**bold** words](https://x.example)'],
+    ['## What changed\n# C#', '**What changed**\n**C#**'],
+    ['- one\n* two\n  + nested\n1. first', '- one\n* two\n  + nested\n1. first'],
+    ['run `a **b** [c](d) <https://x|y>` now', 'run `a **b** [c](d) <https://x|y>` now'],
+    ['```js\n# kept\n![a](b)\n```\nafter ## it', '```\n# kept\n![a](b)\n```\nafter ## it'],
+    ['<@U2> in <#C1> see <https://x.example/a|this> and <mailto:a@b.example|mail>', '<@U2> in <#C1> see [this](https://x.example/a) and [mail](mailto:a@b.example)'],
   ];
-  for (const [markdown, mrkdwn] of cases) assert.equal(slackMrkdwn(markdown), mrkdwn, markdown);
+  for (const [given, markdown] of cases) assert.equal(slackMarkdown(given), markdown, given);
+});
+
+// docs/adr/2026-12-16-2200-a-prs-slack-message-is-a-markdown-quote.md
+test("a PR's Slack message is one Markdown quote: the ticket linked, the title bold and linked, the size, risk and age in italics", async () => {
+  const { prLink } = await import('../board/slack-store.mjs');
+  const gh = { title: 'perf(pdk): write [fast] <now>*', additions: 207, deletions: 119, files: 4 };
+  const ticket = { id: 'PAD-4681', url: 'https://linear.app/a/issue/PAD-4681' };
+  assert.equal(prLink('o/r#7', gh, { risk: 'low' }, { ticket }).text,
+    '> [PAD-4681](https://linear.app/a/issue/PAD-4681)\n> **[perf(pdk): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 4 files · low risk_');
+  assert.equal(prLink('o/r#7', { ...gh, files: 1 }, {}, { old: 3 }).text,
+    '> **[perf(pdk): write fast now](https://github.com/o/r/pull/7)**\n> _+207/-119 · 1 file (3 days old)_', 'its age inside the italics');
+  assert.equal(prLink('o/r#7', { title: 'T' }, {}, { old: 3 }).text, '> **[T](https://github.com/o/r/pull/7)**\n> _(3 days old)_');
+  assert.equal(prLink('o/r#7', { title: 'T' }, {}).text, '> **[T](https://github.com/o/r/pull/7)**', 'no size, risk or age, no third line');
 });

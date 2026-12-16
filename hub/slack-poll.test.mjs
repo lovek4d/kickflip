@@ -71,7 +71,7 @@ test("a reviewer's day thread opens with the digest, its PR's link as its reply,
   // The reviewer's DM is their user id until a post names it, and the link replies to the header posted in the same call.
   // Code alone writes a digest, so it goes unsigned, and the connector gets no mark of that
   // ([Only a Slack post with a model's words is signed](../docs/adr/2026-12-14-1632-only-a-slack-post-with-a-models-words-is-signed.md)).
-  assert.deepEqual([header.channel, header.text, link.thread_of, link.text], ['U1', 'Orch Digest', header.id, '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk']);
+  assert.deepEqual([header.channel, header.text, link.thread_of, link.text], ['U1', 'Orch Digest', header.id, '> **[Fix limiter](https://github.com/o/r/pull/1)**\n> _+84/-12 · 5 files · low risk_']);
   assert.deepEqual(['signed' in header, 'signed' in link], [false, false]);
   const [opener, reply] = p.world.messages;
   assert.deepEqual([opener.channel, reply.channel, reply.thread_ts], ['D1', 'D1', opener.ts]);
@@ -105,7 +105,7 @@ test("a reviewer's message in the day thread wakes the board with its words; sla
   assert.deepEqual((await slackThread(site, q.id)).lines, ['→ Ann: @kickflip is the limit per key?']);
   assert.deepEqual((await slackAnswer(site, q.id, 'Yes, **per key**.')).lines, ["queued the answer for Ann's day thread; the hub posts it within a minute"]);
   await p.tick(15);
-  assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Yes, *per key*.${SIGN}`, opener.ts]);
+  assert.deepEqual([p.world.messages.at(-1).text, p.world.messages.at(-1).thread_ts], [`Yes, **per key**.${SIGN}`, opener.ts]);
   // The hub's own answer, signed off, wakes nobody.
   await p.tick();
   assert.equal(eventLog(site).filter((e) => e.kind === 'slack-question').length, 1);
@@ -129,8 +129,8 @@ test("slack say queues the words, signed off, for the reviewer's day thread once
   assert.equal((await queuedSlack()).length, 1);
   await p.tick(15);
   // No day thread is open with nothing in review, so the words go in the DM itself.
-  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.channel, s.thread_ts, s.text]), [['U1', undefined, `Batching is *filed*.${SIGN}`]]);
-  assert.deepEqual([p.world.messages.at(-1).text, await queuedSlack()], [`Batching is *filed*.${SIGN}`, []]);
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.channel, s.thread_ts, s.text]), [['U1', undefined, `Batching is **filed**.${SIGN}`]]);
+  assert.deepEqual([p.world.messages.at(-1).text, await queuedSlack()], [`Batching is **filed**.${SIGN}`, []]);
 
   write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'Limits', prs: [{ number: 1 }] }] });
   setPRs({ 'o/r#1': pr() });
@@ -156,7 +156,7 @@ test("slack link queues a PR's message in the one layout; the next call posts it
   assert.deepEqual((await slackLink(site, 'https://github.com/o/r/pull/2', 'Ann', { now, readPR })).lines, ["queued o/r#2 for Ann; the hub posts it within a minute"]);
   assert.deepEqual(sizes.map((q) => [q.repo, q.pr]), [['o/r', 2]]);
   await p.tick(15);
-  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.text, 'signed' in s]), [['*<https://github.com/o/r/pull/2|Retry slow jobs>*\n+3/-1 · 1 file', false]]);
+  assert.deepEqual(p.connector.calls.at(-1).sends.map((s) => [s.text, 'signed' in s]), [['> **[Retry slow jobs](https://github.com/o/r/pull/2)**\n> _+3/-1 · 1 file_', false]]);
   const posted = p.world.messages.at(-1);
   const record = read(path.join(site, 'data', 'pr-slack.json'))['o/r#2'].links.Ann;
   assert.deepEqual([record.channel, record.ts, 'posting_at' in record], ['D1', posted.ts, false]);
@@ -168,8 +168,8 @@ test("slack link queues a PR's message in the one layout; the next call posts it
   await slackLink(site, 'o/r#1', 'U1', { now, readPR: () => assert.fail('read from the hub state') });
   await p.tick(15);
   await p.tick();
-  const queuedLink = p.connector.calls.flatMap((c) => c.sends).find((s) => s.id.startsWith('q-') && s.text.includes('pull/1|'));
-  assert.equal(queuedLink.text, '*<https://github.com/o/r/pull/1|Fix limiter>*\n+84/-12 · 5 files · low risk');
+  const queuedLink = p.connector.calls.flatMap((c) => c.sends).find((s) => s.id.startsWith('q-') && s.text.includes('pull/1)'));
+  assert.equal(queuedLink.text, '> **[Fix limiter](https://github.com/o/r/pull/1)**\n> _+84/-12 · 5 files · low risk_');
   assert.deepEqual(p.connector.calls.flatMap((c) => c.sends).filter((s) => s.id.startsWith('link:')), [], 'the board sent no link of its own');
   assert.ok(read(path.join(site, 'data', 'pr-slack.json'))['o/r#1'].links.Ann.ts);
   await assert.rejects(slackLink(site, 'nope', 'Ann', { now, readPR }), /"nope" is no PR/);
@@ -204,7 +204,7 @@ test("a digest naming kickflip in the owner's DM goes unsigned and is not filed 
   await p.tick();
   await p.tick();
   assert.deepEqual(p.world.messages.map((m) => [m.channel, m.text.split('\n').at(0), m.text.includes(SIGN)]),
-    [['D1', 'Kickflip Digest', false], ['D1', '*<https://github.com/o/r/pull/1|kickflip: fix limiter>*', false]]);
+    [['D1', 'Kickflip Digest', false], ['D1', '> **[kickflip: fix limiter](https://github.com/o/r/pull/1)**', false]]);
   assert.ok(p.connector.calls[1].reads.asks_since, 'the call that posted them searched the DMs');
   assert.equal(fs.existsSync(kf('route-queue.json')), false, 'nothing filed');
 });

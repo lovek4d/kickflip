@@ -19,7 +19,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { appendEvent, isListening, listBoards, readJSON, saveJSON } from './boards.mjs';
-import { readSlack, statusEmojis, slackMrkdwn } from './slack.mjs';
+import { readSlack, statusEmojis, slackMarkdown } from './slack.mjs';
 import { isOurs } from './our-posts.mjs';
 import { queueRequest } from './router.mjs';
 import { namesKickflip } from './codeword.mjs';
@@ -135,8 +135,8 @@ export async function followSlackAsks({ follows, threads }) {
 // docs/adr/2026-11-16-1700-replies-to-a-slack-message-post-into-its-slack-thread.md
 // The orchestrator's replies to a Slack-filed task's Slack messages (the @kickflip ask, or a Slack reply copied onto the
 // task) post into its Slack thread as the owner, signed off, in the order written, and nothing else posts there: telling
-// the asker where the task stands is the orchestrator's call. Replies post as Slack mrkdwn
-// (slack.mjs slackMrkdwn). A thread's replies go one per call, in order, so a failed one holds back the thread's later
+// the asker where the task stands is the orchestrator's call. Replies post as the Markdown Claude's
+// Slack tool reads (slack.mjs slackMarkdown). A thread's replies go one per call, in order, so a failed one holds back the thread's later
 // ones until it is given up (slack-out.mjs).Each goes through the one seam for a task's posts (board/outside-posts.mjs recordPost): a posted reply is
 // stamped with the time Slack gave it and its permalink, and a failure writes one fault line on the card until it goes.
 // gone: the ids given up, which the thread's next reply passes. → the sends, as slack-out.mjs takes them
@@ -151,7 +151,7 @@ export async function replySends(boards = listBoards(), gone = new Set()) {
       const post = { key: thread.key, source: 'slack', what: 'a reply', reply: reply.name };
       sends.push({
         id: idOf(reply), what: `${board.route} ${thread.key}: a reply`,
-        channel: thread.channel, thread_ts: thread.thread_ts, text: slackMrkdwn(reply.text),
+        channel: thread.channel, thread_ts: thread.thread_ts, text: slackMarkdown(reply.text),
         record: async ({ ts }) => {
           await markSlackPost(board.dir, reply.name, ts);
           const link = domain ? `https://${domain}.slack.com/archives/${thread.channel}/p${ts.replace('.', '')}?thread_ts=${thread.thread_ts}&cid=${thread.channel}` : undefined;
