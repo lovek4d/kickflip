@@ -14,7 +14,7 @@
 // Files, under ~/.claude/kickflip/tickets/: subscriptions.json {sessions: {<session>: {to: [{ticket} or {team,
 // project: its id, name} or {repo: owner/repo} or {issue: owner/repo#n}, GitHub's in lower case], heard: {comments,
 // issues}: on Linear the newest comment, and the newest new ticket or change, heard, and github, on GitHub}}},
-// written only by the hub; <session>.jsonl, the feed, one entry a line, appended only by the hub; <session>.read.json
+// written only by the hub, the comment mark with its comments_from and comment_ids (overlap-cursor.mjs); <session>.jsonl, the feed, one entry a line, appended only by the hub; <session>.read.json
 // {line}, how many of the feed's lines the session has read; <session>.shown.json {line}, how many the hook signalled.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -157,19 +157,19 @@ const append = (session, entry) => {
 };
 
 // The comment poll's listener for each subscribed session (linear-comments.mjs hearComments): {projects, tickets,
-// since, heard(comment), mark(at)}. A comment any kickflip process posted is passed over (hub/our-posts.mjs).
+// cursor, heard(comment), mark(cursor)}. A comment any kickflip process posted is passed over (hub/our-posts.mjs).
 export function subscriberHearings() {
   return Object.entries(readRecord().sessions).filter(([, s]) => s.to.some((x) => x.ticket || x.project)).map(([session, s]) => {
     const projects = s.to.filter((x) => x.project).map((x) => x.project);
     const tickets = s.to.filter((x) => x.ticket).map((x) => x.ticket);
     return {
-      projects, tickets, since: s.heard.comments, failed: `session ${session}: could not write a Linear comment to its feed`,
+      projects, tickets, cursor: { at: s.heard.comments, from: s.heard.comments_from, ids: s.heard.comment_ids }, failed: `session ${session}: could not write a Linear comment to its feed`,
       // c: as linear.mjs issueComments gives it, which reads every listener's issues at once.
       heard: (c) => {
         if (isOurs({ place: 'linear', id: c.id }) || !(tickets.includes(c.issue) || projects.includes(c.project))) return;
         append(session, { kind: 'comment', ticket: c.issue, id: c.id, by: c.author?.name || 'Linear', text: c.body, url: c.url, at: c.createdAt });
       },
-      mark: (at) => changeRecord((record) => { if (record.sessions[session]) record.sessions[session].heard.comments = at; }),
+      mark: ({ at, from, ids }) => changeRecord((record) => { if (record.sessions[session]) Object.assign(record.sessions[session].heard, { comments: at, comments_from: from, comment_ids: ids }); }),
     };
   });
 }

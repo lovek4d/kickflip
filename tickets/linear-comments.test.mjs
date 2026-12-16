@@ -295,6 +295,74 @@ test("Mirror Linear issues on: every comment wakes, kickflip named or not, and t
   assert.equal(b.world.issues['ENG-1'].comments.length, 2, 'turned off then on, the lines written while off never post');
 });
 
+// [The Linear comment poll reads an overlap behind its mark](../docs/adr/2026-12-16-1115-the-linear-comment-poll-reads-an-overlap-behind-its-mark.md)
+// A comment on ENG-1 created offset ms from at, as Linear shows it once it is readable.
+function readable(b, id, at, offset = 0) {
+  b.world.issueComments.push({ id, issue: 'ENG-1', body: id, createdAt: new Date(Date.parse(at) + offset).toISOString(), user: { id: 'user-ann', name: 'Ann' } });
+}
+
+test('more comments than a page in one beat are all heard, each once', async (t) => {
+  const b = await linearBoard(t, 'lin-pages', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);
+  b.open('ENG-1');
+  await b.poll();
+  const ids = Array.from({ length: 230 }, (_, i) => b.say('ENG-1', `comment ${i}`));
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.woken().map((e) => e.data.sendId), ids.map((id) => `linear:${id}`), 'every page, oldest first');
+  await b.poll();
+  assert.equal(b.woken().length, ids.length);
+});
+
+test("a comment at the mark's millisecond, or readable only after a newer one was heard, is heard, each once", async (t) => {
+  const b = await linearBoard(t, 'lin-late', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);
+  b.open('ENG-1');
+  await b.poll();
+  b.say('ENG-1', 'first');
+  await b.poll();
+  const { createdAt } = b.world.issueComments[0];
+  readable(b, 'same-ms', createdAt);
+  assert.deepEqual((await b.poll()).failed, []);
+  readable(b, 'late', createdAt, -5_000);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.woken().map((e) => e.data.text), ['first', 'same-ms', 'late']);
+});
+
+test('a comment from just before the first read, or before a mark kept with no heard ids, is never heard', async (t) => {
+  const b = await linearBoard(t, 'lin-start', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }]);
+  b.open('ENG-1');
+  b.world.issueComments = [];
+  const now = new Date().toISOString();
+  readable(b, 'before', now, -1_000);
+  await b.poll();
+  await b.poll();
+  assert.deepEqual(b.woken(), [], 'hearing starts from now');
+
+  const mark = new Date(Date.now() + 3_600_000).toISOString();
+  write(path.join(b.dir, 'data/linear-comments.json'), { heard: mark });
+  readable(b, 'at-old-mark', mark);
+  readable(b, 'after-old-mark', mark, 1_000);
+  await b.poll();
+  await b.poll();
+  assert.deepEqual(b.woken().map((e) => e.data.text), ['after-old-mark']);
+});
+
+test("a thread line at the mirror cursor's millisecond, or written behind it, is copied, each line once", async (t) => {
+  const b = await linearBoard(t, 'lin-mms', [{ id: 'T-1', title: 'feat: one', ticket: 'ENG-1', lane: 'todo' }], { mirror: true });
+  b.open('ENG-1');
+  await b.poll();
+  const start = new Date(Date.now() + 3_600_000).toISOString();
+  const line = (text, offset) => fs.appendFileSync(path.join(b.dir, 'data/threads/lin-mms__T-1.jsonl'), JSON.stringify({ ts: new Date(Date.parse(start) + offset).toISOString(), who: 'claude', text }) + '\n');
+  fs.mkdirSync(path.join(b.dir, 'data/threads'), { recursive: true });
+  line('First.', 0);
+  await b.poll();
+  line('Same millisecond.', 0);
+  await b.poll();
+  line('Written late.', -5_000);
+  await b.poll();
+  assert.deepEqual((await b.poll()).failed, []);
+  assert.deepEqual(b.world.issues['ENG-1'].comments.map((c) => c.split('\n')[0]), ['**claude:** First.', '**claude:** Same millisecond.', '**claude:** Written late.']);
+});
+
 // docs/adr/2026-12-08-2330-a-message-that-wants-the-owners-answer-gets-a-private-recommended-reply.md
 test("the owner's own later comment on a Linear issue clears the recommended reply waiting on a comment there; another's doesn't", async (t) => {
   const rec = { id: 'r1', source: 'linear', at: new Date().toISOString(), url: 'https://linear.app/acme/issue/ENG-1#comment-c1', message: 'l1', issue: 'ENG-1' };

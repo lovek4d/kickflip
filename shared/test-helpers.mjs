@@ -134,7 +134,8 @@ export function fakeLinear(world) {
       const nodes = (world.issueComments || []).filter((c) => matching(c.issue) && c.createdAt > createdAt.gt)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: `https://linear.app/${world.org.urlKey}/issue/${c.issue}#comment-${c.id}`, user: c.user, issue: { identifier: c.issue, project: world.issues[c.issue]?.project ? { id: world.issues[c.issue].project } : null } }));
-      return ok({ comments: { nodes: nodes.slice(0, 100) } });
+      const from = Number(/** @type {any} */ (variables).after ?? 0);
+      return ok({ comments: { nodes: nodes.slice(from, from + 100), pageInfo: { hasNextPage: from + 100 < nodes.length, endCursor: String(from + 100) } } });
     }
     if (query.includes('comments(first')) {
       const { project, body, createdAt } = variables.filter;

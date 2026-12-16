@@ -99,6 +99,22 @@ test("one comments query hears the board and each session; a session's feed gets
   assert.match(newsLine({ kind: 'comment', id: 'c9', ticket: 'ENG-2', by: 'Ann', text: 'line one\nline two', url: 'u' }, { words: true }), /^comment c9 on ENG-2 by Ann u\n {2}line one\n {2}line two$/);
 });
 
+test("a session hears a comment at its mark's millisecond, or one readable behind it, each once", async (t) => {
+  const b = await world(t);
+  await subscribe('s-late', { ticket: 'ENG-2' }, { linear: b.client });
+  b.say('ENG-2', 'first');
+  await b.poll();
+  const { createdAt } = b.w.issueComments.at(-1);
+  const readable = (id, offset) => b.w.issueComments.push({ id, issue: 'ENG-2', body: id, createdAt: new Date(Date.parse(createdAt) + offset).toISOString(), user: null });
+  readable('same-ms', 0);
+  await b.poll();
+  readable('late', -5_000);
+  await b.poll();
+  await b.poll();
+  assert.deepEqual(readNews('s-late').map((e) => e.text), ['first', 'same-ms', 'late']);
+  await unsubscribe('s-late', { ticket: 'ENG-2' });
+});
+
 test('the hook signals each entry once and never one the session already read', async (t) => {
   const b = await world(t);
   await b.poll();

@@ -151,14 +151,21 @@ export function linearClient(key, { fetch = globalThis.fetch, checked = () => {}
     // docs/adr/2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md
     // [A board can mirror each task's thread on its Linear issue](../docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md)
     // [Any session subscribes to a Linear project or ticket](../docs/adr/2026-12-09-0130-any-session-subscribes-to-a-linear-project-or-ticket.md)
-    // The comments created after since on the issues of projects (each an id, else a name) and on tickets (TEAM-n), in
-    // one query whatever the count: up to 100, oldest first.
+    // The comments created after since on the issues of projects (each an id, else a name) and on tickets (TEAM-n),
+    // every one, oldest first: one query for them all whatever their count, read 100 a page by the page's cursor. Throws
+    // when any page fails, so a reader's mark stays put until every page has read.
     // → [{id, body, createdAt, url, issue: its identifier, project: its issue's project's id or null, author: the
     // writer's {id, name}, or null}]
     async issueComments({ projects = [], tickets = [] }, { since }) {
       const filter = { issue: { or: [...projects.map((p) => ({ project: projectFilter(p) })), ...tickets.map(ticketFilter)] }, createdAt: { gt: since } };
-      const d = await call('query($filter: CommentFilter!) { comments(first: 100, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier project { id } } } } }', { filter });
-      return d.comments.nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
+      const nodes = [];
+      for (let after = null; ;) {
+        const { comments: page } = await call('query($filter: CommentFilter!, $after: String) { comments(first: 100, after: $after, filter: $filter) { nodes { id body createdAt url user { id name } issue { identifier project { id } } } pageInfo { hasNextPage endCursor } } }', { filter, after });
+        nodes.push(...page.nodes);
+        if (!page.pageInfo.hasNextPage) break;
+        after = page.pageInfo.endCursor;
+      }
+      return nodes.map((c) => ({ id: c.id, body: c.body, createdAt: c.createdAt, url: c.url, issue: c.issue?.identifier ?? null, project: c.issue?.project?.id ?? null, author: c.user ? { id: c.user.id, name: c.user.name } : null }))
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     },
     // [The ticket feed carries state, assignee and title changes](../docs/adr/2026-12-09-0224-the-ticket-feed-carries-state-assignee-and-title-changes.md)

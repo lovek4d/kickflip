@@ -17,7 +17,9 @@
 // the same query hears every subscribed session's tickets and projects, a board and a session each a listener with its
 // own writes, and the beat then reads the subscribed projects' new tickets and the subscribed tickets' and projects'
 // changes (subscriptions.mjs hearTicketNews).
+import { createHash } from 'node:crypto';
 import { appendEvent } from '../hub/boards.mjs';
+import { passed, readAfter, unread } from './overlap-cursor.mjs';
 import { linearWorks, savedClient } from './linear.mjs';
 import { githubSignOffLine, withSignature } from '../hub/slack.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
@@ -60,20 +62,22 @@ export async function pollLinearComments(boards, failed, now = new Date().toISOS
   }
 }
 
-// The hearing, in one read for every listener: each {projects, tickets, since, heard(comment), mark(at), failed: what
-// a write that threw failed to do} gets each comment created after its since, heard and then marked, so a failure part
-// way writes none twice.
+// The hearing, in one read for every listener: each {projects, tickets, cursor, heard(comment), mark(cursor), failed:
+// what a write that threw failed to do} gets each comment its cursor hasn't taken (overlap-cursor.mjs), heard and then
+// marked, so a failure part way writes none twice.
 async function hearComments(linear, hearings, failed) {
   if (!hearings.length) return;
   const all = (field) => [...new Set(hearings.flatMap((h) => h[field]))];
   let comments;
-  try { comments = await linear.issueComments({ projects: all('projects'), tickets: all('tickets') }, { since: hearings.map((h) => h.since).sort()[0] }); }
+  try { comments = await linear.issueComments({ projects: all('projects'), tickets: all('tickets') }, { since: hearings.map((h) => readAfter(h.cursor)).sort()[0] }); }
   catch (e) { failed.push(`could not read the comments on the followed Linear issues (${e.message})`); return; }
   for (const h of hearings) {
     try {
-      for (const c of comments.filter((c) => c.createdAt > h.since)) {
+      let { cursor } = h;
+      for (const c of comments.filter((c) => unread(h.cursor, c.id, c.createdAt))) {
         await h.heard(c);
-        await h.mark(c.createdAt);
+        cursor = passed(cursor, [[c.id, c.createdAt]]);
+        await h.mark(cursor);
       }
     } catch (e) { failed.push(`${h.failed} (${e.message})`); }
   }
@@ -84,12 +88,12 @@ async function hearComments(linear, hearings, failed) {
 async function boardHearing(board, linear, now) {
   const tasks = linearTasks(board);
   if (!tasks.length) return null;
-  const since = await linearHeard(board.dir);
-  if (!since) { await markLinearHeard(board.dir, now); return null; }
+  const cursor = await linearHeard(board.dir);
+  if (!cursor) { await markLinearHeard(board.dir, { at: now }); return null; }
   const me = linear.saved.viewer?.id;
   return {
-    projects: [linearProject(board).project], tickets: [], since, failed: `${board.route}: could not write a Linear comment onto its task`,
-    mark: (at) => markLinearHeard(board.dir, at),
+    projects: [linearProject(board).project], tickets: [], cursor, failed: `${board.route}: could not write a Linear comment onto its task`,
+    mark: (next) => markLinearHeard(board.dir, next),
     async heard(c) {
       const task = tasks.find((t) => t.ticket === c.issue);
       // Read after the comments are: any process notes a comment it posts, at any time.
@@ -126,6 +130,8 @@ async function sendLinearReplies(board, failed, now) {
 
 // A thread line as the mirror posts it.
 const mirrored = (m) => `**${m.who}:** ${m.text}`;
+// A thread line has no id of its own, and lines can share a millisecond: the mirror's cursor knows one by all it reads.
+const lineId = (m) => createHash('sha1').update(JSON.stringify([m.ts, m.who, m.text])).digest('hex').slice(0, 16);
 // board's mirror, while Mirror Linear issues is on: each open Linear task's thread lines written since the last poll,
 // the ones that came from Linear left out, as one signed comment on its issue. The mirror starts from the first poll
 // that sees the setting on, copying nothing written before, and ends when one sees it off. A copy is no thread message,
@@ -137,16 +143,16 @@ async function mirrorThreads(board, failed, now) {
   if (!mirror) { await markMirrorSince(board.dir, now); return; }
   const linear = savedClient();
   for (const task of linearTasks(board)) {
-    const after = [mirror.since, mirror.at[task.key] ?? ''].sort().at(-1);
+    const cursor = { at: mirror.at[task.key] ?? mirror.since, from: mirror.from?.[task.key], ids: mirror.ids?.[task.key] };
     let lines;
-    try { lines = (await threadEntries(board.dir, task.key)).filter((m) => String(m.ts) > after && m.via !== 'linear' && m.text); }
+    try { lines = (await threadEntries(board.dir, task.key)).filter((m) => unread(cursor, lineId(m), String(m.ts)) && m.via !== 'linear' && m.text); }
     catch (e) { failed.push(`${board.route}: could not read ${task.key}'s thread for Linear (${e.message})`); continue; }
     if (!lines.length) continue;
     const post = { key: task.key, source: 'linear', what: "the thread's new lines", ticket: ticketRef(task.ticket) };
     let comment;
     try { comment = await linear.postComment(task.ticket, signed(lines.map(mirrored).join('\n\n'))); }
     catch (e) { await recordPost(board.dir, { ...post, error: e.message }, new Date(now)); continue; }
-    await markMirrored(board.dir, task.key, lines.at(-1).ts);
+    await markMirrored(board.dir, task.key, passed(cursor, lines.map((m) => [lineId(m), String(m.ts)])));
     await recordPost(board.dir, { ...post, link: comment.url }, new Date(now));
   }
 }

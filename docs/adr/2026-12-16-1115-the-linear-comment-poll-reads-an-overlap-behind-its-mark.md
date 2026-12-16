@@ -1,0 +1,10 @@
+# The Linear comment poll reads an overlap behind its mark
+
+The comment poll read at most 100 comments, newest first, so past that in one beat the oldest were dropped and every listener was marked past them. It also filtered on `createdAt` after a bare mark, so a comment sharing the mark's millisecond, or one Linear made readable only after a newer one was read, was skipped. The owner settled both on 12/16: read every page, start a short overlap behind the mark, and pass over the comments already heard, by id.
+
+- **Every page.** `issueComments` (tickets/linear.mjs) reads 100 a page by the page's cursor until none is left, as `ticketNews` does. A failed page fails the whole read, so no mark moves.
+- **One cursor** (tickets/overlap-cursor.mjs): `{at, from, ids}`. A reader takes what is newer than one minute behind `at` and not in `ids`, and never anything at or before `from`, where its reading started. `ids` holds only what the minute behind `at` still covers. A minute is several beats of the poll; a comment that turns up later than that behind a newer one is still skipped.
+- **Who reads by it.** Each board's listener (`data/linear-comments.json` `heard`, `heard_from`, `heard_ids`), each subscribed session's (`heard.comments`, `comments_from`, `comment_ids`), and the thread mirror, per task (`mirror.at`, `from`, `ids`). A thread line has no id, so the mirror knows one by a hash of its time, writer and words; a line edited within the minute is copied again.
+- **Starting.** A mark with no `from` starts there, so a first read still hears nothing from before it, and a mark stored before this change re-hears nothing.
+
+This replaces the "Limits" of [Comments on a board's Linear issues reach its tasks](2026-12-05-1458-comments-on-a-boards-linear-issues-reach-its-tasks.md) and [A board can mirror each task's thread on its Linear issue](2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md) on the comments lost past 100 and the line lost in the same millisecond.
