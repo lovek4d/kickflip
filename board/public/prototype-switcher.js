@@ -101,7 +101,7 @@ main.proto-main { padding-top:calc(60px + env(safe-area-inset-top)); }
 .ps-row { display:flex; align-items:center; gap:2px; min-width:0; }
 .ps-pill button { color:#fff; background:transparent; border:0; border-radius:999px; padding:7px 11px; font:inherit; white-space:nowrap; cursor:pointer; }
 .ps-pill button { flex-shrink:0; min-width:44px; min-height:44px; }
-.ps-name { flex:1 1 auto; padding:7px 6px; color:#fff; white-space:nowrap; min-width:0; text-align:center; overflow:hidden; text-overflow:ellipsis; }
+.ps-name { flex:1 1 auto; padding:7px 6px; color:#fff; min-width:0; text-align:center; overflow-wrap:anywhere; }
 .ps-act > * { flex:1; text-align:center; }
 .ps-states { overflow-x:auto; scrollbar-width:none; gap:4px; }
 .ps-pill .ps-states button { background:#fff1; font-weight:500; }

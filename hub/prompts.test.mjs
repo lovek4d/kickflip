@@ -65,7 +65,16 @@ test("a prompt push carries every question, option and the whole command, with n
   assert.deepEqual(asked.body.split('\n'), ['Yes 1 · No 1', ...questions.slice(1).map((q, i) => `${q.question} Yes ${i + 2} · No ${i + 2}`)]);
 
   const command = `npm test -- ${'--grep-something-long '.repeat(20)}`.trim();
-  assert.equal(pushOf(promptRecord(bash(command), { board, live })).body, command);
+  const ran = pushOf(promptRecord(bash(command), { board, live }));
+  assert.equal(ran.body, command);
+  assert.equal(ran.title, `Shop wants to run ${command}`);
+
+  const query = `how ${'do boards wrap long words '.repeat(5)}`.trim();
+  const searched = pushOf(promptRecord({ ...bash(''), tool_name: 'WebSearch', tool_input: { query } }, { board, live }));
+  assert.equal(searched.title, `Shop wants to search the web for "${query}"`);
+
+  // The title is one line, so a command's newlines show as spaces there.
+  assert.equal(pushOf(promptRecord(bash('cd app\n  npm test'), { board, live })).title, 'Shop wants to run cd app npm test');
 
   const input = { title: 'x'.repeat(900) };
   const other = pushOf(promptRecord({ ...bash(''), tool_name: 'mcp__linear__save_issue', tool_input: input }, { board, live }));

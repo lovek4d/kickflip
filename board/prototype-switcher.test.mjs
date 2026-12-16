@@ -86,7 +86,7 @@ test("the bar shows the take's name between ‹ and ›, and below it, on its ow
   const page = prototypePage('https://mac.ts.net/orch/prototype-snooze.html', { owner: [] });
   assert.match(page.styles, /\.ps-switch\s*\{[^}]*left:0; right:0;/);
   assert.match(page.styles, /\.ps-switch > \*\s*\{[^}]*min-width:0;[^}]*box-sizing:border-box;/);
-  assert.match(page.styles, /\.ps-name\s*\{[^}]*min-width:0;[^}]*overflow:hidden;[^}]*text-overflow:ellipsis;/);
+  assert.match(page.styles, /\.ps-name\s*\{[^}]*min-width:0;[^}]*overflow-wrap:anywhere;/);
   assert.match(page.styles, /\.ps-pill button\s*\{[^}]*flex-shrink:0;[^}]*min-width:44px;[^}]*min-height:44px;/);
 });
 

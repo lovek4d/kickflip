@@ -233,15 +233,15 @@
     if (ref) {
       const group = 'Pull request or other board';
       const answer = checked(ref);
-      if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `<span class="add-spin"></span><span class="add-name wrap">Checking ${esc(ref)}…</span>` }] };
+      if (!answer) return { hits: [...hits, { value: '', group, off: true, html: `<span class="add-spin"></span><span class="add-name">Checking ${esc(ref)}…</span>` }] };
       if (answer.error) return { hits, note: esc(answer.error), fault: true };
       if ((it.blockers || []).some((b) => b.key === answer.name)) return { hits, note: `${esc(answer.name)} is already on this task.` };
-      return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name wrap">${esc(answer.name)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };
+      return { hits: [...hits, { value: answer.name, group, html: `<span class="add-name">${esc(answer.name)}<span class="add-sub">${esc(outsideWords(answer))}</span></span>` }] };
     }
     if (halfRef(text)) return { hits, note: 'Finish it as #12, owner/repo#12 or route:file/T-5.' };
     const has = it.condition;
     hits.push({ value: `${UNTIL}${text}`, group: 'Condition',
-      html: `<span class="add-name wrap">${has ? `Replace “until ${esc(has)}” with “until ${esc(text)}”<span class="add-sub">A task holds one condition. Tap to replace it.</span>` : `Blocked until “${esc(text)}”`}</span>` });
+      html: `<span class="add-name">${has ? `Replace “until ${esc(has)}” with “until ${esc(text)}”<span class="add-sub">A task holds one condition. Tap to replace it.</span>` : `Blocked until “${esc(text)}”`}</span>` });
     const phrase = words.length > 1;
     return { hits, hot: found.length || (phrase && !has) ? 0 : -1,
       note: !found.length && !phrase ? `No task matches “${esc(text)}”. Enter does nothing here: tap the row to block until that.` : '' };

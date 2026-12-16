@@ -227,12 +227,15 @@ code { overflow-wrap: anywhere; }
 .pfile { position: relative; display: inline-flex; flex-direction: column; justify-content: center; width: 64px; height: 64px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--chip); overflow: hidden; font-size: 11px; }
 .pfile img { width: 100%; height: 100%; object-fit: cover; }
-.pfile .pname { padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A chip without a picture grows to its whole file name, its ✕ clear of the name and why it failed under it. */
+.pfile:has(.pname) { width: auto; min-width: 64px; max-width: 100%; height: auto; min-height: 64px; }
+.pfile .pname { padding: 6px 26px 10px 6px; overflow-wrap: anywhere; }
 .pfile.uploading img, .pfile.uploading .pname { opacity: .55; }
 .pfile .pbar { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--panel) 70%, transparent); }
 .pfile .pbar span { display: block; height: 100%; border-radius: 2px; background: var(--color-info); transition: width .2s; }
 .pfile.error { border-color: var(--color-danger); }
 .pfile .perr { position: absolute; left: 0; right: 0; bottom: 0; background: var(--color-danger); color: #fff; font-size: 10px; text-align: center; padding: 1px 2px; }
+.pfile:has(.pname) .perr { position: static; }
 .pfile .unattach { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
   background: rgba(0,0,0,.6); color: #fff; font-size: 11px; line-height: 22px; }
 .files { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-top: 6px; }
@@ -260,7 +263,7 @@ code { overflow-wrap: anywhere; }
 .lightbox[open] { display: flex; flex-direction: column; }
 .lightbox::backdrop { background: transparent; }
 .lightbox-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; padding-top: max(10px, env(safe-area-inset-top)); }
-.lightbox-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+.lightbox-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
 .lightbox button { color: #fff; }
 .lightbox img { flex: 1; min-height: 0; width: 100%; object-fit: contain; pointer-events: none; }
 .lightbox-nav { display: flex; justify-content: center; align-items: center; gap: 16px; padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); font-size: 13px; }
@@ -427,8 +430,8 @@ form[data-reply] .request-row { margin-top: 0; }
 form[data-reply] .row > .send-actions, .note-tools + .send-actions { margin-top: 0; }
 [data-request-words="hidden"] .request-row { display: none; }
 .request-row .req { flex: 1 1 0; min-width: 0; margin: 0; padding: 6px 8px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; white-space: nowrap; }
-.request-row .req .req-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--text); font-size: 13px; }
+.request-row .req .req-word { min-width: 0; overflow-wrap: anywhere; }
 .request-row .req .key-hint { color: var(--muted); flex: none; }
 .request-row .req:hover { background: var(--chip); }
 .request-row .req:disabled { opacity: .35; }
@@ -476,7 +479,7 @@ button.attach:disabled { opacity: .35; }
 .grid .add-hit mark { background: none; color: var(--accent); font-weight: 700; }
 .grid .link-ref { flex: none; font-weight: 600; white-space: nowrap; }
 .grid .add-count { flex: none; color: var(--muted); font-size: 12.5px; }
-.grid .add-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid .add-name { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 /* docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the Blocked by row's outside refs and its
    condition wrap whole on a phone, the condition with a smaller radius as it grows to more lines; its search's checking
    row is disabled with a spinner, a hit's words under its name, and a refusal red. */
@@ -484,7 +487,6 @@ button.attach:disabled { opacity: .35; }
 .grid .add-chip.cond { padding: 3px 1px 3px 10px; border-radius: 14px; text-align: left; }
 .grid .add-chip.cond > span { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
 .grid .add-chip.cond .word { color: var(--muted); }
-.grid .add-name.wrap { white-space: normal; overflow: visible; overflow-wrap: anywhere; line-height: 1.35; }
 .grid .add-sub { display: block; margin-top: 1px; color: var(--muted); font-size: 12.5px; }
 .grid .add-hit:disabled { cursor: default; color: var(--muted); }
 .grid .add-hit:disabled:hover { background: none; }
@@ -742,7 +744,8 @@ button.attach[aria-pressed="true"] { color: var(--accent); background: var(--chi
 .lane-github .gh-mark { flex: none; }
 .lane-github:has(.remote) { min-width: 0; }
 .lane-github .remote { min-width: 0; }
-.lane-github .remote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-github .remote-name { min-width: 0; overflow-wrap: anywhere; }
+.lane > summary:has(.remote) .lane-name { flex: none; }
 .lane-github .gh-refresh { font-size: 15px; line-height: 1; padding: 2px 4px; margin-right: -6px; color: var(--muted); }
 .lane-github .gh-refresh[aria-disabled="true"] { opacity: .35; cursor: default; }
 /* INT-44: both refreshes rest and spin while they fetch */

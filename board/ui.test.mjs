@@ -1075,7 +1075,7 @@ test('an open question has its Prototype on and nothing locked, a resolved one h
   assert.match(ui.requestRow('q:q1'), /^<span class="request-row">/);
   // Each word carries its key hint, ⌥ on a Mac and Alt+ elsewhere (style.css shows it where there is a keyboard).
   assert.doesNotMatch(ui.requestRow('q:q1'), /data-quick|What's left/);
-  // Each word is in its own span that clips with an ellipsis, beside the hint (style.css .req-word).
+  // Each word is in its own span that wraps, beside the hint (style.css .req-word).
   assert.match(ui.requestRow('q:q1'), /<span class="req-word">Grill<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)G<\/span>/);
   // docs/adr/2026-11-16-2300-review-in-a-thread-launches-a-reviewer.md: Review is the fifth word of every request row, after Visual.
   assert.match(ui.requestRow('q:q1'),/Review<\/span><span class="key-hint" aria-hidden="true">(⌥|Alt\+)R<\/span>/);
@@ -3536,7 +3536,7 @@ test("the Blocked by search groups tasks, then a typed pull request or other boa
   // A ref is checked by the board: checking, then found or refused; it offers no condition.
   const checking = read('o/r#7');
   assert.deepEqual([checking.picks, checking.hot, checking.groups], [[''], null, ['Pull request or other board']]);
-  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="add-spin"><\/span><span class="add-name wrap">Checking o\/r#7…<\/span><\/button>/);
+  assert.match(checking.html, /<button type="button" role="option" class="add-hit" data-add-pick="" disabled><span class="add-spin"><\/span><span class="add-name">Checking o\/r#7…<\/span><\/button>/);
   answers['o/r#7'] = { name: 'o/r#7', kind: 'pr', ended: null };
   assert.deepEqual([read('o/r#7').picks, read('o/r#7').hot], [['o/r#7'], 'o/r#7']);
   assert.match(read('o/r#7').html, /o\/r#7<span class="add-sub">Open pull request. Blocks until it merges or closes<\/span>/);

@@ -30,16 +30,16 @@ const SKIPPED = "The owner skipped this question; ask it as an open question on 
 
 const ASK = 'AskUserQuestion';
 const FILE_TOOLS = { Edit: 'edit', MultiEdit: 'edit', Write: 'write', Read: 'read', NotebookEdit: 'edit' };
-const cut = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const fileOf = (input) => input?.file_path || input?.notebook_path || '';
 const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url || ''); } };
 
 // "run npm test", "edit hub.mjs": what a push says the board wants to do.
 export function actionOf(tool, input = {}) {
-  if (tool === 'Bash') return `run ${cut(input.command, 60)}`;
+  if (tool === 'Bash') return `run ${oneLine(input.command)}`;
   if (routeRecord(FILE_TOOLS, tool)) return `${routeRecord(FILE_TOOLS, tool)} ${path.basename(fileOf(input)) || 'a file'}`;
   if (tool === 'WebFetch') return `fetch ${hostOf(input.url)}`;
-  if (tool === 'WebSearch') return `search the web for "${cut(input.query, 50)}"`;
+  if (tool === 'WebSearch') return `search the web for "${oneLine(input.query)}"`;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(tool || '');
   if (mcp) return `use ${mcp[1]} ${mcp[2]}`;
   return `use ${tool}`;
