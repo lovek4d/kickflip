@@ -337,9 +337,14 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   const triages = () => eventLog(siteDir).filter((e) => e.kind === 'overnight-triage');
   const { claude, launched } = launchingBoard(dir, siteDir);
   Object.assign(process.env, { KICKFLIP_CODEX: 'true', KICKFLIP_CLAUDE: claude });
+  // A description checked today, so no night here is due a description check ('a board with no description…' covers that).
+  const manifestFile = path.join(home, '.claude', 'kickflip', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  Object.assign(manifest.sites.t, { description: 'A test board.', description_checked_at: iso(clock.at) });
+  put(manifestFile, JSON.stringify(manifest));
   const pulls = () => launched('build');
   const reply = (id) => { fs.mkdirSync(path.join(dataDir, 'replies'), { recursive: true }); const file = path.join(dataDir, 'replies', `${id}.html`); put(file, '<p>Triaged.</p>'); return file; };
-  const board = server(t, siteDir);
+  const board = server(t, siteDir, { triageNightly: true });
   await board.start();
   clock.set(Date.parse('2026-11-03T03:00:00Z'));
   ask('q2', 't/A3');
@@ -437,6 +442,30 @@ test('with auto-triage on, a board sends overnight-triage once a night from the 
   assert.equal(triages()[2].data.date, '2026-11-06');
 });
 
+// docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md
+test('a server started without triageNightly, as every test board is, files no overnight triage at night; the script entry opts in', async (t) => {
+  const { siteDir, dataDir } = scratch(t, 'triage-opt-in', Date.parse('2026-11-03T03:00:00Z'), { TZ: 'UTC' });
+  const waveFile = path.join(dataDir, 'items.json');
+  fs.mkdirSync(dataDir, { recursive: true });
+  put(path.join(siteDir, 'board.json'), JSON.stringify({ items: 'data/items.json', slug: 't' }));
+  put(waveFile, JSON.stringify({ items: [{ id: 'A1', title: 'feat: one', lane: 'todo', held: true }, { id: 'A2', title: 'feat: two', lane: 'todo', held: true }] }));
+  const question = (id, key) => ({ id, topic: `item:${key}`, question: 'Which?', options: [{ id: 'a', label: 'A' }] });
+  fs.writeFileSync(path.join(dataDir, 'owner.json'), JSON.stringify({ topics: [], items: [question('q1', 't/A1'), question('q2', 't/A2')] }));
+  fs.writeFileSync(path.join(dataDir, 'events.jsonl'), '');
+  const triages = () => eventLog(siteDir).filter((e) => e.kind === 'overnight-triage');
+  const items = () => JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.map((i) => i.id);
+  const unopted = server(t, siteDir);
+  await unopted.start();
+  await unopted.minute();
+  assert.deepEqual([triages(), items()], [[], ['A1', 'A2']], 'no triage and no task of its own, whatever the hour');
+  await unopted.stop();
+  const opted = server(t, siteDir, { triageNightly: true });
+  await opted.start();
+  await opted.minute();
+  assert.equal(triages().length, 1, 'the same board, opted in, triages tonight');
+  assert.equal(items().length, 3, 'on a task of its own');
+});
+
 // docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md
 test('a board with no description, or none checked in 7 days, sends the overnight triage alone, naming no cards, so the pull goes on', async (t) => {
   const { dir, siteDir, dataDir, clock } = scratch(t, 'description-triage', Date.parse('2026-11-03T03:00:00Z'), { TZ: 'UTC' });
@@ -457,13 +486,7 @@ test('a board with no description, or none checked in 7 days, sends the overnigh
   };
   describe({});
   const triages = () => eventLog(siteDir).filter((e) => e.kind === 'overnight-triage');
-  // A server started without describeNightly, as every other test's is, never sends one.
-  const unopted = server(t, siteDir);
-  await unopted.start();
-  await unopted.minute();
-  assert.deepEqual(triages(), [], 'off unless the server is started with describeNightly');
-  await unopted.stop();
-  const board = server(t, siteDir, { describeNightly: true });
+  const board = server(t, siteDir, { triageNightly: true });
   await board.start();
   await board.minute();
   const night = JSON.parse(fs.readFileSync(waveFile, 'utf8')).items.at(-1);

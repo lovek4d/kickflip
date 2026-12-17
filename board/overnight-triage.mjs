@@ -24,8 +24,9 @@ export async function rerunTriageTask(site, key, title, date) {
 }
 
 // The server's triage, over its site (here), the host's home, its clock, its call log, its event append and its read
-// of an event's reply. describeNightly turns on the description check.
-export function overnightTriage({ here, home, now, logCall, appendEvents, withReply, describeNightly }) {
+// of an event's reply. triageNightly turns the triage on at all
+// ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
+export function overnightTriage({ here, home, now, logCall, appendEvents, withReply, triageNightly }) {
   const data = path.join(here, 'data');
   const hubSettings = () => readJSON(path.join(home, '.claude', 'kickflip', 'settings.json'), {});
   // The night an overnight triage would go out now: the host day the night began (../hub/schedule.mjs nightAt), else
@@ -57,7 +58,7 @@ export function overnightTriage({ here, home, now, logCall, appendEvents, withRe
     // docs/adr/2026-11-16-2100-overnight-triage-proposes-a-stale-board-description.md: a description due a check sends
     // the triage alone, naming no cards, so it holds no pull.
     const answers = waiting.length >= 2 && seen !== marker.seen;
-    const description = describeNightly && await descriptionDue(here, now());
+    const description = await descriptionDue(here, now());
     if (!answers && !description) return;
     const date = await triageNight();
     if (!date || last?.data?.date === date) return;
@@ -92,8 +93,8 @@ export function overnightTriage({ here, home, now, logCall, appendEvents, withRe
   }
 
   // The hub's Triage overnight switch (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md),
-  // read from settings.json each time, since the owner flips it there.
-  const triageOn = async () => overnightOn('triage', await hubSettings());
+  // read from settings.json each time, since the owner flips it there; never on a server started without triageNightly.
+  const triageOn = async () => triageNightly &&overnightOn('triage', await hubSettings());
 
   // Whether the minute check runs the Auto jobs for an overnight triage: the hub's Triage overnight is on, and tonight's hasn't gone out.
   async function triageDue() {

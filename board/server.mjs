@@ -467,10 +467,11 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // - settled() resolves once every pass a change, a minute or a request started has finished, the passes those
 //   started included.
 // - close() waits for settled(), then stops listening and drops every connection, the page streams included.
-// describeNightly turns on the overnight triage's description check (checkTriage); the script entry below turns it on,
-// and a test opts in, so a test's board, whose manifest entry has no description, sends no triage for it at night.
+// triageNightly turns on the overnight triage (overnight-triage.mjs checkTriage); the script entry below turns it on,
+// and a test opts in, so no test's board files a triage task of its own when its clock falls in the night
+// ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
-export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, describeNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
+export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
   const here = path.resolve(site);
   // The board's own files come first, so a file an agent wrote in the site's public/ never replaces one of them; the
   // site's files serve every path the board doesn't use.
@@ -1705,7 +1706,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   }
 
   // The overnight triage (overnight-triage.mjs): when it goes out, the task it files and what an unanswered one holds.
-  const { checkTriage, unansweredTriage, triageHold, triageDue } = overnightTriage({ here, home, now, logCall, appendEvents, withReply, describeNightly });
+  const { checkTriage, unansweredTriage, triageHold, triageDue } = overnightTriage({ here, home, now, logCall, appendEvents, withReply, triageNightly });
 
   // A push this server sends on its own (cards.mjs sendPush), logged with why, under the card it is about when key names
   // one, and what it read; one kickflip push refuses is logged as not sent and left at that, so a missing device isn't
@@ -2031,7 +2032,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
-  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, describeNightly: true });
+  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: true });
   process.once('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
   setInterval(board.minute, 60000).unref(); // poll: board-minute
   console.log(`site on http://127.0.0.1:${board.server.address().port}/ (prefix ${prefix || 'none'})`);
