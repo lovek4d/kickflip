@@ -923,7 +923,7 @@ export async function restoreBrief(site, key, entry) {
 }
 // The oldest written brief of kind on the card, left on it, or null.
 export const briefOn = async (site, key, kind) => ((await loadItem(site, key)).item.briefs || []).find((b) => b.kind === kind && b.brief) ?? null;
-export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item brief ${key} --kind ${kind} --file <draft.md>`);
+export const noBrief = async (site, key, kind) => fail(`${await cardName(site, key)} has no ${kind} brief; the orchestrator writes it with item_brief ${key} --kind ${kind} --file <draft.md>`);
 // A question published on a ready card leaves the owner something to decide, so the card is grilling until
 // the answer's Send returns it to discussing, its Implement ask waiting.
 async function grillAgain(site, key) {

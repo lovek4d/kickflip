@@ -48,7 +48,7 @@ test('a card owing a reviewer brief waits on the orchestrator to write it in any
   const wait = it.waits.find((w) => w.kind === 'brief');
   assert.deepEqual([it.briefing, it.planning], [null, null], "the card's status line stays its work's");
   assert.ok(wait, 'the brief is owed past Todo');
-  assert.match(wait.next, /item brief w\/A1 --kind reviewer --file <draft\.md>/);
+  assert.match(wait.next, /item_brief w\/A1 --kind reviewer --file <draft\.md>/);
   assert.match(wait.next, /what the review should cover/);
 });
 

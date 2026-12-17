@@ -140,6 +140,16 @@ test("each call's thread line names its actor: the URL's run, the orchestrator's
   assert.equal(forged.status, 400);
 }));
 
+// docs/adr/2026-12-17-2015-item-brief-is-an-mcp-tool-only.md
+test("the orchestrator's item_brief tool writes a brief into the task's notes, the one path to a brief", (t) => withBoard(t, async ({ call, settled }) => {
+  const draft = path.join(site, 'draft.md');
+  fs.writeFileSync(draft, 'Ask what blue means.');
+  const r = await call('orchestrator', 'item_brief', { key: 's/A1', kind: 'grill', file: draft });
+  assert.equal(r.result.isError, false, r.result.content[0].text);
+  await settled();
+  assert.match(r.result.content[0].text, /"Brief for grill round 1" added to its notes/);
+}));
+
 // docs/adr/2026-12-08-1638-any-session-reads-the-boards-and-files-through-the-hubs-mcp-endpoint.md
 test("the reader role reads, lists the board's tasks and waits as resources, and acts as an external session", (t) => withBoard(t, async ({ rpc, call }) => {
   const { body: tools } = await rpc('reader', 'tools/list', {});

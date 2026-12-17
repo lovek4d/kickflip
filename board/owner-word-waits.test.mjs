@@ -36,7 +36,7 @@ test('a discussing card with no mark, no question and nothing running waits on t
 // docs/adr/2026-12-02-1430-an-ask-keeps-its-intent-on-every-path.md
 test('a grilling or prototyping card with no brief, planner, request or open question waits as limbo', () => {
   for (const [phase, kind] of [['grilling', 'grill'], ['prototyping', 'prototype']]) {
-    const next = `A1 is ${phase} with no brief, planner or question: item brief w/A1 --kind ${kind} --file <draft.md>, or move its phase with item set`;
+    const next = `A1 is ${phase} with no brief, planner or question: item_brief w/A1 --kind ${kind} --file <draft.md>, or move its phase with item set`;
     assert.deepEqual(waits({ items: [card({ phase })] }), [['w/A1', 'limbo', at(0), next]]);
     const kinds = (snapshot) => waits(snapshot).map((w) => w[1]);
     assert.deepEqual(kinds({ items: [card({ phase, briefs: [{ kind, at: at(4) }] })] }), ['brief'], 'a brief owed');

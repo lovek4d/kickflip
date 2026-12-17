@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Words as `wc -w` counts them, frontmatter included. Lower it with a cut.
-const CAP = 1071;
+const CAP = 1068;
 
 test('SKILL.md is no longer than its word cap', () => {
   const words = fs.readFileSync(new URL('../SKILL.md', import.meta.url), 'utf8').split(/\s+/).filter(Boolean).length;

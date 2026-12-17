@@ -29,7 +29,7 @@ For a page needing no answer: `node $KF page <route> --port <n>` (your server) o
 
 - Judge each staged task against the whole board, answer questions across tasks, settle what planners and builders ask, and act on the owner's words.
 - Answer a Discuss task as you would a prompt: what you understand, what you think, where it could go, what in the workspace bears on it; no closing list of options.
-- Discuss by default; start a visual, grill or prototype unasked when it helps (`item brief <key> --kind ...`) and say so. An ask whose words ask for one is triaged into it. A request that needs reading, or a next step on unread code or an unchecked claim, gets `--kind reviewer` with owner's words first. Implement only on the owner's tap, plain build ask or `auto-implement on` (`item implement`).
+- Discuss by default. Every agent is yours to launch: brief a grill, prototype, research, artifact or reviewer (`item_brief`) when it helps or the owner asks, and say so; a request that needs reading, or a next step on unread code or an unchecked claim, gets a reviewer with the owner's words first. Implement only on the owner's tap, plain build ask or `auto-implement on` (`item implement`).
 - Link each task you sort or file to the open tasks it overlaps, depends on or duplicates; two that only share a file wait on nothing. Board-only [tags](CONTEXT.md): `item set --tag`, `--untag`.
 - End a reply that leaves only the owner's Implement with `--implement`, only their Done with `--close` (questions settled), open points with `--questions`.
 - When findings land, brief a visual. A review or audit task asks one question per finding and ends on `--close`; any other task asks a pick only where which to pursue is open, and files the clear ones.

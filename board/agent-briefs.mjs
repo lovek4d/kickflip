@@ -202,7 +202,7 @@ export function rebaseBrief({ route, key, ref, title, thread, worktree, base, pr
 // The orchestrator's brief, {heading, text} as its notes section, which a grill, prototype or visual agent reads before
 // anything else, what naming what the agent makes; an agent with none is a bug, so it throws.
 function orchestratorsBrief(brief, what) {
-  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner or visual agent only from one (item brief)");
+  if (!brief?.text) throw new Error("no orchestrator's brief: the board launches a planner or visual agent only from one (item_brief)");
   return [`Start from the orchestrator's brief, its notes section "${brief.heading}": what the discussion settled, what is still open, and what your ${what} should cover, with the files that matter. Read it before the thread and the notes:`, '', brief.text, ''];
 }
 

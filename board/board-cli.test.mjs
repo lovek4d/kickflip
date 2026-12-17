@@ -130,3 +130,12 @@ test('settings: reading them exits 0 with JSON, an unknown setting 1, and a set 
   assert.match(bare.err, /^settings set takes <name> <value>\n/);
   assert.match(bare.err, own('settings set'), 'the refusal prints settings set\'s lines in place of the --help pointer');
 });
+
+test('the CLI refuses item brief, naming the item_brief MCP tool, and its --help says the same', () => {
+  const r = board('--site', 'orch', 'item', 'brief', 'orch/T-1', '--kind', 'grill', '--file', '/nonexistent.md');
+  assert.equal(r.code, 1);
+  assert.match(r.err, /item_brief MCP tool/);
+  const h = board('--site', 'orch', 'item', 'brief', '--help');
+  assert.equal(h.code, 0, h.err);
+  assert.match(h.out, /item_brief MCP tool/);
+});

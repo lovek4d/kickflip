@@ -2212,7 +2212,7 @@ test("a card owing a brief reads the brief's word, blue, and waits on the orches
   for (const [kind, word, output, name] of [['grill', 'preheating', 'questions', 'grill'], ['prototype', 'planning prototype', 'takes', 'prototype'], ['visual', 'planning visual', 'page', 'visual']]) {
     const it = owed(kind);
     assert.deepEqual([it.briefing, it.planning], [kind, word], kind);
-    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
+    assert.deepEqual(it.waits[0], { kind: 'brief', since: at(5), owed: at(5), picked: null, next: `Write the ${name} brief: item_brief w/A1 --kind ${name} --file <draft.md>, with what the discussion settled, what is still open, what the ${output} should cover and the files that matter${kind === 'prototype' ? '; name each prototype to draw as its own round, and each owner request the task owes (a Prototype tap, a no-pick answer) as a round of its own' : ''}` }, kind);
   }
   assert.equal(owed('grill').builder, null);
   const written = one({ phase: 'grilling', briefs: [{ kind: 'grill', at: at(5), brief: { heading: 'Brief for grill round 1', text: 'x', at: at(6) } }] });
@@ -2799,7 +2799,7 @@ test("every unsorted new task's card or agent-added card is an intake wait from 
   const cards = [asked('e1'), asked('e2')];
 
   const byBuilder = ask('e1', 1, { data: { text: 'Task e1', asked: { by: 'builder', ref: 'T-9', key: 'w/T-9' } } });
-  assert.match(waits([byBuilder], { waveItems: cards })[0][4], /a reply w\/T-1\. If it rests on a claim nobody has checked .* \(item brief w\/T-1 --kind reviewer\), before any plan or reply that rests on it\.$/);
+  assert.match(waits([byBuilder], { waveItems: cards })[0][4], /a reply w\/T-1\. If it rests on a claim nobody has checked .* \(item_brief w\/T-1 --kind reviewer\), before any plan or reply that rests on it\.$/);
   assert.doesNotMatch(waits([ask('e1', 1)], { waveItems: cards })[0][4], /reviewer/);
   // An ask with no card yet waits on no one: it is unfiled, for the board server to file.
   assert.deepEqual(waits([ask('e1', 1)]), []);

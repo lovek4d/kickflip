@@ -147,7 +147,7 @@ export async function refuseQuestionIds(site, texts) {
 const LOCAL_PATH = /(?<![\w./-])(?:\/private\/tmp\/|\/tmp\/|(?:~|\/Users\/[^/\s]+|\/home\/[^/\s]+)\/\.claude\/jobs\/)/;
 export function refuseLocalPaths(texts, key) {
   const found = texts.filter((t) => typeof t === 'string').map((t) => LOCAL_PATH.exec(t)?.[0]).find(Boolean);
-  if (found) fail(`the text names a path the owner can't open (${found}…); put a report in a visual (board.mjs visual add ${key || '<task>'} --file <report.md> --title <t>, or item brief ${key || '<task>'} --kind visual) and keep the line to a summary and its link`);
+  if (found) fail(`the text names a path the owner can't open (${found}…); put a report in a visual (board.mjs visual add ${key || '<task>'} --file <report.md> --title <t>, or item_brief ${key || '<task>'} --kind visual) and keep the line to a summary and its link`);
 }
 // docs/adr/2026-11-24-2100-outside-text-cites-only-external-refs-and-a-subject-ends-with-its-ticket.md
 // The board's cards, open and archived, as cites.mjs reads them: {tasks: [{key, id, ticket, cited, prs, landed}]},

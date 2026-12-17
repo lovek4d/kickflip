@@ -79,7 +79,7 @@ const TICK_KINDS = ['check-github', 'github-change'];
 const autoMergeOf = async (dir) => (await (await import('../board/settings.mjs')).readBoardSettings(dir)).auto_merge === true;
 // The kinds whose line reads from the event alone, and for TICK_KINDS the board's auto-merge setting, {autoMerge}.
 export const PLAIN = {
-  'owner-answer': (e) => `answer received to question ${e.data?.id}: ${e.data?.prototype_again ? `it picks no take, so the task owes you the next prototype round's brief: item brief ${e.data?.key || '<key>'} --kind prototype --file <draft.md>` : 'act on it on its task'}`,
+  'owner-answer': (e) => `answer received to question ${e.data?.id}: ${e.data?.prototype_again ? `it picks no take, so the task owes you the next prototype round's brief: item_brief ${e.data?.key || '<key>'} --kind prototype --file <draft.md>` : 'act on it on its task'}`,
   ping: (e) => `ping ${e.id} from the hub answered`,
   hello: (e) => `ping ${e.id} from the hub answered`,
   'overnight-triage': (e) => `Overnight triage ${e.data?.date} asks Claude to reply: ${[e.data?.cards?.length && `${e.data.cards.length} tasks wait on open questions`, e.data?.description && 'the board\'s description is due a check (board.mjs description)'].filter(Boolean).join('; ')}; run the triage on ${e.data?.task}, then board.mjs reply ${e.id}`,
@@ -100,7 +100,7 @@ export const PLAIN = {
   // docs/adr/2026-12-11-1700-the-nightly-suite-tells-a-board-its-main-passed.md
   'suite-passed': (e) => `the nightly suite passed on main at ${e.data?.sha} for the night of ${e.data?.night}: act on it only where a board rule names a passing night; with none, nothing to do`,
   rules: (e) => `${e.data?.scope === 'hub' ? 'hub' : 'board'} rules changed: the rule lines below are the new ones; follow them from now`,
-  'prototype-overdue': (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item brief ${e.data?.key} --kind prototype --file <draft.md>) or clear what holds its launch`,
+  'prototype-overdue': (e) => `prototype overdue on ${e.data?.key}: the board launches its prototype agent from your brief, so write the one it owes (item_brief ${e.data?.key} --kind prototype --file <draft.md>) or clear what holds its launch`,
   // docs/adr/2026-11-15-0200-a-board-asks-another-board-and-its-orchestrator-answers.md
   'board-ask': (e) => `question ${e.id} from /${e.data?.from?.route}${e.data?.from?.ref ? ` · ${e.data.from.ref}` : ''}: ${e.data?.text} (answer it from what this board knows, links welcome: answer ${e.id} --text "<answer>")`,
   'board-answer': (e) => `/${e.data?.from?.route} answered ${e.data?.key ? `on ${e.data.key}` : 'this board\'s'} question "${e.data?.question}": ${e.data?.text} (carry on from it${e.data?.key ? '; it is in that task\'s thread' : ''})`,
@@ -168,7 +168,7 @@ export const ON_CARD = {
     ? `new task ${e.id} from ${askedBy(e.data.asked)} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
     : e.data?.quick === true
       ? `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task`
-      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|researching|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reviewer first (item brief <its key> --kind reviewer)' : ''}`),
+      : `new task ${e.id}${e.data?.asked ? `, asked by ${askedBy(e.data.asked)}, ${NOT_THE_OWNER},` : ''} received as ${c}: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|researching|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate${['builder', 'planner'].includes(e.data?.asked?.by) ? '; if it rests on a claim nobody has checked, brief a reviewer first (item_brief <its key> --kind reviewer)' : ''}`),
 };
 
 // One plain line per event line, from its kind and card (data.key, data.id for an ask-* event, or an ask's own id), or null for a

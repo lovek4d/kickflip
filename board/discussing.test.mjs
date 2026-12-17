@@ -141,7 +141,7 @@ test("the board's start of a planner or visual agent takes the oldest written br
   await s.fileAsk(audit(), 'a1');
   await triage('audit/T-1');
   await s.planAgain(audit(), 'audit/T-1', 'grill', { text: 'Ask about mobile' });
-  await assert.rejects(s.startPlanner(audit(), 'audit/T-1', 'grill'), /has no grill brief; the orchestrator writes it with item brief audit\/T-1 --kind grill --file <draft.md>/);
+  await assert.rejects(s.startPlanner(audit(), 'audit/T-1', 'grill'), /has no grill brief; the orchestrator writes it with item_brief audit\/T-1 --kind grill --file <draft.md>/);
   await assert.rejects(s.startVisual(audit(), 'audit/T-1'), /has no visual brief/);
   assert.equal(fs.existsSync(audit('data', 'agents', 'T-1.json')), false, 'a refused start opens no record');
   const draft = path.join(home, 'brief.md');

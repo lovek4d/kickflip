@@ -80,7 +80,7 @@ test('a new task, a message in an ask thread and an agent-added card wake the se
   assert.equal(wakes(event('card-added', { key: 'w/A2' })), true);
   assert.equal(wakes(event('item-message', { key: 'ask:a1', text: 'More' })), true);
   assert.equal(ON_CARD.ask('T-4', { id: 'a1' }), 'new task a1 received as T-4: triage it first, from what you know of the board, reading no code: item triage <its key> --title --phase discussing|grilling|prototyping|researching|visual --summary with its links, or --fold-into <task> for a duplicate; then investigate');
-  assert.match(ON_CARD.ask('T-4', { id: 'a1', data: { asked: { by: 'builder', ref: 'T-2' } } }), /then investigate; if it rests on a claim nobody has checked, brief a reviewer first \(item brief <its key> --kind reviewer\)$/);
+  assert.match(ON_CARD.ask('T-4', { id: 'a1', data: { asked: { by: 'builder', ref: 'T-2' } } }), /then investigate; if it rests on a claim nobody has checked, brief a reviewer first \(item_brief <its key> --kind reviewer\)$/);
   // docs/adr/2026-12-09-0336-a-slash-word-is-its-buttons-intent-from-every-source.md: the line reads the ask's request.
   assert.equal(ON_CARD.ask('T-4', { id: 'a1', data: { text: 'How slow is the CLI?', request: 'research' } }), 'new task a1 received as T-4, a research ask: the board filed it researching and launches its research planner from its question; nothing to triage');
   assert.equal(ON_CARD.ask('T-4', { id: 'a1', data: { quick: true } }),'new task a1 received as T-4, to build: item triage <its key> --title --summary and its links and no --phase, which stages it; then judge and size it as any staged task');
@@ -107,7 +107,7 @@ test("a slack-question wakes the session to read the thread, then answer or file
 });
 
 test("an answer that picks no take on a prototype tells the session the card owes the next round's brief, any other answer to act on it", () => {
-  assert.match(PLAIN['owner-answer'](event('owner-answer', { id: 'q1', prototype_again: true })), /it picks no take, so the task owes you the next prototype round's brief: item brief <key> --kind prototype --file <draft.md>/);
+  assert.match(PLAIN['owner-answer'](event('owner-answer', { id: 'q1', prototype_again: true })), /it picks no take, so the task owes you the next prototype round's brief: item_brief <key> --kind prototype --file <draft.md>/);
   assert.match(PLAIN['owner-answer'](event('owner-answer', { id: 'q1' })), /act on it on its task/);
 });
 
@@ -115,7 +115,7 @@ test("an answer that picks no take on a prototype tells the session the card owe
 test('an overdue prototype asks for the brief the board launches from, never an agent of the session\'s own', () => {
   const line = PLAIN['prototype-overdue'](event('prototype-overdue', { key: 'w/A1' }));
   assert.match(line, /^prototype overdue on w\/A1: the board launches its prototype agent from your brief/);
-  assert.match(line, /item brief w\/A1 --kind prototype --file <draft\.md>/);
+  assert.match(line, /item_brief w\/A1 --kind prototype --file <draft\.md>/);
   assert.doesNotMatch(line, /dispatch/);
 });
 

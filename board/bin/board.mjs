@@ -97,7 +97,7 @@ A topic still held when your turn ends reads thinking… in grey until you take 
   reviewer post <file>/<id> --file <findings.json>   a reviewer's findings, a JSON list of {severity: high|medium|low,
       at?: "<file>:<line>", text}: one Reviewer message in the task's thread, most severe first
   item brief <file>/<id> --kind grill|prototype|research|visual|reviewer
-    --file <draft.md>   the orchestrator's brief for the task's next agent of that kind: what the discussion
+    --file <draft.md>   MCP only: the CLI refuses it, call the item_brief MCP tool. The orchestrator's brief for the task's next agent of that kind: what the discussion
       settled, what is still open, what the questions, takes, report, page or review should cover and the files that
       matter. Appended to its notes as "Brief for <kind> round N"; the board launches the agent from it, and from
       nothing else. A grill, prototype or research brief moves the Todo task to grilling, prototyping or researching.
@@ -363,6 +363,8 @@ function wordsOf(argv) {
   return words[0] === 'help' ? words.slice(1) : words;
 }
 
+const BRIEF_REFUSAL = 'item brief is not a CLI command: call the item_brief MCP tool (key, kind, file). With the tool missing, the brief waits until the MCP server is back.';
+
 export async function main(argv, options = {}) {
   try {
     if (!argv.length || argv[0] === 'help' || argv.includes('--help')) { console.log(help(USAGE, wordsOf(argv))); return 0; }
@@ -387,6 +389,15 @@ export async function main(argv, options = {}) {
   }
 }
 
+// The process entry alone refuses item brief: the item_brief MCP tool runs the same command through runCommand.
+async function cliMain(argv, options) {
+  if (!argv.includes('--help') && wordsOf(argv).slice(0, 2).join(' ') === 'item brief') {
+    console.error(BRIEF_REFUSAL);
+    return 1;
+  }
+  return main(argv, options);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) {
-  process.exitCode = await (await import('../lander.mjs')).cli(process.argv.slice(2), { main, parse });
+  process.exitCode = await (await import('../lander.mjs')).cli(process.argv.slice(2), { main: cliMain, parse });
 }
