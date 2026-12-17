@@ -29,7 +29,7 @@ import { checksPassed, fetchPRs, markReady, reportOf } from './pr-report.mjs';
 import { namesKickflip } from './codeword.mjs';
 import { wakesDue, localDay } from './schedule.mjs';
 import { overnightOn } from './overnight.mjs';
-import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON, reviewerLogins } from './boards.mjs';
+import { githubStateFile, wakeStateFile, wavesDir, listBoards, appendEvent, prKey, readJSON, saveJSON } from './boards.mjs';
 import { appendMessage, appendRecord, appendStatus, setItem, shownCard, endOutsideDep, prsInputs } from '../board/cards.mjs';
 import { queuePRComment } from '../board/pr-comments.mjs';
 import { mergeCard } from '../board/merge-card.mjs';
@@ -339,7 +339,7 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
   const card = `${p.file}/${p.id}`;
   const written = new Set(state.threaded[key]?.[recipient] || []);
   const itemFile = board.files.find((w) => w.slug === p.file)?.itemFile;
-  const names = { ...board.reviewerLogins, ...reviewerLogins(itemFile?.reviewers) };
+  const names = board.reviewerLogins;
   const eligible = report.events.filter((e) => ['user', 'reviewer', 'codex'].includes(e.who));
   // Each review's inline comments, which queue in its wait rather than their own.
   const reviews = new Set(eligible.filter((e) => e.kind === 'review').map((e) => e.id));

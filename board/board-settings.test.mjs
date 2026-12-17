@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { signed } from '../hub/pr-report.mjs';
 import { fakeGh, prView, writePR, writeIssueComments, writeReviews, writeUser, writeAccounts, calls, tokens } from '../shared/fake-gh.mjs';
-import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
+import { withNotes, boardWith, boardsManifest, bin, home, at, site, write, read, lines, run, board, runAsync, wave, launched, ticketCli, record, annReviewer, bobReviewer, hubReviewers, reviewState, slackAnswered, slackOwed, closeCard } from './board-fixture.mjs';
 import { eventLog, eventLogText } from '../shared/test-helpers.mjs';
 import { fillRefs } from '../shared/refs.mjs';
 
@@ -359,37 +359,28 @@ test("pr comment and pr reply post Claude's words through gh with the signature 
   assert.equal(posts().length, 3);
 });
 
-test("reviewers set and add, and Settings' remove, keep the board's own reviewers in its board.json", async (t) => {
-  const ann = { name: 'Ann', slack_user: 'U01ANN', dm: 'D01ANN', github: 'ann' };
-  const bob = { name: 'Bob', slack_user: 'U02BOB', dm: 'D02BOB', github: 'bob-b' };
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+test("reviewers list, set, add and remove pick from the hub's reviewer list into board.json's reviewer_picks", async () => {
   const cfg = () => read(site('orch', 'board.json'));
-  write(at('waves', 'old', 'wave.json'), { title: 'Old', items: [{ id: 'O1', title: 'Shipped', lane: 'done', closed_at: '2026-11-01T10:00:00Z', prs: [{ number: 1, merged_at: '2026-11-01T10:00:00Z' }] }] });
-  write(path.join(home, 'r.json'), [ann]);
-  assert.deepEqual((await board('reviewers', 'set', '--site', 'orch', '--file', path.join(home, 'r.json'))).out.trim().split('\n').slice(1), ['item file w: reviewers copied']);
-  assert.deepEqual(cfg(), { title: 'Orch', items: 'waves', reviewers: [ann] });
-  write(path.join(home, 'bob.json'), bob);
-  assert.equal((await board('reviewers', 'add', '--site', 'orch', '--file', path.join(home, 'bob.json'))).code, 0);
-  write(path.join(home, 'ann.json'), [{ ...ann, name: 'ann', github: 'ann-2' }]);
-  assert.equal((await board('reviewers', 'add', '--site', 'orch', '--file', path.join(home, 'ann.json'))).code, 0);
-  assert.deepEqual(cfg().reviewers, [{ ...ann, name: 'ann', github: 'ann-2' }, bob]);
-  // Board settings › Reviewers removes by name on Save (server.mjs, settings.mjs removeReviewers); no command does. Its
-  // write finds the item files under HOME.
-  const { removeReviewers } = await import('./store.mjs');
-  const oldHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(() => { if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome; });
-  await removeReviewers(site('orch'), ['Ann']);
-  assert.deepEqual(cfg().reviewers, [bob]);
-
-  const rejected = [[{ name: 'Cy' }], [{ ...ann, email: 'a@x' }], [{ ...ann, slack_user: 'ann' }], [ann, { ...ann, name: 'ANN' }], ann];
-  for (const file of rejected) {
-    write(path.join(home, 'bad.json'), file);
-    assert.equal((await board('reviewers', 'set', '--site', 'orch', '--file', path.join(home, 'bad.json'))).code, 1, JSON.stringify(file));
-  }
-  await assert.rejects(async () => removeReviewers(site('orch'), ['Bob', 'Zed']), /Zed/);
-  assert.equal((await board('reviewers', 'set', '--file', path.join(home, 'r.json'))).code, 1);
-  assert.deepEqual(cfg(), { title: 'Orch', items: 'waves', reviewers: [bob] });
-  assert.deepEqual([read(at('waves', 'w', 'wave.json')).reviewers, read(at('waves', 'old', 'wave.json')).reviewers], [[bob], undefined]);
+  const out = async (...args) => {
+    const r = await board('reviewers', ...args);
+    assert.equal(r.code, 0, r.err);
+    return r.out.trim().split('\n');
+  };
+  assert.deepEqual(await out('list', '--site', 'orch'), ["the hub's reviewer list is empty: add people in Hub settings › Reviewers"]);
+  hubReviewers('audit', { name: 'Ann', slack_user: 'U01ANN', github: 'ann' }, { name: 'Bob', slack_user: 'U02BOB' }, { name: 'Cy Doe', github: 'cy-gh' });
+  write(site('audit', 'board.json'), { ...read(site('audit', 'board.json')), reviewer_picks: [] });
+  // By name ignoring case, Slack member or GitHub login; the picks keep the list's order.
+  assert.deepEqual(await out('set', '--site', 'orch', '--name', 'cy-gh', '--name', 'ann'), ['reviewers: Ann, Cy Doe']);
+  assert.deepEqual(cfg(), { title: 'Orch', items: 'waves', reviewer_picks: ['rann', 'rcy doe'] });
+  assert.deepEqual(await out('add', '--site', 'orch', '--name', 'U02BOB'), ['reviewers: Ann, Bob, Cy Doe']);
+  assert.deepEqual(await out('remove', '--site', 'orch', '--name', 'Ann'), ['reviewers: Bob, Cy Doe']);
+  assert.deepEqual(await out('list', '--site', 'orch'), ['- Ann · Slack U01ANN · GitHub ann', 'picked Bob · Slack U02BOB · GitHub none', 'picked Cy Doe · Slack none · GitHub cy-gh']);
+  const zed = await board('reviewers', 'add', '--site', 'orch', '--name', 'Zed');
+  assert.deepEqual([zed.code, zed.err.trim()], [1, `the hub's reviewers have no "Zed"; they are Ann, Bob, Cy Doe`]);
+  assert.equal((await board('reviewers', 'add', '--site', 'orch')).code, 2);
+  assert.deepEqual(await out('set', '--site', 'orch'), ['reviewers: none']);
+  assert.deepEqual(cfg().reviewer_picks, []);
 });
 
 test("settings prints the board's settings as JSON, off when absent, and settings set turns each on|off setting on and off in board.json, keeping its other keys", async () => {
@@ -471,14 +462,14 @@ test("settings prints the board's settings as JSON, off when absent, and setting
 test("rules add, edit and remove keep a board's rules in its board.json and the hub's in settings.json, and list prints both", async () => {
   const settings = { quiet: { start: '22:00', end: '08:00', hold: true }, other_key: 'kept' };
   write(at('kickflip', 'settings.json'), settings);
-  write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', reviewers: [{ name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }] });
+  write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: ['rann'] });
   assert.deepEqual([(await board('rules', 'list', '--site', 'orch')).out], ['']);
   const added = await board('rules', 'add', '--site', 'orch', '--text', 'Ask before\n  touching main');
   assert.equal(added.code, 0);
   const boardId = /^id (\S+)$/m.exec(added.out)[1];
   const hubId = /^id (\S+)$/m.exec((await board('rules', 'add', '--hub', '--by', 'claude', '--text', 'Screenshots in every PR')).out)[1];
   const cfg = read(site('orch', 'board.json'));
-  assert.deepEqual([cfg.title, cfg.reviewers.length, cfg.rules.map((r) => [r.id, r.text, r.by])], ['Orch', 1, [[boardId, 'Ask before touching main', 'owner']]]);
+  assert.deepEqual([cfg.title, cfg.reviewer_picks, cfg.rules.map((r) => [r.id, r.text, r.by])], ['Orch', ['rann'], [[boardId, 'Ask before touching main', 'owner']]]);
   assert.deepEqual({ ...read(at('kickflip', 'settings.json')), rules: undefined }, { ...settings, rules: undefined });
   const list = await board('rules', 'list', '--site', 'orch');
   assert.equal(list.out, `hub ${hubId} claude Screenshots in every PR\nboard ${boardId} owner Ask before touching main\n`);
@@ -721,7 +712,10 @@ test('item set records a UTC gh-since and pr prints the board report through gh'
 
 test("a PR's posted links drive the card age, stale In Review and hub Slack link", async () => {
   const sent = String(Math.floor((Date.now() - 8 * 86400000) / 1000)) + '.000100';
-  const w = { ...wave(), repo: 'o/r', reviewers: [annReviewer, bobReviewer] };
+  // A board's reviewers reach its cards once it opens PRs: on GitHub, with PRs on.
+  write(at('kickflip', 'manifest.json'), { sites: { orch: { dir: site('orch'), port: 1, github: 'o/r', cmd: [process.execPath, '/skill/board/server.mjs', site('orch')] } } });
+  hubReviewers('orch', annReviewer, bobReviewer);
+  const w = { ...wave(), repo: 'o/r' };
   w.items[0].prs = [{ number: 7 }];
   write(at('waves', 'w', 'wave.json'), w);
   const link = (channel) => ({ channel, ts: sent, reactions: [] });
@@ -763,9 +757,12 @@ test('reviewDigest lists one item per hub-checked PR awaiting review, dates old 
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
   const ts = (hours) => String((Date.parse(now) - hours * 3600000) / 1000);
-  write(site('orch', 'board.json'), { items: 'waves', reviewers: [bobReviewer] });
+  write(site('orch', 'board.json'), { items: 'waves' });
+  // Cy is on the hub's list, but only the audit board picks him.
+  hubReviewers('audit', { name: 'Cy', slack_user: 'U3', dm: 'D3' });
+  hubReviewers('orch', bobReviewer, annReviewer);
   const item = (id, pr, extra = {}) => ({ id, title: id, prs: [{ number: pr }], ...extra });
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', items: [
     item('old', 1),
     item('edge', 2),
     item('recent', 3),
@@ -773,7 +770,6 @@ test('reviewDigest lists one item per hub-checked PR awaiting review, dates old 
   ] });
   const posted = (hours) => ({ head: 'a', links: { Ann: { channel: 'D1', ts: ts(hours), reactions: [] } }, replies: [] });
   write(site('orch', 'data', 'pr-slack.json'), { 'o/r#1': posted(73), 'o/r#2': posted(48), 'o/r#3': posted(47) });
-  write(at('waves', 'empty', 'wave.json'), { reviewers: [{ name: 'Cy', slack_user: 'U3', dm: 'D3' }], items: [] });
   write(at('kickflip', 'github-state.json'), { prs: Object.fromEntries([1, 2, 3, 4, 5, 6, 10, 13, 14].map((pr) => [`o/r#${pr}`, { state: pr === 6 ? 'CLOSED' : 'OPEN', isDraft: pr === 5, reviewDecision: pr === 4 ? 'APPROVED' : 'REVIEW_REQUIRED', reviews: pr === 14 ? { ann: 'APPROVED', 'github-actions[bot]': 'APPROVED' } : {}, ...(pr === 13 ? { failing: ['lint'] } : {}) }])) });
   const digest = slackOwed('reviewDigest', now);
   assert.deepEqual([digest.date, digest.due, digest.reviewers.map((r) => [r.name, r.owed])], ['2026-11-02', true, [['Bob', true], ['Ann', true]]]);
@@ -801,7 +797,8 @@ test("reviewDue lists each PR's owed links, thread replies and reactions, and th
   const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [
+  hubReviewers('orch', annReviewer, bobReviewer);
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', items: [
     { id: 'A1', title: 'Open', prs: [{ number: 1 }] },
     { id: 'A2', title: 'Draft', prs: [{ number: 2 }] },
     { id: 'A3', title: 'Merged', prs: [{ number: 3, merged_at: '2026-11-01T10:00:00Z' }], lane: 'done', closed_at: '2026-11-01T10:00:00Z' },
@@ -831,7 +828,8 @@ test("reviewDue reacts approved once GitHub's review decision is APPROVED, or on
   const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer], items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
+  hubReviewers('orch', annReviewer);
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', items: [1, 2, 3, 4].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2, 3, 4].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] } }, replies: [] }])));
   const open = { state: 'OPEN', isDraft: false };
   write(at('kickflip', 'github-state.json'), { prs: {
@@ -848,7 +846,8 @@ test("reviewDue reacts approved on a reviewer's messages once that reviewer appr
   const due = () => slackOwed('reviewDue', '2026-11-02T17:00:00Z');
   slackAnswered();
   assert.equal((await board('slack', 'set', '--timezone', 'America/Los_Angeles')).code, 0);
-  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', reviewers: [annReviewer, bobReviewer], items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
+  hubReviewers('orch', annReviewer, bobReviewer);
+  write(at('waves', 'w', 'wave.json'), { repo: 'o/r', items: [1, 2].map((pr) => ({ id: `A${pr}`, title: `PR ${pr}`, prs: [{ number: pr }] })) });
   write(site('orch', 'data', 'pr-slack.json'), Object.fromEntries([1, 2].map((pr) => [`o/r#${pr}`, { head: `h${pr}`, links: { Ann: { channel: 'D1', ts: `${pr}.1`, reactions: [] }, Bob: { channel: 'D2', ts: `${pr}.2`, reactions: [] } }, replies: [] }])));
   const open = { state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED' };
   write(at('kickflip', 'github-state.json'), { prs: {

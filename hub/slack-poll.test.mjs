@@ -28,7 +28,7 @@ const boards = [{ route: 'orch', dir: site, title: 'Orch' }];
 const waveFile = path.join(home, '.claude', 'waves', 'w', 'wave.json');
 const eventsFile = path.join(site, 'data', 'events.jsonl');
 const addEvent = (e) => { fs.mkdirSync(path.dirname(eventsFile), { recursive: true }); fs.appendFileSync(eventsFile, JSON.stringify(e) + '\n'); };
-const ann = { name: 'Ann', slack_user: 'U1', dm: '', github: 'ann' };
+const ann = { id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann' };
 const pr = (over = {}) => ({ state: 'OPEN', isDraft: false, reviewDecision: 'REVIEW_REQUIRED', head: 'aaa0000000', title: 'Fix limiter', additions: 84, deletions: 12, files: 5, approved: false, ...over });
 const setPRs = (prs) => write(kf('github-state.json'), { prs });
 // Before the fake connector's first ts, so every message it holds is newer than intake's mark; a Sunday in Los Angeles.
@@ -36,7 +36,8 @@ const START = 1792790000000;
 
 beforeEach(() => {
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [ann] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [ann.id] });
+  write(kf('reviewers.json'), { reviewers: [ann] });
   write(kf('slack.json'), { timezone: 'America/Los_Angeles', owner_slack_user: 'U0', slack_domain: 'acme' });
   write(kf('settings.json'), { nightly: '00:00' });
 });
@@ -178,7 +179,7 @@ test("slack link queues a PR's message in the one layout; the next call posts it
 
 test('a kickflip in a 1:1 DM is filed once and routed at once, with its thread up to it; its 👀 goes on the next call', async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   const opener = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: 'the export button 500s' });
   const ask = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip can you look?', thread_ts: opener });
@@ -199,7 +200,7 @@ test('a kickflip in a 1:1 DM is filed once and routed at once, with its thread u
 
 test("a digest naming kickflip in the owner's DM goes unsigned and is not filed as an ask: it is ours by its ts", async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Kickflip', items: 'waves', reviewers: [ann] });
+  write(path.join(site, 'board.json'), { title: 'Kickflip', items: 'waves', reviewer_picks: [ann.id] });
   write(waveFile, { repo: 'o/r', items: [{ id: 'A1', title: 'kickflip limits', prs: [{ number: 1 }] }] });
   setPRs({ 'o/r#1': pr({ title: 'kickflip: fix limiter' }) });
   await p.poll.run();
@@ -213,7 +214,7 @@ test("a digest naming kickflip in the owner's DM goes unsigned and is not filed 
 
 test("a Slack-filed task's replies post into its thread once, signed off; later replies there land on the task", async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewer_picks: [] });
   write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
   const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
@@ -248,7 +249,7 @@ test("each message the poll posts is noted as ours, so following its thread pass
   /** @type {any} */
   let p = null;
   p = poller({ call: async (batch) => unsigned(await p.connector.call(batch)) });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewer_picks: [] });
   write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
   const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
@@ -276,7 +277,7 @@ test('a message the call posted is noted as ours even when recording it throws',
 // [Every outgoing post of a task goes through one seam](../docs/adr/2026-12-09-0855-every-outgoing-post-of-a-task-goes-through-one-seam.md)
 test("a Slack reply that fails writes one red line on its task, retries write none, and the post that goes clears it and stamps the reply's time and link", async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewer_picks: [] });
   write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing' }] });
   const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
@@ -304,7 +305,7 @@ test("the owner's own later reply in a Slack-filed task's thread clears the reco
   const p = poller();
   const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
   const rec = (id, thread_ts) => ({ id, source: 'slack', at: '2026-01-01T00:00:00.000Z', url: 'https://acme.slack.com/x', message: 's1', channel: 'D2', thread_ts });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewer_picks: [] });
   write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', lane: 'todo', phase: 'discussing', recommends: [rec('r1', asked), rec('r2', '9.9')] }] });
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',
     routed: { reason: 'the only board', via: 'slack', by: 'Bob', link: `https://acme.slack.com/archives/D2/p${asked.replace('.', '')}`, slack: { channel: 'D2', thread_ts: asked, ts: asked, reacted: 'eyes' }, at: '2026-11-15T09:00:00Z' } } });
@@ -322,7 +323,7 @@ test("the owner's own later reply in a Slack-filed task's thread clears the reco
 
 test("a call the connector can't answer reads red with why at once, is pushed once after 10 minutes down, and the next answer clears it; nothing it was handed counts as sent", async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   p.world.unreachable = 'not-found';
   const { queueSlack } = await import('./slack-queue.mjs');
@@ -347,7 +348,7 @@ test("a call the connector can't answer reads red with why at once, is pushed on
 
 test('a call whose Slack tools fail after it posted records what it posted, so the next call posts none of it again', async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   const { queueSlack } = await import('./slack-queue.mjs');
   await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
@@ -362,7 +363,7 @@ test('a call whose Slack tools fail after it posted records what it posted, so t
 
 test("a call that times out after it posted loses its answer; the next is handed the send with when it first went, and finds it there instead of posting it again", async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   const { queueSlack } = await import('./slack-queue.mjs');
   await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
@@ -378,7 +379,7 @@ test("a call that times out after it posted loses its answer; the next is handed
 
 test('one failed call between working ones pushes nothing, and a working call ends the outage so the next one counts from its own first failure', async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   p.world.unreachable = 'not-found';
   await p.tick();
@@ -393,7 +394,7 @@ test('one failed call between working ones pushes nothing, and a working call en
 
 test('an outage that spans a restart pushes once, at 10 minutes from its first failure, and not again after the restart', async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   p.world.unreachable = 'not-found';
   await p.tick();
@@ -420,7 +421,7 @@ test('an outage that spans a restart pushes once, at 10 minutes from its first f
 // minutes, counted from the first failed call at 0, at which a call was made.
 async function gone(word = 'not-found') {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   p.world.unreachable = word;
   await p.poll.run();
   let minute = 0;
@@ -480,7 +481,7 @@ test('a call that throws neither counts toward the backoff nor ends it, and a se
   let thrown = false;
   const connector = poller();
   const p = poller({ call: async (batch) => { if (thrown) throw new Error('claude -p failed'); return connector.connector.call(batch); } });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
   connector.world.failing = [(await slackOwed({ boards: anyBoards })).sends[0].id];
   await p.poll.run();
@@ -502,7 +503,7 @@ async function outageToDevice() {
   const device = fakeDevice('https://phone.push.test/device');
   write(kf('push', 'subs.json'), [device.subscription]);
   const fetch = (url, init) => device.fetch(url, init);
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   const p = poller({ push: push.deliver, withdraw: (tags, route) => push.withdraw(tags, route, { fetch }) });
   await p.poll.run();
   p.world.unreachable = 'not-found';
@@ -538,7 +539,7 @@ test('a connector fault push already sent is closed once a call answers again, a
 
 test('the poll calls every minute, at once on a tick when a new send waits, and a send that keeps failing waits for the minute', async () => {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   assert.equal(await p.tick(15), null);
   assert.equal(await p.tick(15), null);
@@ -572,7 +573,7 @@ test('each connector run appends one line to slack-runs.jsonl, and the file keep
   fs.mkdirSync(kf(), { recursive: true });
   fs.writeFileSync(kf('slack-runs.jsonl'), `${JSON.stringify(old)}\n${JSON.stringify(recent)}\n`);
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   const { queueSlack } = await import('./slack-queue.mjs');
   await queueSlack({ what: 'a test', channel: 'D2', text: 'hello' });
@@ -592,7 +593,7 @@ test('each connector run appends one line to slack-runs.jsonl, and the file keep
 
 test('a connector call that throws logs a line with outcome error and why', async () => {
   const p = poller({ call: async () => { throw new Error('timed out'); } });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   const [line] = runLines();
   assert.deepEqual([line.outcome, line.error, line.done], ['error', 'timed out', 0]);
@@ -601,7 +602,7 @@ test('a connector call that throws logs a line with outcome error and why', asyn
 // A board with no reviewers and a poll that has made its first call. → the poll
 async function quietPoll() {
   const p = poller();
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [] });
   await p.poll.run();
   return p;
 }
@@ -639,7 +640,7 @@ test("a failure while the connector can't reach Slack doesn't count against the 
 
 // A task filed from Bob's Slack message. → that message's ts
 function slackFiled(p, item) {
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewers: [] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'items.json', reviewer_picks: [] });
   write(path.join(site, 'items.json'), { items: [{ id: 'T-1', title: 'fix: export 500s', from_ask: 'ea', ...item }] });
   const asked = p.connector.say({ channel: 'D2', user: 'U2', name: 'Bob', text: '@kickflip the export button 500s' });
   addEvent({ id: 'ea', ts: '2026-11-15T09:00:00Z', kind: 'ask', data: { text: 'Bob: @kickflip the export button 500s',

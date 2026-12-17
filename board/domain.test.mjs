@@ -220,12 +220,12 @@ function board({ agents = {}, pr = greenDraft, owner = {}, events = [], prSlack 
     prSlack,
     threads,
     fromWaves,
+    reviewers: [{ name: 'Ann', github: 'ann' }],
     files: [{
       slug: 'w',
       agents,
       itemFile: {
         repo: 'o/r',
-        reviewers: [{ name: 'Ann', github: 'ann' }],
         items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], held, ...item }, { id: 'ENG-1', title: 'Later', created: '2026-10-22T00:00:00Z', parent: 'A1' }],
       },
     }],
@@ -587,8 +587,8 @@ test('a review waits with its age, and reads stale in In Review after a week', (
   assert.deepEqual(approved.review, { Ann: { state: 'approved', since: null, github: 'ann' } });
   assert.equal(approved.waitsOn, 'merge');
   const fileBoard = buildBoard({
-    now: at(8), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent,
-    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }] }] } }],
+    now: at(8), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent, reviewers: [{ name: 'Ann', github: 'ann' }],
+    files: [{ slug: 'f', itemFile: { repo: 'o/r', items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }] }] } }],
   }).items[0];
   assert.deepEqual([fileBoard.lane, fileBoard.stale, fileBoard.review.Ann.since], ['review', true, sentAt]);
   assert.match(approved.next, /^Approved/);
@@ -598,8 +598,8 @@ test('a review waits with its age, and reads stale in In Review after a week', (
   }).items[0];
   assert.deepEqual([steps.lane, steps.waitsOn, steps.action, resolvedByOf(steps.action)], ['review', 'merge', { kind: 'steps', url: '#selectedCard=f%2FB1', label: 'Run the manual steps, then merge' }, 'github']);
   const fixing = buildBoard({
-    now: at(2), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent,
-    files: [{ slug: 'f', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }], lane: 'progress', next: 'Reply to Codex' }] } }],
+    now: at(2), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent, reviewers: [{ name: 'Ann', github: 'ann' }],
+    files: [{ slug: 'f', itemFile: { repo: 'o/r', items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }], lane: 'progress', next: 'Reply to Codex' }] } }],
   }).items[0];
   assert.deepEqual([fixing.lane, fixing.waitsOn, fixing.builder, fixing.next], ['review', 'reviewers', null, 'Waiting for PR reviewers']);
   const changing = board({ pr: ready, item: { lane: 'progress' }, agents: runningBuilders('A1') }).items.find((i) => i.key === 'w/A1');
@@ -1703,7 +1703,7 @@ test("each lane has one fixed order, each card carrying the time it sorts by: To
     { id: 'm1', ts: at(7), kind: 'item-message', data: { key: 'w/P4', text: 'One more thing' }, reply: null },
     { id: 'c1', ts: tapped, kind: 'card-done', data: { key: 'w/D4' }, reply: null },
   ];
-  const built = (more = []) => buildBoard({ now, fromWaves: false, prs, prSlack, events: [...events, ...more], files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }], items } }] });
+  const built = (more = []) => buildBoard({ now, fromWaves: false, prs, prSlack, events: [...events, ...more], reviewers: [{ name: 'Ann', github: 'ann' }], files: [{ slug: 'w', agents, itemFile: { repo: 'o/r', items } }] });
   const lanesOf = (b) => {
     const lanes = {};
     for (const i of b.items) (lanes[i.lane] ||= []).push(i.key.replace(/^w\//, ''));
@@ -3368,7 +3368,7 @@ test("a run gone silent reads stale and waits on the orchestrator; one the orche
 
   // A stalled review stays In Review; stalled wins over its stale age.
   const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
-  const review = buildBoard({ now: Date.parse('2026-11-06T00:00:00Z'), prSlack: sent, prs: { 'o/r#7': { ...greenDraft, isDraft: false } }, files: [{ slug: 'w', itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
+  const review = buildBoard({ now: Date.parse('2026-11-06T00:00:00Z'), prSlack: sent, prs: { 'o/r#7': { ...greenDraft, isDraft: false } }, reviewers: [{ name: 'Ann', github: 'ann' }], files: [{ slug: 'w', itemFile: { repo: 'o/r',
     items: [{ id: 'A1', title: 'One', prs: [{ number: 7 }], lane: 'review', stalled: { reason: 'Ann left', at: '2026-11-05T00:00:00Z' } }] } }] });
   assert.deepEqual([card(review).lane, card(review).stalled, card(review).action.kind, card(review).waits], ['review', 'Ann left', 'stalled', []]);
 });

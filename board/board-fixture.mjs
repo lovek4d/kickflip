@@ -282,6 +282,16 @@ function reviewProbe(source) {
 }
 export const annReviewer = { name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' };
 export const bobReviewer = { name: 'Bob', slack_user: 'U2', dm: 'D2', github: 'bob' };
+// The hub's reviewer list (shared/reviewer-list.mjs) holding people, each with the id r<name lowercased>, beside the
+// entries already there, and the board at route picking just them. → their ids
+export function hubReviewers(route, ...people) {
+  const file = at('kickflip', 'reviewers.json');
+  const entries = people.map((p) => ({ id: `r${p.name.toLowerCase()}`, slack_user: '', github: '', ...p }));
+  const kept = fs.existsSync(file) ? read(file).reviewers.filter((r) => !entries.some((e) => e.id === r.id)) : [];
+  write(file, { reviewers: [...kept, ...entries] });
+  write(site(route, 'board.json'), { ...read(site(route, 'board.json')), reviewer_picks: entries.map((e) => e.id) });
+  return entries.map((e) => e.id);
+}
 
 export function reviewState() {
   return reviewProbe(`

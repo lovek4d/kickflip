@@ -32,11 +32,12 @@ test("the digest's day opens at the review digest time, the Mac's time read in t
 const kf = (...p) => path.join(home, '.claude', 'kickflip', ...p);
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const site = kf('sites', 'orch');
-const ann = { name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' };
+const ann = { id: 'rann', name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' };
 
 beforeEach(() => {
   fs.rmSync(path.join(home, '.claude'), { recursive: true, force: true });
-  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewers: [ann] });
+  write(path.join(site, 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: [ann.id] });
+  write(kf('reviewers.json'), { reviewers: [ann] });
   write(kf('slack.json'), { timezone: 'America/Los_Angeles' });
 });
 

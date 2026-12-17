@@ -21,7 +21,8 @@ const SCRIPT = { ts: at(5), who: 'claude', text: 'Stops it.', script: { id: 's1'
 const build = ({ item = {}, pr = PR, questions = [], thread = [], autoMerge = false, now = Date.parse(at(59)) } = {}) => buildBoard({
   now, fromWaves: false, autoMerge, events: [], working: {}, owner: { items: questions }, threads: { 'w/A1': thread },
   prs: pr ? { 'o/r#7': pr } : {}, prSlack: { 'o/r#7': { links: { Ann: { ts: `${Date.parse(at(0)) / 1000}.000100` } } } },
-  files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r', reviewers: [{ name: 'Ann', github: 'ann' }],
+  reviewers: [{ name: 'Ann', github: 'ann' }],
+  files: [{ slug: 'w', agents: {}, itemFile: { repo: 'o/r',
     items: [{ id: 'A1', title: 'One', created: at(0), ...(pr ? { prs: [{ number: 7 }] } : {}), ...item }] } }],
 });
 const built = (opts) => build(opts).items.find((i) => i.key === 'w/A1');

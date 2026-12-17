@@ -144,7 +144,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
   let picks = {};
   const slackEmoji = () => ({ picks, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
-  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, pushMinutes });
+  const data = (notifications = ON) => ({ ...settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, pushMinutes }), reviewers: [] });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -209,7 +209,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       return { ok: false, json: async () => ({}) };
     },
   });
-  for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'router.js', 'view-hub-settings.js']) {
+  for (const file of ['ui-hub.js', 'ui-page-header.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'router.js', 'view-hub-settings.js']) {
     vm.runInContext(fs.readFileSync(new URL(`../board/public/${file}`, import.meta.url), 'utf8'), context);
   }
   context.HubKit.live = (B, options) => { live = options; };
@@ -223,7 +223,8 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   const modal = root.querySelector('#hubSettingsModal');
   assert.equal(modal.open, true);
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Rules for every board');
-  assert.equal(root.querySelectorAll('[data-summary]').length, 6);
+  assert.equal(root.querySelectorAll('[data-summary]').length, 7);
+  assert.equal(root.querySelector('[data-summary="reviewers"]').textContent, 'No reviewers yet');
   const rulesBox = root.querySelector('#hubRules');
   rulesBox.setAttribute('data-dirty', '');
   live.paint(data());
@@ -231,7 +232,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.equal(await B.openSettings({ hash: '#notifications' }), false);
   rulesBox.removeAttribute('data-dirty');
   await B.openSettings({ hash: '#notifications' });
-  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Overnight work', 'Rules for every board', 'Closed boards', 'Polls']);
+  assert.deepEqual(root.querySelectorAll('.hub-setting .title').map((h) => h.textContent), ['Pause hub', 'Devices', 'Notifications', 'Overnight work', 'Rules for every board', 'Reviewers', 'Closed boards', 'Polls']);
   assert.deepEqual(root.querySelectorAll('form input[name="set"]').map((input) => input.value), ['on', 'weekends']);
   assert.deepEqual(root.querySelectorAll('.dur-choices button').map((b) => b.textContent), ['1h', '3h', '6h', '1d', 'Forever']);
   assert.equal(root.querySelector('.dur-custom .btn').textContent, 'Custom');

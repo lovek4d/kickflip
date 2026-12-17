@@ -309,8 +309,11 @@ export const COMMANDS = {
     await store.refuseCites(site, [words]);
     return store.postIncomingReview(site, pr, { words, readAt: f['read-at'], task: f.task });
   }],
-  'reviewers set': [[], ['file'], (site, _, f) => store.setReviewers(site, readJSONInput(f.file))],
-  'reviewers add': [[], ['file'], (site, _, f) => store.addReviewers(site, readJSONInput(f.file))],
+  'reviewers list': [[], [], (site) => store.listReviewers(needSite(site, 'reviewers list'))],
+  ...Object.fromEntries(['set', 'add', 'remove'].map((how) => [`reviewers ${how}`, [[], ['...name'], (site, _, f) => {
+    if (!f.name?.length && how !== 'set') throw new UsageError(`reviewers ${how} needs --name <reviewer>`);
+    return store.pickReviewers(needSite(site, `reviewers ${how}`), how, f.name || []);
+  }]])),
   'rules list': [[], [], (site) => store.listRules(site)],
   'rules add': [[], ['text', 'hub', 'by'], (site, _, f) => store.addRuleTo(site, f)],
   'rules edit': [['id'], ['text', 'hub'], (site, [id], f) => store.editRuleIn(site, id, f)],
@@ -518,8 +521,6 @@ const SAID = {
   ask: (site, [route], f, { id }) => `asked ${route.includes('/') ? route : `/${route}`}: ${id}`,
   answer: (site, [id], f, { route }) => `answered ${route.includes('/') ? route : `/${route}`}'s question ${id}`,
   'review record': (site, [pr], f) => `review of PR #${pr} recorded: ${f.state === 'needs' ? 'needs you' : 'posted'}`,
-  'reviewers set': () => 'reviewers replaced',
-  'reviewers add': () => 'reviewers added',
   'rules add': (site, _, f) => `${f.hub ? 'hub' : 'board'} rule added`,
   'rules edit': (site, [id], f) => `${f.hub ? 'hub' : 'board'} rule ${id} reworded`,
   'rules remove': (site, [id], f) => `${f.hub ? 'hub' : 'board'} rule ${id} removed`,

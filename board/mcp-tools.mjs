@@ -365,11 +365,15 @@ export const TOOLS = {
     },
     required: ['pr', 'file', 'read-at'],
   }),
-  reviewers_set: tool('reviewers set', "Replaces the board's reviewers from a JSON file: [{name, slack_user, dm, github}].", {
-    properties: { file: PATH('the reviewers JSON') }, required: ['file'],
+  reviewers_list: tool('reviewers list', 'Prints the hub\'s reviewer list, one "<picked|-> <name> · Slack <member|none> · GitHub <login|none>" line each: picked ones are this board\'s reviewers.', { read: true }),
+  reviewers_set: tool('reviewers set', "Replaces the board's reviewers with people picked from the hub's reviewer list; none clears them.", {
+    properties: { name: LIST("each reviewer: their name on the hub's list, Slack member ID or GitHub login") }, required: [],
   }),
-  reviewers_add: tool('reviewers add', 'Adds one reviewer or an array from a JSON file, replacing one of the same name.', {
-    properties: { file: PATH('the reviewer JSON') }, required: ['file'],
+  reviewers_add: tool('reviewers add', "Picks more of the hub's reviewer list as this board's reviewers.", {
+    properties: { name: LIST("each reviewer: their name on the hub's list, Slack member ID or GitHub login") }, required: ['name'],
+  }),
+  reviewers_remove: tool('reviewers remove', "Drops people from this board's reviewers; they stay on the hub's list.", {
+    properties: { name: LIST("each reviewer: their name on the hub's list, Slack member ID or GitHub login") }, required: ['name'],
   }),
   rules_list: tool('rules list', 'Prints the hub\'s rules, then the board\'s, one "<hub|board> <id> <owner|claude> <text>" line each.', { read: true }),
   rules_add: tool('rules add', "Adds a rule to the board, or with hub to every board; prints its id.", {

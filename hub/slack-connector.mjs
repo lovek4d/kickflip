@@ -59,19 +59,45 @@ Threads:
 ${JSON.stringify(reads.threads)}`;
 }
 
-// The call's command line: Haiku, a JSON answer shaped by ANSWER, no session kept, and none of the host's settings,
-// hooks, plugins or slash commands; the claude.ai connectors still load, and only the Slack connector's tools may run.
-export const slackArgs = (prompt) => ['-p', prompt, '--model', 'haiku', '--output-format', 'json', '--json-schema', JSON.stringify(ANSWER), '--no-session-persistence',
+// The call's command line: Haiku, a JSON answer shaped by schema (ANSWER, or PEOPLE for a name search), no session
+// kept, and none of the host's settings, hooks, plugins or slash commands; the claude.ai connectors still load, and
+// only the Slack connector's tools may run.
+/** @type {(prompt: string, schema?: object) => string[]} */
+export const slackArgs = (prompt, schema = ANSWER) => ['-p', prompt, '--model', 'haiku', '--output-format', 'json', '--json-schema', JSON.stringify(schema), '--no-session-persistence',
   '--setting-sources', '', '--disable-slash-commands', '--allowedTools', SLACK_TOOLS, '--disallowedTools', ...BUILT_IN];
+
+// One call with prompt, its answer shaped by schema. A call that fails throws. → the answer
+async function slackCall(prompt, schema, timeout) {
+  const { stdout } = await promisify(execFile)(claudeBin(), slackArgs(prompt, schema), { env: claudeEnv(), cwd: os.tmpdir(), timeout, maxBuffer: 8 << 20 });
+  const out = JSON.parse(stdout);
+  if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));
+  return out.structured_output ?? JSON.parse(out.result);
+}
 
 // Runs one batch through the connector. A call that fails throws, and nothing of the batch counts as sent; one that
 // reaches no working Slack tools answers with its SLACK_UNREACHABLE word as unreachable, along with whatever it sent
 // before its tools failed.
 export async function slackConnector(batch, { timeout = 240_000 } = {}) {
-  const env = claudeEnv();
-  const { stdout } = await promisify(execFile)(claudeBin(), slackArgs(slackPrompt(batch)), { env, cwd: os.tmpdir(), timeout, maxBuffer: 8 << 20 });
-  const out = JSON.parse(stdout);
-  if (out.is_error) throw new Error(String(out.result || 'claude -p failed'));
-  const answer = out.structured_output ?? JSON.parse(out.result);
+  const answer = await slackCall(slackPrompt(batch), ANSWER, timeout);
   return { sent: answer.sent || [], failed: answer.failed || [], asks: answer.asks || [], threads: answer.threads || [], ...(answer.unreachable ? { unreachable: answer.unreachable } : {}) };
+}
+
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+// Hub settings › Reviewers' Add reviewer: the workspace's people whose name matches name, found with the connector's
+// user search. → {members: [{id, name, handle?}], unreachable?: a SLACK_UNREACHABLE word}
+export const PEOPLE = {
+  type: 'object',
+  properties: {
+    members: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, handle: { type: 'string' } }, required: ['id', 'name'] } },
+    unreachable: { type: 'string', enum: Object.keys(SLACK_UNREACHABLE) },
+  },
+  required: ['members'],
+};
+export const peoplePrompt = (name) => `You look people up in Slack for a program, using only your Slack tools. Search the workspace's users for the name below, and answer with the JSON asked for; add nothing of your own. Put each person whose real or display name matches it in "members": their user id (starting with U or W), their full name, and their handle without the @. Leave out bots, apps and deactivated users. If no one matches, "members" is []. If you have no Slack tools, answer with "unreachable": "not-found"; if Slack refuses them (signed out, not connected), answer with "unreachable": "refused"; either way "members" is [].
+
+Name:
+${JSON.stringify(name)}`;
+export async function slackPeople(name, { timeout = 120_000 } = {}) {
+  const answer = await slackCall(peoplePrompt(name), PEOPLE, timeout);
+  return { members: (answer.members || []).filter((m) => /^[UW][A-Z0-9]+$/.test(m.id)), ...(answer.unreachable ? { unreachable: answer.unreachable } : {}) };
 }

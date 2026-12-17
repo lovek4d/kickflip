@@ -5,7 +5,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest } from '../hub/boards.mjs';
-import { replace } from './files.mjs';
+import { editJSON, itemSources, replace } from './files.mjs';
+import { enlistReviewers } from '../shared/reviewer-list.mjs';
 import { BoardError } from './checks.mjs';
 import { withFileLock } from '../hub/locks.mjs';
 import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
@@ -22,7 +23,22 @@ const writePlain = (file, value, options) => replace(file, JSON.stringify(value,
 // joins RETIRED.
 export const MIGRATIONS = [
   { id: 'drop-idle-notification', scope: 'hub', run: () => dropIdleNotification() },
+  { id: 'hub-reviewers', scope: 'board', run: ({ site }) => reviewersToHub(site) },
 ];
+
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+// board.json's own reviewers and its item files' copies, [{name, slack_user, dm, github}], join the hub's reviewer list
+// (one entry per name, ignoring case) and the board's reviewer_picks, then go from both files. → a line per file changed
+async function reviewersToHub(site) {
+  const boardFile = path.join(site, 'board.json');
+  const files = [boardFile, ...(await itemSources(site)).map((s) => s.file)];
+  const held = (await Promise.all(files.map(async (file) => ({ file, reviewers: (await readPlain(file).catch(() => ({}))).reviewers })))).filter((f) => f.reviewers !== undefined);
+  if (!held.length) return [];
+  const { ids } = await enlistReviewers(held.flatMap((f) => f.reviewers || []).filter((r) => typeof r?.name === 'string' && r.name.trim()));
+  await editJSON(boardFile, (cfg) => { cfg.reviewer_picks = [...new Set([...(cfg.reviewer_picks || []), ...ids])]; delete cfg.reviewers; }, { told: false });
+  for (const { file } of held) if (file !== boardFile) await editJSON(file, (itemFile) => { delete itemFile.reviewers; }, { told: false });
+  return held.map((f) => `${path.basename(f.file)}: reviewers moved to the hub's list${f.file === boardFile ? ` and picked (${ids.length})` : ''}`);
+}
 
 // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
 // The hub's idleNotification setting, which nothing reads once no board pushes when it goes idle, goes from settings.json.
@@ -81,6 +97,7 @@ const readLedger = (file) => readPlain(file).catch(() => ({}));
 // manifest runs none, so the first board it gets is migrated. A migration that throws is reported by error and left off
 // its ledger, so it runs again at the next start; the ones after it still run. ctx goes to each run: the board's site
 // and archive reader, or the hub's git runner. → the ids it ran
+/** @param {string} scope @param {{ list?: { id: string, scope: string, run: (ctx: any) => Promise<string[]> }[], log?: (...a: any[]) => void, error?: (...a: any[]) => void, [ctx: string]: any }} [options] */
 export async function runMigrations(scope, { list = MIGRATIONS, log = console.log, error = console.error, ...ctx } = {}) {
   const ran = [];
   for (const m of list.filter((x) => x.scope === scope)) {

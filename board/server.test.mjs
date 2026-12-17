@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { eventLog, eventLogText, freePorts, until, boardListening, untilTestEnds, putWave as sharedPutWave } from '../shared/test-helpers.mjs';
 import { startBoard } from '../shared/start-board.mjs';
-import { fakeGh, writeGithubUser } from '../shared/fake-gh.mjs';
+import { fakeGh } from '../shared/fake-gh.mjs';
 import { addPrototype, addQuestions, writeBrief, hiddenFile, setHidden } from './store.mjs';
 import { appendEvents } from './files.mjs';
 
@@ -23,7 +23,7 @@ import { tempDir } from '../shared/temp-dir.mjs';
 // docs/adr/2026-11-14-0013-server-test-runs-its-board-and-watchers-in-process.md
 // One board server for the file, in this process: a test that writes a file the server would hear
 // of has it hear the write (heard), and awaits settled() for the passes it started.
-let site, board, base, ghDir;
+let site, board, base;
 // How far from the real clock the server's clock reads; a test sets it back so what the server records is already old.
 let clockSkewMs = 0;
 const uploads = () => path.join(site, 'data', 'uploads');
@@ -42,13 +42,9 @@ before(async () => {
   // A held card's Merge runs this instead of board.mjs merge, recording its arguments.
   fs.writeFileSync(path.join(home, 'merge-stub.mjs'), `import fs from 'node:fs'; fs.appendFileSync(${JSON.stringify(path.join(home, 'merges.jsonl'))}, JSON.stringify(process.argv.slice(2)) + '\\n');`);
   const mergeEnv = { KICKFLIP_MERGE_CMD: JSON.stringify([process.execPath, path.join(home, 'merge-stub.mjs')]) };
-  // gh is a fixture one: Board settings' Reviewers fetches and adds through it.
-  ghDir = path.join(home, 'gh-fixtures');
-  const ghBin = fakeGh(ghDir);
-  // Reviewers' lookups wait longer than the run's own per-file limit, so a loaded host can't give up on the stand-ins
-  // (board/reviewer-people.test.mjs gives up by hand). It is read as board/reviewer-people.mjs loads, so it is set
-  // before the server is imported.
-  const ghEnv = { PATH: `${ghBin}:${process.env.PATH}`, KICKFLIP_PEOPLE_WAIT_MS: String(60 * 60_000) };
+  // gh is a fixture one, so nothing the server runs reaches GitHub.
+  const ghBin = fakeGh(path.join(home, 'gh-fixtures'));
+  const ghEnv = { PATH: `${ghBin}:${process.env.PATH}` };
   // Builders and planners the server launches run `true`, which exits at once.
   Object.assign(process.env, { KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', ...pushEnv, ...mergeEnv, ...ghEnv });
   const { startServer } = await import('./server.mjs');
@@ -1440,19 +1436,20 @@ test("a review-answer on a held review is applied by the server: Skip records it
   } finally { fs.rmSync(reviewsFile, { force: true }); fs.rmSync(path.join(site, 'data', 'incoming.json'), { force: true }); }
 });
 
-test("the board lists its own title and reviewers from board.json, whatever its waves hold", async () => {
+test("the board lists its own title from board.json, and the hub's reviewers with its picks ticked", async () => {
   const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
+  const listFile = path.join(home, '.claude', 'kickflip', 'reviewers.json');
   const board = async () => (await (await fetch(`${base}/api/board`)).json());
-  const reviewers = async () => (await board()).reviewers;
-  await putWave(JSON.stringify({ reviewers: [{ name: 'Bob', slack_user: 'U2', dm: 'D2', github: 'bob' }], items: [{ id: 'R1', title: 'R' }] }));
-  assert.deepEqual(await reviewers(), []);
+  assert.deepEqual((await board()).reviewers, []);
   assert.equal((await board()).title, 'T');
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, title: 'Renamed', reviewers: [{ name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }] }));
+  fs.writeFileSync(listFile, JSON.stringify({ reviewers: [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', dm: 'D1' }, { id: 'rbob', name: 'Bob', slack_user: 'U2', github: '' }] }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, title: 'Renamed', reviewer_picks: ['rann'] }));
   try {
-    assert.deepEqual(await reviewers(), ['Ann']);
+    assert.deepEqual((await board()).reviewers, [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann', picked: true }, { id: 'rbob', name: 'Bob', slack_user: 'U2', github: '', picked: false }]);
     assert.equal((await board()).title, 'Renamed');
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
+    fs.rmSync(listFile, { force: true });
   }
 });
 
@@ -1725,7 +1722,7 @@ test("the settings page's rules save writes board.json, keeps its other keys and
   fs.mkdirSync(web, { recursive: true });
   fs.writeFileSync(path.join(web, 'settings.json'), JSON.stringify({ rules: [{ id: 'h1', text: 'Hub rule', by: 'owner', at: '2026-10-24T00:00:00Z' }] }));
   const kept = { id: 'r1', text: 'Ask first', by: 'claude', at: '2026-10-24T00:00:00Z' };
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewers: [{ name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }], rules: [kept] }));
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewer_picks: ['rann'], rules: [kept] }));
   const save = (body) => fetch(`${base}/api/rules`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const rulesEvents = async () => (await (await fetch(`${base}/_claude/events?kind=rules`)).json()).map((e) => e.data);
   try {
@@ -1738,7 +1735,7 @@ test("the settings page's rules save writes board.json, keeps its other keys and
     assert.match(out.id, /^e/);
     assert.deepEqual(out.rules.map((x) => [x.text, x.by]), [['Ask first', 'claude'], ['Screenshots in every PR', 'owner']]);
     const written = JSON.parse(fs.readFileSync(path.join(site, 'board.json'), 'utf8'));
-    assert.deepEqual([written.title, written.reviewers.length, written.rules], ['T', 1, out.rules]);
+    assert.deepEqual([written.title, written.reviewer_picks, written.rules], ['T', ['rann'], out.rules]);
     assert.deepEqual((await rulesEvents())[0], { scope: 'board', added: ['Screenshots in every PR'], edited: [], removed: [] });
 
     const later = { id: 'r9', text: 'Added by the CLI meanwhile', by: 'claude', at: '2026-10-24T01:00:00Z' };
@@ -2204,60 +2201,38 @@ test('/api/scripts answers the repo’s scripts at main and kickflip’s, a save
   }
 });
 
-// docs/adr/2026-11-05-2100-the-server-adds-reviewers-from-fetched-lists.md
-// docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md
-test("Save on the settings page's reviewers adds and removes in the server, checking the login, with no DM, and records reviewers-added and reviewers-removed for the session", async () => {
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+test("Save on the settings page's reviewers writes the board's picks from the hub's list, and records reviewers-added and reviewers-removed for the session", async () => {
   const cfg = { title: 'T', items: 'data/items.json', slug: 't' };
-  const ann = { name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }, bob = { name: 'Bob', slack_user: 'U2', dm: 'D2', github: 'bob' };
+  const listFile = path.join(home, '.claude', 'kickflip', 'reviewers.json');
+  fs.writeFileSync(listFile, JSON.stringify({ reviewers: [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann' },
+    { id: 'rbob', name: 'Bob', slack_user: 'U2', github: '' }, { id: 'rcy', name: 'Cy', slack_user: '', github: 'cy' }] }));
   const read = (file) => JSON.parse(fs.readFileSync(path.join(site, file), 'utf8'));
   const send = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'reviewers', ...body }) });
   const events = async (kind) => (await (await fetch(`${base}/_claude/events?kind=${kind}`)).json()).map((e) => e.data);
-  const waveFile = path.join(site, 'data', 'items.json');
-  const wavePrev = fs.existsSync(waveFile) ? fs.readFileSync(waveFile) : null;
-  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewers: [ann, bob] }));
-  await putWave(JSON.stringify({ reviewers: [ann, bob], items: [{ id: 'R1', title: 'R', lane: 'todo' }] }));
-  writeGithubUser(ghDir, 'cy-gh', { login: 'Cy-GH' });
-  const cy = { name: 'Cy Doe', slack_user: 'U3', dm: '', github: 'Cy-GH' };
+  fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewer_picks: ['rann'] }));
   try {
+    assert.deepEqual((await (await fetch(`${base}/api/board`)).json()).reviewers.map((r) => [r.name, r.picked]), [['Ann', true], ['Bob', false], ['Cy', false]]);
     const before = [(await events('reviewers-added')).length, (await events('reviewers-removed')).length];
-    const r = await send({ add: [{ name: 'Cy Doe', slack_user: 'U3', github: 'cy-gh' }], remove: ['ann'] });
+    const r = await send({ picks: ['rcy', 'rbob'] });
     await ok200(r);
     const out = await r.json();
-    assert.deepEqual([out.board.reviewers, out.board.reviewerGithub], [['Bob', 'Cy Doe'], { Bob: 'bob', 'Cy Doe': 'Cy-GH' }]);
-    assert.deepEqual([read('board.json').reviewers, read('board.json').title, read('data/items.json').reviewers], [[bob, cy], 'T', [bob, cy]]);
+    assert.deepEqual(out.board.reviewers.map((x) => [x.name, x.picked]), [['Ann', false], ['Bob', true], ['Cy', true]]);
+    assert.deepEqual([read('board.json').reviewer_picks, read('board.json').title], [['rbob', 'rcy'], 'T']);
     const [added, gone] = [await events('reviewers-added'), await events('reviewers-removed')];
-    assert.deepEqual([added.length, added[0], gone.length, gone[0]], [before[0] + 1, { add: ['Cy Doe'] }, before[1] + 1, { remove: ['ann'] }]);
-    assert.equal((await events('reviewers')).length, 0, 'nothing is left for the session to add');
+    assert.deepEqual([added.length, added[0], gone.length, gone[0]], [before[0] + 1, { add: ['Bob', 'Cy'] }, before[1] + 1, { remove: ['Ann'] }]);
+    assert.equal(out.id, (await (await fetch(`${base}/_claude/events?kind=reviewers-added`)).json())[0].id);
 
-    const refusedAdd = await send({ add: [{ name: 'Ghost', slack_user: 'U3', github: 'ghost' }] });
-    assert.equal(refusedAdd.status, 400);
-    assert.match((await refusedAdd.json()).error, /GitHub has no user ghost/);
-    assert.equal((await send({ add: [{ name: 'Di', slack_user: 'di', github: 'cy-gh' }] })).status, 400, 'a Slack member id is U…');
-    assert.equal((await send({ add: [{ name: 'Di', slack_user: 'U4' }] })).status, 400, 'an add needs both ids');
-    assert.deepEqual([read('board.json').reviewers, (await events('reviewers-added')).length], [[bob, cy], before[0] + 1]);
-
-    const removed = await (await send({ add: [], remove: ['Bob', 'Cy Doe'] })).json();
-    assert.deepEqual([removed.board.reviewers, read('board.json').reviewers], [[], []]);
-    assert.equal((await events('reviewers-added')).length, before[0] + 1, 'a remove alone records no reviewers-added');
-    assert.equal(removed.id, (await (await fetch(`${base}/_claude/events?kind=reviewers-removed`)).json())[0].id);
-
-    fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify({ ...cfg, reviewers: [ann] }));
-    const refused = await send({ remove: ['Zed'] });
-    assert.equal(refused.status, 400);
-    assert.match((await refused.json()).error, /Zed/);
-    assert.deepEqual([read('board.json').reviewers, (await events('reviewers-removed')).length], [[ann], before[1] + 2]);
-    assert.equal((await send({ remove: 'Ann' })).status, 400, 'names come as a list');
-    assert.equal((await send({})).status, 400, 'a Save names someone');
+    const refused = await send({ picks: ['rzed'] });
+    assert.deepEqual([refused.status, (await refused.json()).error], [400, "the hub's reviewers have no rzed"]);
+    assert.equal((await send({ picks: 'rann' })).status, 400, 'picks come as a list');
+    assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-added')).length], [['rbob', 'rcy'], before[0] + 1]);
+    await ok200(await send({ picks: [] }));
+    assert.deepEqual([read('board.json').reviewer_picks, (await events('reviewers-removed'))[0]], [[], { remove: ['Bob', 'Cy'] }]);
   } finally {
     fs.writeFileSync(path.join(site, 'board.json'), JSON.stringify(cfg));
-    if (wavePrev) await putWave(wavePrev); else fs.rmSync(waveFile, { force: true });
+    fs.rmSync(listFile, { force: true });
   }
-});
-
-test("Board settings' Reviewers has no Slack list, and says how to find a member id", async () => {
-  const people = await (await fetch(`${base}/api/reviewer-people`)).json();
-  assert.deepEqual([people.slack, people.github], [null, []]);
-  assert.match(people.slackProblem, /member ID/);
 });
 
 // docs/adr/2026-11-04-0128-the-board-download-leaves-out-resolved-questions.md

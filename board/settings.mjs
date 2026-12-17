@@ -1,4 +1,4 @@
-// A board's settings: board.json's settings, pause, description and reviewers, its rules, the setup handshake,
+// A board's settings: board.json's settings, pause, description and reviewer picks, its rules, the setup handshake,
 // and the board's own entry in the hub's manifest (boardTarget, boardRepoOf). Written through files.mjs
 // (docs/adr/2026-11-17-1137-cards-questions-asks-and-settings-leave-store-mjs.md).
 import { realpathSync } from 'node:fs';
@@ -9,11 +9,12 @@ import { pauseEnd } from '../shared/usage-gate.mjs';
 import { settingsFile as hubSettingsFile, AUTONOMOUS_KEYS, BOARD_DEFAULT_KEYS, BOARD_DEFAULT_CHOICES, boardDefaultValue, readBoardDefaults, setBoardDefault, validMinutes } from '../shared/hub-settings.mjs';
 import { ticketSource } from '../tickets/tickets.mjs';
 import { LINEAR_NEEDS_KEY, linearStatus, linearWorks } from '../tickets/linear.mjs';
-import { itemSources, readEvents, readJSON, writeJSON } from './files.mjs';
+import { readEvents, readJSON, writeJSON } from './files.mjs';
 import { readPermissions } from './permissions.mjs';
 import { MAIN_BUILD_STARTED, validBuildTarget } from './build-script.mjs';
 import { RuleError, rulesOf, addRule, editRule, removeRule, applyRules, readHubRules, writeHubRules } from '../hub/rules.mjs';
 import { BoardError, fail, needSite, bool, domId, onlyKeys } from './checks.mjs';
+import { pickedReviewers, readReviewerList, sameName } from '../shared/reviewer-list.mjs';
 // [A board command loads the store only when it reads the cards](../docs/adr/2026-12-09-2316-a-board-command-loads-the-store-only-when-it-reads-the-cards.md):
 // cards.mjs loads when a setting reads the cards, so reading the settings stays out of the store's import cycle.
 const cards = () => import('./cards.mjs');
@@ -47,53 +48,36 @@ export async function finishHandshake(site) {
   if (h && !h.done_at) await writeJSON(handshakeFile(site), { ...h, done_at: new Date().toISOString() });
 }
 
-// Board and item file reviewers share {name, slack_user, dm, github}; dm is '' for a reviewer added since the hub posts
-// through Claude's Slack connector, which posts to their Slack user id
-// (docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md).
-const REVIEWER_FIELDS = { name: /^[^\n]{1,40}$/, slack_user: /^U[A-Z0-9]+$/, dm: /^(D[A-Z0-9]+)?$/, github: /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/ };
-export const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-function checkReviewers(list, name) {
-  if (!Array.isArray(list)) fail(`${name} must be a JSON array of reviewers`);
-  list.forEach((r, i) => {
-    const at = `${name}[${i}]`;
-    onlyKeys(r, Object.keys(REVIEWER_FIELDS), at);
-    for (const [k, re] of Object.entries(REVIEWER_FIELDS)) if (typeof r[k] !== 'string' || !re.test(r[k].trim())) fail(`${at}.${k} must match ${re}`);
-    if (list.slice(0, i).some((o) => sameName(o.name, r.name))) fail(`${name} names "${r.name}" twice`);
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+// board.json reviewer_picks [id]: the people of the hub's reviewer list this board picks (shared/reviewer-list.mjs).
+// change(picks, list) → the picks to write; each must be on the list. → {file, before, after}, the picked reviewers
+export const writeReviewerPicks = (site, change) => writeBoardJSON(site, (cfg) => {
+  const list = readReviewerList();
+  const ids = new Set(change(cfg.reviewer_picks || [], list));
+  const unknown = [...ids].filter((id) => !list.some((r) => r.id === id));
+  if (unknown.length) fail(`the hub's reviewers have no ${unknown.join(', ')}`);
+  const reviewer_picks = list.filter((r) => ids.has(r.id)).map((r) => r.id);
+  return { set: { reviewer_picks }, before: pickedReviewers(cfg, list), after: pickedReviewers({ reviewer_picks }, list) };
+});
+
+// The CLI's `reviewers set|add|remove`: names on the hub's reviewer list, each its name ignoring case, its Slack member
+// or its GitHub login, which replace, join or leave the board's picks. → {lines}
+export async function pickReviewers(site, how, names) {
+  const idsOf = (list) => names.map((n) => (list.find((r) => sameName(r.name, n) || r.slack_user === n || r.github.toLowerCase() === n.toLowerCase())
+    || fail(`the hub's reviewers have no "${n}"; they are ${list.map((r) => r.name).join(', ') || 'none yet: add them in Hub settings › Reviewers'}`)).id);
+  const { after } = await writeReviewerPicks(site, (picks, list) => {
+    const ids = idsOf(list);
+    return how === 'set' ? ids : how === 'add' ? [...picks, ...ids] : picks.filter((id) => !ids.includes(id));
   });
-  return list.map((r) => Object.fromEntries(Object.keys(REVIEWER_FIELDS).map((k) => [k, r[k].trim()])));
+  return { lines: [`reviewers: ${after.map((r) => r.name).join(', ') || 'none'}`] };
 }
 
-// The board's list, also written to each item file with an unfinished card, so its open PRs reach the same people.
-async function writeReviewers(site, change) {
-  const { file, reviewers } = await writeBoardJSON(site, (cfg) => {
-    const reviewers = checkReviewers(change(cfg.reviewers || []), 'the reviewers');
-    return { set: { reviewers }, reviewers };
-  });
-  const lines = [];
-  const open = await (await cards()).openKeys(site);
-  for (const source of await itemSources(site)) {
-    const itemFile = await readJSON(source.file, null);
-    if (!(itemFile?.items || []).some((it) => open.has(`${source.slug}/${it.id}`))) continue;
-    await writeJSON(source.file, { ...itemFile, reviewers });
-    lines.push(`item file ${source.slug}: reviewers copied`);
-  }
-  return { file, lines };
-}
-
-export const setReviewers = (site, list) => writeReviewers(site, () => checkReviewers(list, 'the reviewer file'));
-
-// One reviewer or an array; each replaces the board's reviewer of the same name, ignoring case, or is added.
-export function addReviewers(site, input) {
-  const added = checkReviewers(Array.isArray(input) ? input : [input], 'the reviewer file');
-  return writeReviewers(site, (list) => [...list.map((r) => added.find((a) => sameName(a.name, r.name)) || r), ...added.filter((a) => !list.some((r) => sameName(a.name, r.name)))]);
-}
-
-export function removeReviewers(site, names) {
-  return writeReviewers(site, (list) => {
-    const unknown = names.filter((n) => !list.some((r) => sameName(r.name, n)));
-    if (unknown.length) fail(`this board has no reviewer ${unknown.map((n) => `"${n}"`).join(', ')}`);
-    return list.filter((r) => !names.some((n) => sameName(r.name, n)));
-  });
+// `reviewers list`: the hub's list, one "<picked|-> <name> · Slack <member|none> · GitHub <login|none>" line each.
+export async function listReviewers(site) {
+  const picks = new Set((await readBoardJSON(site)).reviewer_picks || []);
+  const list = readReviewerList();
+  return { lines: list.length ? list.map((r) => `${picks.has(r.id) ? 'picked' : '-'} ${r.name} · Slack ${r.slack_user || 'none'} · GitHub ${r.github || 'none'}`)
+    : ["the hub's reviewer list is empty: add people in Hub settings › Reviewers"] };
 }
 
 // Rules: the hub's in settings.json and this board's in board.json `rules` (../hub/rules.mjs;

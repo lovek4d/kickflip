@@ -219,9 +219,11 @@ ${ITEM_USAGE}
   answer <askId> --text <t>   answers a question another board asked this one (its waits line names it), from what
       this board knows, links welcome: it ends the wait and its New strip entry, posts the answer on the asking task,
       and wakes that board; one asked from another hub before hubs stopped talking is answered here alone
-  reviewers set --file <json>   the board's reviewers in board.json, replacing them: [{name, slack_user, dm, github}],
-      as in an item file. The settings page lists them; new item files copy them
-  reviewers add --file <json>   one reviewer or an array; replaces the same name
+  reviewers list   the hub's reviewer list (Hub settings › Reviewers), "picked" marking this board's reviewers
+  reviewers set [--name <n>...]   replaces this board's picks from that list with these, each by its name, Slack
+      member ID or GitHub login; no --name clears them
+  reviewers add --name <n> [--name <n>...]   adds people from that list to this board's picks, named as set names them
+  reviewers remove --name <n> [--name <n>...]   drops people from this board's picks, named as set names them
   slack   Slack identity as JSON; imports slack-bridge config once
   slack set [--self-dm D..] [--user U..]   sets hub Slack identity in ~/.claude/kickflip/slack.json
     [--domain x] [--timezone Area/City]

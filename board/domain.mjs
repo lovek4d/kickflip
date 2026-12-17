@@ -15,7 +15,7 @@ import { routeRecord } from '../hub/routes.mjs';
 import { namesKickflip } from '../hub/codeword.mjs';
 import fs from 'node:fs';
 import { ticketBadge, ticketIn } from '../tickets/tickets.mjs';
-import { prLinks, reviewTime, reviewersOf } from './review.mjs';
+import { prLinks, reviewTime } from './review.mjs';
 import { remoteFromInput } from '../hub/repos.mjs';
 import { reviewsOf, reviewNeeds, reviewActions, pendingReviewAsks, failedReviewAnswers } from './auto-review.mjs';
 import { cardPRs, ghOf, hasPR, leastReady, prComments, prKeyOf, prURL } from '../shared/card-prs.mjs';
@@ -280,7 +280,7 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const replyAt = reopenAt ? said.filter((m) => String(m.ts) > doneAt && (m.state === 'waiting' || m.state === 'working')).map((m) => String(m.ts)).sort()[0] || null : null;
   const ownerPending = Boolean(replyAt);
   const key = `${slug}/${it.id}`;
-  const reviewers = reviewersOf(itemFile, boardReviewers);
+  const reviewers = boardReviewers;
   const sentAt = Object.fromEntries(Object.entries(prLinks(prSlack, prs)).map(([name, link]) => [name, reviewTime(link.ts)]));
   const inReviewSince = Object.values(sentAt).filter(Boolean).sort()[0] || null;
   const lastTs = [...thread.map((m) => m.ts), ...events.map((e) => e.ts)].sort().pop() || null;
@@ -1527,7 +1527,7 @@ export function buildBoard(snapshot) {
   const remote = snapshot.github ? null : remoteFromInput(snapshot.remote);
   for (const { slug, itemFile, agents: records = {} } of snapshot.files) {
     const repo = snapshot.github || itemFile.repo || null;
-    itemFiles.push({ slug, title: itemFile.title || slug, status: itemFile.status || null, reviewers: (itemFile.reviewers || []).map((r) => r.name) });
+    itemFiles.push({ slug, title: itemFile.title || slug, status: itemFile.status || null });
     itemFile.items.forEach((it, order) => {
       const key = `${slug}/${it.id}`;
       // An archived card's own ask is linked to it as well (cards.mjs archiveCards), and counts once, as its from_ask.

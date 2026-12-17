@@ -17,7 +17,3 @@ export const reviewTime = (ts) => {
   const ms = ts ? Number(ts) * 1000 : NaN;
   return Number.isFinite(ms) && !Number.isNaN(new Date(ms).getTime()) ? new Date(ms).toISOString() : null;
 };
-
-export function reviewersOf(itemFile, board = []) {
-  return [...new Map([...board, ...(itemFile.reviewers || [])].map((r) => [r.name, r])).values()];
-}

@@ -166,7 +166,10 @@ test('the poll retries a failed CI delivery without repeating it on another boar
 function fileBoard(route, cfg, items) {
   const dir = path.join(home, route);
   const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
-  write(path.join(dir, 'board.json'), { items: 'data/items.json', ...cfg });
+  // cfg's reviewers go on the hub's reviewer list (shared/reviewer-list.mjs) as r0, r1…, and the board picks them.
+  const { reviewers = [], ...rest } = cfg;
+  write(path.join(home, '.claude', 'kickflip', 'reviewers.json'), { reviewers: reviewers.map((r, n) => ({ id: `r${n}`, slack_user: '', ...r })) });
+  write(path.join(dir, 'board.json'), { items: 'data/items.json', ...rest, reviewer_picks: reviewers.map((_, n) => `r${n}`) });
   write(path.join(dir, 'data/items.json'), { repo: 'o/r', items });
   const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse) : []);
   const manifest = { sites: { [route]: { dir, port: 1, cmd: [process.execPath, new URL('../board/server.mjs', import.meta.url).pathname] } } };

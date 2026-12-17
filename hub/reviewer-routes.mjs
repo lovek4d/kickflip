@@ -1,0 +1,79 @@
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+// Hub settings › Reviewers' routes (hub.mjs serves them; the pane is board/public/hub-reviewers.js), over the hub's
+// reviewer list (shared/reviewer-list.mjs):
+//   /_hub/api/reviewers            GET → {reviewers: [{id, name, slack_user, github, boards: [title]}]}, boards being
+//                                  the boards that pick each, a closed one's title followed by " (closed)"
+//   /_hub/settings/reviewers       POST {add: {name, slack_user, github}} adds one; {edit: {id, name, slack_user,
+//                                  github}} changes one in place; {remove: id, confirmed?} removes one, and with it
+//                                  from every board's picks. → GET's answer, or 400 {error}; removing one a board
+//                                  picks without confirmed → 409 {error, boards}
+//   /_hub/settings/reviewer-search POST {name} → {members: [{id, name, handle?}]} from Claude's Slack connector, or
+//                                  {members: [], unreachable: why}, or 502 {error} when the call fails
+import fs from 'node:fs';
+import path from 'node:path';
+import { listBoards, readManifest } from './boards.mjs';
+import { closedBoards } from './close-board.mjs';
+import { slackPeople, SLACK_UNREACHABLE } from './slack-connector.mjs';
+import { addReviewer, editReviewer, readReviewerList, removeReviewer } from '../shared/reviewer-list.mjs';
+import { writeReviewerPicks } from '../board/settings.mjs';
+import { renameReviewer } from '../board/slack-store.mjs';
+import { BoardError } from '../board/checks.mjs';
+
+// Every board, closed ones too, with its picks: [{dir, title, picks}].
+function everyBoard(manifest = readManifest()) {
+  const picksOf = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'board.json'), 'utf8')).reviewer_picks || []; } catch { return []; } };
+  return [...listBoards(manifest).map((b) => ({ dir: b.dir, title: b.title })), ...closedBoards(manifest).map((b) => ({ dir: b.dir, title: `${b.title} (closed)` }))]
+    .map((b) => ({ ...b, picks: picksOf(b.dir) }));
+}
+
+export function reviewersView(boards = everyBoard()) {
+  return { reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, boards: boards.filter((b) => b.picks.includes(id)).map((b) => b.title) })) };
+}
+
+// One change of the list, as the POST body above names it. → GET's answer, or {status, error, boards?} refused
+export async function changeReviewers(body, boards = everyBoard()) {
+  try {
+    if (body.add) await addReviewer(body.add);
+    else if (body.edit) {
+      const { entry, before } = await editReviewer(body.edit.id, body.edit);
+      if (entry.name !== before.name) for (const b of boards.filter((b) => b.picks.includes(entry.id))) await renameReviewer(b.dir, before.name, entry.name);
+    } else if (typeof body.remove === 'string') {
+      const picking = boards.filter((b) => b.picks.includes(body.remove));
+      if (picking.length && body.confirmed !== true) {
+        const entry = readReviewerList().find((r) => r.id === body.remove);
+        return { status: 409, error: `${entry?.name} is a reviewer on ${picking.map((b) => b.title).join(', ')}: confirm to remove them from ${picking.length === 1 ? 'it' : 'those boards'} too.`, boards: picking.map((b) => b.title) };
+      }
+      await removeReviewer(body.remove);
+      for (const b of picking) await writeReviewerPicks(b.dir, (picks) => picks.filter((id) => id !== body.remove));
+    } else return { status: 400, error: 'Send add, edit or remove.' };
+  } catch (e) {
+    if (e instanceof BoardError) return { status: 400, error: e.message };
+    throw e;
+  }
+  return reviewersView();
+}
+
+// search(name) → the connector's {members, unreachable?} (slack-connector.mjs slackPeople).
+export async function searchSlack(name, search = slackPeople) {
+  if (typeof name !== 'string' || !name.trim()) return { status: 400, error: 'Type a name to search for.' };
+  let found;
+  try { found = await search(name.trim()); } catch (e) { return { status: 502, error: `Slack search failed: ${e.message}` }; }
+  return found.unreachable ? { members: [], unreachable: SLACK_UNREACHABLE[found.unreachable] } : { members: found.members };
+}
+
+// readJSONBody and log are the hub's. → handle(req, res, p, sendJSON): answers one of the routes above and returns
+// true, else false.
+export function reviewerRoutes({ readJSONBody, log }) {
+  return async (req, res, p, sendJSON) => {
+    const answer = ({ status = 200, ...out }) => sendJSON(status, out);
+    if (p === '/_hub/api/reviewers' && req.method === 'GET') answer(reviewersView());
+    else if (p === '/_hub/settings/reviewers' && req.method === 'POST') {
+      const body = await readJSONBody(req, 8 * 1024);
+      const out = await changeReviewers(body);
+      if (!out.error) log(`reviewers: ${body.add ? `added ${body.add.name}` : body.edit ? `changed ${body.edit.name}` : 'removed one'}`);
+      answer(out);
+    } else if (p === '/_hub/settings/reviewer-search' && req.method === 'POST') answer(await searchSlack((await readJSONBody(req, 4 * 1024)).name));
+    else return false;
+    return true;
+  };
+}

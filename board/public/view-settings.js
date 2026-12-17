@@ -1,8 +1,8 @@
 // Board Settings, a modal the app shell (shell.js) mounts over its board for /<route>/settings.html.
-// Saving reviewers sends a `reviewers` event {add: [{name, slack_user, github}], remove: [name]}; the server writes both
-// itself and the list redraws from its answer. Add takes a reviewer's name and Slack member id, typed, or picked from the Slack
-// members the server lists when it has them (GET api/reviewer-people), then a GitHub login guessed from the name or typed,
-// and stays off until a member and a login are there. External tickets save on each change, and Done, ✕,
+// Reviewers ticks people from the hub's reviewer list (api/board's reviewers), kept in Hub settings › Reviewers; Save
+// sends a `reviewers` event {picks: [id]}, which the server writes itself, and the ticks redraw from its answer
+// ([Each hub keeps one reviewer list that boards pick from](../../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)).
+// External tickets save on each change, and Done, ✕,
 // Escape and the backdrop wait for that save to land before closing. An unsaved edit marks [data-dirty], and the shell
 // asks before closing the modal then.
 (globalThis.AppViews ||= {}).settings = {
@@ -75,15 +75,10 @@
   <div id="permissions"><p class="muted small">Loading…</p></div>
   <div id="reviewersSection" hidden>
   <h2>Reviewers</h2>
-  <p class="muted small">Everyone here gets each PR link on this board once it's ready, and the weekday digest. Someone you add also gets the links of PRs already in review.</p>
+  <p class="muted small">Everyone ticked here gets each PR link on this board once it's ready, and the weekday digest. Someone you tick also gets the links of PRs already in review.</p>
   <div id="list"><p class="muted small">Loading…</p></div>
-  <form class="add pick" id="addForm">
-    <input id="slackFilter" placeholder="Search Slack members" autocomplete="off">
-    <div id="slackPeople" class="pick-list"><p class="muted small">Loading…</p></div>
-    <div class="login-row" id="loginRow" hidden><input id="githubFilter" placeholder="GitHub login" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="submit" id="addBtn" disabled>Add</button></div>
-  </form>
-  <p class="muted small" id="pickStatus" role="status"></p>
-  <div class="row" style="margin-top:12px"><span class="muted small" id="saveStatus"></span><button class="primary" id="save" disabled>Save</button></div>
+  <p class="muted small" id="manageReviewers" hidden>Names, Slack people and GitHub logins are kept in Hub settings › Reviewers. <a href="/_hub/#reviewers">Open Hub settings</a></p>
+  <div class="row" style="margin-top:12px"><span class="muted small" id="saveStatus" role="status"></span><button class="primary" id="save" disabled>Save</button></div>
   </div>
   <h2>Rules</h2>
   <p class="muted small">Standing instructions for this board's Claude session. It sees them each time it wakes, and says what changes when you save.</p>
@@ -439,122 +434,50 @@
     }
     B.on(ticketsForm, 'submit', (e) => { e.preventDefault(); saveTickets(); });
     let buildKind = 'web';
-    let current = [];
-    let githubOf = {};
-    const add = new Map();
-    const remove = new Set();
-    function render() {
-      const rows = [...current.map((n) => ({ n, cls: remove.has(n) ? 'gone' : '', github: githubOf[n] })), ...[...add.values()].map((a) => ({ n: a.name, cls: 'new', github: a.github }))];
-      $('#list').innerHTML = rows.length ? rows.map(({ n, cls, github }) => `<div class="who ${cls}"><span>${esc(n)}${cls === 'new' ? ' <span class="muted small">new</span>' : ''}${github ? `<span class="muted small sub">github: ${esc(github)}</span>` : ''}</span>
-        <button class="ghost" data-name="${esc(n)}" aria-label="${cls === 'gone' ? 'Keep' : 'Remove'} ${esc(n)}">${cls === 'gone' ? 'Undo' : '✕'}</button></div>`).join('') : '<p class="muted small">No reviewers yet.</p>';
-      $('#save').disabled = !add.size && !remove.size;
-      if (add.size || remove.size) $('#list').setAttribute('data-dirty', '');
-      else $('#list').removeAttribute('data-dirty');
+    // Reviewers: everyone on the hub's list (api/board's reviewers), each ticked while this board picks them; ticks wait
+    // for Save. reviewers is null until the board answers; ticked holds the ids ticked now.
+    let reviewers = null;
+    const ticked = new Set();
+    const people = (r) => `${r.slack_user ? `Slack ${r.slack_user}` : 'No Slack person'} · ${r.github ? `GitHub ${r.github}` : 'No GitHub login'}`;
+    // The Save button, the dirty mark and each changed row's outline, from the ticks against the saved picks.
+    function syncPicks() {
+      const changed = reviewers.filter((r) => ticked.has(r.id) !== r.picked);
+      for (const row of $('#list').querySelectorAll('[data-pick]')) row.closest('.who').classList.toggle('new', changed.some((r) => r.id === row.dataset.pick));
+      $('#save').disabled = !changed.length;
+      $('#list').toggleAttribute('data-dirty', changed.length > 0);
+    }
+    function showReviewers(list) {
+      reviewers = list;
+      ticked.clear();
+      for (const r of list) if (r.picked) ticked.add(r.id);
+      $('#list').innerHTML = list.length
+        ? list.map((r) => `<label class="who"><span>${esc(r.name)}<span class="muted small sub">${esc(people(r))}</span></span><input type="checkbox" class="toggle" data-pick="${esc(r.id)}"${r.picked ? ' checked' : ''}></label>`).join('')
+        : '<p class="muted small">No reviewers on this hub yet. Add them in Hub settings, then tick them here.</p><a class="button" href="/_hub/#reviewers">Open Hub settings</a>';
+      $('#manageReviewers').hidden = !list.length;
+      $('#save').hidden = !list.length;
+      syncPicks();
     }
 
     get(site.url('api/board'), waitIn('#list')).then(({ body: d }) => {
       if (!B.alive()) return;
       buildKind = d.kind || 'web';
       paintOverrides();
-      current = d.reviewers || [];
-      githubOf = d.reviewerGithub || {};
-      render();
+      showReviewers(d.reviewers);
     }).catch(() => { if (B.alive()) $('#list').innerHTML = '<p class="muted">Offline. Is the host awake?</p>'; });
 
-    B.on($('#list'), 'click', (ev) => {
-      const b = ev.target.closest('button[data-name]');
-      if (!b) return;
-      const n = b.dataset.name;
-      if (add.has(n)) add.delete(n);
-      else if (remove.has(n)) remove.delete(n);
-      else remove.add(n);
-      render();
-    });
-
-    // The picker: search the Slack members and tap one, then the GitHub login field holds a guess from the name (or what
-    // the person types), and Add stages them for Save. people is null while loading, 'failed' once the list can't be read.
-    let people = null;
-    const picked = { slack: null };
-    const fits = (text, filter) => text.toLowerCase().includes(filter.trim().toLowerCase());
-    const squash = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-    // The collaborator whose login is a plain spelling of the name: first+last, first, last, or first initial + last.
-    function guessLogin(name, logins) {
-      const words = name.toLowerCase().split(/\s+/).map(squash).filter(Boolean);
-      if (!words.length) return '';
-      const first = words[0], last = words.at(-1);
-      const spellings = [first + last, first, last, first[0] + last];
-      for (const spelling of spellings) {
-        const hit = logins.find((l) => squash(l) === spelling);
-        if (hit) return hit;
-      }
-      return '';
-    }
-    const problem = (text) => `<p class="muted small problem">${esc(text)} <button type="button" class="ghost" data-retry>Retry</button></p>`;
-    function renderPick() {
-      const taken = new Set([...current, ...add.keys()].map((n) => n.toLowerCase()));
-      const list = $('#slackPeople');
-      $('#slackFilter').hidden = Boolean(picked.slack) || Boolean(people && people !== 'failed' && !people.slack);
-      $('#loginRow').hidden = !picked.slack;
-      if (picked.slack) {
-        list.innerHTML = `<span class="chip">${esc(picked.slack.name)} <button type="button" class="ghost" data-unpick aria-label="Choose someone else">✕</button></span>`;
-        $('#pickStatus').textContent = people?.githubProblem ? `${people.githubProblem} Type their login.` : '';
-      } else if (people === 'failed') list.innerHTML = problem("Couldn't load the list.");
-      else if (!people) list.innerHTML = '<p class="muted small">Loading…</p>';
-      // docs/adr/2026-12-04-0800-slack-goes-through-claudes-slack-connector-once-a-minute.md: with no Slack list, the
-      // reviewer's name and Slack member id are typed.
-      else if (!people.slack) list.innerHTML = `<p class="muted small">${esc(people.slackProblem)}</p><div class="login-row"><input id="typedName" placeholder="Their name" autocomplete="off"><input id="typedSlack" placeholder="Slack member ID (U…)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button type="button" class="ghost" data-typed>Next</button></div>`;
-      else list.innerHTML = people.slack.filter((p) => fits(p.name, $('#slackFilter').value) && !taken.has(p.name.toLowerCase()))
-        .map((p) => `<button type="button" class="ghost" data-slack="${esc(p.id)}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join('') || '<p class="muted small">No one matches.</p>';
-      $('#addBtn').disabled = !picked.slack || !$('#githubFilter').value.trim();
-    }
-    function loadPeople() {
-      people = null;
-      renderPick();
-      // The wait says "Board restarting…" only when the hub marked a restart; any other wait leaves Loading… until the
-      // list arrives or the retries give out.
-      const wait = (ms, down) => { if (down?.state === 'restarting') $('#slackPeople').innerHTML = restartNotice(); };
-      get(site.url('api/reviewer-people'), wait).then(({ ok, body }) => { if (!B.alive()) return; people = ok ? { github: [], ...body } : 'failed'; renderPick(); })
-        .catch(() => { if (B.alive()) { people = 'failed'; renderPick(); } });
-    }
-    loadPeople();
-    B.on($('#slackFilter'), 'input', renderPick);
-    B.on($('#githubFilter'), 'input', renderPick);
-    B.on($('#slackPeople'), 'click', (ev) => {
-      const b = ev.target.closest('button');
-      if (!b) return;
-      if (b.dataset.retry !== undefined) { loadPeople(); return; }
-      if (b.dataset.unpick !== undefined) { picked.slack = null; $('#githubFilter').value = ''; renderPick(); return; }
-      if (b.dataset.typed !== undefined) {
-        const name = $('#typedName').value.trim();
-        const id = $('#typedSlack').value.trim().toUpperCase();
-        if (!name || !/^U[A-Z0-9]+$/.test(id)) { $('#pickStatus').textContent = 'Type their name and a Slack member ID starting with U.'; return; }
-        picked.slack = { id, name };
-      } else if (!b.dataset.slack) return;
-      else picked.slack = { id: b.dataset.slack, name: b.dataset.name };
-      $('#githubFilter').value = guessLogin(picked.slack.name, people.github);
-      renderPick();
-      $('#pickStatus').textContent = $('#githubFilter').value ? 'Guessed from their name. Change it if it is wrong.' : $('#pickStatus').textContent;
-      $('#githubFilter').focus?.();
-    });
-    B.on($('#addForm'), 'submit', (ev) => {
-      ev.preventDefault();
-      const github = $('#githubFilter').value.trim();
-      if (!picked.slack || !github) return;
-      add.set(picked.slack.name, { name: picked.slack.name, slack_user: picked.slack.id, github });
-      picked.slack = null;
-      $('#slackFilter').value = ''; $('#githubFilter').value = '';
-      $('#pickStatus').textContent = '';
-      renderPick();
-      render();
+    B.on($('#list'), 'change', (ev) => {
+      const id = ev.target.dataset?.pick;
+      if (!id) return;
+      if (ev.target.checked) ticked.add(id); else ticked.delete(id);
+      $('#saveStatus').textContent = '';
+      syncPicks();
     });
     B.on($('#save'), 'click', async () => {
       const status = $('#saveStatus');
       try {
-        const out = await BoardUI.waitOn($('#save'), site.send('reviewers', { add: [...add.values()], remove: [...remove] }));
+        const out = await BoardUI.waitOn($('#save'), site.send('reviewers', { picks: [...ticked] }));
         status.textContent = 'Saved';
-        current = out.board.reviewers;
-        githubOf = out.board.reviewerGithub || {};
-        add.clear(); remove.clear(); render(); renderPick();
+        showReviewers(out.board.reviewers);
       } catch (e) { status.textContent = e?.reason || 'Could not send. Is the host awake?'; }
     });
 

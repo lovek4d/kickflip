@@ -23,7 +23,7 @@ function boardPatch(from, to, threads = { from: {}, to: {} }, notes = { from: {}
 }
 
 const SCRIPTS = ['ui-icon-text.js', 'ui-requests.js', 'ui.js', 'ui-sheet.js', 'draft-box.js','ui-links.js', 'ui-enums.js', 'ui-progress-bar.js', 'ui-order.js', 'ui-selection.js', 'ui-patch.js', 'ui-threads.js', 'ui-try.js', 'ui-card-actions.js', 'ui-cards.js', 'ui-header.js', 'ui-snapshot.js', 'ui-page-header.js', 'ui-icon-text.js', 'ui-waits.js', 'ui-sidebar.js', 'ui-questions.js', 'ui-prompts.js', 'ui-markdown.js', 'ui-hub.js', 'prompts.js', 'rules-editor.js',
-  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
+  'dialogs.js', 'tickets-control.js', 'hub-kit.js', 'linear-key.js', 'standard-emoji.js', 'slack-emoji.js', 'hub-reviewers.js', 'sidebar.js', 'toasts.js', 'popup.js', 'drafts.js', 'app.js', 'new-task.js', 'app-core.js', 'app-threads.js', 'app-cards.js', 'app-lanes.js', 'app-asks.js', 'app-search.js', 'app-pane.js','app-header.js', 'app-arch.js', 'app-waits.js', 'app-reader.js', 'app-questions-sheet.js', 'app-lightbox.js', 'app-link-hover.js', 'app-banner.js', 'app-snapshot.js',
   'overrides.js', 'settings-scripts.js', 'view-settings.js', 'view-notes.js', 'view-hub.js', 'view-hub-settings.js', 'view-frame.js', 'router.js'];
 
 // The time every test here builds its data from. A fake page's clock starts at it and moves only by its advance(ms)
@@ -922,92 +922,64 @@ test("Board Settings' Scripts code box shows each kickflip script, Save sends an
   s.view.unmount();
 });
 
-// docs/adr/2026-11-04-0119-the-board-server-removes-reviewers-itself.md
-test("Board Settings' reviewers Add searches one list of Slack members, guesses the GitHub login from the name, stays off until a login is there, and Save sends the person and draws the server's list", async () => {
+// [Each hub keeps one reviewer list that boards pick from](../docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md)
+test("Board Settings' Reviewers ticks the board's picks from the hub's list, waits for Save, and draws the server's answer", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
   const sent = [];
   let refuse = '';
+  const listed = (picked) => [{ id: 'rann', name: 'Ann', slack_user: 'U1', github: 'ann' }, { id: 'rbob', name: 'Bob', slack_user: '', github: 'bob' }].map((r) => ({ ...r, picked: picked.includes(r.id) }));
   const base = page.win.ClaudeSite.site;
   page.win.ClaudeSite.site = (r) => ({ ...base(r), send: async (kind, data) => {
     sent.push([kind, JSON.parse(JSON.stringify(data))]);
     if (refuse) throw Object.assign(new Error('send failed: 400'), { status: 400, reason: refuse });
-    return { id: `e${sent.length}`, board: { reviewers: ['Bob'] } };
+    return { id: `e${sent.length}`, board: { reviewers: listed(data.picks) } };
   } });
   page.win.fetch = async (url) => {
-    const body = url.endsWith('/api/board') ? { reviewers: ['Ann', 'Bob'], reviewerGithub: { Ann: 'ann-gh', Bob: 'bob-gh' } }
-      : url.endsWith('/api/reviewer-people') ? { slack: [{ id: 'U3', name: 'Cy Doe' }, { id: 'U2', name: 'Bob' }], github: ['cy-gh', 'zed'] } : {};
+    const body = url.endsWith('/api/board') ? { reviewers: listed(['rann']) } : {};
     return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
   };
   const view = page.win.AppViews.settings.create(root, '/orch', {});
   view.mount();
   await tick();
   const list = root.querySelector('#list'), status = root.querySelector('#saveStatus'), save = root.querySelector('#save');
-  const tapRemove = (name) => page.fire(list, 'click', { target: { closest: () => ({ dataset: { name } }) } });
+  const tick_ = (pick, checked) => page.fire(list, 'change', { target: { dataset: { pick }, checked } });
   const saveNow = async () => { page.fire(save, 'click'); await tick(); await tick(); };
-  assert.match(list.innerHTML, /Ann[^]*github: ann-gh[^]*Bob/);
-  assert.doesNotMatch(list.innerHTML, /U1/, 'the row shows no Slack id');
-  tapRemove('Ann');
-  assert.equal(save.disabled, false);
+  assert.match(list.innerHTML, /Ann<span class="muted small sub">Slack U1 · GitHub ann<\/span>[^]*data-pick="rann" checked/);
+  assert.match(list.innerHTML, /Bob<span class="muted small sub">No Slack person · GitHub bob<\/span>[^]*data-pick="rbob">/);
+  assert.deepEqual([save.disabled, save.hidden, root.querySelector('#manageReviewers').hidden], [true, false, false]);
+  tick_('rbob', true);
+  assert.deepEqual([save.disabled, 'data-dirty' in list.attrs], [false, true]);
+  tick_('rbob', false);
+  assert.deepEqual([save.disabled, 'data-dirty' in list.attrs], [true, false], 'ticking back is no change');
+  tick_('rbob', true);
+  tick_('rann', false);
   await saveNow();
-  assert.deepEqual(sent.at(-1), ['reviewers', { add: [], remove: ['Ann'] }]);
+  assert.deepEqual(sent.at(-1), ['reviewers', { picks: ['rbob'] }]);
   assert.equal(status.textContent, 'Saved');
-  assert.doesNotMatch(list.innerHTML, /Ann/);
+  assert.match(list.innerHTML, /data-pick="rbob" checked/);
   assert.equal(save.disabled, true);
 
-  const addBtn = root.querySelector('#addBtn');
-  const tap = (id, attr, value, extra = {}) => page.fire(root.querySelector(id), 'click', { target: { closest: () => ({ dataset: { [attr]: value, ...extra } }) } });
-  assert.match(root.querySelector('#slackPeople').innerHTML, /Cy Doe/);
-  assert.doesNotMatch(root.querySelector('#slackPeople').innerHTML, />Bob</, 'someone already a reviewer is not offered');
-  assert.equal(addBtn.disabled, true);
-  tap('#slackPeople', 'slack', 'U3', { name: 'Cy Doe' });
-  assert.equal(addBtn.disabled, true, 'a Slack member with no guessable login is not enough');
-  assert.match(root.querySelector('#slackPeople').innerHTML, /Cy Doe/, 'the chosen member shows as a chip');
-  assert.equal(root.querySelector('#githubFilter').value, '', 'cy-gh is no spelling of Cy Doe');
-  root.querySelector('#githubFilter').value = 'cy-gh';
-  page.fire(root.querySelector('#githubFilter'), 'input');
-  assert.equal(addBtn.disabled, false);
-  page.fire(root.querySelector('#addForm'), 'submit');
-  assert.match(list.innerHTML, /Cy Doe[^]*new[^]*github: cy-gh/);
-  assert.equal(addBtn.disabled, true);
+  refuse = "the hub's reviewers have no rbob";
+  tick_('rann', true);
   await saveNow();
-  assert.deepEqual(sent.at(-1), ['reviewers', { add: [{ name: 'Cy Doe', slack_user: 'U3', github: 'cy-gh' }], remove: [] }]);
-  assert.equal(status.textContent, 'Saved');
-
-  refuse = 'this board has no reviewer "Bob"';
-  tapRemove('Bob');
-  await saveNow();
-  assert.equal(status.textContent, 'this board has no reviewer "Bob"');
-  assert.equal(save.disabled, false, 'a refused Save keeps what was staged');
+  assert.equal(status.textContent, "the hub's reviewers have no rbob");
+  assert.equal(save.disabled, false, 'a refused Save keeps the ticks');
   view.unmount();
 });
 
-// docs/adr/2026-11-07-1200-the-reviewer-picker-searches-one-list-and-says-what-it-waits-on.md
-test("Board Settings' reviewer picker guesses a login from the Slack name, and says Couldn't load with Retry, never Board restarting, when the board answers with errors", async () => {
+test("Board Settings' Reviewers with an empty hub list says so and links Hub settings, with no Save", async () => {
   const page = fakePage(memoryStorage().localStorage);
   const root = new page.El();
-  let failing = true;
   page.win.fetch = async (url) => {
-    if (url.endsWith('/api/reviewer-people') && failing) return { ok: false, status: 502, headers: { get: () => null }, text: async () => 'bad gateway', json: async () => { throw new Error('no'); } };
-    const body = url.endsWith('/api/board') ? { reviewers: [], reviewerGithub: {} }
-      : url.endsWith('/api/reviewer-people') ? { slack: [{ id: 'U5', name: 'Grace Hopper' }], github: ['ghopper', 'zed'] } : {};
+    const body = url.endsWith('/api/board') ? { reviewers: [] } : {};
     return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body };
   };
-  page.win.BoardUI.fetchJSON = ((real) => (url, opts = {}) => real(url, { ...opts, limit: url.endsWith('/api/reviewer-people') ? 0 : opts.limit }))(page.win.BoardUI.fetchJSON);
   const view = page.win.AppViews.settings.create(root, '/orch', {});
   view.mount();
-  await tick(); await tick();
-  const people = root.querySelector('#slackPeople');
-  assert.match(people.innerHTML, /Couldn(&#39;|')t load the list/);
-  assert.match(people.innerHTML, /data-retry/);
-  assert.doesNotMatch(root.innerHTML, /Board restarting/);
-  failing = false;
-  page.fire(people, 'click', { target: { closest: () => ({ dataset: { retry: '' } }) } });
-  await tick(); await tick();
-  assert.match(people.innerHTML, /Grace Hopper/);
-  page.fire(people, 'click', { target: { closest: () => ({ dataset: { slack: 'U5', name: 'Grace Hopper' } }) } });
-  assert.equal(root.querySelector('#githubFilter').value, 'ghopper', 'first initial and last name match a collaborator');
-  assert.equal(root.querySelector('#addBtn').disabled, false);
+  await tick();
+  assert.match(root.querySelector('#list').innerHTML, /No reviewers on this hub yet\. Add them in Hub settings, then tick them here\.[^]*href="\/_hub\/#reviewers"/);
+  assert.deepEqual([root.querySelector('#save').hidden, root.querySelector('#manageReviewers').hidden], [true, true]);
   view.unmount();
 });
 
@@ -1401,7 +1373,7 @@ async function closedBoardsSettings({ answer, confirm }) {
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
+  const d = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] },
     closed: [{ route: 'shop', title: 'The <Shop>', closedAt: '2026-11-01T10:00:00Z', repo: '/Users/me/shop' }] };
   const s = { posts: [], confirms: [], changed: 0, root, page };
   page.win.BoardDialogs.confirm = async (text) => { s.confirms.push(text); return confirm(text); };
@@ -1505,7 +1477,7 @@ test("Restart on a board's row of the Hub page confirms, waits disabled with its
   const site = (route, title, restart) => ({ route, title, icon: '', href: `/${route}/`, tone: 'ok', word: 'up · listening · every link passes', lines: [], remembered: [], restart });
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '2 of 2 sites up' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '2 sites', host: 'mac',
     groups: [{ label: 'Boards', sites: [site('shop', 'The <Shop>', true), site('hub-orchestrator', 'Hub', false)] }], pause: { state: 'normal', machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [] };
   const confirms = [];
   page.win.BoardDialogs.confirm = async (text, labels) => { confirms.push([text, labels?.ok]); return true; };
   const posts = [];
@@ -1565,7 +1537,7 @@ test("a Hub page form waits on its tapped control: Codex share's tapped segment 
   const hub = { hub: { tone: 'ok', word: 'healthy', detail: '' }, capacity: { tasksInProgress: 5, landTests: 1, testMinutes: 15 }, priority: { builders: buildersPriorityView(false), testSuites: testSuitesPriorityView(false) }, boardDefaults: { builders: buildersView('auto'), orchestrators: orchestratorsView('opus'), auto: autoViews({}), autonomous: [] }, integrations: [], awake: { on: false, unsupported: null }, update: { latest: null, auto: true, clone: false }, sites: '0 sites', host: 'mac', groups: [],
     usage: {}, codex: { usable: true, share: 'auto', description: '', choices: choices('auto') }, claude: { builder: 'Opus', builders: { name: 'builders', label: 'Builders', description: '', choices: choices('auto') }, orchestrators: { name: 'orchestrators', label: 'Orchestrators', description: '', choices: choices('auto') } },
     pause: { state: 'normal', pause_at: 90, window: 'five_hour', used: 10, resets_at: new Date(NOW).toISOString(), machine: { state: 'normal', reason: null } } };
-  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } };
+  const settings = { devices: [], blocked: [], on: { on: true, sub: '', confirm: '' }, weekends: { on: false, sub: '' }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off', choices: [] }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] }, closed: [], snooze: { choices: [] } };
   const posts = [];
   let answer;
   page.win.fetch = (url, opts = {}) => {
@@ -7408,7 +7380,7 @@ test("switching to another board through the sidebar and back returns to the pag
 
 test('a stored link to the old Polling page opens Hub with Overnight work, and modal links and dismissal preserve history', async () => {
   const requests = [];
-  const settings = { on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const settings = { on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   const { win, doc, page, entries, tap } = await shellPage('/_hub/settings/polling?w=18%3A00&from=push', {
     fetch: async (url) => {
       requests.push(url);
@@ -7468,7 +7440,7 @@ test('legacy hub links open one modal, guard dirty rules on every dismissal, res
   page.win.document.getElementById = () => true;
   const root = page.win.document.body.appendChild(new Element('div'));
   root.innerHTML = page.win.HubSettings.markup();
-  const data = { devices: [], blocked: [], on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
+  const data = { devices: [], blocked: [], on: { on: true }, weekends: { on: false }, idle: { on: true, sub: '' }, pushAfter: { minutes: 15, sub: '' }, rules: [], reviewers: [], nightly: { at: '02:00', summary: '2:00am', title: 'Nightly time', sub: '', hint: 'checks', jobs: [], digest: { at: '09:00', title: 'Review digest time', sub: '' } }, closed: [], pause: { summary: 'Off', on: null, choices: [] }, awake: { summary: 'Off' }, linear: { title: 'Linear', sub: '', set: false }, slack: { title: 'Slack', sub: '', set: false }, reminders: { summary: '', note: '', empty: { title: '', sub: '' }, groups: [] } };
   page.win.fetch = async () => ({ ok: true, json: async () => structuredClone(data) });
   page.win.RulesEditor.mount = () => ({ set() {} });
   const baseline = page.left();

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { at, site, write, read, wave, onOrch } from './board-fixture.mjs';
+import { at, site, write, read, wave, onOrch, hubReviewers } from './board-fixture.mjs';
 
 const slack = { thread: { channel: 'D1', thread_ts: '1.0' } };
 const message = (id, key, text, extra = {}) => ({ id, ts: `2026-11-24T10:0${id.at(-1)}:00Z`, kind: 'item-message', data: { key, text, ...extra } });
@@ -113,8 +113,7 @@ test("on a Linear board, another task's issue is refused by id or URL, and the t
 
 test("a reviewer's day-thread post is not checked", async () => {
   boardWithTasks();
-  const file = at('waves', 'w', 'wave.json');
-  write(file, { ...read(file), reviewers: [{ name: 'Ann', slack_user: 'U2', dm: 'D2' }] });
+  hubReviewers('orch', { name: 'Ann', slack_user: 'U2', dm: 'D2' });
   const r = await onOrch('slack', 'say', 'ann', '--text', '#44 is ready.');
   assert.equal(r.code, 0, r.err);
 });

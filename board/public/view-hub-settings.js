@@ -111,7 +111,7 @@
       + '<h2 class="label">Sign in a device</h2><div class="group pin-row"><div class="row"><span class="body"><span class="text"><span class="title">Sign in a device</span><span class="sub">Show a PIN to type on the new device</span></span></span><button type="button" class="btn" data-pin-open aria-haspopup="dialog">Show PIN</button></div></div>';
   }
 
-  const sections = [['pause', 'Pause hub'], ['devices', 'Devices'], ['notifications', 'Notifications'], ['nightly', 'Overnight work'], ['rules', 'Rules for every board'], ['closed', 'Closed boards']];
+  const sections = [['pause', 'Pause hub'], ['devices', 'Devices'], ['notifications', 'Notifications'], ['nightly', 'Overnight work'], ['rules', 'Rules for every board'], ['reviewers', 'Reviewers'], ['closed', 'Closed boards']];
   // Linear and Slack open from their Integrations rows, so they have modals and no summary rows.
   const keys = [['linear', 'Linear'], ['slack', 'Slack']];
   const sectionOf = (hash) => {
@@ -161,6 +161,8 @@
       let rulesJSON = '';
       let tokenSlot = null;
       let emojiSlot = null;
+      let reviewersSlot = null;
+      const { HubReviewers } = /** @type {any} */ (globalThis);
       const pickers = HubKit.durationPickers(B);
 
       function paint() {
@@ -193,6 +195,13 @@
           B.$('.slack-status').innerHTML = `<div class="group">${row({ icon: tile('slack', s.refused ? 'var(--color-danger)' : 'var(--color-quiet)'), title: esc(s.title),
             sub: `${s.down ? `<span class="st down">${esc(s.down)}</span> · ` : ''}${esc(s.sub)}`,
             trail: s.retry ? '<form method="post" action="/_hub/settings/slack-retry"><button class="btn">Retry</button></form>' : '' })}</div>`;
+        } else if (active === 'reviewers') {
+          if (reviewersSlot) reviewersSlot.set(last.reviewers);
+          else {
+            content.innerHTML = '<div class="hub-reviewers"></div>';
+            reviewersSlot = HubReviewers.mount(B.$('.hub-reviewers'), { reviewers: last.reviewers,
+              saved(list) { last.reviewers = list; B.$('[data-summary="reviewers"]').textContent = HubReviewers.summary(list); } });
+          }
         } else if (active === 'devices') {
           content.innerHTML = devices ? deviceRows(devices, { confirming, removing, unblocking }) : `<p class="note">${devicesOffline ? 'Offline. Is the host awake?' : 'Loading…'}</p>`;
         } else if (active === 'closed') {
@@ -213,6 +222,7 @@
           notifications: [last.on.on ? 'Pushes on' : 'Pushes off', last.snoozed?.summary, last.weekends.on ? 'Off on weekends' : '', deviceSummary()].filter(Boolean).join(' · '),
           nightly: last.nightly.summary,
           rules: last.rules.length ? `${last.rules.length} rule${last.rules.length === 1 ? '' : 's'}` : 'None yet',
+          reviewers: HubReviewers.summary(last.reviewers),
           closed: last.closed?.length ? `${last.closed.length} closed` : 'No closed boards',
         };
         for (const [id] of sections) B.$(`[data-summary="${id}"]`).textContent = summaries[id];
@@ -257,6 +267,7 @@
         modal.close();
         tokenSlot?.destroy(); tokenSlot = null;
         emojiSlot?.destroy(); emojiSlot = null;
+        reviewersSlot?.destroy(); reviewersSlot = null;
         content.innerHTML = '';
         rules = null;
         confirming = null;

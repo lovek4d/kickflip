@@ -3,14 +3,14 @@
 // runs it with PORT and PREFIX (/<route>) set, and strips the prefix before forwarding.
 // It writes page events, hidden events, uploads, the owner's card taps and its own passes' files; agent sessions write
 // the other files below through board/bin/board.mjs's commands (store.mjs). Every write goes through files.mjs, as every process's does.
-// <site dir>/board.json: {title, items, slug, reviewers, rules, auto_merge, auto_build, auto_review, stage_splits, auto_close, auto_implement, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
+// <site dir>/board.json: {title, items, slug, reviewer_picks, rules, auto_merge, auto_build, auto_review, stage_splits, auto_close, auto_implement, pull_issues, pull_issues_since, linear_mirror, skip_draft, prs, github_login, build_target}. auto_build asks the hub to
 // run each card's build script after each push, and hides the cards' Serve / Build; main always builds after a merge.
 // build_target names the script, build-<target>, else build; each script runs from the site's scripts/ when it holds one,
 // else from the repo's .kickflip/ (build-script.mjs scriptFileOf).
 // auto_merge (false when absent) lets the session merge
 // an approved, green, clean PR itself; off, the card shows the owner's Merge (settings.mjs settingsOf). rules are the owner's standing instructions to this
-// board's session [{id, text, by, at}] (board.mjs rules, hub/rules.mjs). reviewers are the board's own [{name, slack_user, dm,
-// github}] (board.mjs reviewers), which the settings page lists and new item files copy. items is "waves" (every
+// board's session [{id, text, by, at}] (board.mjs rules, hub/rules.mjs). reviewer_picks are the ids of the hub's reviewer
+// list this board picks (../shared/reviewer-list.mjs; board.mjs reviewers, the settings page). items is "waves" (every
 // ~/.claude/waves/*/wave.json, the default) or an item file (data/items.json format) relative to the site dir; slug names a file's items
 // (its keys are <slug>/<id>), defaulting to the file's basename. Reviewer links live per PR in
 // data/pr-slack.json (slack-store.mjs). from_ask names the ask event that created the item,
@@ -39,7 +39,8 @@
 //                                current version caches for a year, anything else revalidates by ETag. Every
 //                                text response, the API's included, is gzipped when the request accepts it;
 //                                API JSON stays no-store
-//   GET  /api/board              the board's title (board.json's, as the page shows it), its reviewers' names, the Block sheet's
+//   GET  /api/board              the board's title (board.json's, as the page shows it), the hub's reviewer list
+//                                [{id, name, slack_user, github, picked}], picked for this board's picks, the Block sheet's
 //                                holdChoices [{value, label, ms}] (../hub/duration.mjs CHOICES, ms each one's length, null for Forever;
 //                                the page words when it ends), and lanes of those items, with
 //                                data/pr-slack.json's PR links,
@@ -169,14 +170,10 @@
 //                                question reads reask until question add names it in reask_of (domain.mjs ownerQuestion)
 //                                item set appends card-unblocked {key} when a blocked card's last dep finishes,
 //                                including owner-blocked cards, a record that wakes no session: the pull takes the card.
-//                                reviewers {add?: [{name, slack_user, github}], remove?: [name]} is Board settings' reviewers
-//                                Save: the server removes the names and adds the people itself (settings.mjs removeReviewers,
-//                                addReviewers, each login checked on GitHub; the hub posts to each Slack member id, so
-//                                no DM is looked up), and appends reviewers-removed {remove} and reviewers-added {add: [name]}, records the
-//                                session doesn't act on. An unknown name, a GitHub refusal or a malformed list → 400
-//                                {error} and nothing recorded.
-//   GET  /api/reviewer-people    {slack: null, slackProblem, github: [login], githubProblem?}: what Board settings'
-//                                Reviewers picks from, the repo's collaborators through gh; a Slack member id is typed.
+//                                reviewers {picks: [id]} is Board settings' Reviewers Save: the server writes the board's
+//                                picks from the hub's reviewer list itself (settings.mjs writeReviewerPicks), and appends
+//                                reviewers-removed {remove: [name]} and reviewers-added {add: [name]}, records the session
+//                                doesn't act on. An id not on the list → 400 {error} and nothing recorded.
 //                                card-bump {key} and card-unbump {key} are a work card's Bump and Unbump, sent with no confirm;
 //                                a bump moves the card's queued lands first, an unbump back in ask order (land-queue.mjs
 //                                moveQueuedLand), and each writes the owner's line, "Bumped to top of lane" or "Unbumped".
@@ -412,7 +409,7 @@ import { archivePage } from './done-archive.mjs';
 import { mergeCard } from './merge-card.mjs';
 import { restageStaleReady, stageImplement, clearOwnerWait, stageReply, planAgain, followUp, readPrototypes, readNotes, resolveNoteAnswers, resolveSentAnswers, settleAnswers, settleRequested, unrecorded, handedOver } from './questions.mjs';
 import { heldReview, applyReviewAnswer, dropAskCard, withdrawRefused, fileAsk, fileAsks, retitleAskCard } from './asks.mjs';
-import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, addReviewers, removeReviewers, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
+import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, readBoardDescription, saveBoardDescription, readHandshake, writeReviewerPicks, saveBoardRules, saveBoardSettings, setBoardPause, settingsOf, overridesOf, readBoardJSON, copyLine } from './settings.mjs';
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
@@ -441,9 +438,8 @@ import { listBuildTargets, listKickflipTargets } from './build-script.mjs';
 import { scriptsRequest } from './script-homes.mjs';
 import { diedRuns, logTail, readRunnerPid, scriptLogName, scriptSha, startScriptRunner } from './scripts.mjs';
 import { logsDir, readTail } from '../shared/run-log.mjs';
-import { reviewerPeople } from './reviewer-people.mjs';
+import { readReviewerList } from '../shared/reviewer-list.mjs';
 import { followReleaseHome, permissionsView, setPermission } from './permissions.mjs';
-import { collaborators, githubUser } from '../hub/pr-report.mjs';
 import { agentPath, fileRead, MCP_PATH, ownerKind } from './sign-in-paths.mjs';
 
 const template = path.dirname(fileURLToPath(import.meta.url));
@@ -735,26 +731,11 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // (ui-cards.js holdPicker).
   const HOLD_CHOICES = CHOICES.map(([value, label]) => ({ value, label, ms: value === FOREVER ? null : Number(durationEnd(new Date(0), value)) }));
 
-  // Board settings' Reviewers lists: the board repo's GitHub collaborators (reviewer-people.mjs).
-  function boardReviewerPeople() {
-    const repo = boardAt(here)?.github;
-    return reviewerPeople({ githubPeople: repo ? () => collaborators(repo) : null });
-  }
-
-  // Each person to add with their GitHub login as GitHub spells it, and no DM: the hub posts to their Slack user id
-  // (hub/review-send.mjs).
-  async function withDMs(people) {
-    return Promise.all(people.map(async (a) => {
-      const github = await githubUser(a.github.trim());
-      if (!github) throw new BoardError(`GitHub has no user ${a.github.trim()}.`);
-      return { name: a.name.trim(), slack_user: a.slack_user.trim(), dm: '', github };
-    }));
-  }
-
   // generatedAt is when the board began reading, so of two boards the later one holds every change the earlier one does.
   async function board() {
     const generatedAt = now().toISOString();
-    const { title, reviewers } = await config();
+    const cfg = await config();
+    const picks = new Set(cfg.reviewer_picks || []);
     const self = boardAt(here);
     const listen = self ? listenState(self) : 'deaf';
     const built = withHub(await sharedBoard(), { listen, busy: self ? sessionBusy(self) : true, prompts: self ? pendingFor(self.route).map(shown) : [], now: now().getTime() });
@@ -762,7 +743,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     const links = self ? linksOf(self, { listen }) : null;
     // The board menu's Join in terminal (hub/sessions.mjs joinOf), in the board so the saved copy holds it.
     const join = self ? joinOf(self) : null;
-    return { generatedAt, title, reviewers: (reviewers || []).map((r) => r?.name).filter((n) => typeof n === 'string'), reviewerGithub: Object.fromEntries((reviewers || []).filter((r) => typeof r?.name === 'string').map((r) => [r.name, r.github])), ...built, links, join, setup: await setupOf(links),
+    return { generatedAt, title: cfg.title, reviewers: readReviewerList().map(({ id, name, slack_user, github }) => ({ id, name, slack_user, github, picked: picks.has(id) })), ...built, links, join, setup: await setupOf(links),
       holdChoices: HOLD_CHOICES, orchestratorWaits: await waitsShown(), arch: self ? archOf(await readReviews(here), built.items, built.owner, { repo: repoName(boardRepo(self.route)), waits: reviewWaits() }) : null };
   }
   // docs/adr/2026-11-15-0930-the-board-header-counts-what-waits-on-the-orchestrator.md
@@ -1109,7 +1090,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
         if (sameTag(req.headers['if-none-match'], etag)) { res.writeHead(304, { etag, 'cache-control': 'no-store', vary: 'accept-encoding' }).end(); return; }
         return json(res, 200, b, { etag });
       }
-      if (p === '/api/reviewer-people') return json(res, 200, await boardReviewerPeople());
       if (p === '/api/questions') {
         const built = await sharedBoard();
         const ids = new Set(built.ownerTopics.find((t) => t.id === String(url.searchParams.get('topic') ?? ''))?.questions || []);
@@ -1237,22 +1217,18 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
             if (refused) return json(res, 400, { error: refused });
             return json(res, 200, { ids: await recordAnswers(body.answers), board: await answerBoard(req, since) });
           }
-          // A Save's removes and adds are both written here, and recorded as reviewers-removed and reviewers-added, which the
-          // session takes no action on (docs/adr/2026-11-05-2100-the-server-adds-reviewers-from-fetched-lists.md).
+          // A Save's picks are written here, and recorded as reviewers-removed and reviewers-added, which the session takes
+          // no action on (docs/adr/2026-12-17-1337-each-hub-keeps-one-reviewer-list-that-boards-pick-from.md).
           if (kind === 'reviewers') {
-            const list = (v) => (v === undefined ? [] : Array.isArray(v) ? v : null);
-            const add = list(body.add), remove = list(body.remove);
-            const text = (v) => typeof v === 'string' && v.trim();
-            if (!add || !remove || (!add.length && !remove.length)) return json(res, 400, { error: 'Send the people to add and the names to remove, each as a list.' });
-            if (!remove.every(text) || !add.every((a) => text(a?.name) && text(a.slack_user) && text(a.github))) return json(res, 400, { error: 'Each person to add needs a name, a Slack member and a GitHub login.' });
-            try {
-              if (remove.length) await removeReviewers(here, remove.map((n) => n.trim()));
-              if (add.length) await addReviewers(here, await withDMs(add));
-            } catch (e) {
+            if (!Array.isArray(body.picks) || !body.picks.every((id) => typeof id === 'string')) return json(res, 400, { error: 'Send the picked reviewers as a list of ids.' });
+            let changed;
+            try { changed = await writeReviewerPicks(here, () => body.picks); } catch (e) {
               if (e instanceof BoardError) return json(res, 400, { error: e.message });
               throw e;
             }
-            const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add: add.map((a) => a.name) }]] : [])]);
+            const names = (from, to) => from.filter((r) => !to.some((o) => o.id === r.id)).map((r) => r.name);
+            const remove = names(changed.before, changed.after), add = names(changed.after, changed.before);
+            const ids = await appendEvents([...(remove.length ? [['reviewers-removed', { remove }]] : []), ...(add.length ? [['reviewers-added', { add }]] : [])]);
             return json(res, 200, { id: ids.at(-1), board: await answerBoard(req, since) });
           }
           if (kind === 'reask-request') {

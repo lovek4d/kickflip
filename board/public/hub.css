@@ -276,6 +276,17 @@
   .hub-view .poll-steps li em { text-align:left; max-width:none; }
 }
 
+/* Hub settings › Reviewers (hub-reviewers.js): a form of stacked labelled fields, the Slack search's results as tappable
+   rows, and the picked Slack person as a chip with ✕. */
+.hub-view .rv-fields { display:grid; gap:10px; }
+.hub-view .rv-fields label { display:grid; gap:4px; color:var(--muted); font-size:13px; }
+.hub-view .rv-fields input { box-sizing:border-box; width:100%; min-width:0; height:38px; margin:0; padding:0 10px; font:inherit; font-size:16px; color:var(--text); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+.hub-view .rv-fields input:focus { outline:2px solid var(--accent-soft); border-color:var(--accent); }
+.hub-view .rv-fields .note { margin:0; }
+.hub-view .rv-with-btn { display:flex; gap:8px; }
+.hub-view .rv-results .row { width:100%; text-align:left; font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+.hub-view .rv-picked { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; border-radius:8px; background:var(--chip); }
+.hub-view .rv-end { display:flex; justify-content:flex-end; gap:8px; }
 /* Hub › Slack's emoji (slack-emoji.js): a row per state with its title, a field for the emoji's name and a preview.
    In a narrow modal the title sits above its field. */
 .hub-view .slack-emoji { container-type:inline-size; }

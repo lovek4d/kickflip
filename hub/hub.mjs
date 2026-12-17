@@ -26,10 +26,7 @@
 //                     Both carry pause: {pause_at, state: normal|paused|going, window, used, resets_at,
 //                     codex: {past, window, used, resets_at}} (../shared/usage-gate.mjs).
 //                     /_hub/ JSON answers carry X-Hub-Code, the running hub's code hash.
-//   /_hub/api/linear GET {set, workspace, url_key, teams: [{key, name}], projects: [{id, name, team}]} through Hub's Linear
-//                     key, {set: false} without one, {set: true, refused: true, …} once Linear refused it, or with
-//                     error when Linear can't be reached
-//   /_hub/linear/projects POST {team, name} creates a Linear project in that team → {id, name, team}
+//   /_hub/api/linear, /_hub/linear/projects  New board's and External tickets' Linear teams and projects (linear-routes.mjs)
 //   /_hub/repos      GET the signed-in owner's and orgs' repos with clone/share metadata, and recent: the remotes and
 //                     folders the hub's boards and courses use (folders.mjs recentSources)
 //   /_hub/repo       GET ?github=owner/repo checks a pasted GitHub repo, including one outside the list, or
@@ -133,6 +130,7 @@
 //                     refuses it, or remove=1 → /_hub/api/settings's JSON, whose `linear` names only the workspace,
 //                     or 400 {error}, 502 {error} when Linear can't be reached (tickets/linear.mjs)
 //   /_hub/settings/slack-emoji|slack-retry  Hub › Slack's (slack-routes.mjs)
+//   /_hub/api/reviewers, /_hub/settings/reviewers|reviewer-search  Hub settings › Reviewers' (reviewer-routes.mjs)
 //   /_hub/claude-login/start|code|cancel  the Claude login row's Reauth (claude-reauth.mjs)
 //   /_hub/settings/nightly|digest POST at=HH:MM saves the nightly or review digest time (push.mjs saveSettings)
 //                     → /_hub/api/settings's JSON, or 400 {error}
@@ -329,6 +327,8 @@ import { LinearError, linearStatus, linearWorks, removeLinearKey, saveLinearKey,
 import { slackState } from './slack.mjs';
 import { slackPoll } from './slack-poll.mjs';
 import { slackEmoji, slackRoutes } from './slack-routes.mjs';
+import { reviewerRoutes, reviewersView } from './reviewer-routes.mjs';
+import { linearRoutes } from './linear-routes.mjs';
 import { claudeLoginRoutes, loginView, reauth } from './claude-reauth.mjs';
 import { httpProbe, portHolder, runsSite, tcpProbe } from './port-probes.mjs';
 import { createAnswering } from './answering.mjs';
@@ -1337,12 +1337,14 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
     const now = new Date();
     const gate = readUsageGate({ now });
     const pausedUntil = gate.manual === 'hub' ? endOf(gate.resets_at, now) : null;
-    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), pushMinutes: readPushMinutes() }), closed: closedBoards() };
+    return { ...settingsView({ now, st: queueStatus(now), rules: readHubRules(), linear: linearStatus(), slack: slackState(), slackEmoji: slackEmoji(), pausedUntil, overnight: overnightJobs(), reminders: listReminders(listBoards(loadManifest())), pushMinutes: readPushMinutes() }), closed: closedBoards(), reviewers: reviewersView().reviewers };
   };
 
   const redirect = (res, location) => { res.writeHead(303, { location, 'cache-control': 'no-store' }); res.end(); };
   const slackRoute = slackRoutes({ poller: slackPoller, settingsData, readBody, redirect, log });
   const loginRoute = claudeLoginRoutes(reauth({ check: runSessionCheck }), readBody);
+  const reviewerRoute = reviewerRoutes({ readJSONBody, log });
+  const linearRoute = linearRoutes({ readJSONBody });
 
   async function hubRoute(req, res, url) {
     const send = (code, type, body, extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(body); };
@@ -1705,31 +1707,11 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       }
       return json ? sendJSON(200, await settingsData()) : redirect(res, '/_hub/#linear');
     }
-    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON)) return;
+    if (await slackRoute(req, res, p, json, sendJSON) || await loginRoute(req, res, p, sendJSON) || await reviewerRoute(req, res, p, sendJSON) || await linearRoute(req, res, p, sendJSON)) return;
     if (p === '/_hub/api/issue-backlog' && req.method === 'GET') {
       const mode = url.searchParams.get('mode');
       if (!['assigned', 'all'].includes(mode)) return sendJSON(400, { error: 'mode takes assigned or all' });
       try { return sendJSON(200, { backlog: await defaultBacklog(mode) }); } catch (e) { return sendJSON(502, { error: `Couldn’t count the open issues: ${e.message}` }); }
-    }
-    if (p === '/_hub/api/linear' && req.method === 'GET') {
-      const status = linearStatus();
-      if (!status.set || status.refused) return sendJSON(200, status);
-      const linear = savedClient();
-      try {
-        const teams = await linear.teams();
-        return sendJSON(200, { ...linearStatus(), teams: teams.map(({ key, name }) => ({ key, name })),
-          projects: teams.flatMap((t) => t.projects.map((pr) => ({ id: pr.id, name: pr.name, team: t.key }))) });
-      } catch (e) { if (!(e instanceof LinearError)) throw e; return sendJSON(200, { ...linearStatus(), error: e.message }); }
-    }
-    if (p === '/_hub/linear/projects' && req.method === 'POST') {
-      const linear = savedClient();
-      if (!linear) return sendJSON(400, { error: 'Add a Linear key on Hub first.' });
-      let input;
-      try { input = await readJSONBody(req, 4 * 1024); } catch (e) { return sendJSON(e.status || 400, { error: 'Send the team and project name as JSON.' }); }
-      const name = typeof input.name === 'string' ? input.name.trim() : '';
-      if (!name || name.length > 80 || typeof input.team !== 'string' || !/^[A-Z][A-Z0-9]*$/.test(input.team)) return sendJSON(400, { error: 'Name the project and its team.' });
-      try { return sendJSON(200, await linear.createProject(input.team, name)); }
-      catch (e) { if (!(e instanceof LinearError)) throw e; return sendJSON(e.status, { error: e.message }); }
     }
     // Overnight work's posts: a time, or a job's toggle.
     const night = /^\/_hub\/settings\/(nightly|digest|overnight)$/.exec(p)?.[1];

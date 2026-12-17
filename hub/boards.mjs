@@ -5,7 +5,8 @@
 // new feature can't forget one kind. linksOf says whether each link reaches a board, for its Hub links sheet.
 // A board: {route, dir, port, title, kind: 'waves' | 'file', files: [{slug, itemFile}], prs: [{file, id, pr, repo, since}],
 // depPRs: the PRs its open cards are blocked by (depPRsOf),
-// githubLogin: board.json github_login or null, reviewers: [name], reviewerLogins: {login: name}, owner, watch,
+// githubLogin: board.json github_login or null, reviewers: [name] of its picked reviewers with a Slack member,
+// reviewerLogins: {login: name} of those with a GitHub login (shared/reviewer-list.mjs pickedReviewers), owner, watch,
 // filter}. prs are the open PRs on any of its cards: every item with a PR that isn't merged or dropped, with no
 // monitor.json opt-in; a card showing a PR is the opt-in.
 import fs from 'node:fs';
@@ -20,6 +21,7 @@ import { overnightOn } from './overnight.mjs';
 import { SLOWEST_CHECK_MINUTES } from './schedule.mjs';
 import { liveSessions, ps, sessionRecords } from './live.mjs';
 import { withFileLock } from './locks.mjs';
+import { pickedReviewers } from '../shared/reviewer-list.mjs';
 import { dropSessionPrompts, readPrompts, savePrompts, withPromptsLock } from './prompts.mjs';
 import { storedPath, relinkCellarNode, nodeBin } from '../bin/install.mjs';
 import { hubService } from '../shared/service.mjs';
@@ -132,9 +134,7 @@ export function writeManifest(m) {
 }
 export const prKey = (p) => `${p.repo}#${p.pr}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-const names = (list) => (Array.isArray(list) ? list : []).map((r) => (typeof r === 'string' ? r : r?.name)).filter((n) => typeof n === 'string' && n);
-export const reviewerLogins = (list) => Object.fromEntries((Array.isArray(list) ? list : [])
-  .filter((r) => typeof r?.github === 'string' && r.github && typeof r.name === 'string' && r.name).map((r) => [r.github.toLowerCase(), r.name]));
+const reviewerLogins = (list) => Object.fromEntries(list.filter((r) => r.github).map((r) => [r.github.toLowerCase(), r.name]));
 const isItemFile = (w) => Array.isArray(w?.items);
 
 const BOARD_SERVER = /board[/\\]server\.mjs$/;
@@ -185,6 +185,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
   const kind = typeof cfg.items === 'string' && cfg.items !== 'waves' ? 'file' : 'waves';
   const files = filesOf(s.dir, cfg, kind);
   const github = s.github;
+  const picked = pickedReviewers(cfg);
   return {
     route, dir: s.dir, port: s.port, title: cfg.title || s.title || route, kind, files, prs: prsOf(files, github), depPRs: depPRsOf(files), github, ...(s.remote && !github ? { remote: s.remote } : {}), branch: s.branch, ...(buildsLocally(s) ? { local: true } : {}), ...(s.hub === true ? { hub: true } : {}), auto_build: auto('auto_build'), ...(validBuildTarget(cfg.build_target) ? { build_target: cfg.build_target } : {}), auto_review: auto('auto_review'), skipDraft: cfg.skip_draft === true, autoMerge: auto('auto_merge'),
     // docs/adr/2026-11-27-2345-a-board-pulls-in-open-github-issues-no-task-names.md (tickets/issue-pull.mjs)
@@ -192,7 +193,7 @@ function boardOf(route, s, defaults = readBoardDefaults()) {
     // docs/adr/2026-12-07-0100-a-board-can-mirror-each-tasks-thread-on-its-linear-issue.md (tickets/linear-comments.mjs)
     linearMirror: auto('linear_mirror'),
     githubLogin: typeof cfg.github_login === 'string' && /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(cfg.github_login) ? cfg.github_login : null,
-    tickets: cfg.tickets, reviewers: names(cfg.reviewers), reviewerLogins: reviewerLogins(cfg.reviewers), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
+    tickets: cfg.tickets, reviewers: picked.filter((r) => r.slack_user).map((r) => r.name), reviewerLogins: reviewerLogins(picked), owner: s.owner || null, watch: boardWatch(s), filter: s.filter || null,
   };
 }
 
@@ -526,9 +527,8 @@ function slackLink(board, state) {
     const s = state?.prs?.[prKey(p)];
     if (s?.state !== 'OPEN' || s.isDraft) continue;
     inReview++;
-    const { itemFile } = board.files.find((w) => w.slug === p.file);
     const links = prLinks(record, [{ repo: p.repo, number: p.pr }]);
-    const lacking = [...new Set([...board.reviewers, ...names(itemFile.reviewers)])].filter((n) => !Object.hasOwn(links, n));
+    const lacking = board.reviewers.filter((n) => !Object.hasOwn(links, n));
     if (lacking.length) missing.push(`#${p.pr} has no link for ${lacking.join(', ')}`);
   }
   if (missing.length) return { link: 'slack', ok: false, detail: `${missing.join('; ')}.` };
@@ -613,7 +613,7 @@ function settle(route, links, { now, faults }) {
 //   repo-fetch  the hub's last git fetch of the board's repo worked; only a board the hub fetches has it
 //   events      the board is listening, starting or asleep (listenState, as the link's listen), so its events reach the session
 //   wakes       the last daily wake, at the nightly time, reached the board; off when Daily wake is off
-//   slack       every open, non-draft PR has a Slack link for each of the board's and its item file's reviewers
+//   slack       every open, non-draft PR has a Slack link for each of the board's reviewers with a Slack member
 // ctx overrides what is read from disk: github (github-state.json), fetches (repo-fetch.json), settings (push.mjs readSettings, for the nightly time),
 // wakes (wake-state.json), wakeOn (Daily wake in Overnight work), listen (listenState),
 // faults (as settle takes them; given, nothing is written) and now (ms).

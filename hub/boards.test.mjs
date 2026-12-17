@@ -89,11 +89,14 @@ async function serving(...routes) {
 const boardCmd = (route) => [process.execPath, path.join(SKILL, 'board', 'server.mjs'), site(route)];
 const NOW_SINCE = ago(60);
 
-write(claude('waves', 'w1', 'wave.json'), { repo: 'o/r', reviewers: [{ name: 'Bea' }], items: [
+write(claude('waves', 'w1', 'wave.json'), { repo: 'o/r', items: [
   { id: 'A1', prs: [{ number: 11 }], gh_since: '2026-10-20T00:00:00Z' }, { id: 'A2', lane: 'review', prs: [{ number: 12, merged_at: '2026-10-21T00:00:00Z' }] }, { id: 'A3' }, { id: 'A4', lane: 'done', prs: [{ number: 13 }] },
 ] });
 fs.mkdirSync(claude('waves', 'notes'), { recursive: true });
-write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', reviewers: [{ name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' }] });
+// Orch picks Ann and Bea, who have Slack, and Cy, who has only a GitHub login and so gets no PR link.
+write(claude('kickflip', 'reviewers.json'), { reviewers: [{ id: 'rann', name: 'Ann', slack_user: 'U1', dm: 'D1', github: 'ann' },
+  { id: 'rbea', name: 'Bea', slack_user: 'U2', github: '' }, { id: 'rcy', name: 'Cy', slack_user: '', github: 'cy' }] });
+write(site('orch', 'board.json'), { title: 'Orch', items: 'waves', reviewer_picks: ['rann', 'rbea', 'rcy'] });
 write(site('shop', 'board.json'), { title: 'Shop', items: 'data/items.json', slug: 'shop' });
 write(site('shop', 'data', 'items.json'), { repo: 'o/r', items: [{ id: 'S1', prs: [{ number: 722 }] }, { id: 'S2', prs: [{ number: 11 }] }] });
 write(site('bare', 'board.json'), { items: 'data/items.json' });
@@ -111,7 +114,7 @@ test('the registry lists every board site, over the waves or its own file, with 
   assert.deepEqual(orch.files.map((w) => w.slug), ['w1']);
   // A2 was reopened by a message with its PR recorded merged: it has none to poll.
   assert.deepEqual(orch.prs, [{ file: 'w1', id: 'A1', pr: 11, repo: 'o/r', since: '2026-10-20T00:00:00Z' }]);
-  assert.deepEqual(orch.reviewers, ['Ann']);
+  assert.deepEqual([orch.reviewers, orch.reviewerLogins], [['Ann', 'Bea'], { ann: 'Ann', cy: 'Cy' }]);
   assert.deepEqual(shop.prs.map((p) => [p.file, p.id, p.pr, p.repo]), [['shop', 'S1', 722, 'o/r'], ['shop', 'S2', 11, 'o/r']]);
   assert.deepEqual(shop.reviewers, []);
   const bare = listBoards({ sites: { bare: { dir: site('bare'), port: 1, cmd: boardCmd('bare') } } });
