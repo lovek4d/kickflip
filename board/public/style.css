@@ -846,8 +846,8 @@ main > * { transition: opacity .25s ease; }
 .board-menu-item .menu-count { margin-left: auto; color: var(--muted); font-size: 12px; text-align: center; }
 /* docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md: the Show row reads what the board filter
    shows on its right, orange while it narrows the board, and opens its second level in the menu's place: a back row,
-   then one choice per row with a radio and its count in its box's tone. While filtered, a small orange line under the
-   board's name says what shows, wrapping where the header runs out of room. */
+   then one choice per row with a radio and its count in its box's tone. The filter state shows in the banner at the top of the
+   board, never under the board's name. */
 .show-val { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); text-align: right; }
 .show-val.on { color: var(--color-notice); font-weight: 600; }
 .show-chev { color: var(--muted); font-size: 15px; line-height: 1; font-weight: 400; }
@@ -861,8 +861,6 @@ main > * { transition: opacity .25s ease; }
 .show-n.notice { color: var(--color-notice); background: color-mix(in srgb, var(--color-notice) 14%, transparent); }
 .show-n.info { color: var(--color-info); background: color-mix(in srgb, var(--color-info) 14%, transparent); }
 .show-n.success { color: var(--color-success); background: color-mix(in srgb, var(--color-success) 14%, transparent); }
-.show-sub { display: block; font-size: 11px; line-height: 13px; font-weight: 600; color: var(--color-notice); }
-.top .brand .title-menu.has-sub { line-height: 18px; padding-top: 1px; padding-bottom: 1px; }
 .menu-count:is(.tone-red, .tone-orange, .tone-grey) { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-notice); color: #1c1407; font-size: 11px; font-weight: 700; line-height: 18px; }
 .menu-count.tone-red { background: var(--color-danger); color: #fff; }
 .menu-count.tone-grey { background: var(--color-quiet); color: #fff; }

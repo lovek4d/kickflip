@@ -218,8 +218,7 @@ window.BoardView = (function () {
       // The cards as the outbox has them (ui-snapshot.js tapped, answered), the lanes and strips drawing from these.
       const items = drawn(d);
       drawnDone = tapSign(items, d.items);
-      // The title is the board menu's button (app-header.js), its first text the title, the filter's line after it
-      // (app-banner.js renderFilterBanner), which a change of title leaves in place.
+      // The title is the board menu's button (app-header.js), its first text the title.
       const title = $(':scope > .top h1 button');
       const named = title?.firstChild?.nodeType === 3 ? title.firstChild : null;
       if (d.title && title && named?.nodeValue !== d.title) {

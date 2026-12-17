@@ -24,7 +24,6 @@ const ROWS = {
   'reader ref': '.reader-ref',
   'header title': '.plain h1',
   'header title menu': '.title-menu',
-  'header filter line': '.show-sub',
   'header repo name': '.lane-github .remote-name',
   'attached file name': '.pfile .pname',
   'lightbox file name': '.lightbox-name',
@@ -44,7 +43,7 @@ const PAGE = `<!doctype html><html><head><meta name="viewport" content="width=de
 <style>${PROTOTYPE_CSS}</style><style>${SWITCHER_CSS.replace('body > header.top { display:none; }', '')}</style></head>
 <body class="has-sidebar">
 <header class="top plain"><div class="brand"><h1>${long}</h1></div></header>
-<header class="top"><div class="brand"><h1><button class="title-menu has-sub">${long}<span class="show-sub">Showing · ${long}</span></button></h1></div></header>
+<header class="top"><div class="brand"><h1><button class="title-menu">${long}</button></h1></div></header>
 <div class="hub-view"><main>
 <div class="group"><a class="row"><span class="body"><span class="text"><span class="title">${long}</span><span class="sub">${long}</span></span></span><span class="chev">›</span></a></div>
 <button class="hub-setting"><span class="text"><span class="title">Reminders</span><span class="sub">${long}</span></span><span class="chev">›</span></button>

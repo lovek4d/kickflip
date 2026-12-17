@@ -7197,7 +7197,7 @@ test("on a phone a cold load or a push of a card's question shows the board at i
 test("on a phone a questions link of no question shows the board with only the Questions box checked, and one of a topic of no card opens its sheet over the board, by a link or a cold load", async () => {
   const s = await phoneQuestions('/shop/');
   await s.tapLink('questions.html');
-  assert.deepEqual([s.shown().url, s.shown().sheet, s.doc.querySelector('.view-board #boardMenuOpen .show-sub')?.textContent], ['/shop/', false, 'Showing · Open questions']);
+  assert.deepEqual([s.shown().url, s.shown().sheet, s.doc.querySelector('.view-board #filterBanner')?.textContent.trim()], ['/shop/', false, 'Showing Open questions · 1 hidden']);
   await s.tapLink('questions.html#qz');
   assert.deepEqual(s.shown(), { url: '/shop/', card: false, sheet: true, asked: ['qz'] }, "a board's own question");
   const cold = await phoneQuestions('/shop/questions.html#qz');
@@ -8475,7 +8475,7 @@ test("a landing chip shows only its box's cards, unchecking every other box of t
   await wide.settle();
   assert.deepEqual([shown(), JSON.stringify(wide.view.B.state.boardFilter)], [['w/R1'], JSON.stringify(['action', 'questions', 'blocked'])]);
   assert.equal(wide.root.querySelector('#filterBanner').textContent.trim(), 'Showing Ready · 2 hidden');
-  assert.equal(wide.root.querySelector('#boardMenuOpen .show-sub').textContent, 'Showing · Ready', "the line under the board's name reads it too");
+  assert.equal(wide.root.querySelector('#boardMenuOpen .show-sub'), null, "the board's name carries no filter line");
   wide.page.fire(wide.root, 'click', { target: wide.root.querySelector('[data-pane-show="questions"]') });
   await wide.settle();
   assert.deepEqual(shown(), ['w/Q1']);
@@ -9583,7 +9583,6 @@ const showMenu = (b) => {
     show: async () => { await open(); await tap('[data-show-open]'); },
     pick: async (id) => { await open(); await tap('[data-show-open]'); await tap(`[data-show-pick="${id}"]`); },
     row: () => { const v = menu().querySelector('[data-show-open] .show-val'); return v && [v.querySelector('span').textContent, v.classList.contains('on')]; },
-    line: () => name().querySelector('.show-sub')?.textContent ?? null,
     choices: () => menu().querySelectorAll('[data-show-pick]').map((el) => [el.querySelectorAll('span')[1].textContent, el.querySelector('.show-n').textContent, el.getAttribute('aria-checked')]),
   };
 };
@@ -9591,7 +9590,7 @@ const showMenu = (b) => {
 // docs/adr/2026-12-04-1107-the-board-filter-is-the-board-menus-show-row.md
 // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md
 // docs/adr/2026-11-15-2230-the-owners-hold-is-a-block.md: Held is no box of its own; the owner's block is Blocked.
-test("the board menu's Show row picks one box to show: only its cards stay, in every lane, a lane's count reads N of M, and the row, an orange line under the board's name and the banner read it; All and the banner's × clear it", async () => {
+test("the board menu's Show row picks one box to show: only its cards stay, in every lane, a lane's count reads N of M, and the row and the banner read it, the board's name carrying no line; All and the banner's × clear it", async () => {
   const owner = { ownerBlock: { until: null }, blocked: true };
   const cards = [
     workCard('R1', { phase: 'ready', ready: true }), workCard('R2', { phase: 'staging' }), workCard('D1', { phase: 'discussing', turn: 'owner' }), workCard('D2', { phase: 'new' }),
@@ -9605,7 +9604,8 @@ test("the board menu's Show row picks one box to show: only its cards stay, in e
   const todoCount = () => b.root.querySelector('details.lane[data-lane="todo"] summary .count').textContent;
   const banner = () => { const el = b.root.querySelector('#filterBanner'); return el.hidden ? null : el.textContent.trim(); };
   const all = cards.map((c) => c.key.slice(2)).sort();
-  assert.deepEqual([keys(), todoCount(), m.line(), banner(), m.name().classList.contains('has-sub')], [all, '9', null, null, false]);
+  const nameLine = () => [m.name().textContent === m.name().firstChild.nodeValue, m.name().classList.contains('has-sub')];
+  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [all, '9', null, [true, false]]);
   assert.equal(b.root.querySelector('.lane-filter'), null, 'the Todo lane has no filter of its own');
 
   await m.open();
@@ -9618,7 +9618,7 @@ test("the board menu's Show row picks one box to show: only its cards stay, in e
 
   await m.pick('ready');
   assert.equal(m.menu().hidden, true, 'a pick closes the menu');
-  assert.deepEqual([keys(), todoCount(), m.line(), banner(), m.name().classList.contains('has-sub')], [['R1', 'R2'], '2 of 9', 'Showing · Ready', 'Showing Ready · 9 hidden', true]);
+  assert.deepEqual([keys(), todoCount(), banner(), nameLine()], [['R1', 'R2'], '2 of 9', 'Showing Ready · 9 hidden', [true, false]], "the banner shows it, the board's name does not");
   await m.show();
   assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'true', 'false'], 'the shown box is ticked');
   await m.tap('[data-show-back]');
@@ -9628,13 +9628,13 @@ test("the board menu's Show row picks one box to show: only its cards stay, in e
   await m.pick('questions');
   assert.deepEqual(keys(), ['Q1']);
   await m.pick('action');
-  assert.deepEqual([keys(), m.line()], [['M1'], 'Showing · Action needed'], 'Action needed reaches past Todo');
+  assert.deepEqual(keys(), ['M1'], 'Action needed reaches past Todo');
   await m.pick('all');
-  assert.deepEqual([keys(), todoCount(), m.line(), banner(), JSON.stringify(b.view.B.state.boardFilter)], [all, '9', null, null, '[]'], 'All clears it');
+  assert.deepEqual([keys(), todoCount(), banner(), JSON.stringify(b.view.B.state.boardFilter)], [all, '9', null, '[]'], 'All clears it');
   await m.pick('ready');
   b.page.fire(b.root, 'click', { target: b.root.querySelector('#filterBanner [data-filter-end]') });
   await b.settle();
-  assert.deepEqual([keys(), banner(), m.line(), JSON.stringify(b.view.B.state.boardFilter)], [all, null, null, '[]'], "the banner's × resets the filter");
+  assert.deepEqual([keys(), banner(), JSON.stringify(b.view.B.state.boardFilter)], [all, null, '[]'], "the banner's × resets the filter");
   b.view.unmount();
 });
 
@@ -9651,7 +9651,7 @@ test("the Show level stays through the menu's live repaint, Escape closes it, an
   assert.deepEqual([m.menu().querySelector('[data-show-back]'), m.row()], [null, ['All', false]]);
   await m.pick('ready');
   await b.change({ board: { ...b.server.board, title: 'Shop' } });
-  assert.deepEqual([m.name().firstChild.nodeValue, m.line()], ['Shop', 'Showing · Ready'], "a new title leaves the line under the board's name");
+  assert.deepEqual([m.name().firstChild.nodeValue, m.name().textContent], ['Shop', 'Shop'], "a new title leaves no line under the board's name");
   b.view.unmount();
 });
 
@@ -9663,7 +9663,7 @@ test('the board filter is kept while the page lives, across a move to another bo
   await showMenu(first).pick('ready');
   const todo = (b) => b.root.querySelectorAll('details.lane[data-lane="todo"] details.item').map((el) => el.dataset.key);
   assert.deepEqual(todo(first), ['w/R1']);
-  assert.equal(showMenu(first).line(), 'Showing · Ready');
+  assert.equal(first.root.querySelector('#filterBanner').textContent.trim(), 'Showing Ready · 1 hidden');
 
   // The board unmounts and mounts again in the same page.
   first.view.unmount();
@@ -9676,19 +9676,19 @@ test('the board filter is kept while the page lives, across a move to another bo
   const again = boardOnDom({ board: boardOf(cards), threads: {}, stored: [...first.storage, ['site:board-a:boardFilter', JSON.stringify(['blocked'])]] });
   await again.settle();
   assert.deepEqual([...todo(again)].sort(), ['w/H1', 'w/R1'], 'every box is checked');
-  assert.equal(showMenu(again).line(), null);
+  assert.equal(again.root.querySelector('#filterBanner').hidden, true);
   assert.equal(again.page.win.localStorage.getItem('site:board-a:boardFilter'), null, 'the old stored key is removed');
 });
 
 // The header's magnifier is drawn 20px at stroke 1.8 in a 26px button, so its ink matches refresh's; the line under
 // the board's name is orange, and the header keeps no funnel rules.
-test("the header's magnifier matches refresh's size, the line under the board's name is orange, and no funnel styles stay", () => {
+test("the header's magnifier matches refresh's size, no line under the board's name styles stay, and no funnel styles stay", () => {
   const page = fakePage(memoryStorage().localStorage);
   const svg = page.win.BoardView.markup({ title: 'A' }).match(/id="searchOpen"[^>]*><svg ([^>]*)>/)[1];
   assert.match(svg, /width="20" height="20"[^]*stroke-width="1\.8"/);
   const css = fs.readFileSync(new URL('./public/style.css', import.meta.url), 'utf8');
   assert.match(css, /\.top \.nav #searchOpen \{ color: var\(--muted\); padding: 3px; \}/);
-  assert.match(css, /\.show-sub \{[^}]*color: var\(--color-notice\)/);
+  assert.doesNotMatch(css, /\.show-sub|\.title-menu\.has-sub/);
   assert.doesNotMatch(css, /\.board-filter/);
 });
 
@@ -9703,7 +9703,7 @@ test('a #show= link, as a needs-you push opens, shows only the boxes it names an
   assert.deepEqual(b.root.querySelectorAll('#lanes details.item').map((el) => el.dataset.key), ['w/M1', 'w/Q1']);
   const m = showMenu(b);
   await m.open();
-  assert.deepEqual([m.row(), m.line()], [['Action needed, Open questions', true], 'Showing · Action needed, Open questions'], 'the row and the line name each box shown');
+  assert.deepEqual(m.row(), ['Action needed, Open questions', true], 'the row names each box shown');
   await m.tap('[data-show-open]');
   assert.deepEqual(m.choices().map((c) => c[2]), ['false', 'false', 'false', 'false', 'false'], 'no single choice is ticked');
   await m.tap('[data-show-pick="ready"]');
