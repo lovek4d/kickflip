@@ -145,13 +145,15 @@ BoardView.part((B) => {
     const s = store.get('lanes', {}); s.reviews = true; store.set('lanes', s);
     if (state.board?.reviews?.earlier.some((c) => c.number === number)) store.set(FOLDS['reviews-earlier'].store, true);
     B.render();
-    $(`[data-review="${number}"]`)?.scrollIntoView({ block: 'start' });
+    const review = $(`[data-review="${number}"]`);
+    if (review) B.scrollInto(review, { block: 'start' });
   }
   // Opens lane id if shut and scrolls the board to it, for the pane glance's lane lines.
   function openLane(id) {
     const s = store.get('lanes', {}); s[id] = true; store.set('lanes', s);
     B.render();
-    $(`details.lane[data-lane="${id}"]`)?.scrollIntoView({ block: 'start' });
+    const lane = $(`details.lane[data-lane="${id}"]`);
+    if (lane) B.scrollInto(lane, { block: 'start' });
   }
 
   // docs/adr/2026-11-17-2000-one-board-filter-replaces-waiting-on-you.md

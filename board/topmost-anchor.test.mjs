@@ -442,6 +442,19 @@ function followScenario() {
       const a = /** @type {HTMLTextAreaElement} */ (document.activeElement);
       return { box: a === el(id)?.querySelector('form[data-reply] textarea'), value: a?.value, sel: [a?.selectionStart, a?.selectionEnd], top: a?.getBoundingClientRect().top };
     },
+    // Opens In Progress from the pane glance's lane line, which scrolls the board to the lane, and signals a repaint in
+    // the same task, before the scroll's own event. → the page's scroll before, just after the jump and after the repaint.
+    async jump() {
+      const link = root.appendChild(Object.assign(document.createElement('button'), { hidden: true }));
+      link.dataset.glanceLane = 'progress';
+      const before = scrollNow();
+      link.click();
+      const jumped = scrollNow();
+      signal();
+      await settle(20);
+      link.remove();
+      return { before, jumped, after: scrollNow() };
+    },
     // Card id fills the screen from now on: taller than it, its top `over` px above the screen's top.
     async fill(id, over) {
       document.head.append(Object.assign(document.createElement('style'), { textContent: `details.item[data-key="w/${id}"] { min-height: 150vh; }` }));
@@ -529,6 +542,13 @@ for (const width of [390, 1280]) {
         await ev(`T.move([['t35', 'review'], ['t36', 'progress']])`);
         near(was.pinned, await ev(`T.top('t35')`), 'the bumped card outranks the card filling the screen');
         assert.ok(Math.abs((await ev(`T.top('t36')`)) - was.fills) > 1, 'the card filling the screen was not the anchor');
+
+        // Bump pins a card; the board then scrolls itself to a lane and a repaint lands before that scroll's event: the scroll stays.
+        await ev(`T.place('t20', 100)`);
+        await bump('t20');
+        const jump = await ev('T.jump()');
+        assert.ok(Math.abs(jump.jumped - jump.before) > 50, 'the board scrolled to the lane');
+        near(jump.jumped, jump.after, 'the repaint left the board-made scroll');
       } finally { await tab.close(); }
     });
   });

@@ -508,7 +508,8 @@ BoardView.part((B) => {
     const card = flag?.closest('details.item[open]');
     if (!card) return;
     ev.preventDefault();
-    card.querySelector('[data-resend]')?.scrollIntoView({ block: 'center' });
+    const resend = card.querySelector('[data-resend]');
+    if (resend) B.scrollInto(resend, { block: 'center' });
   });
 
   // Retry and X on a failed send, each after a confirm: Retry sends it again in place; X drops it and puts its text

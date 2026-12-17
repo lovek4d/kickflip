@@ -187,6 +187,15 @@ BoardView.part((B) => {
     box.scrollTop = p.box.top;
   }
 
+  // Scrolls el into view for a scroll the board makes itself, and takes the anchor at the new place at once: a repaint before
+  // the scroll's own event would otherwise hold the pinned card at its old place and undo the scroll. The pin is dropped, as
+  // the owner's own scroll drops it.
+  function scrollInto(el, options) {
+    el.scrollIntoView(options);
+    pinned = null;
+    take(anchorNow());
+  }
+
   // docs/adr/2026-12-09-1400-a-card-link-lands-through-one-focuscard-and-the-anchor-holds-it.md
   // Lands the page on card, as a link to it does: its title row comes to the top of the screen, a gap clear of the
   // status bar or the header above it, unless it is on screen already
@@ -256,5 +265,5 @@ BoardView.part((B) => {
   const confirm = (message, labels) => dialogs.confirm(message, { ...labels, signal: controller.signal });
   const notice = dialogs.notice;
 
-  Object.assign(B, { land, pinCard, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
+  Object.assign(B, { land, scrollInto, pinCard, steady, holdBelow, holdTitle, restorePlace, plural, seen, seenBefore, takeMarks, markRead, markSeen, links, svg, confirm, notice });
 });

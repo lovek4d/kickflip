@@ -371,7 +371,7 @@ window.BoardView = (function () {
         store.set('lanes', s);
         render();
       }
-      row().scrollIntoView({ block: 'center' });
+      B.scrollInto(row(), { block: 'center' });
       B.highlight(row());
     }
     // A card on the board that drew nowhere: a notice says so, and the address drops it.

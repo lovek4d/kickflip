@@ -430,7 +430,8 @@ BoardView.part((B) => {
     if (log && state.openItems.has(log.dataset.tryLog)) {
       ev.preventDefault();
       const card = log.closest('details.item');
-      card?.querySelector('.thread')?.scrollIntoView({ block: 'start' });
+      const thread = card?.querySelector('.thread');
+      if (thread) B.scrollInto(thread, { block: 'start' });
       return;
     }
     const off = ev.target.closest('a[data-tip]');

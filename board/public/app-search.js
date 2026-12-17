@@ -62,7 +62,7 @@ BoardView.part((B) => {
     if (!top) return;
     if (top.dataset.review) B.openReview(Number(top.dataset.review));
     else if (top.dataset.key) B.focusCard(top.dataset.key);
-    else { top.scrollIntoView({ block: 'center' }); B.highlight(top); }
+    else { B.scrollInto(top, { block: 'center' }); B.highlight(top); }
   }
 
   // f twice within TWICE_MS, or /, opens the bar, as n twice opens New task (new-task.js): never from a text box, with a
