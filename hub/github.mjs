@@ -351,6 +351,8 @@ async function recordOnCard(board, { p, key, recipient }, report, siblings, { st
     } catch (err) { failed.push(`${board.route}: could not write ${card}'s GitHub line (${err.message})`); }
   }
   if (written.size) (state.threaded[key] ||= {})[recipient] = [...written];
+  // A card the owner reopened goes back to Done on their Done alone, whatever its PRs read.
+  if (itemFile?.items.find((i) => i.id === p.id)?.reopened_at) return false;
   const states = siblings.map((c) => c.next);
   if (!PR_ENDED.includes(report.state) || !states.every((s) => PR_ENDED.includes(s?.state))) return false;
   const landed = allLanded(states);

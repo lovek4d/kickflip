@@ -357,6 +357,18 @@ test('a merged PR closes its card as merged, frees the card waiting on it and st
   assert.deepEqual(board.thread('m/A1').map((l) => l.text), ['Merged PR o/r#51']);
 });
 
+// docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md
+test("a merged PR a reopened card still holds is recorded with its comments and leaves the card in review", async () => {
+  const board = fileBoard('reopen-poll', { slug: 'r' }, [{ id: 'A1', lane: 'review', reopened_at: '2026-10-23T09:00:00Z', gh_since: '2026-10-23T09:00:00Z', prs: [{ number: 70 }] }]);
+  writePR(home, 70, prView({ state: 'MERGED' }));
+  writeIssueComments(home, 70, [{ id: 9, user: { login: 'owner' }, created_at: '2026-10-23T11:00:00Z', body: 'One more thing.', html_url: 'https://github.com/o/r/pull/70#issuecomment-9' }]);
+  const first = await board.poll();
+  assert.deepEqual([first.failed, first.merged], [[], []]);
+  const [item] = board.wave().items;
+  assert.deepEqual([item.lane, item.reopened_at, item.closed_at], ['review', '2026-10-23T09:00:00Z', undefined]);
+  assert.deepEqual(board.thread('r/A1').map((l) => l.text), ['One more thing.']);
+});
+
 // docs/adr/2026-11-28-2300-blocked-by-names-another-boards-task-or-a-pr.md
 test('the poll reads the PRs a card is blocked by: a merge or a close unblocks it with its line, once, and an open one holds it', async () => {
   const board = fileBoard('pr-deps', { slug: 'p' }, [{ id: 'A1', lane: 'review', deps: ['o/r#60'] }, { id: 'A2', lane: 'review', deps: ['x/y#61'] }, { id: 'A3', lane: 'review', deps: ['o/r#62'] }]);

@@ -19,3 +19,5 @@ whose "a reopened task leaves its issue closed" no longer holds.
   A card back in Done drops it.
 - **The PR poll leaves a reopened card's ticket open.** Its merged PRs no longer count as closing its ticket; it closes
   when the card is Done again.
+- **The PR poll leaves a reopened card's lane to the owner too** (`hub/github.mjs` `recordOnCard`, from the card's
+  stored `reopened_at`). It still records the PR's comments; its merged PRs no longer move the card back to Done.
