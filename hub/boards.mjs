@@ -482,8 +482,16 @@ function githubLink(board, state) {
   if (board.remote) return null;
   const last = state?.lastCheck;
   if (!last?.at) return { link: 'github', ok: false, detail: "The hub hasn't checked GitHub yet." };
-  const missed = board.prs.filter((p) => state.prs?.[prKey(p)]?.at !== last.at).map((p) => `#${p.pr}`);
-  if (missed.length) return { link: 'github', ok: false, detail: `${[...new Set(missed)].join(', ')} missed the last check.` };
+  const missed = [...new Map(board.prs.filter((p) => state.prs?.[prKey(p)]?.at !== last.at).map((p) => [prKey(p), p])).values()];
+  if (missed.length) {
+    // The PRs GitHub didn't answer, by its reason (github.mjs checkGitHub's lastCheck.unanswered), then the rest.
+    const byReason = Map.groupBy(missed, (p) => last.unanswered?.[prKey(p)] ?? '');
+    const sentences = [...byReason].map(([reason, ps]) => {
+      const names = ps.map((p) => `#${p.pr}`).join(', ');
+      return reason ? `GitHub didn't answer the last check for ${names}: ${reason.replace(/[.\s]*$/, '.')}` : `${names} missed the last check.`;
+    });
+    return { link: 'github', ok: false, detail: sentences.join(' ') };
+  }
   if (!(last.boards || []).includes(board.route)) return { link: 'github', ok: false, detail: "The last check didn't reach this board." };
   const n = new Set(board.prs.map(prKey)).size;
   return { link: 'github', ok: true, detail: n ? `${plural(n, 'open PR')}, all in the last check.` : 'No open PRs; the last check reached this board.' };

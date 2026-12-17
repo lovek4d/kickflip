@@ -1,8 +1,8 @@
 // The hub's GitHub check, run on each of the hub's checks (schedule.mjs checkEvery;
 // docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md).
 // Its PRs are every open PR on any board's card, from the board registry, boards.mjs listBoards
-// (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). One GraphQL query reads every PR and the
-// account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each summary is compared with the last one accepted, kept by repo#pr in
+// (docs/adr/2026-10-29-1639-one-board-registry-for-every-hub-feature.md). GraphQL queries of PR_BATCH read every PR,
+// and one more the account's login, however many boards show a PR (pr-report.mjs fetchPRs), and each summary is compared with the last one accepted, kept by repo#pr in
 // ~/.claude/kickflip/github-state.json. Each board's `github-change` event lists its eligible changed cards,
 // waking its owning session to run its GitHub tick (its event line says what one is). Before that, each card gets its PR's new owner and
 // reviewer comments and reviews as thread lines, each one needing a reply queued on the card until answered or skipped
@@ -114,8 +114,8 @@ function writeChecked(dir, every) {
 // → {at, watched, failed: [message], changes: [{repo, pr, changes}], events: [{route, id}], checked: [route], merged: [route],
 // tickets: {moved, failed} of the ticket layer's PR poll (tickets/tickets.mjs followPRs), rate: GitHub's {remaining, resetAt} after the query, null when no PR made one}. merged names each board where this check recorded a card merged, for the hub to refresh its Main
 // (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
-// watched counts distinct PRs; github-state.json's lastCheck also names the boards the check reached, for
-// boards.mjs linksOf.
+// watched counts distinct PRs; github-state.json's lastCheck also names the boards the check reached, and each PR
+// GitHub didn't answer with its reason (unanswered: {repo#pr: reason}), for boards.mjs linksOf.
 export async function checkGitHub({ every, manifest }) {
   const at = new Date().toISOString();
   const state = readJSON(githubStateFile(), { prs: {} });
@@ -130,8 +130,10 @@ export async function checkGitHub({ every, manifest }) {
   const hearings = await githubHearings(boards);
   const feeds = issueFeeds(hearings);
   let query = null;
+  // The reason GitHub gave for a check that failed as a whole, for every PR.
+  let unanswered = null;
   if (distinct.length || repos.length || issueRepos.length || feeds.length) {
-    try { query = await fetchPRs(distinct, repos, issueRepos, feeds); } catch (e) { failed.push(e.message); }
+    try { query = await fetchPRs(distinct, repos, issueRepos, feeds); } catch (e) { failed.push(e.message); unanswered = e.reason ?? e.message; }
   }
   if (query) await hearIssueFeeds(hearings, query, failed);
   for (const board of boards) await sendIssueReplies(board);
@@ -243,7 +245,12 @@ export async function checkGitHub({ every, manifest }) {
   await runReleaseWatch(boards, failed);
   await runMainCI(boards, failed);
   await runTicketRetries(boards, failed);
-  state.lastCheck = { at, watched: prs.size, failed: failed.length, changed: changes.length, boards: checked };
+  // Each PR GitHub didn't answer, by repo#pr, with GitHub's reason, for boards.mjs githubLink to name.
+  const reasons = Object.fromEntries(distinct.flatMap((p) => {
+    const reason = query ? raw.get(prKey(p))?.reason : unanswered;
+    return reason ? [[prKey(p), reason]] : [];
+  }));
+  state.lastCheck = { at, watched: prs.size, failed: failed.length, changed: changes.length, boards: checked, unanswered: reasons };
   saveJSON(githubStateFile(), state);
   const tickets = await followPRs(ticketCards(boards, fetched, fetchKey));
   return { at, watched: prs.size, failed, changes, events, checked, merged: [...mergedRoutes], tickets, rate: query?.rate ?? null };

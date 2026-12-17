@@ -180,7 +180,7 @@ export async function fetchPR({ repo, pr, since, comments = true }) {
   return { view, issueComments, reviewComments, reviews };
 }
 
-// The hub's check reads every PR in one GraphQL query, about half a point a PR, with no REST call
+// The hub's check reads every PR in GraphQL queries of PR_BATCH, about half a point a PR, with no REST call
 // (docs/adr/2026-11-04-0226-the-hub-checks-every-minute-while-youre-here-and-every-5-when-away.md). GraphQL has no `since`,
 // so each PR brings its last 50 comments, reviews and review threads of 20 comments, and reportOf filters them by time.
 const AUTHOR = 'author { __typename login }';
@@ -197,13 +197,15 @@ const PR_QUERY_FIELDS = 'state isDraft reviewDecision mergeable mergeStateStatus
   + ` reviewThreads(last: 50) { nodes { comments(first: 20) { nodes { databaseId ${AUTHOR} createdAt body url path line replyTo { databaseId } pullRequestReview { databaseId } } } } }`
   + ' reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } } }';
 
-// gh api graphql answers a query that partly failed with its data and errors on stdout and a non-zero exit.
+// gh api graphql answers a query that partly failed with its data and errors on stdout and a non-zero exit. A query
+// with no data throws, its reason gh's first line, for the board's GitHub link to name.
 async function graphql(query) {
   const r = await ghRun(['api', 'graphql', '-f', `query=${query}`], { env: withPath(), timeout: 90_000, maxBuffer: 64 * 1024 * 1024 });
   let body = null;
   try { body = JSON.parse(r.stdout); } catch {}
   if (body?.data) return body;
-  throw new Error(`GitHub query: ${firstLine(r.status !== 0 ? r.stderr || `gh exited ${r.status}` : 'unreadable output')}`);
+  const reason = firstLine(r.status !== 0 ? r.stderr || `gh exited ${r.status}` : 'unreadable output');
+  throw Object.assign(new Error(`GitHub query: ${reason}`), { reason });
 }
 
 // REST's login for a GraphQL author: a bot's ends in [bot], as reportOf reads it.
@@ -276,21 +278,26 @@ const repoAlias = (alias, repo, fields) => {
 const feedAlias = ({ repo, since, after }, i) => repoAlias(`feed${i}`, repo, feedFields(since, after));
 const olderAlias = ({ repo, number, before }, i) => repoAlias(`older${i}`, repo, `issue(number: ${Number(number)}) { comments(last: ${FEED_COMMENTS}, before: ${JSON.stringify(before)}) { ${COMMENT_FIELDS} } }`);
 
+// [The hub reads PRs in batches](../docs/adr/2026-12-17-1154-the-hub-reads-prs-in-batches.md): the most PRs one query
+// asks for. Every board's PRs in one query ran past GitHub's time limit, and its 504 missed them all.
+export const PR_BATCH = 10;
+const prAlias = ({ repo, pr }, i) => repoAlias(`pr${i}`, repo, `pullRequest(number: ${Number(pr)}) { ${PR_QUERY_FIELDS} }`);
+
 // prs: [{repo, pr}], each once; repos: [owner/name], each once; issueRepos: [owner/name], each once, the repos to list open
 // issues of; feeds: [{repo, since}], each repo once, the repos to read the issue feed of. → {login: the account's, rate:
-// {remaining, resetAt}, results, open, issues, feeds}, results lined up with prs, each fetchPR's shape {view,
-// issueComments, reviewComments, reviews}, or {error} for a PR GitHub didn't answer; open maps each repo GitHub answered
+// {remaining, resetAt} after the last query, results, open, issues, feeds}, results lined up with prs, each fetchPR's
+// shape {view, issueComments, reviewComments, reviews}, or {error, reason: GitHub's} for a PR GitHub didn't answer;
+// open maps each repo GitHub answered
 // to its open PRs [{number, headRefName, isCrossRepository}]; issues maps each issue repo GitHub answered to {total,
 // nodes: [{number, title, url, createdAt, author, assignees}]}, newest first; feeds maps each feed repo GitHub answered
 // to its issues [{number, title, url, createdAt, author: login, comments: [{id, login, at, body, url}], changes: [{field,
 // from, to, login, at}] (changeOf)}], every page of
 // them: a repo whose later page GitHub didn't answer is left out, as unread.
-// Throws when the query fails as a whole.
+// The repos' reads go in a query of their own, which throws when it fails as a whole; the PRs follow, PR_BATCH a query.
+// A batch that fails as a whole is asked again once as two halves (a one-PR batch as itself), and each PR of a half that
+// fails again gets the query's reason, as one error the batch's PRs share.
 export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
-  const aliases = prs.map(({ repo, pr }, i) => {
-    const [owner, name] = repo.split('/');
-    return `pr${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { pullRequest(number: ${Number(pr)}) { ${PR_QUERY_FIELDS} } }`;
-  });
+  const aliases = [];
   repos.forEach((repo, i) => {
     const [owner, name] = repo.split('/');
     aliases.push(`open${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${OPEN_QUERY_FIELDS} }`);
@@ -300,7 +307,8 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
     aliases.push(`issues${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${ISSUE_QUERY_FIELDS} }`);
   });
   feeds.forEach((feed, i) => aliases.push(feedAlias(feed, i)));
-  const { data, errors = [] } = await graphql(`query { viewer { login } rateLimit { remaining resetAt } ${aliases.join(' ')} }`);
+  const { data } = await graphql(`query { viewer { login } rateLimit { remaining resetAt } ${aliases.join(' ')} }`);
+  let rate = data.rateLimit ?? null;
   const open = Object.fromEntries(repos.flatMap((repo, i) => (data[`open${i}`]?.pullRequests ? [[repo, data[`open${i}`].pullRequests.nodes]] : [])));
   const issues = Object.fromEntries(issueRepos.flatMap((repo, i) => (data[`issues${i}`]?.issues ? [[repo, { total: data[`issues${i}`].issues.totalCount, nodes: data[`issues${i}`].issues.nodes }]] : [])));
   const commentsOf = (page) => (page?.nodes ?? []).map((c) => ({ id: c.databaseId ?? null, login: user(c.author)?.login ?? null, at: c.createdAt ?? null, body: c.body ?? '', url: c.url ?? null }));
@@ -334,9 +342,32 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
     read.issue.comments.unshift(...commentsOf(page));
     return fed[read.repo] ? shortOf(read, read.issue, page) : [];
   });
-  const results = prs.map(({ repo, pr }, i) => {
-    const p = data[`pr${i}`]?.pullRequest;
-    if (!p) return { error: `${repo}#${pr}: ${errors.find((e) => e.path?.[0] === `pr${i}`)?.message || 'GitHub did not answer for it'}` };
+  // Each PR of batch as GitHub answered it, a pullRequest node or {error, reason}; throws when the query fails as a whole.
+  const ask = async (batch) => {
+    const { data, errors = [] } = await graphql(`query { rateLimit { remaining resetAt } ${batch.map(prAlias).join(' ')} }`);
+    rate = data.rateLimit ?? rate;
+    return batch.map(({ repo, pr }, i) => {
+      if (data[`pr${i}`]?.pullRequest) return data[`pr${i}`].pullRequest;
+      const reason = errors.find((e) => e.path?.[0] === `pr${i}`)?.message || 'GitHub did not answer for it';
+      return { error: `${repo}#${pr}: ${reason}`, reason };
+    });
+  };
+  const unanswered = (batch, e) => {
+    const reason = e.reason ?? e.message;
+    const error = `GitHub didn't answer for ${batch.map(({ repo, pr }) => `${repo}#${pr}`).join(', ')}: ${reason}`;
+    return batch.map(() => ({ error, reason }));
+  };
+  const nodes = [];
+  for (let from = 0; from < prs.length; from += PR_BATCH) {
+    const batch = prs.slice(from, from + PR_BATCH);
+    try { nodes.push(...await ask(batch)); continue; } catch {}
+    const half = Math.ceil(batch.length / 2);
+    for (const part of batch.length > 1 ? [batch.slice(0, half), batch.slice(half)] : [batch]) {
+      try { nodes.push(...await ask(part)); } catch (e) { nodes.push(...unanswered(part, e)); }
+    }
+  }
+  const results = nodes.map((p) => {
+    if (p.error) return p;
     const comment = (c) => ({ id: c.databaseId ?? null, user: user(c.author), created_at: c.createdAt ?? null, body: c.body ?? null, html_url: c.url ?? null });
     const reviewComments = (p.reviewThreads?.nodes ?? []).flatMap((t) => t.comments?.nodes ?? []).map((c) => ({ ...comment(c), path: c.path ?? null, line: c.line ?? null, in_reply_to_id: c.replyTo?.databaseId ?? null, pull_request_review_id: c.pullRequestReview?.databaseId ?? null }));
     return {
@@ -352,7 +383,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = []) {
       reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null })),
     };
   });
-  return { login: data.viewer?.login ?? null, rate: data.rateLimit ?? null, results, open, issues, feeds: fed };
+  return { login: data.viewer?.login ?? null, rate, results, open, issues, feeds: fed };
 }
 
 export function reportOf({ view, issueComments, reviewComments, reviews }, { pr, since, me }) {

@@ -54,6 +54,9 @@ const jsonl = (dir, name) => {
 export const calls = (dir) => jsonl(dir, 'calls.jsonl');
 // {remaining, resetAt}: the rate limit the GraphQL query answers, or {fail: true} to fail the whole query.
 export const writeRate = (dir, value) => write(dir, '', 'rate', value);
+// {prs?: [owner/repo#n], over?: n, cut?: true}: a GraphQL query asking for one of prs, or for more than over PRs, times
+// out as GitHub does: an HTTP 504, or with cut a body cut short.
+export const writeTimeout = (dir, value) => write(dir, '', 'timeout', value);
 // {core?, graphql?: reset ISO time}: GitHub's hourly limit holds those budgets, so a call spending one fails as GitHub
 // answers it and gh api rate_limit shows it spent; {secondary: true}: every call that spends a budget hits the
 // secondary limit, which rate_limit doesn't show.
@@ -170,13 +173,20 @@ if (openList) {
   console.log(JSON.stringify(pages));
   process.exit(0);
 }
-// The hub's one GraphQL query (hub/pr-report.mjs fetchPRs), answered from the same fixtures as the REST calls: each
+// The hub's GraphQL queries (hub/pr-report.mjs fetchPRs), answered from the same fixtures as the REST calls: each
 // aliased PR from its pr, issue-comments, review-comments and reviews fixtures, the viewer from user.json and the rate
 // limit from rate.json. A PR without a fixture, or {fail: true}, comes back null with an error, as GitHub answers.
 if (args.length === 4 && args[0] === 'api' && args[1] === 'graphql' && args[2] === '-f' && args[3].startsWith('query=')) {
   const read = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
   const rate = read(path.join(dir, 'rate.json'), { remaining: 4990, resetAt: '2026-10-23T12:00:00Z' });
   if (rate.fail) fail();
+  const timeout = read(path.join(dir, 'timeout.json'), null);
+  const asked = [...args[3].matchAll(/repository\\(owner: "([^"]+)", name: "([^"]+)"\\) \\{ pullRequest\\(number: (\\d+)\\)/g)].map(([, o, n, pr]) => o + '/' + n + '#' + pr);
+  if (timeout && (asked.some((pr) => (timeout.prs || []).includes(pr)) || (timeout.over != null && asked.length > timeout.over))) {
+    if (timeout.cut) { process.stdout.write('{"data":{"viewer":{"login"'); console.error('unexpected end of JSON input'); }
+    else console.error("HTTP 504: We couldn't respond to your request in time. (https://api.github.com/graphql)");
+    process.exit(1);
+  }
   const user = read(path.join(dir, 'user.json'), null);
   const author = (u) => (u?.login ? (/\\[bot\\]$/.test(u.login) ? { __typename: 'Bot', login: u.login.replace(/\\[bot\\]$/, '') } : { __typename: 'User', login: u.login }) : null);
   const list = (folder, repo, n) => { const v = read(fixture(folder, repo, n), []); return Array.isArray(v) ? v : []; };

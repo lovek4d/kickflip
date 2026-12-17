@@ -456,7 +456,7 @@ test('one check polls each open PR on either board once, writes both checked.jso
   const r = await poll();
   assert.deepEqual([r.watched, r.failed, r.changes], [2, [], []]);
   assert.deepEqual([...r.checked].sort(), ['orch', 'shop']);
-  assert.deepEqual(queried(home).map((prs) => prs.sort()), [['o/r#11', 'o/r#722']]);
+  assert.deepEqual(queried(home).map((prs) => prs.sort()), [[], ['o/r#11', 'o/r#722']]);
   const state = read(claude('kickflip', 'github-state.json'));
   assert.deepEqual([state.prs['o/r#11'].at, state.prs['o/r#722'].at], [r.at, r.at]);
   assert.deepEqual([...state.lastCheck.boards].sort(), ['orch', 'shop']);

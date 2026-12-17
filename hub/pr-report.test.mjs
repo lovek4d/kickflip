@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fetchPR, fetchPRs, reportOf, checksPassed, githubLogin, PR_VIEW_FIELDS } from './pr-report.mjs';
-import { fakeGh, prView, writePR, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeRate, calls, queried } from '../shared/fake-gh.mjs';
+import { fetchPR, fetchPRs, reportOf, checksPassed, githubLogin, PR_VIEW_FIELDS, PR_BATCH } from './pr-report.mjs';
+import { fakeGh, prView, writePR, writeUser, writeIssueComments, writeReviewComments, writeReviews, writeRate, writeTimeout, writeOpen, calls, queried } from '../shared/fake-gh.mjs';
 import { tempDir } from '../shared/temp-dir.mjs';
 
 const home = tempDir('pr-report-');
@@ -12,7 +12,7 @@ const priorHome = process.env.HOME;
 const priorPath = process.env.PATH;
 process.env.HOME = home;
 const { checkGitHub } = await import('./github.mjs');
-const { listBoards } = await import('./boards.mjs');
+const { listBoards, linksOf } = await import('./boards.mjs');
 let dir;
 const since = '2026-10-23T10:00:00Z';
 const input = { repo: 'o/r', pr: 7, since };
@@ -125,7 +125,7 @@ test('a configured board login labels posts, and the check never asks gh api use
   assert.deepEqual((await checkGitHub({ every: 15, manifest })).changes[0].changes, ['comments']);
 });
 
-test('unconfigured boards take the login from the one query, and an empty manifest runs no gh', async () => {
+test('unconfigured boards take the login from the repos\' query, and an empty manifest runs no gh', async () => {
   const manifest = manifestOf([{ route: 'first', prs: [{ pr: 7 }, { pr: 8 }] }, { route: 'second', login: 'invalid login', prs: [{ pr: 7 }] }]);
   writePR(dir, 8, prView());
   writeUser(dir, { login: 'owner' });
@@ -134,10 +134,10 @@ test('unconfigured boards take the login from the one query, and an empty manife
   assert.deepEqual(poll.failed, []);
   assert.deepEqual(poll.checked, ['first', 'second']);
   assert.deepEqual(poll.rate, { remaining: 4990, resetAt: '2026-10-23T12:00:00Z' });
-  assert.deepEqual(queried(dir), [['o/r#7', 'o/r#8']]);
-  assert.equal(calls(dir).length, 1);
+  assert.deepEqual(queried(dir), [[], ['o/r#7', 'o/r#8']]);
+  assert.equal(calls(dir).length, 2);
   await checkGitHub({ every: 5, manifest });
-  assert.equal(queried(dir).length, 2);
+  assert.equal(queried(dir).length, 4);
   fs.unlinkSync(path.join(dir, 'calls.jsonl'));
   assert.equal((await checkGitHub({ every: 5, manifest: {} })).rate, null);
   assert.deepEqual(calls(dir), []);
@@ -176,11 +176,11 @@ test('cards on several boards share one read of their PR while different logins 
   const poll = await checkGitHub({ every: 5, manifest });
   assert.deepEqual(poll.events.map((e) => e.route), ['other']);
   assert.equal(poll.watched, 1);
-  assert.deepEqual(queried(dir), [['o/r#7']]);
+  assert.deepEqual(queried(dir), [[], ['o/r#7']]);
   assert.deepEqual((await checkGitHub({ every: 5, manifest })).events, []);
 });
 
-test('fetchPRs reads every PR in one GraphQL query, in the shapes reportOf reads, with the login and points left', async () => {
+test('fetchPRs reads a batch of PRs in one GraphQL query, in the shapes reportOf reads, with the login and points left', async () => {
   writeUser(dir, { login: 'owner' });
   writeRate(dir, { remaining: 4321, resetAt: '2026-10-23T12:00:00Z' });
   writePR(dir, 'o/site#3', prView({ isDraft: true, failing: ['lint'], title: 'Fix limiter', additions: 84, deletions: 12, changedFiles: 5,
@@ -198,8 +198,8 @@ test('fetchPRs reads every PR in one GraphQL query, in the shapes reportOf reads
   const { login, rate, results } = await fetchPRs([{ repo: 'o/r', pr: 7 }, { repo: 'o/site', pr: 3 }]);
   assert.equal(login, 'owner');
   assert.deepEqual(rate, { remaining: 4321, resetAt: '2026-10-23T12:00:00Z' });
-  assert.deepEqual(queried(dir), [['o/r#7', 'o/site#3']]);
-  assert.equal(calls(dir).length, 1);
+  assert.deepEqual(queried(dir), [[], ['o/r#7', 'o/site#3']]);
+  assert.equal(calls(dir).length, 2);
   const report = reportOf(results[0], { ...input, me: login });
   assert.deepEqual(report.events, [
     { kind: 'issue_comment', id: 1, login: 'owner', at: '2026-10-23T11:00:00Z', body: 'kickflip please', url: comment(1).html_url, who: 'user' },
@@ -272,6 +272,55 @@ test('a PR GitHub can\'t resolve fails alone, and a query that fails fails as a 
   assert.match(results[1].error, /^o\/r#9: Could not resolve to a PullRequest/);
   writeRate(dir, { fail: true });
   await assert.rejects(fetchPRs([{ repo: 'o/r', pr: 7 }]), /^Error: GitHub query: no fixture for:/);
+});
+
+test('fetchPRs reads the PRs in batches after the repos\' own query; a batch GitHub times out is retried once as two halves, and only a half that fails again goes unanswered, with its reason', async () => {
+  const prs = Array.from({ length: 25 }, (_, i) => ({ repo: 'o/r', pr: i + 1 }));
+  const names = (from, to) => prs.slice(from - 1, to).map((p) => `o/r#${p.pr}`);
+  for (const { pr } of prs) writePR(dir, pr, prView());
+  writeUser(dir, { login: 'owner' });
+  writeOpen(dir, 'o/r', [{ number: 4, headRefName: 'A4', isCrossRepository: false }]);
+  writeTimeout(dir, { prs: ['o/r#3'] });
+  const { login, results, open } = await fetchPRs(prs, ['o/r']);
+  assert.equal(PR_BATCH, 10);
+  assert.deepEqual(queried(dir), [[], names(1, 10), names(1, 5), names(6, 10), names(11, 20), names(21, 25)]);
+  assert.equal(login, 'owner');
+  assert.deepEqual(open['o/r'].map((p) => p.number), [4]);
+  const reason = "HTTP 504: We couldn't respond to your request in time. (https://api.github.com/graphql)";
+  assert.deepEqual(results.slice(0, 5), Array(5).fill({ error: `GitHub didn't answer for ${names(1, 5).join(', ')}: ${reason}`, reason }));
+  assert.ok(results.slice(5).every((r) => r.view?.state === 'OPEN'));
+  // A body cut short is retried the same way, and a one-PR batch as itself.
+  fs.unlinkSync(path.join(dir, 'calls.jsonl'));
+  writeTimeout(dir, { over: 5, cut: true });
+  const cut = await fetchPRs(prs.slice(0, 12));
+  assert.deepEqual(queried(dir), [[], names(1, 10), names(1, 5), names(6, 10), names(11, 12)]);
+  assert.ok(cut.results.every((r) => r.view?.state === 'OPEN'));
+  fs.unlinkSync(path.join(dir, 'calls.jsonl'));
+  writeTimeout(dir, { prs: ['o/r#1'], cut: true });
+  assert.deepEqual((await fetchPRs(prs.slice(0, 1))).results, [{ error: "GitHub didn't answer for o/r#1: unexpected end of JSON input", reason: 'unexpected end of JSON input' }]);
+  assert.deepEqual(queried(dir), [[], names(1, 1), names(1, 1)]);
+});
+
+test("a board's GitHub link names the PRs a timed-out batch left unanswered and GitHub's reason, and calls the others checked", async () => {
+  const manifest = manifestOf([{ route: 'first', prs: [{ pr: 7 }, { pr: 8 }] }]);
+  writePR(dir, 8, prView());
+  writeUser(dir, { login: 'owner' });
+  writeTimeout(dir, { prs: ['o/r#8'] });
+  const reason = "HTTP 504: We couldn't respond to your request in time. (https://api.github.com/graphql)";
+  const poll = await checkGitHub({ every: 5, manifest });
+  assert.deepEqual(poll.failed, [`GitHub didn't answer for o/r#8: ${reason}`]);
+  const state = JSON.parse(fs.readFileSync(path.join(home, '.claude/kickflip/github-state.json'), 'utf8'));
+  assert.deepEqual(state.lastCheck.unanswered, { 'o/r#8': reason });
+  assert.equal(state.prs['o/r#7'].at, state.lastCheck.at);
+  const link = (github) => linksOf(listBoards(manifest)[0], { github, settings: {}, wakes: {}, listen: 'listening', faults: {} }).find((l) => l.link === 'github');
+  assert.equal(link(state).detail, `GitHub didn't answer the last check for #8: ${reason}.`);
+  // A PR the check reached no answer for without a reason still missed it.
+  assert.equal(link({ ...state, lastCheck: { ...state.lastCheck, unanswered: {} } }).detail, '#8 missed the last check.');
+  // A whole failed check names its reason for every PR.
+  writeRate(dir, { fail: true });
+  await checkGitHub({ every: 5, manifest });
+  const failed = JSON.parse(fs.readFileSync(path.join(home, '.claude/kickflip/github-state.json'), 'utf8'));
+  assert.match(link(failed).detail, /^GitHub didn't answer the last check for #7, #8: no fixture for: api graphql/);
 });
 
 test("a repo's collaborators come as sorted logins, and a GitHub user is found by login in its own spelling or is null", async () => {

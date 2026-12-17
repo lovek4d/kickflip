@@ -116,7 +116,7 @@ test('the poll remembers head changes without waking either kind of board until 
   assert.deepEqual(moved.changes, []);
   assert.deepEqual(events(waveDir), []);
   assert.deepEqual(events(fileDir), []);
-  assert.deepEqual(queried(home), [['o/r#7', 'o/r#8'], ['o/r#7', 'o/r#8']]);
+  assert.deepEqual(queried(home), [[], ['o/r#7', 'o/r#8'], [], ['o/r#7', 'o/r#8']]);
   const state = JSON.parse(fs.readFileSync(claude('kickflip', 'github-state.json'), 'utf8'));
   assert.equal(state.prs['o/r#8'].head, 'new');
   assert.deepEqual((await poll()).events, []);
