@@ -96,7 +96,8 @@ async function issueRunner(source, run) {
 //   the id its client notes (hub/our-posts.mjs);
 // - move(id, issue, target) → {state} it moved to, {} for a close with no state name, or null when the ticket is
 //   there or past it, or the source has no state for target. A wontdo target closes the ticket as not planned (GitHub)
-//   or moves it to a canceled state (Linear).
+//   or moves it to a canceled state (Linear);
+// - reopen(id, issue) opens a closed ticket → {state} it moved to (Linear), else {}.
 // targets: the targets the source has a state for. followsPRs: the hub's PR poll moves its tickets (followPRs).
 const PROVIDERS = {
   github: {
@@ -147,6 +148,10 @@ const PROVIDERS = {
           await call(['issue', 'close', id.slice(1), '--repo', repo]);
           return {};
         },
+        async reopen(id) {
+          await call(['issue', 'reopen', id.slice(1), '--repo', repo]);
+          return {};
+        },
       };
     },
   },
@@ -179,6 +184,7 @@ const PROVIDERS = {
           const state = await linear.moveIssue(issue, target);
           return state ? { state } : null;
         },
+        reopen: async (id, issue) => ({ state: await linear.reopenIssue(issue) }),
       };
     },
   },
@@ -240,6 +246,25 @@ export async function moveTicket(source, item, target, ctx = {}) {
   } catch (e) { return failed(e); }
 }
 
+// [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
+// Reopens a card's closed ticket, for the owner's Reopen of its card. A ticket someone else holds is left, unless
+// kickflip made it or the card was pulled from it. → {kind, inputs} of the status line (ticket-reopened, ticket-left or
+// ticket-failed), or null when the card has no ticket in the source or its ticket is open. Never throws.
+export async function reopenTicket(source, item, ctx = {}) {
+  if (!source || !item.ticket || !ticketIn(source, item.ticket)) return null;
+  const provider = PROVIDERS[source.source];
+  const line = ticketInputs(source, item.ticket, ctx.repo);
+  const failed = (why) => ({ kind: 'ticket-failed', inputs: { ...line, reopen: true, why: String(why?.message || why).split('\n')[0] } });
+  try {
+    const calls = await provider.open(source, ctx);
+    if (!calls) return failed(provider.unreached.move);
+    const issue = await calls.read(item.ticket);
+    if (issue.open) return null;
+    if (!item.ticket_created && !item.ticket_pulled && issue.assignee === 'other') return { kind: 'ticket-left', inputs: line };
+    return { kind: 'ticket-reopened', inputs: { ...line, ...await calls.reopen(item.ticket, issue) } };
+  } catch (e) { return failed(e); }
+}
+
 // A card's PR, or its commit landed on main, is announced once on its ticket, whoever the ticket is assigned to: a
 // comment of one line, "<lead>: [<title>](<url>)" (docs/adr/2026-11-19-1600-a-tasks-pr-is-commented-on-its-ticket.md).
 // → {kind, inputs} of the status line (board/hub-lines.mjs ticket-commented or ticket-failed), or null when the card
@@ -259,8 +284,8 @@ export async function commentTicket(source, item, { lead, title, url }, { repo =
 // The one assignee policy, for a card's move and the hub's PR poll alike: a ticket moves only when it is the owner's,
 // one kickflip created (assigned to the owner at creation) or one assigned to the owner (the Linear key's viewer, or
 // gh's user). A build's start makes an unassigned ticket the owner's first; at review or done an unassigned one stays as
-// it is, with no line. A closed ticket never reopens. A source with no state for the target (a GitHub issue has no In
-// Progress or In Review) only assigns, on start, so acts says whether it needs reading at all.
+// it is, with no line. A move never reopens a closed ticket; only reopenTicket does. A source with no state for the target
+// (a GitHub issue has no In Progress or In Review) only assigns, on start, so acts says whether it needs reading at all.
 // ticket is the stored id, line the inputs its line is written from (ticketInputs). → moveTicket's status line, or null
 const acts = (provider, created, target) => provider.targets.includes(target) || (target === 'started' && !created);
 async function arbitrate(provider, calls, ticket, line, created, target) {

@@ -155,6 +155,8 @@ export const HUB_LINES = {
   // poll filed from an open issue (tickets/issue-pull.mjs).
   'issue-pulled': { tone: 'blue', mark: MOVE, text: ({ ticket, from = 'GitHub' }) => `Pulled in from ${from} issue ${ticket}`, longest: { ticket: TICKET, from: 'Linear' } },
   'ticket-closed': { tone: 'green', mark: DONE, text: ({ ticket, source, state, notPlanned }) => (state ? fit(`Closed ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Closed ${ticket}${notPlanned ? ' as not planned' : ''} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear', notPlanned: true } },
+  // [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
+  'ticket-reopened': { tone: 'blue', mark: MOVE, text: ({ ticket, source, state }) => (state ? fit(`Reopened ${ticket}: moved to `, state, ` on ${SOURCES[source]}`) : `Reopened ${ticket} on ${SOURCES[source]}`), longest: { ticket: TICKET, source: 'linear' } },
   // docs/adr/2026-11-28-0400-a-pulled-tasks-wont-do-closes-its-issue-and-an-issue-closed-upstream-closes-its-task.md: the
   // hub's poll found a task's issue closed or gone upstream (tickets/issue-pull.mjs closeGone).
   'issue-closed': { tone: 'grey', mark: DONE, text: ({ ticket }) => `Issue ${ticket} closed upstream, so this task closed`, longest: { ticket: TICKET } },
@@ -247,7 +249,7 @@ export const HUB_LINES = {
   // docs/adr/2026-11-15-0040-a-cold-resume-past-150k-starts-a-fresh-agent-with-a-handoff.md: cap, in thousands of tokens.
   'fresh-builder': { tone: 'orange', mark: BUILD, text: ({ cap }) => `Fresh builder: its session was over ${cap}k`, longest: { cap: 1000 } },
   // Faults.
-  'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment }) => fit(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't close ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
+  'ticket-failed': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ ticket, source, to, why, comment, reopen }) => fit(`${comment ? `Couldn't comment on ${ticket}` : to ? `Couldn't move ${ticket} to ${to}` : `Couldn't ${reopen ? 'reopen' : 'close'} ${ticket}`} on ${SOURCES[source]}: `, why), longest: { ticket: TICKET, source: 'linear', to: 'In Progress' } },
   // brief, when the refusal has one, is its reason in a line's room (commit-message.mjs startTitleBrief); why is whole.
   'build-refused': { mark: FAULT, fault: true, detail: ({ why }) => why, text: ({ why, brief }) => fit("Couldn't start implementing: ", brief ?? why) },
   // docs/adr/2026-12-07-0430-auto-mode-denials-show-red-on-the-card.md: auto mode refused one of an agent's calls

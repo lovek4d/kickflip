@@ -419,7 +419,8 @@ function ticketCards(boards, fetched, fetchKey) {
       for (const item of itemFile.items) {
         const summaries = (prs.get(JSON.stringify([slug, item.id])) || []).map((p) => fetched[fetchKey(p, board.me)] || null);
         const summary = summaries[leastReady(summaries)];
-        const merged = item.lane === 'done' || allLanded(summaries);
+        // A card the owner reopened closes on their Done, so its merged PRs don't close its ticket again.
+        const merged = item.lane === 'done' || (!item.reopened_at && allLanded(summaries));
         cards.push({
           source, item, key: JSON.stringify([dir, slug, item.id]), card: `${board.route}:${slug}/${item.id}`, thread: { site: board.dir, key: `${slug}/${item.id}` },
           scoped: summaries.some(Boolean), failed: summaries.some((s) => !s), merged, ready: summary?.state === 'OPEN' && !summary.isDraft,

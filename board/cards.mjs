@@ -26,7 +26,8 @@ import { withFileLock } from '../hub/locks.mjs';
 import { appendLine, boardConfig, itemSources, readEvents, readJSON, readLog, remove, replace, sitesDir, wavesDir, writeJSON } from './files.mjs';
 import { builtCards, shownEvents, withReply } from './snapshot.mjs';
 import { sharedOpen } from './shared-ticket.mjs';
-import { assignTicket, closeSplitTicket, ticketShared } from './task-ticket.mjs';
+import { assignTicket, closeSplitTicket, keepTicketRetry, reopenCardTicket, ticketShared } from './task-ticket.mjs';
+export { retryTicketMove } from './task-ticket.mjs';
 import { dropPR } from './card-pr.mjs';
 import { markDelivered, readWorking, restampWorking } from './marks.mjs';
 export { readActedOn, readDelivered, readWorking } from './marks.mjs';
@@ -1493,8 +1494,9 @@ export function archiveTag(site, name, archived) {
 // recorded in the item file as the board server takes it, with a thread line; a Done closes the card and unblocks blocked cards as any close does
 // (docs/adr/2026-11-02-2044-the-cli-and-board-server-do-the-boards-housekeeping.md). An Unblock that leaves nothing
 // blocking the card ends its block (blockEnded), unless blockEnds is false: the owner's Implement, whose build is what the
-// block held. → the item set result, or null when there is nothing to write.
-export async function recordOwnerTap(site, kind, data, { blockEnds = true } = {}) {
+// block held. A Reopen reopens the card's ticket too, ctx its calls. → the item set result, or null when there is nothing
+// to write.
+export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: boolean, run?: Function, linearFetch?: Function}} */ { blockEnds = true, ...ctx } = {}) {
   const key = String(data?.key || '');
   if (kind === 'tag-archive') {
     const command = data.on ? 'tag-archived' : 'tag-restored';
@@ -1518,7 +1520,9 @@ export async function recordOwnerTap(site, kind, data, { blockEnds = true } = {}
   if (kind === 'card-reopen') {
     if (item.lane !== 'done') return null;
     await appendCommand(site, key, { who: 'love', command: 'reopened' });
-    return moveCard(site, key, 'review', 'you reopened it');
+    const moved = await moveCard(site, key, 'review', 'you reopened it');
+    await reopenCardTicket(site, key, ctx);
+    return moved;
   }
   // A staged or ready Todo card's Cancel takes it back to discussing, its Implement owed again, its ticket kept;
   // a card in any other place or phase has nothing to cancel.
@@ -1599,31 +1603,6 @@ export async function markRelease(site, key, version, { state, url, failure, tar
     await appendStatus(site, key, 'release-failed', { version, failure }, link);
     await appendEvent({ dir: site }, 'release-failed', { key, version, url, failure });
   }
-  return true;
-}
-
-// docs/adr/2026-11-21-2349-a-failed-ticket-move-is-retried-on-the-hubs-poll-and-an-untagged-release-offers-its-tag.md
-// A card's ticket move that failed (tickets/tickets.mjs moveTicket's ticket-failed) is kept on the item as ticket_retry, the
-// target it asked for, for the hub's poll to try again (hub/ticket-retry.mjs); a later move of the card's ticket that
-// went through, or needed nothing, clears it.
-async function keepTicketRetry(site, key, target) {
-  const { source, itemFile, item } = await loadItem(site, key);
-  if ((item.ticket_retry ?? null) === target) return;
-  if (target) item.ticket_retry = target; else delete item.ticket_retry;
-  await writeJSON(source.file, itemFile);
-}
-
-// One retry of the card's failed ticket move, with no new line while it fails again: a card no longer where the move
-// wanted it (a Done ticket's card reopened) has it dropped. → true when the move went through.
-export async function retryTicketMove(site, key, ctx = {}) {
-  const { itemFile, item } = await loadItem(site, key);
-  const target = item.ticket_retry;
-  if (!target) return false;
-  if (['done', 'wontdo'].includes(target) && item.lane !== 'done') { await keepTicketRetry(site, key, null); return false; }
-  const moved = await moveTicket(await boardSource(site), item, target, { ...ctx, repo: boardRepoOf(site, itemFile) });
-  if (moved?.kind === 'ticket-failed') return false;
-  await keepTicketRetry(site, key, null);
-  if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
   return true;
 }
 

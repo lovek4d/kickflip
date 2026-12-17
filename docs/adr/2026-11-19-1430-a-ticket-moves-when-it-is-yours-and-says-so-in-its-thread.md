@@ -25,3 +25,6 @@ task leaves its issue closed.
 
 Amended by [one ticket layer arbitrates every ticket action](2026-11-19-1700-one-ticket-layer-arbitrates-every-ticket-action.md):
 the hub's poll moves tickets through this same rule, and a Linear ticket's move is one way at every target.
+
+Amended by [a Reopen reopens the card's ticket](2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md): the owner's
+Reopen reopens the ticket; a move still never does.

@@ -1,12 +1,13 @@
-// A task's own ticket: linking or making it, and closing a split Parent's once its last slice closes.
+// A task's own ticket: linking or making it, reopening it with its card, retrying a move of it that failed, and closing a
+// split Parent's once its last slice closes.
 // [A split's slice gets its own ticket](../docs/adr/2026-12-14-0350-a-splits-slice-gets-its-own-ticket.md)
 import fs from 'node:fs/promises';
-import { resolveTicket, ticketIn, moveTicket } from '../tickets/tickets.mjs';
+import { resolveTicket, ticketIn, moveTicket, reopenTicket } from '../tickets/tickets.mjs';
 import { renderCites } from './cites.mjs';
 import { BoardError, fail } from './checks.mjs';
 import { boardRepoOf } from './settings.mjs';
 import { planPath } from './questions.mjs';
-import { itemSources, readJSON } from './files.mjs';
+import { itemSources, readJSON, writeJSON } from './files.mjs';
 import { builtCards } from './snapshot.mjs';
 import { holderOf } from './shared-ticket.mjs';
 import { appendStatus, boardSource, boardTasks, loadItem } from './cards.mjs';
@@ -36,6 +37,50 @@ export async function assignTicket(site, itemFile, item, ticket, options, source
 
 // Whether card item {file, id}'s ticket is another open task's too, so --new-ticket may give it one of its own.
 export const ticketShared = async (site, file, item) => Boolean(item.ticket && await holderOf(site, { file, id: item.id }, item.ticket));
+
+// docs/adr/2026-11-21-2349-a-failed-ticket-move-is-retried-on-the-hubs-poll-and-an-untagged-release-offers-its-tag.md
+// A card's ticket move that failed (tickets/tickets.mjs moveTicket's or reopenTicket's ticket-failed) is kept on the item
+// as ticket_retry, the target it asked for ('reopen' for a reopen), for the hub's poll to try again
+// (hub/ticket-retry.mjs); a later move of the card's ticket that went through, or needed nothing, clears it.
+export async function keepTicketRetry(site, key, target) {
+  const { source, itemFile, item } = await loadItem(site, key);
+  if ((item.ticket_retry ?? null) === target) return;
+  if (target) item.ticket_retry = target; else delete item.ticket_retry;
+  await writeJSON(source.file, itemFile);
+}
+
+/** @param {any} target the stored ticket_retry, or 'reopen' */
+async function tryTicketMove(site, key, target, ctx) {
+  const { itemFile, item } = await loadItem(site, key);
+  const at = { ...ctx, repo: boardRepoOf(site, itemFile) };
+  const tickets = await boardSource(site);
+  return target === 'reopen' ? reopenTicket(tickets, item, at) : moveTicket(tickets, item, target, at);
+}
+
+// The owner's Reopen of card key reopens its ticket. A failed reopen leaves the card reopened, with its thread line.
+// ctx is reopenTicket's.
+// [A Reopen reopens the card's ticket](../docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md)
+export async function reopenCardTicket(site, key, ctx) {
+  const moved = await tryTicketMove(site, key, 'reopen', ctx);
+  if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
+  await keepTicketRetry(site, key, moved?.kind === 'ticket-failed' ? 'reopen' : null);
+}
+
+// One retry of the card's failed ticket move, with no new line while it fails again: a card no longer where the move
+// wanted it (a Done ticket's card reopened, a reopened ticket's card Done) has it dropped. → true when the move went
+// through.
+export async function retryTicketMove(site, key, ctx = {}) {
+  const { item } = await loadItem(site, key);
+  const target = /** @type {string | undefined} */ (item.ticket_retry);
+  if (!target) return false;
+  const done = item.lane === 'done';
+  if ((['done', 'wontdo'].includes(target) && !done) || (target === 'reopen' && done)) { await keepTicketRetry(site, key, null); return false; }
+  const moved = await tryTicketMove(site, key, target, ctx);
+  if (moved?.kind === 'ticket-failed') return false;
+  await keepTicketRetry(site, key, null);
+  if (moved) await appendStatus(site, key, moved.kind, moved.inputs);
+  return true;
+}
 
 // Once split slice item has closed, its Parent, split and closed, has every slice closed, and holds a ticket, the
 // Parent's ticket closes, with its line on the Parent's thread; a Parent that is itself a slice is weighed the same way

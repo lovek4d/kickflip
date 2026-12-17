@@ -1,0 +1,94 @@
+// docs/adr/2026-12-16-1631-a-reopen-reopens-the-cards-ticket.md
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ticketCli, site, write, read, lines } from './board-fixture.mjs';
+import { fillRefs } from '../shared/refs.mjs';
+
+const waveFile = () => site('audit', 'data', 'items.json');
+const item = (id) => read(waveFile()).items.find((it) => it.id === id);
+const thread = (id) => lines(site('audit', 'data', 'threads', `audit__${id}.jsonl`)).filter((m) => /^(ticket-|issue-)/.test(m.line ?? '')).map((m) => fillRefs(m.text, m.refs));
+const board = () => ({ kind: 'file', route: 'audit', dir: site('audit'), tickets: { source: 'github' }, files: [{ slug: 'audit', itemFile: read(waveFile()) }] });
+
+// A board on GitHub whose card R1 holds issue #60, assigned to assignee, the fake gh keeping the issue's state.
+async function githubCard(t, { assignee = 'love' } = {}) {
+  const { saveBoardSettings, ghAnswers, cli, err } = await ticketCli(t);
+  const { setItem, recordOwnerTap } = await import('./cards.mjs');
+  await saveBoardSettings(site('audit'), { tickets: { source: 'github' } });
+  write(waveFile(), { ...read(waveFile()), repo: 'o/r' });
+  ghAnswers.view = { state: 'OPEN', assignees: [{ login: 'love' }] };
+  assert.equal(await cli('item', 'add', 'audit/R1', '--phase', 'grilling', '--relate', 'audit/A1', '--title', 'feat: R1', '--ticket', '#60'), 0, err.join('\n'));
+  const gh = { state: 'OPEN', assignee, down: false, calls: [] };
+  const run = async (cmd, argv) => {
+    gh.calls.push(argv);
+    if (argv[0] === 'api') return { status: 0, stdout: 'love\n' };
+    if (argv[1] === 'view') return { status: 0, stdout: JSON.stringify({ state: gh.state, assignees: [{ login: gh.assignee }] }) };
+    if (argv[1] === 'reopen' && gh.down) return { status: 1, stderr: 'TLS handshake timeout' };
+    if (argv[1] === 'reopen') gh.state = 'OPEN';
+    if (argv[1] === 'close') gh.state = 'CLOSED';
+    return { status: 0, stdout: '' };
+  };
+  const close = () => setItem(site('audit'), 'audit/R1', { done: true, force: true, text: 'Done.' }, { run });
+  const reopen = () => recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/R1' }, { run });
+  // The next poll: the repo's open issues, as GitHub lists them now.
+  const poll = async () => {
+    const { closeGone } = await import('../tickets/issue-pull.mjs');
+    const nodes = gh.state === 'OPEN' ? [{ number: 60 }] : [];
+    const failed = [];
+    await closeGone(board(), { 'o/r': { total: nodes.length, nodes } }, failed);
+    assert.deepEqual(failed, []);
+  };
+  return { gh, run, close, reopen, poll };
+}
+
+test('a Reopen reopens the closed GitHub issue, and the next poll posts nothing', async (t) => {
+  const { gh, close, reopen, poll } = await githubCard(t);
+  await close();
+  assert.equal(gh.state, 'CLOSED');
+  await reopen();
+  assert.deepEqual(gh.calls.find((a) => a[1] === 'reopen'), ['issue', 'reopen', '60', '--repo', 'o/r']);
+  assert.deepEqual([item('R1').lane, item('R1').ticket_retry, gh.state], ['review', undefined, 'OPEN']);
+  await poll();
+  assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub', 'Reopened o/r#60 on GitHub']);
+});
+
+test("a failed issue reopen leaves the card reopened with a line, and the hub's poll retries it", async (t) => {
+  const { gh, run, close, reopen } = await githubCard(t);
+  const { runTicketRetries } = await import('../hub/ticket-retry.mjs');
+  await close();
+  gh.down = true;
+  await reopen();
+  assert.deepEqual([item('R1').lane, item('R1').ticket_retry], ['review', 'reopen']);
+  assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub', "Couldn't reopen o/r#60 on GitHub: TLS handshake timeout"]);
+  gh.down = false;
+  const failed = [];
+  await runTicketRetries([board()], failed, { run });
+  assert.deepEqual([failed, item('R1').ticket_retry, gh.state], [[], undefined, 'OPEN']);
+  assert.equal(thread('R1').at(-1), 'Reopened o/r#60 on GitHub');
+});
+
+test('a Reopen leaves an open issue alone, and one assigned to someone else closed with a line', async (t) => {
+  const { gh, close, reopen } = await githubCard(t);
+  await close();
+  gh.state = 'OPEN';
+  await reopen();
+  assert.equal(gh.calls.some((a) => a[1] === 'reopen'), false);
+  assert.deepEqual(thread('R1'), ['Closed o/r#60 on GitHub']);
+  await close();
+  Object.assign(gh, { state: 'CLOSED', assignee: 'someone' });
+  await reopen();
+  assert.equal(gh.calls.some((a) => a[1] === 'reopen'), false);
+  assert.equal(thread('R1').at(-1), 'Left o/r#60 as it is on GitHub: assigned to someone else');
+});
+
+test("a Reopen moves the card's closed Linear issue back to In Review", async (t) => {
+  const { saveBoardSettings, world, linear, cli, err } = await ticketCli(t);
+  const { setItem, recordOwnerTap } = await import('./cards.mjs');
+  await saveBoardSettings(site('audit'), { tickets: { source: 'linear', workspace: 'acme', team: 'ENG', project: 'proj-audit' } });
+  world.issues['ENG-61'] = { team: 'ENG', project: 'proj-audit', state: 's-todo', assignee: world.viewer.id };
+  assert.equal(await cli('item', 'add', 'audit/ENG-61', '--phase', 'grilling', '--title', 'feat: crash on start', '--ticket', 'ENG-61', '--relate', 'audit/A1'), 0, err.join('\n'));
+  await setItem(site('audit'), 'audit/ENG-61', { done: true, force: true, text: 'Done.' }, { linearFetch: linear.fetch });
+  assert.equal(world.issues['ENG-61'].state, 's-done');
+  await recordOwnerTap(site('audit'), 'card-reopen', { key: 'audit/ENG-61' }, { linearFetch: linear.fetch });
+  assert.equal(world.issues['ENG-61'].state, 's-rev');
+  assert.equal(thread('ENG-61').at(-1), 'Reopened ENG-61: moved to In Review on Linear');
+});

@@ -563,6 +563,21 @@ test("the poll advances a draft to In Progress and a ready PR to In Review, idem
   assert.ok(!linear.calls.some((c) => c.query.includes('viewer')));
 });
 
+test("the poll doesn't close a reopened card's ticket again for its merged PR", async (t) => {
+  const { board, issue, poll, world, updates } = await linearPoll(t);
+  const done = { id: 'A1', lane: 'done', prs: [{ number: 33, merged_at: '2026-11-02T00:00:00Z' }], ticket: 'ENG-3' };
+  const set = board('reopened', [done]);
+  issue('ENG-3', 's-done');
+  writePR(home, 33, prView({ state: 'MERGED' }));
+  await poll();
+  // The owner's Reopen: the card back in In Review, its ticket reopened.
+  set([{ ...done, lane: 'review', reopened_at: '2026-11-03T00:00:00Z' }]);
+  issue('ENG-3', 's-rev');
+  assert.deepEqual((await poll()).tickets, { moved: [], failed: [] });
+  assert.equal(world.issues['ENG-3'].state, 's-rev');
+  assert.equal(updates().length, 0);
+});
+
 test("the poll leaves someone else's ticket alone without looking up states or mutating", async (t) => {
   const { board, issue, poll, world, linear, updates } = await linearPoll(t);
   board('unowned', [{ id: 'A1', prs: [{ number: 32 }], ticket: 'ENG-2' }]);
