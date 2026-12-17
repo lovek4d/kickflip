@@ -36,6 +36,9 @@ export const writeIssues = (dir, repo, value) => write(dir, 'issues', repo, valu
 // without a fixture, and {fail: true} answers that GitHub can't resolve the repo; {nodes, failAfter: true} answers the
 // first page and fails every later one. The query pages them by its first and after.
 export const writeIssueFeed = (dir, repo, value) => write(dir, 'issue-feed', repo, value);
+// [[run]]: what gh run list --repo <repo> answers, one list per call, the last again for every later call; each run as
+// --json ../shared/ci-runs.mjs RUN_FIELDS gives it.
+export const writeRuns = (dir, repo, answers) => write(dir, 'runs', repo, answers);
 export const writeUser = (dir, value) => write(dir, '', 'user', value);
 // error: every comment or reply posted with gh api fails, printing it; null lets them post again.
 export const writePostFail = (dir, error) => (error ? write(dir, '', 'post-fail', { error }) : fs.rmSync(path.join(dir, 'post-fail.json'), { force: true }));
@@ -145,6 +148,16 @@ if (args.length === 4 && args[0] === 'api' && args[2] === '-f' && args[3].starts
 // A Comment review posted with gh api repos/<repo>/pulls/<n>/reviews -f body=… -f event=… -f commit_id=…: answers its html_url.
 if (args.length === 8 && args[0] === 'api' && args[2] === '-f' && args[4] === '-f' && args[6] === '-f' && /^repos\\/[^/]+\\/[^/]+\\/pulls\\/\\d+\\/reviews$/.test(args[1])) {
   console.log(JSON.stringify({ html_url: 'https://github.com/' + args[1].slice('repos/'.length).replace('/pulls/', '/pull/').replace(/\\/reviews$/, '') + '#pullrequestreview-1' }));
+  process.exit(0);
+}
+// gh run list --repo <repo> …: writeRuns' answers for repo, the nth call the nth answer and every later one the last;
+// [] without a fixture.
+if (args[0] === 'run' && args[1] === 'list' && args.includes('--repo')) {
+  const repo = args[args.indexOf('--repo') + 1];
+  let answers = [];
+  try { answers = JSON.parse(fs.readFileSync(path.join(dir, 'runs', repo.replace('/', '__') + '.json'), 'utf8')); } catch {}
+  const asked = fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').split('\\n').filter((l) => l.startsWith('["run","list"') && l.includes(JSON.stringify(repo))).length;
+  console.log(JSON.stringify(answers[Math.min(asked, answers.length) - 1] ?? []));
   process.exit(0);
 }
 // gh api --paginate --slurp repos/<repo>/issues?state=open&per_page=100: writeIssues' issues as REST pages of 100.

@@ -7,7 +7,8 @@ import { eventLog } from '../shared/test-helpers.mjs';
 
 const home = tempDir('release-watch-');
 process.env.HOME = home;
-const { runReleaseWatch, firstFailingTest } = await import('./release-watch.mjs');
+const { runReleaseWatch } = await import('./release-watch.mjs');
+const { firstFailingTest } = await import('../shared/ci-runs.mjs');
 
 // A board on GitHub repo o/r whose item file holds items, and an exec standing in for gh and npm: runs by tag gives
 // gh run list's JSON per tag, npm the versions npm view finds, logs gh run view --log-failed's text by run id.

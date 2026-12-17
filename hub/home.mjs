@@ -25,14 +25,16 @@ export function readNeeds(body) {
 // The most urgent thing a site is doing (what waits on the owner is a red chip first in the lane chips, see statusLine), or null when it is calm. state is the hub's process state; listen is a board's
 // boards.mjs listenState, or 'full' for a deaf board whose context is full (usage.mjs contextFull), and undefined for a
 // site that isn't a board. lessons is a course page's lesson count (new-course.mjs courseLessons), which reads green
-// once there is one.
+// once there is one. mainRed is the open fault of a failed run on the board's main (main-ci.mjs mainRedRoutes), else undefined.
 // → {shape, colour, word}, the shape and colour from board/public/ui-icon-text.js's enums, which draws them.
-export function siteStatus({ state, working, building, listen, lessons } = {}) {
+/** @param {{ state?: string, working?: number | boolean, building?: boolean, listen?: string, lessons?: number, mainRed?: { branch: string, workflow: string, failure: string | null }, [more: string]: any }} [site] */
+export function siteStatus({ state, working, building, listen, lessons, mainRed } = {}) {
   const fault = (word) => ({ shape: 'dot', colour: 'red', word });
   if (state === 'down') return fault('down');
   if (listen === 'logged-out') return fault('logged out: tap Reauth on the hub page');
   if (listen === 'full') return fault('context full');
   if (listen === 'deaf') return fault('not listening');
+  if (mainRed) return fault(`${mainRed.branch} failed ${mainRed.workflow}${mainRed.failure ? `: ${mainRed.failure}` : ''}`);
   if (state === 'starting') return { shape: 'dot', colour: 'orange', word: 'starting' };
   if (state === 'stopped') return { shape: 'dot', colour: 'grey', word: 'stopped' };
   if (working) return { shape: 'pulse', colour: 'orange', word: 'working' };
@@ -52,9 +54,9 @@ export function laneChips(lanes) {
 
 // The row's sub line as data, which board/public/ui-sidebar.js draws: {status: siteStatus' answer or null, stale, chips},
 // chips null when the site reports no lanes and [] when it has nothing open; null when there is nothing to say. needs is
-// readNeeds' result or null; listen and lessons as siteStatus takes them.
-export function statusLine(state, needs, listen, lessons) {
-  const status = siteStatus({ state, ...needs, listen, lessons });
+// readNeeds' result or null; listen, lessons and mainRed as siteStatus takes them.
+export function statusLine(state, needs, listen, lessons, mainRed) {
+  const status = siteStatus({ state, ...needs, listen, lessons, mainRed });
   const lane = state === 'up' ? laneChips(needs?.lanes) : null;
   const chips = needs?.count ? [{ lane: 'needs', text: `${needs.count} need you` }, ...(lane || [])] : lane;
   if (!status && chips === null) return null;
@@ -75,8 +77,8 @@ export function holdNeeds(good, read, readAt, now) {
 // 'starting' by route, while its session is down or coming back (hub.mjs). icon is HTML that board/public/ui-sidebar.js
 // places as given, and sub is statusLine's data, which it draws. created is when the site joined the hub, null when the manifest has no time, which ui-sidebar.js
 // switchKeys orders by. ctx is the board's owner session's context reading {window, percent, at} (usage.mjs) with its
-// tone (ctxTone), else null.
-export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map()) {
+// tone (ctxTone), else null. mainRed: main-ci.mjs mainRedRoutes, each board's fault of a failed run on its main.
+export function sidebarSites(rows, waiting, boards, listens = new Map(), contexts = new Map(), courses = new Map(), mainRed = new Map()) {
   return rows.map((r) => {
     const needs = waiting.get(r.route) ?? null;
     const listen = boards.has(r.route) ? listens.get(r.route) ?? 'listening' : courses.get(r.route);
@@ -85,7 +87,7 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
     const heard = contextFull(listen, ctx) ? 'full' : listen;
     return {
       route: r.route, title: r.title, board: boards.has(r.route), state: r.state, count: needs?.count || 0,
-      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(r.state, needs, heard, r.lessons), listen: heard, ctx,    };
+      changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(r.state, needs, heard, r.lessons, mainRed.get(r.route)), listen: heard, ctx,    };
   });
 }
 

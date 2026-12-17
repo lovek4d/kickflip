@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '../shared/temp-dir.mjs';
+import { calls, fakeGh, writeRuns } from '../shared/fake-gh.mjs';
 
 const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'release.mjs');
 
@@ -90,6 +91,53 @@ test('the release script works out patch, minor and major from the newest v* tag
   const { repo } = taggedRepo('release-bad-', '0.29.3');
   assert.equal(spawnSync(process.execPath, [script, 'micro', '--ref', '#9'], { cwd: repo, encoding: 'utf8' }).stderr, 'usage: node scripts/release.mjs patch|minor|major|<x.y.z> --ref <ref>\n');
   fs.rmSync(repo, { recursive: true, force: true });
+});
+
+// [A red test run on main is a hub fault, and a release refuses it](../docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md)
+// A kickflip checkout (origin lovek4d/kickflip) at v0.29.3 with one commit on it, and a fake gh whose gh run list
+// answers `answers` in turn; run() runs the release with them.
+function upstreamRelease(prefix, answers) {
+  const { repo, git } = taggedRepo(prefix, '0.29.3');
+  git('remote', 'add', 'origin', 'https://github.com/lovek4d/kickflip.git');
+  const ghDir = tempDir(`${prefix}gh-`);
+  writeRuns(ghDir, 'lovek4d/kickflip', answers);
+  const env = { ...process.env, HOME: ghDir, PATH: `${fakeGh(ghDir)}:${process.env.PATH}`, KICKFLIP_TEST_RELEASE_POLL_MS: '10' };
+  const run = () => spawnSync(process.execPath, [script, 'patch', '--ref', '#9'], { cwd: repo, encoding: 'utf8', env });
+  const head = git('rev-parse', 'HEAD');
+  const asked = () => calls(ghDir).filter((a) => a[0] === 'run');
+  const done = () => { fs.rmSync(repo, { recursive: true, force: true }); fs.rmSync(ghDir, { recursive: true, force: true }); };
+  return { git, run, head, asked, done };
+}
+const ghRun = (id, workflowName, status, conclusion) => ({ databaseId: id, workflowName, headSha: 'x', status, conclusion, url: `https://github.com/lovek4d/kickflip/actions/runs/${id}`, createdAt: `2026-12-17T0${id}:00:00Z` });
+
+test("the release script refuses while GitHub's push run on the commit it releases failed, and changes nothing", () => {
+  const r = upstreamRelease('release-red-', [[ghRun(1, 'test', 'completed', 'failure')]]);
+  const out = r.run();
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `main is red: test failed on ${r.head.slice(0, 8)} (https://github.com/lovek4d/kickflip/actions/runs/1). Fix main, then release.\n`);
+  assert.deepEqual(r.asked(), [['run', 'list', '--repo', 'lovek4d/kickflip', '--commit', r.head, '--event', 'push', '--limit', '20', '--json', 'databaseId,workflowName,headSha,status,conclusion,url,createdAt']]);
+  assert.equal(r.git('log', '-1', '--format=%s'), 'fix: one');
+  assert.equal(r.git('status', '--porcelain'), '');
+  r.done();
+});
+
+test('the release script waits while the run on its commit is going, and releases once every workflow passed', () => {
+  const r = upstreamRelease('release-wait-', [[ghRun(1, 'test', 'in_progress', '')], [ghRun(1, 'test', 'in_progress', '')], [ghRun(1, 'test', 'completed', 'success')]]);
+  const out = r.run();
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout.split('\n').filter((l) => l.startsWith('waiting')).join('\n'), `waiting on test on ${r.head.slice(0, 8)}: https://github.com/lovek4d/kickflip/actions/runs/1`, 'said once');
+  assert.equal(r.asked().length, 3);
+  assert.equal(r.git('log', '-1', '--format=%s'), 'chore(release): 0.29.4');
+  r.done();
+});
+
+test('the release script refuses a commit GitHub ran no tests on, and changes nothing', () => {
+  const r = upstreamRelease('release-unrun-', []);
+  const out = r.run();
+  assert.equal(out.status, 1);
+  assert.equal(out.stderr, `GitHub has run no tests on ${r.head.slice(0, 8)}: push main, then release.\n`);
+  assert.equal(r.git('log', '-1', '--format=%s'), 'fix: one');
+  r.done();
 });
 
 test('the release script refuses when nothing landed since the newest v* tag, and changes nothing', () => {

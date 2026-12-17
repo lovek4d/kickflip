@@ -464,8 +464,8 @@ const COPY_TAPS = ['card-build', 'card-merge', SCRIPT_EVENTS.run];
 // - settled() resolves once every pass a change, a minute or a request started has finished, the passes those
 //   started included.
 // - close() waits for settled(), then stops listening and drops every connection, the page streams included.
-// triageNightly turns on the overnight triage (overnight-triage.mjs checkTriage); the script entry below turns it on,
-// and a test opts in, so no test's board files a triage task of its own when its clock falls in the night
+// triageNightly turns on the overnight triage (overnight-triage.mjs checkTriage): the script entry turns it on outside
+// node --test, a test opts in, so no test's board files a triage task when its clock is in the night
 // ([A test board runs no overnight triage unless it opts in](../docs/adr/2026-12-17-0430-a-test-board-runs-no-overnight-triage-unless-it-opts-in.md)).
 // signedIn(req) → whether a request carries a signed-in device's cookie (../shared/owner-sign-in.mjs signedIn, on home).
 export async function startServer({ site, home = os.homedir(), port = 0, prefix = '', now = () => new Date(), launch = launchAgent, startScript = startScriptRunner, triageNightly = false, changeQuiet = 100, signedIn = (req) => ownerSignedIn(req, home) } = {}) {
@@ -1987,14 +1987,14 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   return { server, changed, minute, settled, close };
 }
 
-// Run as a script: the board for the site dir argv[2] (else the working folder) on PORT (4600) under PREFIX, with its
-// minute's checks every 60 s. SIGTERM, the hub's stop, exits once the passes and requests it started have
-// finished (close()), so a restart for new code lands between writes; the hub's SIGKILL after its grace bounds the wait
+// Run as a script: the board for site dir argv[2] (else the cwd) on PORT (4600) under PREFIX, with its
+// minute's checks every 60 s. SIGTERM, the hub's stop, exits once the passes and requests it began
+// end (close()), so a restart for new code lands between writes; the hub's SIGKILL after its grace bounds the wait
 // (docs/adr/2026-11-16-1500-new-code-restarts-on-a-busy-board-once-no-land-is-landing.md).
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const site = path.resolve(process.argv[2] || process.cwd());
   const prefix = (process.env.PREFIX || '').replace(/\/+$/, '');
-  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: true });
+  const board = await startServer({ site, port: Number(process.env.PORT || 4600), prefix, triageNightly: !process.env.NODE_TEST_CONTEXT });
   process.once('SIGTERM', () => board.close().then(() => process.exit(0), () => process.exit(1)));
   setInterval(board.minute, 60000).unref(); // poll: board-minute
   console.log(`site on http://127.0.0.1:${board.server.address().port}/ (prefix ${prefix || 'none'})`);

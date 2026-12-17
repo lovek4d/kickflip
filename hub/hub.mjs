@@ -228,11 +228,11 @@
 // orchestrator once a wait needs one, a deaf session is stopped first, an orchestrator idle past its prompt cache is
 // stopped, and one that doesn't come back pushes once; restarts of a deaf session are logged to auto-restarts.jsonl
 // (docs/adr/2026-11-15-0123-the-hub-restarts-a-session-not-listening-and-a-server-not-answering.md), as is the
-// reconcile of a board server that is up but doesn't answer.
-// Every 15 seconds it drops the pending prompts whose hook has gone (prompts.mjs expired).
-// It runs caffeinate -s while Keep awake is on; a hub that stops leaves it running and the next one takes it over (awake.mjs).
+// reconcile of a board server up but not answering.
+// Every 15 seconds it drops pending prompts whose hook has gone (prompts.mjs expired).
+// It runs caffeinate -s while Keep awake is on; one a stopped hub left, the next takes over (awake.mjs).
 // On paused → normal it sends every board usage-resumed {window}, keeping usage-gate-state.json across restarts.
-// It reads the Mac and keeps machine-state.json, with a load and memory sample a minute for the last 24 hours, which holds every board's new builds and landers while the Mac is busy
+// It keeps machine-state.json, a load and memory sample a minute over 24 hours, and holds new builds and landers while the Mac is busy
 // (shared/machine-gate.mjs; docs/adr/2026-11-06-0106-a-busy-mac-holds-new-work.md).
 // Each served card and main has its own try port, a loopback relay (try.mjs) on 127.0.0.1:<port> that tailscale serve
 // maps on the tailnet while it's on, that passes the same owner gate; its build script gets HOST=127.0.0.1 to listen on.
@@ -241,7 +241,7 @@
 // card's board first and refreshes its Main at once (docs/adr/2026-11-03-1619-a-merge-refreshes-its-boards-main-at-once.md).
 // Try worktrees live in ~/.claude/kickflip/try/<route>-main; board data/try.json and data/try/*.log record runs.
 // State lives in ~/.claude/kickflip: manifest.json, logs/<route>.log, run/<route>.pid, github-state.json, wake-state.json,
-// deaf-state.json, link-faults.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, prompts.json, secrets.json,
+// deaf-state.json, link-faults.json, main-ci.json, repo-fetch.json, caffeinate.pid, hub-code.json, resume-state.json, auto-restarts-<day>.jsonl, prompts.json, secrets.json,
 // and the router's route-queue.json and routed.json: every 15 seconds the router files the requests still queued
 // (router.mjs drainRoutes; docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md) and Haiku
 // answers each ask every board passed (router.mjs answerUnplaced), and
@@ -284,6 +284,7 @@ import { changeOrchestratorModel, checkSessions, sessionOf } from './sessions.mj
 import { logStartPrompt, startSignals, startingBoards } from './starting-boards.mjs';
 import { codeRestartHeld, logRestart, restartHeld, restartLines } from './auto-restarts.mjs';
 import { checkLoggedOut, loggedOutRoutes } from './logged-out.mjs';
+import { mainRedRoutes } from './main-ci.mjs';
 import { repoService, repoLookupRoute } from './repos.mjs';
 import { folderInfo, folderSuggestions, readableFolder, recentSources } from './folders.mjs';
 import { boardRepo, changeBoardRepo } from './board-repo.mjs';
@@ -1192,7 +1193,7 @@ export async function startHub({ port: askedPort = 0, now: clock = Date.now, cod
       if (r.owner?.session && running?.has(r.owner.session)) courseResumes.delete(r.route);
       else courses.set(r.route, courseResumes.has(r.route) ? 'starting' : 'asleep');
     }
-    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses)
+    const sites = sidebarSites(rows, waiting, new Set(boards.map((b) => b.route)), listens, contexts, courses, mainRedRoutes())
       .map((s) => heldSite(s, gate.state === 'paused', pausedBoards.get(s.route) ?? null));
     const settings = readSettings();
     const held = hold(now, settings);

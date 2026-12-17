@@ -10,7 +10,8 @@
 // at least one merged (docs/adr/2026-11-02-2335-the-hubs-poll-records-merges-and-pr-comments-on-the-card.md,
 // docs/adr/2026-11-03-1904-a-card-holds-several-prs-across-repos.md). A landed card waiting on an owner step runs the
 // step's code check, closing when it passes (owner-checks.mjs), and a landed release card's tag run and npm are read
-// until it publishes (release-watch.mjs). Each board gets data/checked.json after a
+// until it publishes (release-watch.mjs), and each board repo's main has its push runs read, a failed one a fault on its
+// boards (main-ci.mjs). Each board gets data/checked.json after a
 // check that reached GitHub for every PR it shows, in the idle form when it shows none. sendWakes sends the daily wake,
 // at the nightly time, to every board, changed or not. The same query lists each board repo's open PRs, and one
 // opened by hand on a card's branch is linked to the card (linkHandPRs,
@@ -42,6 +43,7 @@ import { allLanded, cardPRs, leastReady, prRefOf } from '../shared/card-prs.mjs'
 const PR_ENDED = ['MERGED', 'CLOSED'];
 import { runOwnerChecks } from './owner-checks.mjs';
 import { runReleaseWatch } from './release-watch.mjs';
+import { runMainCI } from './main-ci.mjs';
 import { runTicketRetries } from './ticket-retry.mjs';
 import { closeGone, listedRepo, pullIssues } from '../tickets/issue-pull.mjs';
 import { githubHearings, hearIssueFeeds, issueFeeds, sendIssueReplies } from '../tickets/github-comments.mjs';
@@ -239,6 +241,7 @@ export async function checkGitHub({ every, manifest }) {
   for (const key of Object.keys(state.threaded)) if (!prs.has(key)) delete state.threaded[key];
   await runOwnerChecks(boards, state, failed);
   await runReleaseWatch(boards, failed);
+  await runMainCI(boards, failed);
   await runTicketRetries(boards, failed);
   state.lastCheck = { at, watched: prs.size, failed: failed.length, changed: changes.length, boards: checked };
   saveJSON(githubStateFile(), state);

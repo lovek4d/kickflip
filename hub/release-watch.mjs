@@ -2,40 +2,22 @@
 // The release watch, run on each of the hub's checks (github.mjs checkGitHub): every landed card holding a release not
 // yet published (board/cards.mjs keeps it from the land) gets its tag's runs read on its board's GitHub repo, once
 // however many boards show it. A run still going is publishing, and none yet is publishing too, or untagged on a card whose land left the tag to the owner (Run release script off) until a run shows. A failed run is the card's failure, with
-// the run's link and its first failing test (firstFailingTest). Every run passed, and the version on npm when the
+// the run's link and its first failing test (../shared/ci-runs.mjs firstFailingTest). Every run passed, and the version on npm when the
 // release names a package, is published, which asks the owner for Done. board/cards.mjs markRelease writes each change.
 // A gh or npm that can't run leaves the card as it is and says so in failed.
 import { wavesDir } from './boards.mjs';
 import { execArgv, runCheck } from '../shared/owner-check.mjs';
 import { markRelease } from '../board/cards.mjs';
+import { firstFailingTest, runsVerdict } from '../shared/ci-runs.mjs';
 
 const RUN_FIELDS = 'databaseId,workflowName,status,conclusion,url,createdAt';
-const PASSED = ['success', 'skipped', 'neutral'];
 
-// A failed run's --log-failed text → "<test> (<file>:<line>)", its first `not ok` line under node --test's TAP report
-// with the location that follows it, the file read from the checkout; null when no test failed.
-export function firstFailingTest(log) {
-  const lines = String(log).split('\n').map((l) => l.replace(/^[^\t]*\t[^\t]*\t\S+ /, ''));
-  const at = lines.findIndex((l) => /^\s*not ok \d+ - /.test(l));
-  if (at < 0) return null;
-  const name = lines[at].replace(/^\s*not ok \d+ - /, '').trim();
-  const block = lines.slice(at + 1, at + 12);
-  const end = block.findIndex((l) => /^\s*\.\.\.$/.test(l));
-  const location = (end < 0 ? block : block.slice(0, end)).map((l) => /^\s*location: '(.+):(\d+):\d+'$/.exec(l)).find(Boolean);
-  const file = location?.[1].replace(/^.*?\/work\/[^/]+\/[^/]+\//, '');
-  return location ? `${name} (${file}:${location[2]})` : name;
-}
-
-// The newest run of each workflow the tag started → {state, url, failure?, run} from them.
+// The newest run of each workflow the tag started (../shared/ci-runs.mjs runsVerdict) → {state, url, run?}: publishing while
+// none shows or one runs.
 async function readRuns(repo, release, exec) {
   const runs = JSON.parse(await exec('gh', ['run', 'list', '--repo', repo, '--branch', release.tag, '--event', 'push', '--limit', '20', '--json', RUN_FIELDS]) || '[]');
-  const newest = new Map();
-  for (const r of runs.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))) newest.set(r.workflowName, r);
-  const latest = [...newest.values()];
-  if (!latest.length || latest.some((r) => r.status !== 'completed')) return { state: 'publishing', url: latest.find((r) => r.status !== 'completed')?.url };
-  const failed = latest.find((r) => !PASSED.includes(r.conclusion));
-  if (failed) return { state: 'failed', url: failed.url, run: failed };
-  return { state: 'passed', url: latest.at(-1).url };
+  const { state, run } = runsVerdict(runs);
+  return state === 'none' || state === 'running' ? { state: 'publishing', url: run?.url } : { state, url: run.url, run };
 }
 
 // boards: boards.mjs listBoards. failed: the check's failure list. exec: execArgv, or a test's stand-in.

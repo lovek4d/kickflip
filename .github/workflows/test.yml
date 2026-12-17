@@ -24,3 +24,12 @@ jobs:
           git config --global user.name "kickflip release"
           git config --global user.email "release@users.noreply.github.com"
           node --test
+      # The board's overnight triage runs in the night from 02:00 host time. This run sets the runner's clock to about
+      # 03:00 whatever hour it runs, so a board server test that depends on the hour fails on every push, not only at
+      # night (docs/adr/2026-12-17-1153-a-red-test-run-on-main-is-a-hub-fault-and-a-release-refuses-it.md).
+      - name: Test the board servers in the night
+        run: |
+          hours=$(( (3 - 10#$(date -u +%H) + 24) % 24 ))
+          if [ "$hours" -gt 14 ]; then hours=$(( hours - 24 )); fi
+          if [ "$hours" -ge 0 ]; then tz="Etc/GMT-$hours"; else tz="Etc/GMT+$(( -hours ))"; fi
+          TZ="$tz" node --test board/server*.test.mjs

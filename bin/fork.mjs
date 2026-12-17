@@ -183,6 +183,9 @@ export function dropForkLink({ run = runIn, log = console.log } = {}) {
 // Why the checkout in cwd can't cut a kickflip release, or null: its origin is a GitHub repo other than upstream,
 // whose v* tags would clash with upstream's numbering.
 export function releaseRefusal(cwd = process.cwd()) {
-  const github = origin(cwd, runIn);
+  const github = originRepo(cwd);
   return github && !sameRepo(github, UPSTREAM) ? `this checkout's origin is ${github}, a fork: only ${UPSTREAM} releases kickflip` : null;
 }
+
+// The GitHub repo (owner/name) the checkout in cwd's origin names, else null.
+export const originRepo = (cwd = process.cwd()) => origin(cwd, runIn);
