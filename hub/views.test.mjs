@@ -391,7 +391,7 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   await B.openSettings({ hash: '#linear' });
   assert.equal(modal.open, true);
   assert.equal(root.querySelector('#hubSettingsTitle').textContent, 'Linear');
-  assert.equal(root.querySelector('.settings-head .muted').textContent, 'Integrations');
+  assert.equal(root.querySelector('#hubSettingsModal .sheet-head .muted').textContent, 'Integrations');
   const content = root.querySelector('.setting-content');
   assert.equal(root.querySelector('[data-linear-remove]'), null);
   assert.equal(root.querySelector('.lk-form button'), null);

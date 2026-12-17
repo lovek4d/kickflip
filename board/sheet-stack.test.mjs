@@ -23,7 +23,7 @@ async function load({ width = 390, height = 760, modal = true } = {}) {
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><style>*, ::backdrop { animation: none !important; }</style></head><body><button id="board" style="position:fixed;left:10px;top:200px">board</button>
 ${SHEET('a', 'b')}${SHEET('b', 'c')}${SHEET('c', 'a')}
-<dialog id="m" class="settings-modal"><div class="settings-head"><h2>Settings</h2></div><p>body</p></dialog>
+<dialog id="m" class="settings-modal"><div class="sheet-head"><h2>Settings</h2></div><p>body</p></dialog>
 <script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script><script>
 const later = (ms, fn) => fn();
 const open = (el, opts) => BoardUI.openSheet(el, { modal: ${modal}, ...opts });
@@ -192,6 +192,19 @@ test('from 900px a centred modal opens over the pane: the sheet beneath stays op
     assert.ok(Math.abs(box.left + box.width / 2 - 640) < 2, 'centred across the window');
     await p.escape();
     assert.deepEqual((await p.state()).open, ['a'], 'Escape closed the modal, the card stayed');
+  } finally { await p.close(); }
+});
+
+test('a sheet opened over a centred modal stacks on it: one backdrop, the modal a peek strip', { skip: !chromeInstalled }, async () => {
+  const p = await load({ width: 1280, modal: false });
+  try {
+    await p.run('BoardUI.openSheet(m, { centred: true })');
+    await p.run('BoardUI.opening("stack", () => open(b))');
+    assert.deepEqual((await p.state()).open, ['m', 'b']);
+    const flag = (id, name) => p.run(`document.getElementById('${id}').hasAttribute('${name}')`);
+    assert.equal(await flag('m', 'data-under'), true, 'the modal is a peek strip');
+    assert.equal(await flag('b', 'data-over'), true, 'the sheet has no backdrop of its own');
+    assert.equal(await flag('b', 'data-under'), false);
   } finally { await p.close(); }
 });
 

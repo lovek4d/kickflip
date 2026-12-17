@@ -28,7 +28,7 @@
     }).join('');
   },
   title: () => 'Board Settings',
-  markup: (view, { siteTitle = '' } = {}) => `<dialog class="settings-modal" id="boardSettingsModal" aria-labelledby="boardSettingsTitle"><div class="settings-head"><div><h2 id="boardSettingsTitle" tabindex="-1">Board settings</h2><p class="muted small">${BoardUI.esc(siteTitle)}</p></div><button type="button" class="ghost" data-settings-dismiss aria-label="Close board settings">✕</button></div>
+  markup: (view, { siteTitle = '' } = {}) => `<dialog class="settings-modal" id="boardSettingsModal" aria-labelledby="boardSettingsTitle">${globalThis.BoardUI.sheetHead({ id: 'boardSettingsTitle', title: 'Board settings', sub: BoardUI.esc(siteTitle), close: 'data-settings-dismiss', label: 'Close board settings', focus: true })}
 <div class="set settings-body">
   <h2>Pause board</h2>
   <div class="hub-view"><div class="group" id="pauseBoard"><p class="muted small block">Loading…</p></div></div>

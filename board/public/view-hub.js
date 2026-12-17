@@ -146,14 +146,14 @@ ${integrationsHtml(d.integrations)}${sitesHtml(d.groups, restarting, d.routed ||
 <div class="pin-drain${left <= 10 ? ' low' : ''}"><i style="width:${(left / PIN_LIFE) * 100}%"></i></div><div class="pin-count"><span>PIN expires in ${left} s</span><span>new PIN follows</span></div>
 <p class="note">${fresh ? 'Fresh PIN: the one before it no longer works.' : 'Closing this dialog voids the PIN.'}</p>`;
   }
-  const pinModalMarkup = '<dialog class="settings-modal hub-modal pin-modal" id="pinModal" aria-labelledby="pinTitle"><div class="settings-head"><div><h2 id="pinTitle">Sign in a device</h2></div><button type="button" class="ghost" data-pin-dismiss aria-label="Close">✕</button></div><div class="set settings-body"><div class="pin-content"></div></div></dialog>';
+  const pinModalMarkup = () => `<dialog class="settings-modal hub-modal pin-modal" id="pinModal" aria-labelledby="pinTitle">${globalThis.BoardUI.sheetHead({ id: 'pinTitle', title: 'Sign in a device', close: 'data-pin-dismiss' })}<div class="set settings-body"><div class="pin-content"></div></div></dialog>`;
 
   (globalThis.AppViews ||= {}).hub = {
     className: 'hub-view view-hub',
     title: () => 'Hub',
     markup: () => `${BoardUI.header({ lead: 'logo', title: 'Hub', time: 'now', logoSrc: '/_hub/kickflip.png' })}
 <main class="has-top"><div class="claude-login"></div><div class="hub-status"></div><section class="hub-settings">${HubSettings.markup()}</section><div class="hub-foot"></div></main>
-${pinModalMarkup}
+${pinModalMarkup()}
 ${BoardNewTask.markup()}`,
 
     create: (root, siteRoot, ctx) => BoardView.page(root, siteRoot, (B) => {

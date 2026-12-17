@@ -44,6 +44,20 @@ test('Host load, a failed start and the shortcuts draw the header and ghost ✕ 
   assert.equal(shape(ui.shortcuts()), newTask, 'the shortcuts');
 });
 
+test('a sheet header with a subtitle and its own close label is still the one sheetHead', () => {
+  const head = ui.sheetHead({ id: 't', title: 'Linear', sub: 'Hub settings', close: 'data-x', label: 'Close Linear key' });
+  assert.equal(head, '<div class="sheet-head"><div><h2 id="t">Linear</h2><p class="muted small">Hub settings</p></div>'
+    + '<button type="button" class="ghost" data-x aria-label="Close Linear key">✕</button></div>');
+});
+
+test('no modal draws a header of its own: the settings modals and the Linear key use sheetHead', () => {
+  const own = fs.readdirSync(pub).filter((f) => /\.(m?js|html|css)$/.test(f) && !f.includes('.test.') && /settings-head/.test(fs.readFileSync(path.join(pub, f), 'utf8')));
+  assert.deepEqual(own, []);
+  for (const file of ['view-settings.js', 'linear-key.js', 'view-hub-settings.js', 'view-hub.js']) {
+    assert.match(fs.readFileSync(path.join(pub, file), 'utf8'), /sheetHead\(/, file);
+  }
+});
+
 test('no sheet title takes a size of its own', () => {
   const css = fs.readFileSync(path.join(pub, 'sidebar.css'), 'utf8');
   assert.doesNotMatch(css, /\.sheet-head h2 \{[^}]*font-size/);
@@ -56,7 +70,7 @@ async function load(width) {
   const file = path.join(tempDir('modal-shared-'), 'page.html');
   fs.writeFileSync(file, `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="${pub}style.css"><link rel="stylesheet" href="${pub}sidebar.css"><style>*, ::backdrop { animation: none !important; }</style></head><body>
-<dialog id="settings" class="settings-modal"><div class="settings-head"><h2>Settings</h2></div>
+<dialog id="settings" class="settings-modal"><div class="sheet-head"><h2>Settings</h2></div>
 <p><button id="toBranch">branch</button><button id="toChoose">choose</button><button id="toKey">key</button></p></dialog>
 <script src="${pub}ui-icon-text.js"></script><script src="${pub}ui.js"></script><script src="${pub}ui-sheet.js"></script>
 <script src="${pub}dialogs.js"></script><script src="${pub}linear-key.js"></script><script>
@@ -107,7 +121,7 @@ test('on a desktop, a sheet opened from the centred settings opens over it and l
   try {
     for (const [button, top] of [['#toBranch', 'branchSheet'], ['#toChoose', 'sheet choose-sheet'], ['#toKey', 'linearKeyModal']]) {
       await page.tap(button);
-      assert.deepEqual((await page.state()).map((s) => s.id), ['settings', top], top);
+      assert.deepEqual(await page.state(), [{ id: 'settings', over: false, under: true }, { id: top, over: true, under: false }], `${top}: one backdrop, settings a peek strip`);
       await page.escape();
       assert.deepEqual((await page.state()).map((s) => s.id), ['settings'], `${top} closed back to settings`);
     }

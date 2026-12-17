@@ -107,7 +107,7 @@
     const wrap = document.createElement('div');
     // hub.css styles the slot under .hub-view main; style.css draws both as display: contents.
     wrap.setAttribute('class', 'hub-view lk-over');
-    wrap.innerHTML = '<main><dialog class="settings-modal hub-modal" id="linearKeyModal" aria-labelledby="linearKeyTitle"><div class="settings-head"><div><h2 id="linearKeyTitle" tabindex="-1">Linear</h2><p class="muted small">Hub settings</p></div><button type="button" class="ghost" data-lk-done aria-label="Close Linear key">✕</button></div>'
+    wrap.innerHTML = `<main><dialog class="settings-modal hub-modal" id="linearKeyModal" aria-labelledby="linearKeyTitle">${globalThis.BoardUI.sheetHead({ id: 'linearKeyTitle', title: 'Linear', sub: 'Hub settings', close: 'data-lk-done', label: 'Close Linear key', focus: true })}`
       + '<div class="set settings-body"><div class="setting-content"><p class="note">Loading…</p></div></div><div class="settings-footer"><button type="button" data-lk-done>Done</button></div></dialog></main>';
     document.body.appendChild(wrap);
     const dialog = wrap.querySelector('dialog');

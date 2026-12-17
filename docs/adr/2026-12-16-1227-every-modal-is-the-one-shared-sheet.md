@@ -26,8 +26,8 @@ other sheet has 15px.
   other.
 - **Outside it, by design:** the lightbox, a full-window image, and `BoardDialogs.confirm`/`notice`, the page's own
   `window.confirm` and `window.alert`, above any sheet. `board/modal-shared.test.mjs` fails any other `showModal()`.
-- Settings modals (`.settings-modal`, the Linear key among them) keep their own `.settings-head`, with its subtitle,
-  while opening and closing through the same stack.
+- Settings modals (`.settings-modal`, the Linear key among them) draw `sheetHead` too, with its `sub` line and its own
+  close `label` ([A sheet over a centred modal stacks](2026-12-17-1230-a-sheet-over-a-centred-modal-stacks.md)).
 
 Amends [One standard sheet size](2026-11-18-0415-one-standard-sheet-size.md): the size classes stay; every modal of
 every size goes through `openSheet`.

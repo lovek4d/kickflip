@@ -3411,7 +3411,7 @@ test('Board Settings saves each Tickets change at once, shows the source and Hub
   assert.deepEqual([field('project').disabled, control.querySelectorAll('[data-tk-source]').every((b) => b.disabled)], [true, true]);
   assert.deepEqual([done.getAttribute('aria-busy'), done.disabled], ['true', true]);
   page.fire(modal, 'click', { target: done });
-  page.fire(modal, 'click', { target: root.querySelector('.settings-head [data-settings-dismiss]') });
+  page.fire(modal, 'click', { target: root.querySelector('.sheet-head [data-settings-dismiss]') });
   await tick();
   assert.equal(dismissed.length, 0);
   hold.resolve(); hold = null;

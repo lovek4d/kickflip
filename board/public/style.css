@@ -1102,8 +1102,8 @@ main > * { transition: opacity .25s ease; }
 :root { --peek: 24px; }
 .sheet, .settings-modal { transform-origin: 50% 0; transition: transform .2s ease-out, opacity .2s ease-out; }
 .sheet[data-under], .settings-modal[data-under] { transform: scale(calc(1 - var(--depth, 0) * .05)); opacity: calc(1.12 - var(--depth, 0) * .12); }
-:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head, .settings-head) { align-items: flex-start; padding-top: 4px; }
-:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head, .settings-head) button { visibility: hidden; }
+:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) { align-items: flex-start; padding-top: 4px; }
+:is(.sheet, .settings-modal)[data-under] :is(.reader-head, .sheet-head) button { visibility: hidden; }
 .sheet[data-under] > .sheet-body { padding-top: 0; }
 .sheet[data-over]::backdrop, .settings-modal[data-over]::backdrop { background: transparent; }
 @media (max-width: 899px) {
@@ -1113,9 +1113,9 @@ main > * { transition: opacity .25s ease; }
 @media (prefers-reduced-motion: reduce) {
   .sheet, .settings-modal { transition: none; }
 }
-.settings-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
-.settings-head h2 { margin: 0; font-size: 18px; }
-.settings-head p { margin: 4px 0 0; }
+.settings-modal > .sheet-head { align-items: flex-start; gap: 12px; padding: 16px 20px; margin-bottom: 0; border-bottom: 1px solid var(--line); }
+.settings-modal > .sheet-head h2 { font-size: 18px; }
+.settings-modal > .sheet-head p { margin: 4px 0 0; }
 .settings-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 20px 16px; }
 .settings-body input { font-size: 16px; }
 .settings-footer { display: flex; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--line); }

@@ -15,8 +15,12 @@
   // A sheet's header: its title, an h2 the dialog's aria-labelledby names by id, and the ghost ✕ that closes it, which
   // close's attributes (an id or a data- hook) let its sheet find. title is HTML, escaped by the caller. focus: the title
   // takes the focus as the sheet opens (focusIn), for a sheet whose first field would bring up a phone's keyboard.
-  const sheetHead = ({ id, title, close, focus = false }) => `<div class="sheet-head"><h2 id="${id}"${focus ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`
-    + `<button type="button" class="ghost" ${close} aria-label="Close">✕</button></div>`;
+  // sub: a muted line under the title (the settings modals' owner of the setting). label: the ✕'s accessible name.
+  const sheetHead = ({ id, title, sub, close, label = 'Close', focus = false }) => {
+    const h2 = `<h2 id="${id}"${focus ? ' tabindex="-1" autofocus' : ''}>${title}</h2>`;
+    return `<div class="sheet-head">${sub === undefined ? h2 : `<div>${h2}<p class="muted small">${sub}</p></div>`}`
+      + `<button type="button" class="ghost" ${close} aria-label="${label}">✕</button></div>`;
+  };
 
   // docs/adr/2026-11-17-0306-a-sheet-opened-from-another-stacks-on-it.md
   // docs/adr/2026-11-24-0300-a-sheet-stacks-only-from-a-tap-inside-another.md
@@ -105,9 +109,11 @@
       if (layers.find((l) => l.sheet === sheet && !l.page).modal) sheet.showModal(); else sheet.show();
       for (const [el, top] of scrolled) el.scrollTop = top;
     }
-    // A centred modal lies over the pane without joining its strips: the sheets beneath it count as if it were not there.
+    // A centred modal on top of the pane's sheets lies over the pane without joining its strips: the sheets beneath it
+    // count as if it were not there. Over another centred modal, or with a sheet over it, it stacks like any sheet.
     const centred = (sheet) => layers.some((l) => l.sheet === sheet && l.centred);
-    const strips = order.filter((sheet) => !centred(sheet));
+    const overPane = (sheet, i) => i === order.length - 1 && centred(sheet) && !order.slice(0, i).some(centred);
+    const strips = order.filter((sheet, i) => !overPane(sheet, i));
     order.forEach((sheet, i) => {
       const at = strips.indexOf(sheet);
       const depth = at < 0 ? 0 : strips.length - 1 - at;
@@ -314,7 +320,7 @@
   const SWIPE_TEXT_BOX = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
   // A drag may start on the sheet's header, or anywhere once every scroller between the finger and the sheet is at its top.
   const swipeMayStart = (target, sheet) => {
-    if (target.closest('.sheet-head, .settings-head')) return true;
+    if (target.closest('.sheet-head')) return true;
     if (target.closest(SWIPE_TEXT_BOX)) return false;
     // A finger in a same-origin frame walks up the frame's page, then on from the frame element in the sheet.
     for (let el = target; el && el !== sheet.parentElement; el = el.parentElement || el.ownerDocument?.defaultView?.frameElement) if (el.scrollTop > 0) return false;
