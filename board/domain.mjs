@@ -2547,15 +2547,6 @@ export function bellStep(items, actions, seen) {
   return { pushes, quiet, seen: next };
 }
 
-// docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-// Strictly idle, for a built board: no agent running on an open card, so nothing building, grilling or prototyping, no
-// grill or prototype request under way and no card waiting in Orchestrator review to land. A working mark doesn't count
-// (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md).
-export function strictlyIdle(built) {
-  const open = built.items.filter((i) => !closedLane(i));
-  return !open.some((i) => i.waitsOn === 'checking' || i.grilling || i.prototyping || i.researching || (i.agents || []).some((a) => !a.done));
-}
-
 // docs/adr/2026-11-04-2300-each-lane-is-a-queue-for-the-orchestrator.md
 // Every wait an open work card has on the orchestrator, in this order, so one never hides another
 // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md): an open builder ask; an owner answer not acted on;
@@ -2946,26 +2937,6 @@ export function stalledStep(state, waits, now, { minutes, covered = false }) {
   const push = state && !covered ? [...stalled.values()].filter((w) => !(w.key in state)) : [];
   return { state: next, push, close: Object.keys(was).filter((key) => !stalled.has(key)) };
 }
-// One idle check for state, data/idle.json {last, since?, pushed?}: last is when the last idle push went out, or the
-// first check's time before any, since when this idle stretch began, pushed whether it pushed. Busy ends the stretch;
-// a stretch pushes once, minutes (Hub settings' Push after N minutes) in. → {state, push}
-export function idleStep(state, { idle, now, minutes }) {
-  const at = now.toISOString();
-  const last = state.last || at;
-  if (!idle) return { state: { last }, push: false };
-  if (!state.since) return { state: { last, since: at }, push: false };
-  if (state.pushed || now - Date.parse(state.since) < minutes * 60000) return { state: { ...state, last }, push: false };
-  return { state: { last: at, since: state.since, pushed: true }, push: true };
-}
-
-// The idle push's body for built items: the work cards that landed in Done since since, dropped ones left out.
-export function idleSummary(items, since) {
-  const after = (i) => String(i.closedAt || '') > since;
-  const landed = items.filter((i) => i.kind === 'work' && i.lane === 'done' && !unlanded(i) && after(i));
-  if (!landed.length) return 'Nothing closed since the last idle notification.';
-  return `${landed.length} ${landed.length === 1 ? 'task' : 'tasks'} landed: ${landed.map((i) => i.ref).join(', ')}`;
-}
-
 // [One outside-message shape for Slack, Linear and GitHub issue messages](../docs/adr/2026-12-09-0244-one-outside-message-shape.md):
 // the sources a message reaches a board from outside it, each by the name the board's words give it and the place a
 // reply to one posts.

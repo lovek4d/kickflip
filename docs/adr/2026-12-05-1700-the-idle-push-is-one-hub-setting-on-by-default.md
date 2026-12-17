@@ -1,5 +1,7 @@
 # The idle push is one Hub setting, on by default
 
+Superseded by [no board pushes when it goes idle](2026-12-17-0500-no-board-pushes-when-it-goes-idle.md): the idle push and its setting are gone.
+
 Idle notification was a board setting, a Board default with a per-board override, off until set. Once needs-you pushes
 went, the idle push became what covers a board waiting on the owner
 ([a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md)).

@@ -1,5 +1,7 @@
 # An idle board pushes once when it has gone idle
 
+Superseded by [no board pushes when it goes idle](2026-12-17-0500-no-board-pushes-when-it-goes-idle.md): the idle push is gone.
+
 Amended by [the minutes before the idle and stalled pushes are one Hub setting](2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md): the 15 minutes are Hub settings' Push after N minutes.
 
 Amended by [a stalled card and an idle board push, and needs-you pushes go](2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md): the push reads "<board> idle for 15 minutes", tagged idle-<route>, and covers what waits on the owner.

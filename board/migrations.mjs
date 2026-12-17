@@ -8,6 +8,7 @@ import { isBoardSite, listBoards, readManifest, withManifestLock, writeManifest 
 import { replace } from './files.mjs';
 import { BoardError } from './checks.mjs';
 import { withFileLock } from '../hub/locks.mjs';
+import { read as readHubSettings, update as updateHubSettings } from '../shared/hub-settings.mjs';
 
 const readPlain = async (file) => JSON.parse(await fs.readFile(file, 'utf8'));
 const writePlain = (file, value, options) => replace(file, JSON.stringify(value, null, 2) + '\n', options);
@@ -19,7 +20,18 @@ const writePlain = (file, value, options) => replace(file, JSON.stringify(value,
 // as the board server starts; run({site, archived}) writes the board's files itself. Each run → the lines to log.
 // An id stays in the list until migrationsLeft finds no ledger without it; then its entry and code can go, and its id
 // joins RETIRED.
-export const MIGRATIONS = [];
+export const MIGRATIONS = [
+  { id: 'drop-idle-notification', scope: 'hub', run: () => dropIdleNotification() },
+];
+
+// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
+// The hub's idleNotification setting, which nothing reads once no board pushes when it goes idle, goes from settings.json.
+// → one line when it was there.
+async function dropIdleNotification() {
+  if (!('idleNotification' in readHubSettings())) return [];
+  await updateHubSettings(({ idleNotification: _, ...rest }) => rest);
+  return ['settings.json: dropped idleNotification'];
+}
 
 // docs/adr/2026-12-10-2030-a-ledger-without-the-retired-migrations-is-refused.md
 // The migrations whose code is gone, by scope, and the last release that runs them all. A ledger that lacks one holds

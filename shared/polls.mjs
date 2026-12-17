@@ -77,7 +77,6 @@ export const POLLS = Object.freeze([
       { name: 'Pauses, auto and overnight triage' },
       { name: 'Needs-you push row' },
       { name: 'Orchestrator waits' },
-      { name: 'Idle push' },
     ] },
 
   // Hub upkeep

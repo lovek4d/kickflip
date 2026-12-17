@@ -53,15 +53,6 @@ export async function setAutoUpdate(on, home = os.homedir()) {
   await update(({ autoUpdate: _, ...rest }) => (on ? rest : { ...rest, autoUpdate: false }), home);
 }
 
-// docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-// Hub settings' Notifications › Idle notification, which every board's server reads (board/server.mjs checkIdle): off
-// only when settings.json says idleNotification: false; unset is on.
-export const readIdleNotification = (home = os.homedir()) => read(home).idleNotification !== false;
-
-export async function setIdleNotification(on, home = os.homedir()) {
-  await update(({ idleNotification: _, ...rest }) => (on ? rest : { ...rest, idleNotification: false }), home);
-}
-
 // Install choice (docs/adr/2026-11-30-1200-init-asks-fork-or-base-and-records-the-choice.md): `fork` or `base`, what kickflip init
 // recorded; null before any choice.
 const INSTALL_CHOICES = ['fork', 'base'];
@@ -116,8 +107,8 @@ async function setMinutes(key, name, value, home) {
 export const setTestMinutes = (value, home = os.homedir()) => setMinutes('testMinutes', 'test-minutes', value, home);
 
 // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
-// Hub settings' Notifications › Push after N minutes: how long a board stays idle, or a card waits on the orchestrator,
-// before its push (board/domain.mjs idleStep, stalledStep), 5 to 240 in steps of 5, PUSH_MINUTES unless settings.json
+// Hub settings' Notifications › Push after N minutes: how long a card waits on the orchestrator before its stalled
+// push (board/domain.mjs stalledStep), 5 to 240 in steps of 5, PUSH_MINUTES unless settings.json
 // says otherwise.
 export const PUSH_MINUTES = 15;
 export const readPushMinutes = (home = os.homedir()) => {

@@ -28,7 +28,7 @@ test('editJSON holds the file lock from read to rename, so concurrent edits all 
 });
 
 test('each write renames a tmp file of its own, so concurrent writes of one file in one process never share one', async () => {
-  const file = path.join(siteOf('tmp'), 'data', 'idle.json');
+  const file = path.join(siteOf('tmp'), 'data', 'state.json');
   await Promise.all(Array.from({ length: 20 }, (_, i) => writeJSON(file, { n: i })));
   assert.equal(typeof JSON.parse(fs.readFileSync(file, 'utf8')).n, 'number');
   assert.deepEqual(tmpLeft(path.dirname(file)), []);

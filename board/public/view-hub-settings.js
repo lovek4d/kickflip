@@ -3,8 +3,7 @@
 // with no summary row of their own ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)); Slack's
 // says how Claude's Slack connector answers the hub, with Retry, posting to /_hub/settings/slack-retry, while the Slack poll
 // is backed off, then holds its PR state reactions and signature (slack-emoji.js). Pause hub, first, posts to /_hub/settings/hub-pause. Each toggle and snooze posts to /_hub/settings/notifications, except
-// Idle notification's, which posts to /_hub/settings/idle-notification, and Push after N minutes' stepper, which posts
-// to /_hub/settings/push-minutes. The Reminders row
+// Push after N minutes' stepper, which posts to /_hub/settings/push-minutes. The Reminders row
 // opens a sheet stacked on the modal, each reminder's Cancel posting to /_hub/settings/reminders. Overnight work's
 // nightly time posts to /_hub/settings/nightly, its review digest time to /_hub/settings/digest, its job toggles to /_hub/settings/overnight, and saves at once, as Linear's key does through linear-key.js; Done waits for
 // a key's save to land. The rules editor saves through POST /_hub/settings/rules
@@ -37,13 +36,10 @@
     const onRow = toggle({ icon: tile('power', d.on.on ? '#22c55e' : '#6b7280'), set: 'on', title: 'Push notifications', checked: d.on.on,
       attrs: ` id="notifyOn" data-confirm="${esc(d.on.confirm)}"` });
     const weekendRow = toggle({ icon: tile('calendar', 'var(--color-quiet)'), set: 'weekends', title: 'Off on weekends', checked: d.weekends.on, attrs: ' data-submit' });
-    // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-    const idleRow = `<form class="row field" method="post" action="/_hub/settings/idle-notification">${tile('moon', d.idle.on ? 'var(--accent)' : 'var(--color-quiet)')}<label class="body"><span class="text"><span class="title">Idle notification</span><span class="sub">${esc(d.idle.sub)}</span></span><input type="checkbox" name="value" value="on" class="toggle" data-submit${d.idle.on ? ' checked' : ''}></label></form>`;
-    // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
     const pushAfter = HubUI.countControl(`Push after ${d.pushAfter.minutes} minutes`, d.pushAfter.minutes, '/_hub/settings/push-minutes', esc(d.pushAfter.sub), { step: 5, min: 5, max: 240 });
     const reminders = d.reminders.summary ? `<span class="sub">${esc(d.reminders.summary)}</span>` : '';
     const remindersRow = `<button type="button" class="row" data-reminders-open aria-haspopup="dialog">${tile('clock', 'var(--color-info)')}<span class="body"><span class="text"><span class="title">Reminders</span>${reminders}</span><span class="chev" aria-hidden="true">›</span></span></button>`;
-    return `${onRow}\n${snoozeRow(d)}\n${weekendRow}\n${idleRow}\n${pushAfter}\n${remindersRow}`;
+    return `${onRow}\n${snoozeRow(d)}\n${weekendRow}\n${pushAfter}\n${remindersRow}`;
   }
 
   // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md

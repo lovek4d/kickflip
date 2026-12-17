@@ -250,7 +250,7 @@
 //                                An owner-answer stays in the thread, and one that leaves an unstarted
 //                                card with nothing open goes to discussing, its Implement ask waiting (questions.mjs settleAnswers).
 //                                What waits on the owner (domain.mjs ownerActions) pushes nothing: the page and the
-//                                app badge show it, and the idle push covers it
+//                                app badge show it
 //                                (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
 //                                Within a minute of a block's time it unblocks the card (cards.mjs pickUp), once even across a restart.
 //                                Each minute, unless the board is paused, it fires the board's schedules that are due
@@ -287,9 +287,6 @@
 //                                minutes (Hub settings' Push after N minutes) pushes "<ref> stalled for N minutes"
 //                                once a card or wait, tagged stalled-<key> (stalled-pushes.mjs), checked on every board
 //                                change and each minute
-//                                With Hub settings' Idle notification on, a board strictly idle for those N minutes
-//                                (domain.mjs strictlyIdle) pushes "<board> idle for N minutes" once per idle stretch,
-//                                checked on every board change and each minute, tracked in data/idle.json (checkIdle)
 //   POST /api/upload             the raw file as the body, its name URI-encoded in x-filename and its
 //                                type in content-type → data/uploads/<ms>-<safe name>, returning the
 //                                upload {name, url, path, type, size}: url is relative to the site
@@ -388,7 +385,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, idleStep, idleSummary, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, strictlyIdle, threadOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound } from './domain.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
 import { localDay } from '../hub/schedule.mjs';
@@ -419,7 +416,7 @@ import { SILENT_DEFAULTS, finishHandshake, readBoardRules, readBoardSettings, re
 import { noteLoggedOut, dropPause, markPaused, requestPause, openAgents, implementAsIs, clearStall } from './runs.mjs';
 import { requireMigrated, runMigrations } from './migrations.mjs';
 import { fireSchedules, readSchedules, setSchedule, removeSchedule } from './schedules.mjs';
-import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, remove, tellOnWrite, writeJSON } from './files.mjs';
+import { appendEvents as appendBoardEvents, appendLine, boardConfig, eventId, itemSources, readEvents, readJSON, readWaitsRecords, tellOnWrite, writeJSON } from './files.mjs';
 import { changed as rulesChanged, readHubRules } from '../hub/rules.mjs';
 import { boardAt, listenState, sessionBusy, linksOf } from '../hub/boards.mjs';
 import { issueBacklog } from '../tickets/issue-pull.mjs';
@@ -431,7 +428,7 @@ import { CHOICES, FOREVER, durationEnd } from '../hub/duration.mjs';
 import { VIEW_PAGES, shellHtml } from '../hub/shell.mjs';
 import { crossSite, isJSON } from '../starter/cross-site.mjs';
 import { readUsageGate, heldFor, tasksInProgressCap, pauseReasonFor, pausedWords, pausesRunning, boardPausedUntil } from '../shared/usage-gate.mjs';
-import { readTasksInProgress, readBoardDefaults, readIdleNotification, readPushMinutes } from '../shared/hub-settings.mjs';
+import { readTasksInProgress, readBoardDefaults } from '../shared/hub-settings.mjs';
 import { boardCap, claimBuilds, leaveTurns, turnDue, watchGrants } from './build-turns.mjs';
 import { passedOverWaits } from './passed-over.mjs';
 import { pageHeaders, touchIcon } from './page-headers.mjs';
@@ -994,7 +991,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
       // board half-migrated.
       ready.then(() => {
         broadcast(`event: change\ndata: ${JSON.stringify({ at: now().toISOString() })}\n\n`);
-        for (const pass of [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, checkActions, checkWaits, checkAuto, checkIdle]) track(pass());
+        for (const pass of [fileNewAsks, settleLanes, checkArchive, markNewCards, dropGoneDrafts, checkActions, checkWaits, checkAuto]) track(pass());
         sent();
       });
     }, Math.max(0, Math.min(changeQuiet, changeFirst + CHANGE_MAX - at))));
@@ -1851,39 +1848,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     await pushStalled(current, { data, home, route, now: now(), items: built.items, send: sendOwnPush });
   }
 
-  // docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-  // With Hub settings' Idle notification on, each check steps data/idle.json (domain.mjs idleStep) by whether the board is strictly
-  // idle, and once a stretch reaches Hub settings' Push after N minutes it pushes "<board> idle for N minutes", tagged idle-<route>, with what closed since the last idle
-  // push (idleSummary), unseen. A push that fails still ends the stretch's push, so a missing device isn't retried each minute.
-  // Off, the file goes, so turning it on starts a fresh stretch. A check asked for while one runs runs again after it.
-  let checkingIdle = null;
-  let idleAgain = false;
-  function checkIdle() {
-    if (checkingIdle) { idleAgain = true; return checkingIdle; }
-    checkingIdle = (async () => {
-      do {
-        idleAgain = false;
-        try { await stepIdle(); } catch (err) { console.error('Idle check failed:', err.message); }
-      } while (idleAgain);
-    })().finally(() => { checkingIdle = null; });
-    return checkingIdle;
-  }
-  async function stepIdle() {
-    const file = path.join(data, 'idle.json');
-    if (!readIdleNotification(home)) return remove(file, { told: false });
-    const cfg = await config();
-    const previous = await readJSON(file, {});
-    const built = await sharedBoard();
-    const idle = strictlyIdle(built);
-    const minutes = readPushMinutes(home);
-    const { state, push } = idleStep(previous, { idle, now: now(), minutes });
-    if (push) {
-      await sendOwnPush({ kind: 'reminder', title: `${cfg.title || route} idle for ${minutes} minutes`, body: idleSummary(built.items, previous.last), url: `/${route}/`, tag: `idle-${route}`, now: true, unseen: true },
-        { reason: 'The board has been strictly idle long enough, with idle notifications on.', inputs: { previous, minutes } });
-    }
-    if (JSON.stringify(state) !== JSON.stringify(previous)) await writeJSON(file, state, { told: false });
-  }
-
   // docs/adr/2026-11-07-1400-a-card-stores-its-lane-and-facts-replace-statuses.md
   // Each card the build places in a lane other than its stored one moves there (domain.mjs movesOf, cards.mjs moveCard),
   // with a thread line saying why, and each whose phase in its lane changed takes it quietly, as the server starts and after each board change. A settle asked for while one runs
@@ -1981,7 +1945,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   await checkAuto();
   track(checkActions());
   track(checkWaits());
-  track(checkIdle());
   started();
 
   // A write no one told the server of (a git or hand edit, a write outside board.mjs and this server, a lost POST) sends no change signal,
@@ -2011,7 +1974,6 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
     else track(triageDue().then((due) => { if (due) return checkAuto(); }, (err) => console.error('Triage check failed:', err.message)));
     track(checkActions());
     track(checkWaits());
-    track(checkIdle());
   }
   async function close() {
     stopping = true;

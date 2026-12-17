@@ -1,5 +1,7 @@
 # The minutes before the idle and stalled pushes are one Hub setting
 
+Amended by [no board pushes when it goes idle](2026-12-17-0500-no-board-pushes-when-it-goes-idle.md): the minutes time the stalled push alone.
+
 The idle push and the stalled push each waited a fixed 15 minutes. The owner asked: "Maybe even add a setting for the
 time to wait, later separate ticket", and, asked whether one setting or one each, picked "One setting for both".
 

@@ -975,9 +975,6 @@ test("an Auto setting a board doesn't set follows Hub settings' Board defaults, 
   assert.deepEqual(await saveBoardDefault('stage_splits', false), ['/orch: stage-splits off', '/audit: stage-splits off']);
   assert.deepEqual(await saveBoardDefault('stage_splits', true), ['/orch: stage-splits on', '/audit: stage-splits on']);
   assert.equal(eventLog(site('orch')).length, 2);
-  // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md: the idle push is no board setting.
-  await assert.rejects(saveBoardDefault('idle_notification', true), /no board default "idle_notification"/);
-  assert.match((await board('settings', 'set', 'idle-notification', 'on', '--site', 'orch')).err, /no board setting "idle-notification"/);
   assert.deepEqual(overridesOf(cfg()), {});
   await assert.rejects(saveBoardDefault('skip_draft', true), /no board default "skip_draft"/);
 

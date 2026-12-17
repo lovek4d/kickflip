@@ -166,6 +166,18 @@ test('the board server and the hub check their ledger, then run their migrations
   assert.ok(hub.indexOf("requireMigrated('hub'") > 0 && hub.indexOf("requireMigrated('hub'") < hub.indexOf("runMigrations('hub'"));
 });
 
+// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
+test("the drop-idle-notification hub migration removes the stored idleNotification and leaves the other settings", async () => {
+  const settings = path.join(home, '.claude', 'kickflip', 'settings.json');
+  const m = MIGRATIONS.find((x) => x.id === 'drop-idle-notification');
+  assert.equal(m.scope, 'hub');
+  write(settings, { idleNotification: false, pushMinutes: 30 });
+  assert.deepEqual(await m.run({}), ['settings.json: dropped idleNotification']);
+  assert.deepEqual(read(settings), { pushMinutes: 30 });
+  assert.deepEqual(await m.run({}), []);
+  assert.deepEqual(read(settings), { pushMinutes: 30 });
+});
+
 test('kickflip migrations prints each migration with the ledgers that lack it, and nothing while there are none', async () => {
   write(manifestFile, { sites: { a: board('a') }, migrated: HUB_RETIRED });
   write(ledger('a'), { migrated: BOARD_RETIRED });

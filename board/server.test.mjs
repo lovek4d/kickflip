@@ -2466,9 +2466,8 @@ test("the board's version depends on its data alone: a minute later with nothing
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-// When an idle stretch pushes is domain.test.mjs's (idleStep, idleSummary); this checks the server's wiring.
-test('with Hub settings\' Idle notification on, as it is until turned off, the board pushes "<board> idle for N minutes" the Push after N minutes set into an idle stretch, one per board, with what closed since, and turning it off forgets the stretch', async () => {
+// docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md
+test('a board pushes nothing when it goes idle, however long past the Push after N minutes it stays idle', async () => {
   const dir = fs.realpathSync(tempDir('board-idle-'));
   const at = path.join(dir, 'site');
   fs.mkdirSync(path.join(at, 'data'), { recursive: true });
@@ -2484,9 +2483,7 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
       import { mock } from 'node:test';
       mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-04T10:00:00Z') });
       const wave = ${JSON.stringify(path.join(at, 'data', 'items.json'))};
-      const idle = ${JSON.stringify(path.join(at, 'data', 'idle.json'))};
       const pushes = () => (fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)) : []);
-      const state = () => (fs.existsSync(idle) ? fs.readFileSync(idle, 'utf8') : '');
       fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ pushMinutes: 30 }));
       const { startServer } = await import(${JSON.stringify(server)});
       const board = await startServer({ site: ${JSON.stringify(at)}, signedIn: () => true });
@@ -2494,25 +2491,17 @@ test('with Hub settings\' Idle notification on, as it is until turned off, the b
       const heard = async (file, text) => { fs.writeFileSync(file, text); board.changed(file); await board.settled(); };
       const write = (items) => heard(wave, JSON.stringify({ items }));
       await board.settled();
-      if (!state()) throw new Error('the first idle check wrote no state');
       const done = (id, mins) => { const at = new Date(Date.parse('2026-11-04T10:00:00Z') + mins * 60000).toISOString(); return { id, title: id, lane: 'done', lane_at: at, closed_at: at }; };
       await write([{ id: 'I1', title: 'Open' }, done('I2', 5)]);
       mock.timers.tick(16 * 60000);
       await write([{ id: 'I1', title: 'Open.' }, done('I2', 5)]);
-      if (pushes().length) throw new Error('pushed before the minutes set');
       mock.timers.tick(15 * 60000);
       await write([{ id: 'I1', title: 'Open!' }, done('I2', 5)]);
-      if (pushes().length !== 1) throw new Error('no idle push');
-      fs.writeFileSync(${JSON.stringify(path.join(dir, '.claude', 'kickflip', 'settings.json'))}, JSON.stringify({ idleNotification: false }));
-      await write([{ id: 'I1', title: 'Open?' }, done('I2', 5)]);
-      if (state()) throw new Error('turning it off kept the stretch');
-      console.log(JSON.stringify({ pushes: pushes() }));
+      console.log(JSON.stringify({ pushes: pushes(), idleFile: fs.existsSync(${JSON.stringify(path.join(at, 'data', 'idle.json'))}) }));
       process.exit(0);
     `], { ...process.env, KICKFLIP_CLAUDE: 'true', KICKFLIP_CODEX: 'true', HOME: dir, PREFIX: '', KICKFLIP_PUSH_CMD: JSON.stringify([process.execPath, path.join(dir, 'push-stub.mjs'), 'push']), STUB_CALLS: calls });
     const out = JSON.parse(stdout.trim().split('\n').at(-1));
-    const [push] = out.pushes;
-    assert.deepEqual([out.pushes.length, flag(push, 'kind'), flag(push, 'title'), flag(push, 'body'), flag(push, 'url'), flag(push, 'tag')],
-      [1, 'reminder', 'Idle board idle for 30 minutes', '1 task landed: I2', '/site/', 'idle-site']);
+    assert.deepEqual(out, { pushes: [], idleFile: false });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

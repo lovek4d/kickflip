@@ -140,12 +140,11 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   let checked = null;
   let pausedUntil = null;
   let reminders = { boards: [{ route: 'alpha', title: 'Alpha', rows: [{ key: 'alpha/T-1', ref: 'T-1', title: 'one', when: 'done' }] }], timed: [{ id: 'u1', at: t(16).toISOString(), text: 'call' }] };
-  let idleNotification = true;
   let pushMinutes = 15;
   const overnight = [{ id: 'wake', title: 'Daily wake', icon: 'calendar', does: (w) => `Wakes every board once at ${w.at}.`, on: true, last: { at: t(8).toISOString(), failed: 'failed on alpha', href: '/alpha/' } }];
   let picks = {};
   const slackEmoji = () => ({ picks, signOff: 'skateboard', line: '_- written by Claude Opus :skateboard:_' });
-  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, idleNotification, pushMinutes });
+  const data = (notifications = ON) => settingsView({ now, st: status(now, notify(DEFAULTS, notifications)), linear, slack, slackEmoji: slackEmoji(), pausedUntil, overnight, reminders, pushMinutes });
   let confirmed = false;
   let live;
   let subscribed = false;
@@ -192,10 +191,6 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
       if (url === '/_hub/settings/reminders') {
         const [id, key] = [opts.body.get('id'), opts.body.get('key')];
         reminders = { boards: reminders.boards.map((b) => ({ ...b, rows: b.rows.filter((r) => r.key !== key) })).filter((b) => b.rows.length), timed: reminders.timed.filter((r) => r.id !== id) };
-        return { ok: true, json: async () => data() };
-      }
-      if (url === '/_hub/settings/idle-notification') {
-        idleNotification = opts.body.get('value') === 'on';
         return { ok: true, json: async () => data() };
       }
       if (url === '/_hub/settings/push-minutes') {
@@ -255,26 +250,15 @@ test('Hub settings modals keep summaries, turn this device on, snooze inline thr
   assert.ok(posts.some(({ url, opts }) => url === '/_hub/push/subscribe' && JSON.parse(opts.body).endpoint === 'https://push.example/device'));
   const submitForm = (form, button) => listeners.find((l) => l.target === root && l.type === 'submit').fn({ target: form,
     submitter: button && { name: button.getAttribute('name'), value: button.value }, preventDefault() {} });
-  // docs/adr/2026-12-05-1700-the-idle-push-is-one-hub-setting-on-by-default.md
-  const idleForm = () => root.querySelector('form[action="/_hub/settings/idle-notification"]');
-  const idleRow = () => [idleForm().querySelector('.title').textContent, idleForm().querySelector('.sub').textContent, idleForm().querySelector('input.toggle').hasAttribute('checked')];
-  assert.deepEqual(idleRow(), ['Idle notification', 'Pushes once when a board has been idle for 15 minutes, with what closed since the last one.', true]);
-  idleForm().querySelector('input.toggle').removeAttribute('checked');
-  await submitForm(idleForm());
-  assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/idle-notification', '']);
-  assert.deepEqual(idleRow(), ['Idle notification', 'No push when a board goes idle.', false]);
-  // docs/adr/2026-12-05-1603-the-minutes-before-the-idle-and-stalled-pushes-are-one-hub-setting.md
+  // docs/adr/2026-12-17-0500-no-board-pushes-when-it-goes-idle.md: Notifications has no idle row.
+  assert.equal(root.querySelector('form[action="/_hub/settings/idle-notification"]'), null);
+  assert.ok(!/idle/i.test(root.querySelector('form[action="/_hub/settings/push-minutes"]').closest('.block').textContent));
   const minutesForm = () => root.querySelector('form[action="/_hub/settings/push-minutes"]');
   const minutesBlock = () => [minutesForm().closest('.block').querySelector('.title').textContent, minutesForm().querySelector('output').textContent, minutesForm().querySelectorAll('button').map((b) => b.getAttribute('value'))];
   assert.deepEqual(minutesBlock(), ['Push after 15 minutes', '15', ['10', '20']]);
   await submitForm(minutesForm(), minutesForm().querySelectorAll('button')[1]);
   assert.deepEqual([posts.at(-1).url, posts.at(-1).opts.body.toString()], ['/_hub/settings/push-minutes', 'value=20']);
   assert.deepEqual(minutesBlock(), ['Push after 20 minutes', '20', ['15', '25']]);
-  idleForm().querySelector('input.toggle').setAttribute('checked', '');
-  await submitForm(idleForm());
-  assert.equal(idleRow()[1], 'Pushes once when a board has been idle for 20 minutes, with what closed since the last one.');
-  idleForm().querySelector('input.toggle').removeAttribute('checked');
-  await submitForm(idleForm());
   // docs/adr/2026-12-05-1732-the-alerts-switches-and-silent-pushes-are-gone.md
   assert.deepEqual([root.querySelector('[data-alerts-open]'), root.querySelector('#alertsSheet')], [null, null]);
   // docs/adr/2026-11-27-1500-hub-settings-lists-and-cancels-every-reminder.md

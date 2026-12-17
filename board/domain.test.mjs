@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, strictlyIdle, idleStep, idleSummary, pauseWork, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, stalledStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
 import { fixesDue } from './ci-fix.mjs';
@@ -2717,77 +2717,6 @@ test('with Skip the draft on, a draft waits on its CI in In Review with no Actio
   const ready = card({ ...greenDraft, isDraft: false });
   assert.deepEqual([ready.lane, ready.waitsOn, ready.next, ready.action], ['review', 'reviewers', 'Waiting for PR reviewers', null]);
   assert.deepEqual(board({ skipDraft: true }).needs, []);
-});
-
-// docs/adr/2026-11-04-0257-an-idle-board-pushes-once-when-it-has-gone-idle.md
-test('a board is strictly idle only with nothing building, grilling, prototyping or landing', () => {
-  const at = '2026-11-04T10:00:00Z';
-  const built = (item = {}, agents = {}, events = []) => buildBoard({ now: Date.parse(at), owner: {}, events,
-    files: [{ slug: 'w', agents, itemFile: { internal: true, items: [{ id: 'A1', title: 'feat: one', ...item }, { id: 'A2', title: 'Two', lane: 'done', closed_at: at }] } }] });
-  assert.equal(strictlyIdle(built()), true, 'a ready task with nothing running is idle');
-  assert.equal(strictlyIdle(built({}, { A1: { main: { kind: 'claude', started: at } } })), false, 'a builder runs');
-  assert.equal(strictlyIdle(built({}, { A1: { main: { kind: 'claude', started: at, done: at } } })), true, 'a finished builder');
-  assert.equal(strictlyIdle(built({}, { A1: { main: { kind: 'grill', started: at } } })), false, 'a grill runs');
-  assert.equal(strictlyIdle(built({}, {}, [{ id: 'e1', ts: at, kind: 'prototype-request', data: { key: 'w/A1' }, reply: null }])), false, 'a prototype is under way');
-  assert.equal(strictlyIdle(built({ lane: 'progress' }, { A1: { main: { kind: 'claude', started: at, done: at, handed_back: at } } })), false, 'a task waits to land');
-  assert.equal(strictlyIdle(built({ phase: 'ready' })), true, 'a ready task nobody pulled');
-  assert.equal(strictlyIdle({ ...built(), working: 1 }), true, 'a working mark is display only');
-});
-
-test('the idle notification waits the minutes set into an idle stretch', () => {
-  const at = (m) => new Date(Date.parse('2026-11-04T10:00:00Z') + m * 60000);
-  const began = idleStep({}, { idle: true, now: at(0), minutes: 30 }).state;
-  assert.equal(idleStep(began, { idle: true, now: at(29), minutes: 30 }).push, false);
-  assert.equal(idleStep(began, { idle: true, now: at(30), minutes: 30 }).push, true);
-});
-
-test('the idle notification pushes once 15 minutes into an idle stretch, and again only after the board was busy', () => {
-  let now = Date.parse('2026-11-04T10:00:00Z');
-  const tick = (minutes) => { now += minutes * 60000; };
-  let state = {};
-  const step = (idle) => {
-    const r = idleStep(state, { idle, now: new Date(now), minutes: 15 });
-    state = r.state;
-    return r.push;
-  };
-  assert.equal(step(true), false);
-  const turnedOn = state.last;
-  tick(14);
-  assert.equal(step(true), false, '14 minutes is not yet idle');
-  tick(1);
-  assert.equal(step(true), true, '15 minutes idle pushes');
-  assert.equal(state.last, new Date(now).toISOString());
-  assert.notEqual(state.last, turnedOn);
-  tick(30);
-  assert.equal(step(true), false, 'one push per idle stretch');
-  tick(1);
-  assert.equal(step(false), false);
-  assert.deepEqual(state, { last: new Date(now - 31 * 60000).toISOString() }, 'busy ends the stretch and keeps the last push');
-  tick(1);
-  assert.equal(step(true), false);
-  tick(10);
-  assert.equal(step(false), false, 'busy again inside 15 minutes');
-  tick(1);
-  assert.equal(step(true), false);
-  tick(15);
-  assert.equal(step(true), true, 'a new stretch pushes again');
-});
-
-test("the idle push sums up the cards landed since the last idle push", () => {
-  const items = [
-    { id: 'A1', title: 'Old', lane: 'done', closed_at: '2026-11-04T09:00:00Z' },
-    { id: 'A2', title: 'Two', lane: 'done', closed_at: '2026-11-04T10:10:00Z' },
-    { id: 'A3', title: 'Three', lane: 'done', closed_at: '2026-11-04T10:20:00Z', prs: [{ repo: 'o/r', number: 3, merged_at: '2026-11-04T10:20:00Z' }] },
-    { id: 'A4', title: 'Unlanded', lane: 'done', closed_at: '2026-11-04T10:20:00Z', prs: [{ repo: 'o/r', number: 4 }] },
-    { id: 'B1', title: 'Open' },
-  ];
-  const built = buildBoard({ now: Date.parse('2026-11-04T11:00:00Z'), events: [], owner: {}, prs: { 'o/r#4': { state: 'CLOSED' } }, files: [{ slug: 'w', itemFile: { internal: true, items } }] });
-  const ref = (id) => built.items.find((i) => i.id === id).ref;
-  assert.equal(idleSummary(built.items, '2026-11-04T10:00:00Z'), `2 tasks landed: ${ref('A3')}, ${ref('A2')}`);
-  assert.equal(idleSummary(built.items, '2026-11-04T10:15:00Z'), `1 task landed: ${ref('A3')}`);
-  assert.equal(idleSummary(built.items, '2026-11-04T10:30:00Z'), 'Nothing closed since the last idle notification.');
-  const many = Array.from({ length: 7 }, (_, i) => ({ kind: 'work', lane: 'done', ref: `B${i}`, closedAt: '2026-11-04T10:20:00Z', prs: [] }));
-  assert.equal(idleSummary(many, '2026-11-04T10:00:00Z'), '7 tasks landed: B0, B1, B2, B3, B4, B5, B6');
 });
 
 // docs/adr/2026-11-04-0349-the-board-is-built-once-per-data-version.md: the board groups events by card once per build,
