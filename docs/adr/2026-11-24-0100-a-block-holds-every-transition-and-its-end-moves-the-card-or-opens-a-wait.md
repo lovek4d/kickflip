@@ -1,5 +1,8 @@
 # A block holds every transition, and its end moves the card or opens a wait
 
+Superseded by [a block holds only the launch](2026-12-17-2200-a-block-holds-only-the-launch.md): a blocked card goes
+ready and stays ready, and only the pull waits for its block's end; its holds past Todo stand.
+
 Card #1184 (T-833). T-810's headless builder exited while T-830 blocked it; its stall cleared, yet the orchestrator's
 waits kept "stale #1145 … restart it once", which nothing could do until T-830 landed. The owner (11/22): "stale should
 be an alert that something is not being addressed due to a fault", and "pretty much every transitionary building phase

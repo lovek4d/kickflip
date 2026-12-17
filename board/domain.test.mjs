@@ -2892,17 +2892,13 @@ const owedBoard = (items, { agents = {}, threads = {}, landers = {}, now = 0 } =
 const stalledAt = (items, m, more = {}) => stalledStep({}, orchestratorWaits(owedBoard(items, { ...more, now: m })), new Date(owedT0 + m * 60000), { minutes: 15 })
   .push.map((w) => [w.key, w.kind, owedSince(w)]);
 
-test("a blocked task's staging wait is owed from its blocker's close, before the block-ended step records unblocked_at", () => {
-  const items = [{ id: 'A1', title: 'Staged', lane: 'todo', phase: 'staging', staged_at: owedAt(-90), deps: ['B1'] },
-    { id: 'B1', title: 'Blocker', lane: 'done', phase: 'merged', closed_at: owedAt(0) }];
-  assert.deepEqual(stalledAt(items, 1), [], 'the moment its blocker lands it owes a minute, not an hour and a half');
-  assert.deepEqual(stalledAt(items, 15), [['w/A1', 'staging', owedAt(0)]]);
-  const recorded = [{ ...items[0], unblocked_at: owedAt(0.1) }, items[1]];
-  assert.deepEqual(stalledAt(recorded, 15.1), [['w/A1', 'staging', owedAt(0.1)]], 'and from unblocked_at once it is written');
-  const outside = [{ id: 'A1', title: 'Staged', lane: 'todo', phase: 'staging', staged_at: owedAt(-90), deps: ['other:hub/T-9'], deps_ended: { 'other:hub/T-9': { at: owedAt(0), how: 'landed' } } }];
-  assert.deepEqual(stalledAt(outside, 1), [], "a dep outside the board, from its recorded end");
-  const never = [{ id: 'A1', title: 'Staged', lane: 'todo', phase: 'staging', staged_at: owedAt(-90) }];
-  assert.deepEqual(stalledAt(never, 1), [['w/A1', 'staging', owedAt(-90)]], 'a task nothing blocked is owed from its staging');
+// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block holds no Todo wait, so none is owed from its end.
+test("a blocked task's staging wait is owed from its staging, while blocked and after its blocker's close", () => {
+  const staged = { id: 'A1', title: 'Staged', lane: 'todo', phase: 'staging', staged_at: owedAt(-90), deps: ['B1'] };
+  const blocked = [staged, { id: 'B1', title: 'Blocker', lane: 'progress', phase: 'ready' }];
+  assert.deepEqual(stalledAt(blocked, 1), [['w/A1', 'staging', owedAt(-90)]], 'its block holds no staging judgment');
+  const closed = [{ ...staged, unblocked_at: owedAt(0.1) }, { id: 'B1', title: 'Blocker', lane: 'done', phase: 'merged', closed_at: owedAt(0) }];
+  assert.deepEqual(stalledAt(closed, 1), [['w/A1', 'staging', owedAt(-90)]], 'nor restarts it at its end');
 });
 
 test("a checking wait owes nothing while its land is the lander's or the board's, and a faulted land is owed", () => {
@@ -3987,6 +3983,7 @@ test("a pick-up time ending on a Todo task opens the unblocked wait, until the s
   assert.deepEqual(waits(timed), [['unblocked', ended, 'Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait']]);
   assert.deepEqual(waits({ ...timed, phase: 'grilling' }).map((w) => w[0]), ['unblocked'], 'in any phase before staging');
   assert.deepEqual(waits({ ...timed, phase: 'staging', staged_at: '2026-11-04T09:00:00Z' }).map((w) => w[0]), ['staging'], 'a staged task\'s staging wait brings it back instead');
+  assert.deepEqual(waits({ ...timed, phase: 'ready', ready_at: '2026-11-04T09:00:00Z', size: 'small' }), [], 'a ready task goes to the pull');
   assert.deepEqual(waits(timed, [{ ts: '2026-11-04T10:50:00Z', who: 'claude', kind: 'note', text: 'Picked up.' }]), [], 'the session\'s next line ends it');
   assert.deepEqual(waits({ unblocked_at: ended }), [], 'a Todo task\'s block ended another way opens no wait');
   assert.deepEqual(waits({ ...timed, lane: 'review' }).map((w) => w[2]), ['Its pick-up time ended: act on what it waited for, or set its Next; a thread line ends the wait'], 'past Todo it names the pick-up time too');

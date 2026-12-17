@@ -814,10 +814,10 @@ async function moveWaiters(site, key, { entries, words, waiters }) {
 // blocked-until cleared, its blockers edited, the owner's Unblock or a pick-up time `until` running out. ts is the line
 // that says how it ended. It records unblocked_at, from which the waits the block held are owed
 // (docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md, domain.mjs orchestratorWaitsOf), and
-// raises card-unblocked {key, until?}. A staged card's staging wait brings it back, a paused build resumes (domain.mjs
-// pauseWork) and a verified build lands (landSkipOf); else the unblocked wait opens past Todo, or in Todo on until
-// (unblock_timed). closedBy, a blocker closed without landing, is kept as unblock_check: that wait then asks if the
-// task still applies, in any lane.
+// raises card-unblocked {key, until?}. A ready card goes to the pull (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md),
+// a paused build resumes (domain.mjs pauseWork) and a verified build lands (landSkipOf); else the unblocked wait opens
+// past Todo, or in Todo on until (unblock_timed) on a card neither staged nor ready. closedBy, a blocker closed without
+// landing, is kept as unblock_check: that wait then asks if the task still applies, in any lane.
 async function blockEnded(site, key, ts, { closedBy = null, until } = {}) {
   const { source, itemFile, item } = await loadItem(site, key);
   item.unblocked_at = ts;
@@ -825,16 +825,6 @@ async function blockEnded(site, key, ts, { closedBy = null, until } = {}) {
   if (until) item.unblock_timed = true; else delete item.unblock_timed;
   await writeJSON(source.file, itemFile);
   await appendEvent({ dir: site }, 'card-unblocked', { key, ...(until ? { until } : {}) });
-}
-
-// A ready Todo card that a block now holds goes back to staging: a blocked card is never ready, and its block's end
-// brings it back to the orchestrator's staging judgment. → whether it moved
-function stageBlocked(item, at) {
-  if (item.phase !== 'ready' || leftTodo(item)) return false;
-  Object.assign(item, { phase: 'staging', staged_at: at });
-  delete item.ready_at;
-  delete item.ready_main;
-  return true;
 }
 
 export async function checkNextDeps(site, key, item, next) {
@@ -1008,16 +998,9 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   const handover = pr !== undefined || pushed !== undefined || mergeReady !== undefined;
   // A closed card is never still blocked by the owner. Past Todo the owner's block holds what any block holds.
   if (done) clearHold(item);
-  // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: what blocks
-  // the card once this call's blockers are written (blockWordsOf's words), which refuses ready and sends a ready card
-  // back to staging.
-  const openDeps = (deps !== undefined || blockedUntil !== undefined || hold !== undefined || phase === 'ready') && !done
-    ? depCards(file, item.deps).filter(((open) => (k) => open.has(k))(site ? await openKeys(site) : new Set())) : null;
-  const waitsOn = openDeps && [...await Promise.all(openDeps.map((k) => cardName(site, k))), ...openOutside(item)];
-  const blockedNow = openDeps && [item.held && 'by the owner', waitsOn.length && `by ${waitsOn.join(', ')}`,
-    item.blocked_until && `until ${item.blocked_until}`].filter(Boolean).join(' and ');
-  if (phase === 'ready' && blockedNow) fail(`${key} is blocked ${blockedNow}, so it stays staged; when the block ends its staging wait brings it back to you`);
-  const staged = blockedNow && phase === undefined && stageBlocked(item, new Date().toISOString());
+  // docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: a block leaves the card's phase as it is, ready included;
+  // a call that touches a block reads the card after its write, for the pause a block starts and the step its end runs.
+  const touchesBlock = (deps !== undefined || blockedUntil !== undefined || hold !== undefined) && !done;
   if (start) {
     const blockers = shown.blockedBy.map((d) => d.key);
     if (blockers.length) fail(`${key} is blocked by ${blockers.join(', ')}; start it once ${blockers.length === 1 ? 'that is' : 'those are'} done`);
@@ -1181,7 +1164,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   };
   await writeJSON(source.file, itemFile, { check: phase === 'ready' ? stillStaged : undefined });
   // The card as the board draws it after this write, for what a block or its end does.
-  const after = blockedNow !== null ? await shownCard(site, key) : null;
+  const after = touchesBlock ? await shownCard(site, key) : null;
   const blocked = blocking && inProgress(item, records, after.finished) ? blockWordsOf(after) : '';
   await writeReply();
   if (madeAtReady) await appendStatus(site, key, 'ticket-made', ticketInputs(await boardSource(site), item.ticket, repo));
@@ -1190,7 +1173,7 @@ async function changeItem(site, key, { replyOn, risk, ticket, newTicket, status,
   if (judged) await appendNotes(site, key, `Ready (orchestrator, ${noteStamp()})`, fillRefs(said, refs, refLink));
   if (readied) await appendCommand(site, key, { command: 'readied', ...(readiedLine === undefined ? {} : { text: readiedLine }) });
   // The line and the wait share one moment, as stage writes them (domain.mjs markWaitStarts).
-  if (phase === 'staging' || staged) await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
+  if (phase === 'staging') await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
   if (blocked) {
     const pausing = site && !(await isLanding(site, key)) && await requestPause(site, key, { cause: 'blocked', words: `blocked ${blocked}` });
     await appendStatus(site, key, pausing ? 'blocked-pausing' : 'blocked-stays', { blocked });
@@ -1432,7 +1415,7 @@ async function relateItem(site, key, other, on, { who = 'love', sendId } = {}) {
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md
 // The owner's pick or × in card key's Blocked by row: one blocker (dep: a card's key, or a PR or another board's task as
 // typed) put on (on) or taken off, every other dep kept, or its condition (until) set, replacing any, or cleared. It
-// goes through changeItem's steps for a block (stageBlocked, the pause, the unblocked line and blockEnded) with the
+// goes through changeItem's steps for a block (the pause, the unblocked line and blockEnded) with the
 // owner's line in key's thread, with the tap's sendId, and an Unblocks or No longer blocks line on a card on this
 // board. A card in any lane takes it, Done included. → changeItem's result, or null when nothing changed.
 async function blockItem(site, key, { dep, until, on, sendId }) {
@@ -1537,11 +1520,7 @@ export async function recordOwnerTap(site, kind, data, /** @type {{blockEnds?: b
   const until = data.hold ? (typeof data.until === 'string' ? new Date(data.until).toISOString() : null) : undefined;
   const wasHeld = Boolean(item.held);
   setHold(item, data.hold ? { until } : null);
-  // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the owner's
-  // block on a ready card sends it back to staging, as any block does.
-  const staged = data.hold && stageBlocked(item, item.held_at);
   await writeJSON(source.file, itemFile);
-  if (staged) await appendCommand(site, key, { command: 'staged', ts: item.staged_at });
   // A block pauses the card's running build at its next stopping point, and stops its other agents, a landing build's
   // included, so their records close: an open record with an exited process is relaunched
   // (docs/adr/2026-11-09-1300-a-card-pause-stops-its-builder-at-its-next-stopping-point.md). Its pause keeps the cause
@@ -1690,8 +1669,6 @@ function setBlockers(item, { list, ended }) {
   if (list.length) item.deps = list; else delete item.deps;
   if (Object.keys(ended).length) item.deps_ended = ended; else delete item.deps_ended;
 }
-// The outside deps item still waits on: those with no end recorded.
-const openOutside = (item) => (item.deps || []).filter((d) => outside(d) && !item.deps_ended?.[d]);
 
 // Another board's task {route, key, name} → its end when it has finished ({at, how: 'done' or 'closed'}), else null.
 async function taskEnd(site, dep) {

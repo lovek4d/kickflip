@@ -1,23 +1,26 @@
-// docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
-// One block check holds every transition, and every way a block ends goes through one step that moves the card or
-// opens one wait. What a block does past Todo otherwise is block-past-todo.test.mjs's.
+// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md
+// One block check holds the launch and what follows it, and every way a block ends goes through one step that moves the
+// card or opens one wait. What a block does past Todo otherwise is block-past-todo.test.mjs's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { boardWith, home, at, site, write, read, lines, wave, itemOf, threadOf, closeCard } from './board-fixture.mjs';
 import { eventLog } from '../shared/test-helpers.mjs';
 import * as store from './store.mjs';
-import { buildBoard, blockWordsOf, landSkipOf, orchestratorWaits } from './domain.mjs';
+import { buildBoard, blockWordsOf, landSkipOf, launchesDue, orchestratorWaits, pullOf } from './domain.mjs';
 import { builtBoard } from './snapshot.mjs';
 
 // ---- The waits: stale is a fault only, and a block's end opens the unblocked wait ----
 const now = Date.parse('2026-11-22T12:00:00Z');
 const stoppedRun = { A1: { main: { kind: 'claude', started: '2026-11-22T10:00:00Z', stopped: { run: 'build', at: '2026-11-22T11:00:00Z' } } } };
 const goneRun = { A1: { main: { kind: 'claude', started: '2026-11-22T10:00:00Z', session: { pid: 999999 } } } };
+/** @param {object} a1 @param {{ agents?: object, blocker?: string, alive?: object }} [opts] */
 const builtOf = (a1, { agents = stoppedRun, blocker = 'progress', alive = {} } = {}) => buildBoard({ now, alive, files: [{ slug: 'w', agents, itemFile: { internal: true, items: [
   { id: 'A1', title: 'feat: one', lane: 'progress', phase: 'ready', ...a1 }, { id: 'B1', title: 'feat: blocker', lane: blocker, phase: 'ready' }] } }] });
 const waitsOf = (built) => orchestratorWaits(built).filter((w) => w.key === 'w/A1').map((w) => w.kind);
 const a1Of = (built) => built.items.find((i) => i.key === 'w/A1');
+// The three blocks, each by name: a task, a condition and the owner's.
+const BLOCKS = /** @type {[string, object][]} */ ([['task', { deps: ['B1'] }], ['condition', { blocked_until: 'the API ships' }], ['owner', { held: true }]]);
 
 test('a stopped builder on a card blocked by an open task has no wait and never reads stale', () => {
   const built = builtOf({ deps: ['B1'] });
@@ -28,7 +31,7 @@ test('a stopped builder on a card blocked by an open task has no wait and never 
 });
 
 test("once the block ends, a stopped or gone builder's card has the unblocked wait to restart it, not a stale one", () => {
-  for (const [name, agents, alive] of [['stopped', stoppedRun, {}], ['gone', goneRun, { 'w/A1': false }]]) {
+  for (const [name, agents, alive] of /** @type {[string, object, object][]} */ ([['stopped', stoppedRun, {}], ['gone', goneRun, { 'w/A1': false }]])) {
     const built = builtOf({ deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z' }, { agents, blocker: 'done', alive });
     const waits = orchestratorWaits(built).filter((w) => w.key === 'w/A1');
     assert.deepEqual(waits.map((w) => w.kind), ['unblocked'], name);
@@ -49,12 +52,35 @@ test('a blocker that closed without landing opens a wait to check the task still
   }
 });
 
-test("a blocked staged card has no staging wait; its block's end opens it, owed from then", () => {
+test("a blocked staged card keeps its staging wait, and its block's end leaves it owed from its staging", () => {
   const staged = { lane: 'todo', phase: 'staging', staged_at: '2026-11-22T09:00:00Z' };
-  assert.deepEqual(waitsOf(builtOf({ ...staged, deps: ['B1'] }, { agents: {} })), []);
-  assert.deepEqual(waitsOf(builtOf({ ...staged, held: true }, { agents: {} })), []);
+  assert.deepEqual(waitsOf(builtOf({ ...staged, deps: ['B1'] }, { agents: {} })), ['staging']);
+  assert.deepEqual(waitsOf(builtOf({ ...staged, held: true }, { agents: {} })), ['staging']);
   const ended = orchestratorWaits(builtOf({ ...staged, deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z' }, { agents: {}, blocker: 'done' })).find((w) => w.key === 'w/A1');
-  assert.deepEqual([ended.kind, ended.since, ended.picked], ['staging', '2026-11-22T11:30:00Z', null]);
+  assert.deepEqual([ended.kind, ended.since], ['staging', '2026-11-22T09:00:00Z']);
+});
+
+test('a blocked ready card stays ready and the pull skips it; once its block ends the pull takes it and no wait opens', () => {
+  const ready = { lane: 'todo', phase: 'ready', size: 'small', notes: 'Build it.', ready_at: '2026-11-22T09:00:00Z' };
+  const pullable = (built) => pullOf(built.items).pullable;
+  for (const [name, block] of BLOCKS) {
+    const blocked = builtOf({ ...ready, ...block }, { agents: {} });
+    assert.deepEqual([a1Of(blocked).phase, a1Of(blocked).blocked, a1Of(blocked).ready], ['ready', true, false], name);
+    assert.deepEqual(pullable(blocked), [], name);
+    assert.deepEqual(waitsOf(blocked), [], `${name}: a blocked ready card owes the orchestrator nothing`);
+  }
+  assert.deepEqual(pullable(builtOf(ready, { agents: {} })), ['w/A1'], 'the same card unblocked is pullable');
+  const ended = builtOf({ ...ready, deps: ['B1'], unblocked_at: '2026-11-22T11:30:00Z' }, { agents: {}, blocker: 'done' });
+  assert.deepEqual([pullable(ended), waitsOf(ended)], [['w/A1'], []]);
+  const timed = builtOf({ ...ready, unblocked_at: '2026-11-22T11:30:00Z', unblock_timed: true }, { agents: {} });
+  assert.deepEqual([pullable(timed), waitsOf(timed)], [['w/A1'], []], 'a pick-up time ending on it opens no wait either');
+});
+
+test('a grill brief on a blocked card launches its planner', () => {
+  const brief = { kind: 'grill', at: '2026-11-22T11:00:00Z', brief: { heading: 'Brief for grill round 1', text: 'Ask what is open.', at: '2026-11-22T11:10:00Z' } };
+  const built = builtOf({ lane: 'todo', phase: 'grilling', deps: ['B1'], briefs: [brief] }, { agents: {} });
+  assert.equal(a1Of(built).blocked, true);
+  assert.deepEqual(launchesDue(built.items).filter((l) => l.key === 'w/A1').map((l) => [l.run, l.agent]), [['brief', 'grill']]);
 });
 
 test("the one block check reads the owner's block beside tasks and a condition, and holds a verified build's land", () => {
@@ -71,18 +97,23 @@ const notes = () => write(at('waves', 'w', 'a1-notes.md'), 'Build it.\n');
 const items = (a1, b1 = { lane: 'progress' }) => write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', size: 'small', plan: 'a1-notes.md', ...a1 }, { id: 'B1', title: 'feat: blocker', ...b1 }] });
 const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = old; }); };
 
-test('a blocked staged card is refused ready, by a task, a condition or the owner', async () => {
+const pullableOn = async () => pullOf((await builtBoard(site('orch'))).items).pullable;
+
+test('a blocked staged card goes ready, by a task, a condition or the owner, and the pull skips it', async (t) => {
+  asHome(t);
   notes();
-  for (const [name, block, words] of [['task', { deps: ['B1'] }, 'by B1'], ['condition', { blocked_until: 'the API ships' }, 'until the API ships'], ['owner', { held: true }, 'by the owner']]) {
+  for (const [name, block] of BLOCKS) {
     items({ phase: 'staging', staged_at: new Date().toISOString(), ...block });
     const r = await onOrch('item', 'set', 'w/A1', '--phase', 'ready', '--text', 'Checked.');
-    assert.equal(r.code, 1, name);
-    assert.match(r.err, new RegExp(`w/A1 is blocked ${words}, so it stays staged`), name);
-    assert.equal(itemOf().phase, 'staging', name);
+    assert.equal(r.code, 0, `${name}: ${r.err}`);
+    assert.equal(itemOf().phase, 'ready', name);
+    assert.deepEqual(await pullableOn(), [], name);
   }
+  items({ phase: 'ready', ready_at: new Date().toISOString() });
+  assert.deepEqual(await pullableOn(), ['w/A1'], 'the same card unblocked is pullable');
 });
 
-test('blocking a ready card sends it back to staging, by a task, a condition, or the owner’s Block', async (t) => {
+test('blocking a ready card keeps it ready, by a task, a condition, or the owner’s Block, and the pull skips it', async (t) => {
   asHome(t);
   notes();
   const ready = { phase: 'ready', ready_at: new Date().toISOString(), ready_main: 'abc' };
@@ -91,28 +122,44 @@ test('blocking a ready card sends it back to staging, by a task, a condition, or
     fs.rmSync(site('orch', 'data', 'threads'), { recursive: true, force: true });
     const r = await onOrch('item', 'set', 'w/A1', ...flags);
     assert.equal(r.code, 0, r.err);
-    assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().ready_main, Boolean(itemOf().staged_at)], ['staging', undefined, undefined, true], flags[0]);
-    assert.ok(threadOf().some((l) => l.command === 'staged'), flags[0]);
+    assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().ready_main, itemOf().staged_at], ['ready', ready.ready_at, 'abc', undefined], flags[0]);
+    const thread = fs.existsSync(site('orch', 'data', 'threads', 'w__A1.jsonl')) ? threadOf() : [];
+    assert.equal(thread.some((l) => l.command === 'staged'), false, flags[0]);
+    assert.deepEqual(await pullableOn(), [], flags[0]);
   }
   items(ready);
   await store.recordOwnerTap(site('orch'), 'card-hold', { key: 'w/A1', hold: true });
-  assert.deepEqual([itemOf().phase, itemOf().held], ['staging', true]);
+  assert.deepEqual([itemOf().phase, itemOf().held], ['ready', true]);
+  assert.deepEqual(await pullableOn(), []);
 });
 
-test('a task filed to block a ready card sends it back to staging, and its blocker landing opens its staging wait', async (t) => {
+test('a task filed to block a ready card keeps it ready, and its blocker landing hands it to the pull with no wait', async (t) => {
   asHome(t);
   notes();
   items({ phase: 'ready', ready_at: new Date().toISOString(), ready_main: 'abc' }, { lane: 'done' });
   const r = await onOrch('item', 'add', 'w/C1', '--title', 'feat: blocker', '--phase', 'grilling', '--notes', 'Do it first.', '--relate', 'A1', '--blocks', 'A1');
   assert.equal(r.code, 0, r.err);
-  assert.deepEqual([itemOf().phase, itemOf().ready_at, itemOf().ready_main, Boolean(itemOf().staged_at)], ['staging', undefined, undefined, true]);
-  assert.ok(threadOf().some((l) => l.command === 'staged'));
-  assert.deepEqual(orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => w.kind), [], 'no staging wait while blocked');
+  assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['C1']]);
+  assert.deepEqual(await pullableOn(), []);
 
   await store.setItem(site('orch'), 'w/C1', { done: true, closing: ['handed-closed', {}], landed: 'abc1234' });
-  const wait = orchestratorWaits(await builtBoard(site('orch'))).find((w) => w.key === 'w/A1');
-  assert.deepEqual([wait?.kind, wait?.since], ['staging', itemOf().unblocked_at]);
-  assert.equal(itemOf().phase, 'staging', 'it comes back to staging judgment, never ready on its own');
+  assert.ok(itemOf().unblocked_at);
+  assert.deepEqual(orchestratorWaits(await builtBoard(site('orch'))).filter((w) => w.key === 'w/A1').map((w) => w.kind), []);
+  assert.deepEqual(await pullableOn(), ['w/A1']);
+});
+
+// A blocker named by a ticket key (a card whose id is ENG-1), set in the same call as ready: the block is stored, the
+// card shows blocked, and the pull skips it.
+test('a block by a ticket key set with ready is stored, shows on the card, and holds the pull', async (t) => {
+  asHome(t);
+  notes();
+  write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', size: 'small', plan: 'a1-notes.md', phase: 'staging', staged_at: new Date().toISOString() }, { id: 'ENG-1', title: 'feat: blocker', lane: 'progress' }] });
+  const r = await onOrch('item', 'set', 'w/A1', '--blocked-by', 'ENG-1', '--phase', 'ready', '--text', 'Checked.');
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual([itemOf().phase, itemOf().deps], ['ready', ['ENG-1']]);
+  const card = (await builtBoard(site('orch'))).items.find((i) => i.key === 'w/A1');
+  assert.deepEqual([card.blocked, blockWordsOf(card)], [true, 'by ENG-1']);
+  assert.deepEqual(await pullableOn(), []);
 });
 
 test('editing its blockers so none is open ends the block: a line, unblocked_at and card-unblocked', async () => {

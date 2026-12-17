@@ -714,8 +714,8 @@ export function footerOf(it) {
 }
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
 // The one block check: what blocks built card it as words after "blocked": "by the owner", "by #53, #54" and "until
-// <condition>", joined with "and", or '' when nothing does (it.blocked). Every transition a block holds reads it: staged
-// to ready, a build's start, restart and resume, the PR opening and leaving draft, review links, the Merge and the land.
+// <condition>", joined with "and", or '' when nothing does (it.blocked). Every transition a block holds reads it: the
+// pull, a build's start, restart and resume, the PR opening and leaving draft, review links, the Merge and the land.
 export const blockWordsOf = (it) => [it.ownerBlock && 'by the owner', it.blockedBy?.length && `by ${it.blockedBy.map((d) => d.ref).join(', ')}`, it.blockedUntil && `until ${it.blockedUntil}`].filter(Boolean).join(' and ');
 const mergeBlockedWords = (it) => `Blocked ${blockWordsOf(it)}`;
 // docs/adr/2026-11-14-0031-a-land-step-reads-landables-skips.md: what a verified built card's land skips for, given
@@ -2580,11 +2580,8 @@ const unplanned = (it, questioned) => Boolean(plannerOfPhase(it.storedPhase)) &&
 // (docs/adr/2026-11-16-0856-the-waits-sheet-lists-one-row-per-card-for-what-the-orchestrator-owes-now.md).
 const limbo = (it, questioned) => it.lane === 'todo' && (OWES_IMPLEMENT.includes(it.storedPhase || 'new') || unplanned(it, questioned)) && !it.unsorted && !it.action
   && !it.briefs.length && !it.plannerQueued && !it.agents.some((a) => a.started && !a.done);
-// docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md: the waits a block holds. Staging, limbo,
-// unblocked, calls and checking drop while their card is blocked: a blocked card can't go ready, so its staging judgment
-// waits for the block's end (docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md),
-// and a blocked build's calls and check wait for it too (docs/adr/2026-12-05-0250-a-stalled-card-and-an-idle-board-push-and-needs-you-pushes-go.md).
-// Once the block ends it is owed from then (unblocked_at).
+// docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md: the waits that drop while their card is blocked, each owed
+// from the block's end (unblocked_at) once it ends. Staging is not among them.
 // docs/adr/2026-11-21-1530-a-report-card-ends-on-its-report-and-the-owners-done.md
 const REPORT_ENDS = (key) => `A task whose work is the review or audit builds nothing: post the report, one question per finding worth fixing (File as a task or Skip), file each pick as its own task, and end on thread ${key} --close, never --implement`;
 // The step a reviewer's posted findings owe the orchestrator.
@@ -2603,7 +2600,7 @@ function laneSinceOf(it) {
   return it.closedAt || movedIn;
 }
 
-const HELD_BY_BLOCK = new Set(['staging', 'limbo', 'unblocked', 'calls', 'checking']);
+const HELD_BY_BLOCK = new Set(['limbo', 'unblocked', 'calls', 'checking']);
 // docs/adr/2026-12-07-2204-a-wait-is-timed-from-when-the-orchestrator-owes-it.md
 // Since when the orchestrator has owed a card's wait of kind, open since since, or null while the wait is in another's
 // hands: the one place the rule lives, which orchestratorWaitsOf stamps on each card wait as owed and every timing of a
@@ -2647,12 +2644,12 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     && !it.agents.some((a) => a.kind === VISUAL && a.started && (!a.done || String(a.started) > facts.unplaced)) ? facts.unplaced : null;
   // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md: the wait a
   // block's end opens until the session writes on the card. A blocker closed without landing asks, in any lane, if the
-  // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, an
-  // unstaged card's pick-up time ran out (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
+  // task still applies; past Todo, a stopped or silent build restarts and a handed-back card is acted on; in Todo, a
+  // pick-up time ran out on a card neither staged nor ready (docs/adr/2026-12-10-0201-a-pick-up-time-ending-on-a-todo-task-opens-a-wait.md).
   const idle = Boolean(it.builder?.stopped || it.builder?.stale);
   const unblocked = facts.unblockedAt && !facts.writes.some((t) => t > facts.unblockedAt) && (facts.unblockCheck
     ? { kind: 'unblocked', since: facts.unblockedAt, next: `${facts.unblockCheck} closed without landing, which this task waited on: check it still applies, then carry on, change its notes or blockers, or close it; a thread line ends the wait` }
-    : (it.lane === 'todo' ? facts.unblockTimed && !it.staging : !it.land && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
+    : (it.lane === 'todo' ? facts.unblockTimed && !STAGED_PHASES.includes(it.storedPhase) : !it.land && (!it.builder || idle)) && { kind: 'unblocked', since: facts.unblockedAt, next: idle ? UNBLOCKED_RESTART(it.key) : `Its ${facts.unblockTimed ? 'pick-up time' : 'block'} ended: act on what it waited for, or set its Next; a thread line ends the wait` });
   const waits = [
     facts.ask && { kind: 'ask', since: facts.ask.at, next: `Answer the builder's ask: ${facts.ask.text}: builder answer ${it.key} ${facts.ask.id} --text "<answer>" from the task's notes, thread and the owner's words, or builder defer ${it.key} ${facts.ask.id} --text "<what to carry on with>" when you aren't confident or the owner's opinion is wanted; never ask the owner mid-build` },
     it.staging && { kind: 'staging', since: it.stagedAt, next: STAGING_NEXT },

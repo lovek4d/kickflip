@@ -23,3 +23,5 @@ Supersedes [a board's needs-you pushes are one live row](2026-11-15-1300-a-board
 - One stalled push per board, the newest replacing the last: the owner wants one per task, several at once.
 - A live count in any push: it goes stale on the phone.
 - Pushing a stalled card once the deaf push's outage ends: the session that comes back picks its waits up; the deaf push already told the owner.
+
+Amended by [a block holds only the launch](2026-12-17-2200-a-block-holds-only-the-launch.md): `HELD_BY_BLOCK` is limbo, unblocked, calls and checking; a staged card's staging wait stays open while it is blocked.

@@ -89,7 +89,7 @@ test('a finishing dep unblocks a card In Review, waking the orchestrator', async
   assert.ok(itemOf().unblocked_at, 'it records when the block ended, which makes the orchestrator wait');
 });
 
-test('a finishing dep records unblocked_at on a staging card, which reopens its staging wait unpicked', async () => {
+test('a finishing dep records unblocked_at on a staging card', async () => {
   write(waveFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', phase: 'staging', staged_at: '2026-11-16T10:00:00.000Z', deps: ['ENG-1'] }, { id: 'ENG-1', title: 'Later', lane: 'progress' }] });
   assert.equal((await closeCard('orch', 'w/ENG-1', { text: 'Done.' })).code, 0);
   assert.ok(itemOf().unblocked_at);
@@ -97,7 +97,7 @@ test('a finishing dep records unblocked_at on a staging card, which reopens its 
 
 // docs/adr/2026-11-17-2028-a-wait-a-block-held-is-owed-from-the-blocks-end.md,
 // docs/adr/2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md
-test("a landed dep ends a staged card's block, owed from the unblock, its Implement tap kept, and it can go ready", async (t) => {
+test("a landed dep ends a staged card's block, its Implement tap kept, and it can go ready", async (t) => {
   const oldHome = process.env.HOME;
   process.env.HOME = home;
   t.after(() => { process.env.HOME = oldHome; });

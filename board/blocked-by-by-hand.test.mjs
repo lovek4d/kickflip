@@ -1,6 +1,6 @@
 // docs/adr/2026-12-04-2330-the-owner-adds-and-removes-blockers-by-hand.md: the owner's pick or × in the open card's
 // Blocked by row (a card-block tap) adds or takes off one blocker, or sets or clears the card's condition, through the
-// same steps as item set's (staging, a pause, the unblocked line, blockEnded), with the owner's line; a blocker that
+// same steps as item set's (a pause, the unblocked line, blockEnded), with the owner's line; a blocker that
 // already waits on the card is refused everywhere, naming the chain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,12 +24,12 @@ const owners = (id) => thread(id).filter((m) => m.who === 'love').map((m) => [m.
 const asHome = (t) => { const old = process.env.HOME; process.env.HOME = home; t.after(() => { process.env.HOME = old; }); };
 const DONE = { lane: 'done', closed_at: '2026-11-20T00:00:00.000Z', lane_at: '2026-11-20T00:00:00.000Z' };
 
-test("the owner's pick adds one blocker, keeping the rest; a ready task goes back to staging; a × takes one off, and the last one's going ends the block", async () => {
+test("the owner's pick adds one blocker, keeping the rest; a ready task stays ready; a × takes one off, and the last one's going ends the block", async () => {
   cards(['K1'], ['K2'], ['R1', { phase: 'ready', ready_at: '2026-12-01T00:00:00.000Z', deps: ['o/r#5'], deps_ended: { 'o/r#5': { at: 't', how: 'merged' } }, block_reason: 'waits on the API' }]);
   assert.ok(await block('R1', { dep: 'audit/K1', on: true }, 's1'));
   assert.deepEqual(item('R1').deps, ['o/r#5', 'K1'], 'a card on its own file is stored by id, the ended PR kept');
   assert.deepEqual(item('R1').deps_ended, { 'o/r#5': { at: 't', how: 'merged' } });
-  assert.equal(item('R1').phase, 'staging', 'a blocked task is never ready');
+  assert.equal(item('R1').phase, 'ready', 'a block holds only the launch');
   assert.ok(await block('R1', { dep: 'audit/K2', on: true }, 's2'));
   assert.deepEqual(item('R1').deps, ['o/r#5', 'K1', 'K2']);
   assert.equal(await block('R1', { dep: 'audit/K2', on: true }), null, 'a blocker it has changes nothing');

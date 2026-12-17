@@ -31,3 +31,5 @@ It amends [a block only keeps a card from In Progress](2026-11-09-1939-a-block-o
 and supersedes the staging-only void of the 1930 decision.
 
 Amended by [a block holds every transition, and its end moves the card or opens a wait](2026-11-24-0100-a-block-holds-every-transition-and-its-end-moves-the-card-or-opens-a-wait.md): a ready card can no longer be blocked, so its block's end sends nothing to staging, and the staging wait drops while its card is blocked like limbo and unblocked.
+
+Amended by [a block holds only the launch](2026-12-17-2200-a-block-holds-only-the-launch.md): the staging wait stays open while its card is blocked, owed from its staging; limbo and unblocked are still held.

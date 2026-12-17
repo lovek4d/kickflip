@@ -108,8 +108,8 @@ export const HUB_LINES = {
   // [The owner's Done ends a bell with no push](../docs/adr/2026-12-09-2115-the-owners-done-ends-a-bell-with-no-push.md)
   'reminder-ended': { tone: 'grey', mark: REMINDER, text: () => 'Bell ended with your Done' },
   'hold-ended': { tone: 'blue', mark: RESUMED, text: ({ at }) => `Unblocked: its block until ${at} ended`, longest: { at: AT } },
-  // No longer written: a blocked card is never ready, so none stays ready at its block's end. It stays so threads
-  // written before still render.
+  // No longer written: a ready card stays ready through its block
+  // (docs/adr/2026-12-17-2200-a-block-holds-only-the-launch.md). It stays so threads written before still render.
   'recheck-released': { tone: 'grey', mark: RESUMED, text: ({ card }) => fit('Stays ready: ', card, " touched none of this task's files") },
   unblocked: { tone: 'blue', mark: RESUMED, text: ({ lifted }) => fit('Unblocked: ', lifted) },
   'unblocked-done': { tone: 'blue', mark: RESUMED, text: ({ card }) => fit('Unblocked: ', card, ' is done') },

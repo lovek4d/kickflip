@@ -9,7 +9,8 @@ import { boardWith, home, site, write, read, lines, wave, closeCard } from './bo
 import { eventLog } from '../shared/test-helpers.mjs';
 import { fakeGh, prView, writePR } from '../shared/fake-gh.mjs';
 import * as store from './store.mjs';
-import { buildBoard, blockWordsOf } from './domain.mjs';
+import { buildBoard, blockWordsOf, pullOf } from './domain.mjs';
+import { builtBoard } from './snapshot.mjs';
 import { parseDep } from './deps.mjs';
 import { endOutsideDep } from './cards.mjs';
 import { fillRefs } from '../shared/refs.mjs';
@@ -46,7 +47,7 @@ test("an outside dep blocks the card until its end is recorded, and links to it"
   assert.deepEqual([ended.blocked, ended.blockedBy, ended.blockers.map((b) => b.key)], [false, [], ['orch:w/A1', 'o/r#12']]);
 });
 
-test("a card blocked by another board's task isn't readied, and that task's Done unblocks it with a line", async (t) => {
+test("a card blocked by another board's task goes ready, the pull skips it, and that task's Done unblocks it with a line", async (t) => {
   asHome(t);
   write(site('audit', 'audit-notes.md'), 'Build it.\n');
   write(auditFile(), { ...wave(), items: [{ id: 'A1', title: 'feat: one', size: 'small', plan: 'audit-notes.md', phase: 'staging', staged_at: new Date().toISOString() }] });
@@ -54,8 +55,11 @@ test("a card blocked by another board's task isn't readied, and that task's Done
   assert.equal(set.code, 0, set.err);
   assert.deepEqual(auditItem().deps, ['orch:w/A1']);
   const ready = await onAudit('item', 'set', 'audit/A1', '--phase', 'ready', '--text', 'Checked.');
-  assert.equal(ready.code, 1);
-  assert.match(ready.err, /audit\/A1 is blocked by orch:w\/A1, so it stays staged/);
+  assert.equal(ready.code, 0, ready.err);
+  assert.equal(auditItem().phase, 'ready');
+  const blocked = (await builtBoard(site('audit'))).items.find((i) => i.key === 'audit/A1');
+  assert.deepEqual([blocked.blocked, blockWordsOf(blocked)], [true, 'by orch:w/A1']);
+  assert.deepEqual(pullOf((await builtBoard(site('audit'))).items).pullable, []);
 
   const done = await closeCard('orch', 'w/A1', { text: 'Dropped: not needed.' });
   assert.equal(done.code, 0, done.err);
