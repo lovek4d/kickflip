@@ -5,6 +5,7 @@
 // orchestrator sessions' (BG_SETTINGS) among them. What the board reads about a run of each kind is the other half of
 // its adapter, shared/run-log.mjs ADAPTERS. Callers pass the kind and never branch on it.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -16,7 +17,7 @@ import { backgroundArgv, onPath } from './background.mjs';
 import { mcpArgs, withKickflip } from '../shared/board-cli.mjs';
 import { stampEnv } from './actor.mjs';
 import { boardAt } from '../hub/boards.mjs';
-import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
+import { readBuildersNormalPriority, readTestsNormalPriority } from '../shared/hub-settings.mjs';
 import { ADAPTERS } from '../shared/run-log.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
 
@@ -27,6 +28,16 @@ function gitDirs(cwd) {
   let out;
   try { out = execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
   return [...new Set(out.trim().split('\n').map((dir) => path.resolve(cwd, dir)))];
+}
+
+// The board's own folders a Codex build writes: every run log (the test step's saved output among them), and its
+// board's builds folder, where the build locks sit. Each is made first, as Codex refuses a folder that isn't there.
+// → absolute paths
+function codexBoardDirs(site) {
+  const kickflip = path.join(os.homedir(), '.claude', 'kickflip');
+  const dirs = [path.join(kickflip, 'logs'), path.join(kickflip, 'builds', boardAt(site)?.route ?? path.basename(site))];
+  for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
+  return dirs;
 }
 
 const here = (file) => path.join(path.dirname(fileURLToPath(import.meta.url)), file);
@@ -138,11 +149,14 @@ const AGENTS = {
     bin: () => process.env.KICKFLIP_CODEX || 'codex',
     args: ({ prompt, cwd, site, role, run }) => [
       'exec', '--color', 'never', '--cd', cwd, '--sandbox', 'workspace-write',
-      ...[site, ...gitDirs(cwd)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
+      ...[site, ...gitDirs(cwd), ...codexBoardDirs(site)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
       '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,
-    env: () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k))),
+    // Its sandbox refuses the priority lift a test step makes, so it launches at the test step's priority
+    // (launchAgent, normalPriority) and the test step runs bare under it (test-runs.mjs inGroup).
+    normalPriority: readTestsNormalPriority,
+    env: () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !inherited(k))), KICKFLIP_TEST_AT_LAUNCH_PRIORITY: '1' }),
   },
 };
 
@@ -195,7 +209,7 @@ export function launchAgent({ kind, model, cwd, site, prompt, log, bin, resume, 
   if (!onPath(command, env.PATH)) { fs.closeSync(out); return Promise.reject(Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })); }
   const argv = [command, ...agent.args({ prompt, model, cwd, site, resume, role, run })];
   // docs/adr/2026-12-04-2008-hub-settings-priority-and-the-pull-takes-the-oldest-first.md
-  const [wrapper, ...wrapped] = builder && readBuildersNormalPriority() ? argv : backgroundArgv(argv);
+  const [wrapper, ...wrapped] = builder && (agent.normalPriority ?? readBuildersNormalPriority)() ? argv : backgroundArgv(argv);
   return new Promise((resolve, reject) => {
     const child = spawn(wrapper, wrapped, { cwd, env, detached: true, stdio: ['ignore', out, out] });
     child.once('spawn', async () => {

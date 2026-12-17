@@ -18,3 +18,11 @@ Considered:
 - **The board runs a Codex builder's git steps itself** (stage and commit at `builder done`, fetch and rebase for a land). That would add a second commit path just for Codex. Codex itself offers the exact-path exception, so the launch arguments are enough.
 - **A Codex setting that turns off metadata protection.** None exists. `sandbox_workspace_write` only adds writable roots, and every root keeps its protected paths.
 - **`danger-full-access`.** It would drop the sandbox entirely, which also confines the builder's writes to its worktree, the site folder and `.git`.
+
+## Its logs, build locks and test priority
+
+The same sandbox refused three more things a board build needs outside the worktree: the priority lift a test step makes on macOS (`setpriority`), writes under `~/.claude/kickflip/logs` (a failed run's saved output), and the build locks under `~/.claude/kickflip/builds/<route>`.
+
+- **Folders.** The adapter's `--add-dir` list also takes the logs folder and the board's builds folder (`codexBoardDirs`), made first, as Codex refuses a folder that doesn't exist. Neither holds git metadata or anything else Codex protects, so no carve-out reaches them.
+- **Priority.** A Codex builder launches at the priority its test step would get (Hub settings' Test Suites, not Builders'), and the launch sets `KICKFLIP_TEST_AT_LAUNCH_PRIORITY=1`. A test step that sees it runs bare (`testSuiteArgv`'s `atLaunchPriority`), since a child keeps its launch's priority: a `taskpolicy -b` process's grandchildren report background priority too. Nothing asks whether it is inside a sandbox; the launch states what priority its children already have.
+- **Not chosen: the board runs a Codex builder's test step.** Git steps stayed launch arguments above, and so do these, so one rule holds: the launch names what Codex needs, and nothing in the build branches on Codex.

@@ -13,7 +13,7 @@ function fakeAgent(dir, name, { stdout = '', stderr = '', stays = false } = {}) 
   const seen = path.join(dir, `${name}-seen.json`);
   const bin = path.join(dir, name);
   fs.writeFileSync(bin, `#!/usr/bin/env node
-require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), nested: process.env.CLAUDECODE ?? null }));
+require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), nested: process.env.CLAUDECODE ?? null, env: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY ?? null }));
 process.stdout.write(${JSON.stringify(stdout)});
 process.stderr.write(${JSON.stringify(stderr)});
 ${stays ? untilTestEnds() : ''};
@@ -43,7 +43,7 @@ test('launchAgent runs claude -p in auto mode on the model in cwd, without the s
     assert.ok(Number.isInteger(launched.pid));
     assert.equal(launched.sessionId, 'sess-claude-1');
     assert.equal(launched.log, log);
-    assert.deepEqual(fake.seen(), { argv: ['-p', 'Build it.', '--permission-mode', 'auto', '--model', 'sonnet', '--output-format', 'stream-json', '--verbose'], cwd: fs.realpathSync(dir), nested: null });
+    assert.deepEqual(fake.seen(), { argv: ['-p', 'Build it.', '--permission-mode', 'auto', '--model', 'sonnet', '--output-format', 'stream-json', '--verbose'], cwd: fs.realpathSync(dir), nested: null, env: null });
     assert.ok(fs.readFileSync(log, 'utf8').includes('sess-claude-1'), 'its output goes to the log');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -63,11 +63,15 @@ test("launchAgent runs codex exec in the worktree under workspace-write, with th
     assert.equal(launched.sessionId, '019a-codex-2');
     const argv = fake.seen().argv;
     const common = path.join(fs.realpathSync(repo), '.git');
-    assert.deepEqual(argv.slice(0, 15), [
+    const kickflip = path.join(process.env.HOME, '.claude', 'kickflip');
+    assert.deepEqual(argv.slice(0, 19), [
       'exec', '--color', 'never', '--cd', worktree, '--sandbox', 'workspace-write',
       '--add-dir', '/s/shop', '--add-dir', common, '--add-dir', path.join(common, 'worktrees', 'wt'),
+      '--add-dir', path.join(kickflip, 'logs'), '--add-dir', path.join(kickflip, 'builds', 'shop'),
       '-c', 'sandbox_workspace_write.network_access=true',
     ]);
+    assert.ok(fs.statSync(path.join(kickflip, 'builds', 'shop')).isDirectory(), 'Codex needs each folder to exist');
+    assert.equal(fake.seen().env, '1', 'the launch tells the test step it already runs at its priority');
     assert.equal(argv.at(-1), 'Build it.');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -81,7 +85,8 @@ test('launchAgent gives a codex agent in the main checkout its .git once', async
     await launchAgent({ kind: 'codex', bin: fake.bin, cwd: repo, site: '/s/shop', prompt: 'Build it.', log: path.join(dir, 'A1.log'), sessionWait: Infinity });
     const argv = fake.seen().argv;
     const dirs = argv.flatMap((arg, i) => (arg === '--add-dir' ? [argv[i + 1]] : []));
-    assert.deepEqual(dirs, ['/s/shop', path.join(repo, '.git')]);
+    const kickflip = path.join(process.env.HOME, '.claude', 'kickflip');
+    assert.deepEqual(dirs, ['/s/shop', path.join(repo, '.git'), path.join(kickflip, 'logs'), path.join(kickflip, 'builds', 'shop')]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

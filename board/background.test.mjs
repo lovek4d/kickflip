@@ -150,6 +150,13 @@ test("a test run's argv is wrapped for background at Background; at Normal, on m
   assert.match(lifted[2], /syscall\(96, 4, 0, 0\)/, 'setpriority(PRIO_DARWIN_PROCESS, self, 0)');
 });
 
+// docs/adr/2026-12-17-2230-a-codex-build-names-its-worktrees-git-dir-writable.md
+test('a test run under a launch made at its priority runs bare, with no wrapper and no lift, at either setting', () => {
+  for (const normal of [false, true]) for (const platform of /** @type {const} */ (['darwin', 'linux'])) {
+    assert.deepEqual(testSuiteArgv(argv, { normal, platform, scopes: scopes(true), atLaunchPriority: true }), argv);
+  }
+});
+
 // Whether the process running this is in macOS's background priority: getpriority(PRIO_DARWIN_PROCESS, self), 1 or 0.
 const IN_BACKGROUND = 'print syscall(100, 4, 0)';
 

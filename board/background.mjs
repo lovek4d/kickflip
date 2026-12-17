@@ -44,8 +44,11 @@ const LIFT = 'syscall(96, 4, 0, 0) == 0 or die "cannot leave background priority
 
 // argv wrapped to run a test suite at Hub settings' Test Suites priority on platform: background (backgroundArgv), or
 // normal, where on macOS it first leaves the background priority a Background builder starting it passes down, and
-// elsewhere it runs at its starter's priority. → the argv to spawn
-export function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes }) {
+// elsewhere it runs at its starter's priority. atLaunchPriority: the process starting it was itself launched at the
+// test priority (agents.mjs launchAgent for a Codex builder, whose sandbox refuses the lift), so it runs bare.
+// → the argv to spawn
+export function testSuiteArgv(argv, { normal, platform = process.platform, scopes = userScopes, atLaunchPriority = false }) {
+  if (atLaunchPriority) return argv;
   if (!normal) return backgroundArgv(argv, { platform, scopes });
   return platform === 'darwin' ? ['/usr/bin/perl', '-e', LIFT, ...argv] : argv;
 }

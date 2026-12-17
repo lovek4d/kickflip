@@ -141,7 +141,7 @@ export function killGroup(pgid) {
 // → {pid, stdout, stderr, both, left, closed}: the output so far, stdout and stderr each and both as they came; left,
 // null unless the run was cut off, the group's processes then; closed, a promise of {status, signal}.
 function inGroup(argv, { cwd, env, limit, cutoff, clock = globalThis, progress }) {
-  const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority() });
+  const [wrapper, ...wrapped] = testSuiteArgv(argv, { normal: readTestsNormalPriority(), atLaunchPriority: process.env.KICKFLIP_TEST_AT_LAUNCH_PRIORITY === '1' });
   const child = spawn(wrapper, wrapped, { cwd, env, detached: true });
   child.once('exit', () => killGroup(child.pid));
   const run = { pid: child.pid, stdout: '', stderr: '', both: '', left: null };
