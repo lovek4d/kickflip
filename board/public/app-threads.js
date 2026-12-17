@@ -24,6 +24,7 @@ BoardView.part((B) => {
     : item?.lane === 'done' ? 'done' : 'one');
   const sendsOf = (item) => [laneSends(item), BoardUI.resolvedByOf(item?.action) === BUTTON.implement && 'implement-resolves', replyTone(item) && 'reply-resolves', item?.sending && `sending-${item.sending.join("-")}`].filter(Boolean).join(' ');
   const pair = (kind, html) => `<span class="send-actions" data-sends="${kind}">${html}</span>`;
+  // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md: each button here sends the box's text with its tap.
   const sends = (kind, item) => {
     const reply = sendButton('Reply', 0, ' data-intent="reply"', replyTone(item));
     // A second button whose tap is sending is disabled (ui.js SENDING) until the board answers (ui-snapshot.js tapped).
@@ -415,6 +416,15 @@ BoardView.part((B) => {
   // resend after a page load or when the link comes back fails quietly, its row reading Not sent.
   const ownerTapped = new Set();
   const flushing = new Set();
+  // A dropped message's text goes back in its card's box, before whatever is typed there, and its files with it.
+  function boxBack(m) {
+    const id = 'item:' + m.key;
+    const ta = $(`form[data-reply="${CSS.escape(m.key)}"] textarea`);
+    B.drafts.put(id, [m.text, ta?.value ?? B.drafts.text(id)].filter(Boolean).join('\n\n'));
+    const attach = BoardAttach;
+    if (m.uploads) attach.move(sendBox(m), id, B.site.root);
+    else if (m.files.length) attach.restore(id, m.files, B.site.root);
+  }
   async function flush(key) {
     if (flushing.has(key)) return;
     flushing.add(key);
@@ -445,6 +455,7 @@ BoardView.part((B) => {
           // word on it and is never sent again: it leaves the outbox, and the toast says why.
           if (e?.status === 409) {
             setOutbox(outbox().filter((o) => o.sendId !== m.sendId));
+            boxBack(m);
             repaint(key);
             B.failed(e);
             continue;
@@ -539,11 +550,7 @@ BoardView.part((B) => {
     } else {
       // A New task's X takes its Delete with it, which would name an ask the board never gets.
       setOutbox(outbox().filter((o) => o.sendId !== sendId && !(m.kind === 'ask' && o.kind === 'ask-withdrawn' && o.fields.id === sendId)));
-      if (!m.key) { if (m.kind === 'ask') B.reopenAsk(m); } else {
-        const ta = $(`form[data-reply="${CSS.escape(m.key)}"] textarea`);
-        B.drafts.put('item:' + m.key, [m.text, ta?.value ?? B.drafts.text('item:' + m.key)].filter(Boolean).join('\n\n'));
-        if (m.uploads) BoardAttach.move(sendBox(m), 'item:' + m.key, B.site.root);
-      }
+      if (!m.key) { if (m.kind === 'ask') B.reopenAsk(m); } else boxBack(m);
     }
     if (retry) ownerTapped.add(sendId);
     repaint(m.key);
@@ -557,7 +564,7 @@ BoardView.part((B) => {
     ta.blur();
     const text = flag ? slashOf(ta.value).text : ta.value.trim();
     const id = f.dataset.composer;
-    const attached = BoardAttach.list(id, B.site.root).length > 0;
+    const attached = hasFiles(id);
     // An empty box still sends Implement, the card's build action: the board server stages the card for the
     // orchestrator's review (docs/adr/2026-11-06-0021-a-button-without-a-text-box-posts-a-keyed-status-line.md).
     const intent = flag ? null : button.dataset.intent || null;
@@ -565,6 +572,21 @@ BoardView.part((B) => {
     const key = f.dataset.reply;
     await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
       async () => enqueue(key, { ...(flag ? { kind: requestBy('flag', flag).event } : {}), text, ...(attached ? { attached: id } : {}), ...(intent ? { intent } : {}) }));
+  }
+  // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
+  // A card tap from the thread box, a Block, Unblock, Done, Reopen or Cancel: what the box holds goes with it in one
+  // outbox entry, and the box empties as Reply's does; an empty box sends the tap alone. The row above the thread has no
+  // box, so its taps pass none.
+  const hasFiles = (id) => BoardAttach.list(id, B.site.root).length > 0;
+  async function tapFromBox(key, tap) {
+    const f = $(`form[data-reply="${CSS.escape(key)}"]`);
+    const ta = f?.querySelector('textarea');
+    const id = f?.dataset.composer;
+    const text = ta?.value.trim() ?? '';
+    const attached = hasFiles(id);
+    if (!text && !attached) { enqueue(key, tap); return; }
+    await B.drafts.send(id, ta, () => $(`form[data-reply="${CSS.escape(key)}"] textarea`),
+      async () => enqueue(key, { ...tap, text, ...(attached ? { attached: id } : {}) }));
   }
   B.on(B.root, 'click', (ev) => {
     const b = ev.target.closest('form[data-reply] button[data-proto], form[data-reply] button[data-grill], form[data-reply] button[data-visual], form[data-reply] button[data-review]');
@@ -623,7 +645,7 @@ BoardView.part((B) => {
   });
 
   Object.assign(B, {
-    thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
+    thread, renderThread, loadThread, takeThreads, fillThreads, resendOutbox, linkChanged, enqueue, tapFromBox, postTap, unsentAsks, heldAsks, deletingIn, sendBox, answerChanged,
     repaintThread: (key) => { if (state.threadCache.has(key)) renderThread(key, state.threadCache.get(key)); },
     syncSends: (key) => { const el = $(`[data-thread="${CSS.escape(key)}"]`); if (el) syncSends(el, key); },
   });

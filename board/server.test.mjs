@@ -1183,6 +1183,40 @@ test("a Cancel on a staged or ready Todo card moves it back to discussing with i
   assert.equal(cancelled().length, before);
 });
 
+// docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
+test("a Done, Block, Unblock, Reopen or Cancel with the thread box's text posts it as the owner's message before the tap's line; an empty box posts the line alone", async () => {
+  const post = (body) => fetch(`${base}/_claude/events`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => [r.status, await r.json()]);
+  const threadOf = async (id) => (await fetch(`${base}/api/thread?key=t/${id}`)).json();
+  const messages = () => eventLogText(site).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.kind === 'item-message' && /^t\/BX/.test(e.data.key));
+  const stamp = '2026-11-01T00:00:00.000Z';
+  await putWave(JSON.stringify({ items: [
+    { id: 'BX1', title: 'One', lane: 'progress', lane_at: stamp },
+    { id: 'BX2', title: 'Two', lane: 'progress', lane_at: stamp },
+    { id: 'BX3', title: 'Three', lane: 'done', phase: 'merged', lane_at: stamp, closed_at: stamp },
+    { id: 'BX4', title: 'Four', lane: 'todo', phase: 'staging', staged_at: stamp, lane_at: stamp },
+    { id: 'BX5', title: 'Five', lane: 'progress', lane_at: stamp },
+  ] }));
+  const taps = /** @type {[string, any, string][]} */ ([['BX1', { kind: 'card-done' }, 'Marked done'], ['BX2', { kind: 'card-hold', hold: true }, 'Blocked'], ['BX3', { kind: 'card-reopen' }, 'Reopened'], ['BX4', { kind: 'card-cancel' }, 'Cancelled Implement']]);
+  for (const [id, tap, line] of taps) {
+    const [status, out] = await post({ ...tap, key: `t/${id}`, text: `note for ${id}`, files: ['u/a.png'] });
+    assert.equal(status, 200, out.error);
+    const thread = await threadOf(id);
+    const at = (text) => thread.findIndex((m) => m.text === text);
+    assert.ok(at(`note for ${id}`) >= 0 && at(`note for ${id}`) < at(line), `${id}: the message comes before "${line}"`);
+    assert.deepEqual(thread[at(`note for ${id}`)].files, ['u/a.png'], id);
+  }
+  // Unblock follows the Block of BX2.
+  const [unblocked] = await post({ kind: 'card-hold', key: 't/BX2', hold: false, text: 'back on' });
+  assert.equal(unblocked, 200);
+  assert.deepEqual(messages().map((e) => e.data.text), ['note for BX1', 'note for BX2', 'note for BX3', 'note for BX4', 'back on']);
+  assert.ok((await threadOf('BX2')).some((m) => m.text === 'back on'));
+  const before = messages().length;
+  const [status] = await post({ kind: 'card-hold', key: 't/BX5', hold: true, text: '' });
+  assert.equal(status, 200);
+  assert.equal(messages().length, before, 'an empty box says nothing');
+  assert.deepEqual((await threadOf('BX5')).map((m) => m.text).slice(0, 1), ['Blocked']);
+});
+
 // docs/adr/2026-11-22-0200-a-card-carries-board-only-tags.md
 test("a tag pick is one events POST that writes the tag to the card's item file, a Done card's included, with its line and no event; a pick that changes nothing is refused", async () => {
   const wave = path.join(site, 'data', 'items.json');

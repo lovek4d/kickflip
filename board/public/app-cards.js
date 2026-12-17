@@ -135,6 +135,8 @@ BoardView.part((B) => {
   // A chip or Custom sends card-hold {key, hold: true, for}, the event the owner's block keeps from when it was a hold.
   const holdSheet = $('#holdSheet');
   let holdPicking = null;
+  // Whether the open sheet came from the thread box, whose text the Block sends.
+  let holdFromBox = false;
   const localInput = (d) => {
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -144,8 +146,8 @@ BoardView.part((B) => {
     holdPicking = null;
     BoardUI.closeSheet(holdSheet, B.later);
   }
-  // Whether the open sheet came from the card's reply box, whose Block goes through the thread's outbox.
-  function openHold(it) {
+  function openHold(it, fromBox) {
+    holdFromBox = fromBox;
     $('#holdTitle').textContent = `Block ${it.ref}`;
     $('#holdLede').textContent = `${it.lane === 'todo' ? 'It won’t start' : 'Claude stops work on it'} until then. Forever blocks it until you unblock it.`;
     const now = Date.now();
@@ -162,8 +164,10 @@ BoardView.part((B) => {
   // (docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md,
   // docs/adr/2026-11-16-1600-owner-taps-wait-for-the-host-in-the-outbox.md).
   function hold(key, choice) {
+    const tap = { kind: 'card-hold', fields: { hold: true, for: choice } };
+    const fromBox = holdFromBox;
     closeHold();
-    B.enqueue(key, { kind: 'card-hold', fields: { hold: true, for: choice } });
+    if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }
   B.on($('#holdClose'), 'click', closeHold);
   B.on(holdSheet, 'click', (ev) => {
@@ -684,12 +688,16 @@ BoardView.part((B) => {
   async function confirmTap(b) {
     const { key, confirm: act } = b.dataset;
     const it = state.board.items.find((i) => i.key === key);
-    if (it && act === 'hold') { openHold(it); return; }
+    // docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md: a button in the thread box sends the
+    // box's text with its tap, once the confirm or the Block sheet's pick is through; a No leaves the text in the box.
+    const fromBox = Boolean(b.closest('form[data-reply]'));
+    if (it && act === 'hold') { openHold(it, fromBox); return; }
     if (!it || (act !== 'cancel' && !(await B.confirm(CONFIRM[act](it, it.ref))))) return;
     // The card stays where it is, open or closed, its button busy, until the board moves it
     // (docs/adr/2026-11-17-1335-a-sending-card-button-spins-and-the-lane-waits-for-the-board.md).
     // Merge: docs/adr/2026-10-29-1752-auto-merge-is-a-board-setting-off-by-default.md.
-    B.enqueue(key, { resume: { kind: 'card-hold', fields: { hold: false } }, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act]);
+    const tap = { resume: { kind: 'card-hold', fields: { hold: false } }, finish: { kind: 'card-done' }, implement: { intent: 'build' }, reopen: { kind: 'card-reopen' }, cancel: { kind: 'card-cancel' }, merge: { kind: 'card-merge', ...(it.mergeAnyway && { fields: { anyway: true } }) } }[act];
+    if (fromBox) B.tapFromBox(key, tap); else B.enqueue(key, tap);
   }
 
   function cardOf(key) { return state.board.items.find((i) => i.key === key); }

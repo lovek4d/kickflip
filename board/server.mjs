@@ -382,7 +382,8 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { REQUEST_KINDS, TAP_KINDS, threadNames, tapPlan, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound } from './domain.mjs';
+import { REQUEST_KINDS, TAP_KINDS, threadNames, SCRIPT_EVENTS, BUILD_REFUSED, bumpIn, launchesDue, pauseWork, confirmedDrops, archivedOf, buildBoard, movesOf, withHub, orchestratorWaits, ownerWordEnds, triageWaitOf, eventWaits, boardAskWaits, waitsStep, ITEM_EVENTS, slimDone, needsAnswer, ownerActions, pushTag, EVERY_STAGE, bellStep, picksNoTake, pullOf, refOf, threadOf, closeBound } from './domain.mjs';
+import { tapPlanSaying } from './tap-say.mjs';
 import { overduePrototypes } from './prototype-waits.mjs';
 import { waitsHistory } from './waits-audit.mjs';
 import { localDay } from '../hub/schedule.mjs';
@@ -987,13 +988,13 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
   // the owner, every other as the board (an agent's MCP call as its own actor, answerMcpCall).
   const server = http.createServer((req, res) => track(ready.then(() => asActor(signedIn(req) ? OWNER : BOARD, () => askedBy(`${req.method} ${req.url.split('?')[0]}`, () => answer(req, res))))));
   // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md
-  // Runs a tap's effects (domain.mjs tapPlan) in order through the board's data modules; a refusal on the way is a BoardError whose
-  // status answer() sends. → the tap's event id, or a Build's (runs.mjs start), or null for a tap that records none.
+  // Runs a tap's effects (tap-say.mjs). → the tap's event id, a Build's, or null.
   async function applyTap(effects, kind, body, sendId) {
     const key = String(body.key || '');
     let id = null;
     for (const effect of effects) {
       if (effect.do === 'event') id = (await appendEvents([[kind, body]]))[0];
+      else if (effect.do === 'say') await appendEvent('item-message', { key, text: body.text ?? '', files: body.files });
       else if (effect.do === 'clearStall') await clearStall(here, key);
       else if (effect.do === 'clearOwnerWait') await clearOwnerWait(here, key);
       else if (effect.do === 'stage' && effect.as === 'asIs') stopAgents(await implementAsIs(here, key, sendId));
@@ -1161,7 +1162,7 @@ export async function startServer({ site, home = os.homedir(), port = 0, prefix 
           // docs/adr/2026-11-17-2330-a-pure-tap-plan-decides-what-an-owner-tap-does.md: what a tap does to its card is
           // domain.mjs tapPlan's, drawn from the built card; a refused tap changes nothing.
           if (COPY_TAPS.includes(kind)) { const copied = await copy(); if (copied) return json(res, 409, { error: copied }); }
-          const plan = TAP_KINDS.has(kind) ? tapPlan((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
+          const plan = TAP_KINDS.has(kind) ? tapPlanSaying((await sharedBoard()).items.find((i) => i.key === String(body.key || '')), kind, body) : null;
           if (plan?.refuse) return json(res, plan.refuse.status, { error: plan.refuse.words });
           delete body.version;
           if (kind === 'card-hold' && body.hold && body.for !== undefined) {

@@ -4824,6 +4824,20 @@ test("a reply-box tap carries the version of the card it was drawn on, and one t
   b.view.unmount();
 });
 
+// docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
+test("a Done with the box's text that the board refuses as moved (409) puts the text back in the box, before whatever was typed since", async () => {
+  const send = (kind) => (kind === 'card-done' ? Promise.reject(Object.assign(new Error('send failed: 409'), { status: 409, reason: 'It moved on.' })) : null);
+  const b = boardOnDom({ open: ['w/R1'], board: boardOf([workCard('R1', { lane: 'review' })]), threads: { 'w/R1': [] }, confirm: true, send });
+  await b.settle();
+  const form = () => b.root.querySelector('form[data-reply="w/R1"]');
+  form().querySelector('textarea').value = 'ship it';
+  b.page.fire(b.root, 'submit', { target: form(), submitter: form().querySelector('[data-confirm="finish"]') });
+  await b.settle();
+  assert.deepEqual(JSON.parse(b.storage.get(OUTBOX)), []);
+  assert.equal(form().querySelector('textarea').value, 'ship it');
+  b.view.unmount();
+});
+
 // docs/adr/2026-11-14-0530-every-reply-box-tap-shows-its-line-at-once-and-retries-in-place.md
 test("Implement shows its line at once and its button is disabled from the tap: an empty box's line reads Marked as staged · sending…, and the board's line, matched by sendId, takes its place; with text the message's footer reads Implement · sending…", async () => {
   const sends = heldSends();
@@ -4989,6 +5003,57 @@ test("an In Progress card's quiet Block opens the Block sheet and its orange Unb
   b.page.fire(b.root, 'submit', { target: form('w/D1'), submitter: form('w/D1').querySelector('button[data-intent="reply"]') });
   await b.settle();
   assert.deepEqual(sentNoIds(b).at(-1), ['item-message', { key: 'w/D1', text: 'One more thing', intent: 'reply' }]);
+  b.view.unmount();
+});
+
+// docs/adr/2026-12-17-2330-every-button-under-a-thread-box-sends-its-text.md
+test("a Block, Unblock, Done, Reopen or Cancel under the thread box sends the box's text with its tap and empties the box; an empty box sends the tap alone, and a No on the confirm keeps the text", async () => {
+  const cards = [
+    workCard('P1', { lane: 'progress', holdable: true }),
+    workCard('H1', { lane: 'progress', holdable: true, ownerBlock: { until: null }, blocked: true }),
+    workCard('R1', { lane: 'review' }),
+    workCard('D1', { lane: 'done' }),
+    workCard('S1', { lane: 'todo', phase: 'staging', staging: true }),
+  ];
+  const holdChoices = [{ value: '1h', label: '1h', ms: 3_600_000 }];
+  const b = boardOnDom({ open: cards.map((c) => c.key), board: { ...boardOf(cards), holdChoices }, threads: Object.fromEntries(cards.map((c) => [c.key, []])), confirm: true });
+  await b.settle();
+  const form = (key) => b.root.querySelector(`form[data-reply="${key}"]`);
+  const type = (key, text) => { form(key).querySelector('textarea').value = text; };
+  const tap = async (key) => {
+    b.page.fire(b.root, 'submit', { target: form(key), submitter: form(key).querySelector('[data-confirm]') });
+    await b.settle();
+  };
+  // Done and Unblock, Reopen and Cancel: the text rides in the same entry as the tap.
+  for (const [key, text] of [['w/R1', 'ship it'], ['w/H1', 'back on'], ['w/D1', 'one more'], ['w/S1', 'not yet']]) {
+    type(key, text);
+    await tap(key);
+    assert.equal(form(key).querySelector('textarea').value, '', `${key}'s box empties`);
+  }
+  assert.deepEqual(sentNoIds(b), [
+    ['card-done', { key: 'w/R1', text: 'ship it' }],
+    ['card-hold', { key: 'w/H1', text: 'back on', hold: false }],
+    ['card-reopen', { key: 'w/D1', text: 'one more' }],
+    ['card-cancel', { key: 'w/S1', text: 'not yet' }],
+  ]);
+  // Block: through its sheet.
+  type('w/P1', 'pausing');
+  await tap('w/P1');
+  assert.equal(form('w/P1').querySelector('textarea').value, 'pausing', 'the sheet is open and the box untouched');
+  b.page.fire(b.root.querySelector('#holdSheet'), 'click', { target: b.root.querySelector('#holdSheet [data-hold-for]') });
+  await b.settle();
+  assert.deepEqual(sentNoIds(b).at(-1), ['card-hold', { key: 'w/P1', text: 'pausing', hold: true, for: '1h' }]);
+  assert.equal(form('w/P1').querySelector('textarea').value, '');
+  // An empty box sends the tap alone.
+  const before = sentNoIds(b).length;
+  await tap('w/D1');
+  assert.deepEqual(sentNoIds(b).slice(before), [['card-reopen', { key: 'w/D1' }]]);
+  // A No on the confirm sends nothing and keeps the text.
+  b.answers.confirm = false;
+  type('w/R1', 'wait');
+  await tap('w/R1');
+  assert.equal(sentNoIds(b).length, before + 1);
+  assert.equal(form('w/R1').querySelector('textarea').value, 'wait');
   b.view.unmount();
 });
 
