@@ -20,9 +20,13 @@ import { readBuildersNormalPriority } from '../shared/hub-settings.mjs';
 import { ADAPTERS } from '../shared/run-log.mjs';
 import { ownsBuild } from './agent-kinds.mjs';
 
-// The repo's shared .git for a worktree (or a repo) at cwd, where its commits land. → an absolute path, or null outside git.
-function gitCommonDir(cwd) {
-  try { return path.resolve(cwd, execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()); } catch { return null; }
+// The git folders a commit at cwd writes: the repo's shared .git, where objects and refs land, then a worktree's own
+// git dir under it (.git/worktrees/<name>: its index, HEAD, FETCH_HEAD), which is the shared one in the main checkout.
+// → absolute paths, none twice, or [] outside git.
+function gitDirs(cwd) {
+  let out;
+  try { out = execFileSync('git', ['-C', cwd, 'rev-parse', '--git-common-dir', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
+  return [...new Set(out.trim().split('\n').map((dir) => path.resolve(cwd, dir)))];
 }
 
 const here = (file) => path.join(path.dirname(fileURLToPath(import.meta.url)), file);
@@ -126,13 +130,15 @@ const AGENTS = {
     env: () => claudeEnv(),
   },
   // codex exec under workspace-write: a worker runs the board CLI, which writes the board's site folder, and commits,
-  // which write the repo's .git outside a worktree, so both are writable too; network is on for gh. Its log is plain
-  // text, whose banner names the session. Its guards are codexGuards.
+  // which write the repo's .git outside a worktree, so both are writable too; network is on for gh. The worktree's own
+  // git dir is named on its own, since newer Codex releases keep it read-only under a broader grant
+  // ([A Codex build names its worktree's git dir writable](../docs/adr/2026-12-17-2230-a-codex-build-names-its-worktrees-git-dir-writable.md)).
+  // Its log is plain text, whose banner names the session. Its guards are codexGuards.
   codex: {
     bin: () => process.env.KICKFLIP_CODEX || 'codex',
     args: ({ prompt, cwd, site, role, run }) => [
       'exec', '--color', 'never', '--cd', cwd, '--sandbox', 'workspace-write',
-      ...[site, gitCommonDir(cwd)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
+      ...[site, ...gitDirs(cwd)].filter(Boolean).flatMap((dir) => ['--add-dir', dir]),
       '-c', 'sandbox_workspace_write.network_access=true', ...codexGuards(site, cwd, role, run), prompt,
     ],
     session: ADAPTERS.codex.session,

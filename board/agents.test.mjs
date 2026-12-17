@@ -48,7 +48,8 @@ test('launchAgent runs claude -p in auto mode on the model in cwd, without the s
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("launchAgent runs codex exec in the worktree under workspace-write, with the site and the repo's .git writable and network on, and reads the session id from its banner", async () => {
+// docs/adr/2026-12-17-2230-a-codex-build-names-its-worktrees-git-dir-writable.md
+test("launchAgent runs codex exec in the worktree under workspace-write, with the site, the repo's .git and the worktree's own git dir writable and network on, and reads the session id from its banner", async () => {
   const dir = tmp('agent-codex-');
   try {
     const repo = path.join(dir, 'repo');
@@ -61,12 +62,26 @@ test("launchAgent runs codex exec in the worktree under workspace-write, with th
     const launched = await launchAgent({ kind: 'codex', bin: fake.bin, cwd: worktree, site: '/s/shop', prompt: 'Build it.', log: path.join(dir, 'A1.log'), sessionWait: Infinity });
     assert.equal(launched.sessionId, '019a-codex-2');
     const argv = fake.seen().argv;
-    assert.deepEqual(argv.slice(0, 13), [
+    const common = path.join(fs.realpathSync(repo), '.git');
+    assert.deepEqual(argv.slice(0, 15), [
       'exec', '--color', 'never', '--cd', worktree, '--sandbox', 'workspace-write',
-      '--add-dir', '/s/shop', '--add-dir', path.join(fs.realpathSync(repo), '.git'),
+      '--add-dir', '/s/shop', '--add-dir', common, '--add-dir', path.join(common, 'worktrees', 'wt'),
       '-c', 'sandbox_workspace_write.network_access=true',
     ]);
     assert.equal(argv.at(-1), 'Build it.');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('launchAgent gives a codex agent in the main checkout its .git once', async () => {
+  const dir = tmp('agent-codex-main-');
+  try {
+    const repo = path.join(dir, 'repo');
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+    const fake = fakeAgent(dir, 'codex', { stderr: 'session id: 019a-codex-4\n', stays: true });
+    await launchAgent({ kind: 'codex', bin: fake.bin, cwd: repo, site: '/s/shop', prompt: 'Build it.', log: path.join(dir, 'A1.log'), sessionWait: Infinity });
+    const argv = fake.seen().argv;
+    const dirs = argv.flatMap((arg, i) => (arg === '--add-dir' ? [argv[i + 1]] : []));
+    assert.deepEqual(dirs, ['/s/shop', path.join(repo, '.git')]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
