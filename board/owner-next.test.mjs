@@ -99,9 +99,9 @@ test('Action needed drops to its own line under open items and new messages, and
   assert.match(ui.workLines(built({ pr: APPROVED, questions: QUESTIONS })), /<a class="card-action card-open-items" href="questions\.html#q1" title="Answer 2 questions"[^>]*>2 open items<\/a><\/div><div class="line6 sub card-alert"><a class="card-action" /);
 });
 
-test('a draft and a stale card keep their word on the first line', () => {
+test('a draft card keeps its word on the first line, and a review ten days old has none', () => {
   assert.equal(face(built({ pr: { ...PR, isDraft: true, checks: { state: 'pending' } } })).words, 'draft');
-  assert.equal(face(built({ now: Date.parse('2026-12-17T10:00:00.000Z') })).words, 'stale');
+  assert.equal(face(built({ now: Date.parse('2026-12-17T10:00:00.000Z') })).words, '');
 });
 
 test('a card owing the owner nothing named keeps its own Next: a blocked Merge, a draft’s review', () => {

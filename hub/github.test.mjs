@@ -32,7 +32,7 @@ test('summarize keeps the state fields, sorted failing names and the newest even
     state: 'OPEN', isDraft: false, reviewDecision: null, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', head: 'abc1234567',
     failing: ['build', 'lint'], pending: 2, eventId: '12', eventAt: '2026-10-23T11:00:00Z',
     title: 'Fix', additions: 3, deletions: 1, files: 2, approved: true,
-    url: null, mergedAt: null, headRefName: null, headRefOid: null, updatedAt: null, checks: null, reviews: {}, requested: [],
+    url: null, mergedAt: null, headRefName: null, headRefOid: null, updatedAt: null, checks: null, reviews: {},
   });
 });
 

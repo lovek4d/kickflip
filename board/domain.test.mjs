@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { waitsAgainLine } from '../bin/event-lines.mjs';
 import { ACTION_KIND, BUTTON, resolvedByOf, byBump, bumpIn, needsOrchestrator } from './domain.mjs';
 import { queuedPlannerKey, queuedPlannerCard } from './agent-kinds.mjs';
-import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, DAILY_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
+import { footerOf, REQUEST_KINDS, REQUEST_REWAKE_AFTER, buildBoard, stateEntries, withHub, threadOf, COMMANDS, COMMAND_TONES, ownerQuestion, noTakePicked, needsAnswer, ownerActions, pullOf, rebasesDue, launchesDue, todoOf, triageOf, owesNext, briefsDue, NO_NEXT, PROTOTYPE_AGAIN, pauseWork, orchestratorWaits, waitsStep, owedSince, REWAKE_AFTER, PICKED_REWAKE_AFTER, waitTone, tapPlan, TAP_KINDS } from './domain.mjs';
 import { landStep } from './land-step.mjs';
 import { prototypeWaits } from './prototype-waits.mjs';
 import { fixesDue } from './ci-fix.mjs';
@@ -527,47 +527,18 @@ test('lanes follow the PR, with a red ready PR in In Review until a fix builder 
   assert.deepEqual([done.lane, done.next], ['done', null]);
 });
 
-// docs/adr/2026-11-05-0200-a-stale-review-and-a-silent-builder-join-the-orchestrator-list.md
-test('a review gone stale waits on the orchestrator from the day it crossed seven days, and a thread line picks it up', () => {
+// [Drop the seven-day stale review](../docs/adr/2026-12-18-2330-a-review-never-goes-stale-the-digest-shows-its-age.md)
+test('a review ten days in Review has no wait on the orchestrator, no stale word and no stale phase; a silent builder still has all but the phase', () => {
   const ready = { ...greenDraft, isDraft: false };
   const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
-  const sentAt = '2026-10-24T00:00:00.000Z';
-  const staleAt = '2026-10-31T00:00:00.000Z';
-  const at = (days) => Date.parse(sentAt) + days * 86400000;
-  const waits = (days, threads = {}) => orchestratorWaits(board({ pr: ready, prSlack: sent, now: at(days), threads })).filter((w) => w.key === 'w/A1');
-  assert.deepEqual(waits(6), [], 'still in Review');
-  const [wait] = waits(8);
-  assert.deepEqual([wait.key, wait.kind, wait.since, wait.picked], ['w/A1', 'stale', staleAt, null]);
-  assert.match(wait.next, /stale/i);
-  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md: a stale review re-wakes daily.
-  assert.equal(wait.daily, true);
-  // A board line, such as the hub's own, answers nothing.
-  const hubLine = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', kind: 'hub', line: 'ci-passed', text: 'CI passed' }] };
-  assert.equal(waits(8, hubLine)[0].owed, staleAt);
-});
-
-// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)
-test("the orchestrator's thread line on a stale review leaves it with the reviewers GitHub still asks, until another week passes", () => {
-  const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
   const at = (days) => Date.parse('2026-10-24T00:00:00.000Z') + days * 86400000;
-  const said = { 'w/A1': [{ ts: '2026-11-01T00:00:00Z', who: 'claude', text: 'Approved, but GitHub needs a code owner: pinged dee and core.' }] };
-  const requested = { ...greenDraft, isDraft: false, reviewDecision: 'REVIEW_REQUIRED', requested: ['dee', 'core'] };
-  const built = (days, pr = requested, threads = said) => { const opts = { pr, prSlack: sent, now: at(days), threads }; return board(opts); };
-  const waits = (days, pr = requested, threads = said) => orchestratorWaits(built(days, pr, threads)).filter((w) => w.key === 'w/A1');
-  const [answered] = waits(8);
-  assert.deepEqual([answered.kind, answered.since, answered.owed, answered.daily], ['stale', '2026-11-01T00:00:00Z', null, undefined]);
-  assert.equal(answered.next, 'Waiting on dee, core; back to you 2026-11-08 if it is still in review');
-  assert.equal(waitTone(answered, at(8)), 'grey', 'no longer red');
-  assert.equal(needsOrchestrator(answered), false, 'it wakes nobody');
-  assert.equal(built(8).items[0].stale, true, 'the card still reads stale');
-  // With no review asked of anyone on GitHub, the card's reviewers who haven't approved.
-  assert.match(waits(8, { ...requested, requested: [] })[0].next, /^Waiting on Ann;/);
-  // A week after the line, it is the orchestrator's again, until its next line.
-  const [back] = waits(16);
-  assert.deepEqual([back.since, back.owed, back.daily], ['2026-11-08T00:00:00.000Z', '2026-11-08T00:00:00.000Z', true]);
-  assert.match(back.next, /went stale/);
-  const again = { 'w/A1': [...said['w/A1'], { ts: '2026-11-09T00:00:00Z', who: 'claude', text: 'Still waiting on core.' }] };
-  assert.deepEqual([waits(16, requested, again)[0].owed, waits(16, requested, again)[0].next], [null, 'Waiting on dee, core; back to you 2026-11-16 if it is still in review']);
+  const built = board({ pr: ready, prSlack: sent, now: at(10) });
+  assert.deepEqual(orchestratorWaits(built).filter((w) => w.key === 'w/A1'), []);
+  const [card] = built.items;
+  assert.deepEqual([card.lane, card.stale, card.phase, footerOf(card).some((f) => f.kind === 'stale')], ['review', false, 'reviewers', false]);
+  const quiet = { A1: { main: { kind: 'claude', started: '2026-10-24T00:00:00Z' } } };
+  const silent = buildBoard({ now: at(1), files: [{ slug: 'w', agents: quiet, itemFile: { internal: true, items: [{ id: 'A1', title: 'One', lane: 'progress' }] } }] });
+  assert.deepEqual([silent.items[0].stale, orchestratorWaits(silent).map((w) => w.kind), footerOf(silent.items[0]).some((f) => f.kind === 'stale')], [true, ['stale'], true]);
 });
 
 test("a card reads each reviewer's latest review, commented too, and every other GitHub login that approved, asked for changes or commented", () => {
@@ -578,7 +549,7 @@ test("a card reads each reviewer's latest review, commented too, and every other
   assert.deepEqual(board({ pr: { ...greenDraft, reviews: { ann: 'APPROVED' } } }).items.find((i) => i.key === 'w/A1').otherReviews, []);
 });
 
-test('a review waits with its age, and reads stale in In Review after a week', () => {
+test('a review waits with its age, and never reads stale in In Review', () => {
   const ready = { ...greenDraft, isDraft: false };
   const sent = { 'o/r#7': { links: { Ann: { ts: '1792800000.000100' } } } };
   const sentAt = '2026-10-24T00:00:00.000Z';
@@ -586,7 +557,7 @@ test('a review waits with its age, and reads stale in In Review after a week', (
   const item = (days) => board({ pr: ready, prSlack: sent, now: at(days) }).items.find((i) => i.key === 'w/A1');
   assert.deepEqual(item(2).review, { Ann: { state: 'sent', since: sentAt, github: 'ann' } });
   assert.deepEqual([item(2).lane, item(2).stale], ['review', false]);
-  assert.deepEqual([item(8).lane, item(8).stale], ['review', true]);
+  assert.deepEqual([item(8).lane, item(8).stale], ['review', false]);
   assert.equal(item(8).waitsOn, 'reviewers');
   assert.equal(item(8).next, 'Waiting for PR reviewers');
   const approved = board({ pr: { ...ready, reviews: { ann: 'APPROVED' }, reviewDecision: 'APPROVED' }, prSlack: sent, now: at(2) }).items.find((i) => i.key === 'w/A1');
@@ -596,7 +567,7 @@ test('a review waits with its age, and reads stale in In Review after a week', (
     now: at(8), fromWaves: false, prs: { 'o/r#7': ready }, prSlack: sent, reviewers: [{ name: 'Ann', github: 'ann' }],
     files: [{ slug: 'f', itemFile: { repo: 'o/r', items: [{ id: 'B1', title: 'Two', prs: [{ number: 7 }] }] } }],
   }).items[0];
-  assert.deepEqual([fileBoard.lane, fileBoard.stale, fileBoard.review.Ann.since], ['review', true, sentAt]);
+  assert.deepEqual([fileBoard.lane, fileBoard.stale, fileBoard.review.Ann.since], ['review', false, sentAt]);
   assert.match(approved.next, /^Approved/);
   const steps = buildBoard({
     now: at(2), fromWaves: false, prs: { 'o/r#7': { ...ready, reviewDecision: 'APPROVED' } },
@@ -2063,7 +2034,7 @@ test("a card's review is dated from its PR's posted link", () => {
   const card = board({ prSlack, pr: { ...greenDraft, isDraft: false }, now: Date.parse('2026-11-01T00:00:00Z') }).items[0];
   assert.deepEqual(card.review.Ann, { state: 'sent', since: '2026-10-24T00:00:00.000Z', github: 'ann' });
   assert.equal(card.inReviewSince, '2026-10-24T00:00:00.000Z');
-  assert.deepEqual([card.lane, card.stale], ['review', true]);
+  assert.deepEqual([card.lane, card.stale], ['review', false]);
   assert.equal(Object.hasOwn(card, 'slack'), false);
   assert.equal(Object.hasOwn(board().itemFiles[0], 'watched'), false);
 });
@@ -2440,11 +2411,10 @@ test("triageOf names the open cards waiting on unanswered questions, and what it
   assert.notEqual(triageOf([...base, card('w/T3', 'todo')]).seen, seen.seen, 'a Todo change');
 });
 
-test('a triage sees stale reviews beside Todo, and never Done ones, which leave the board by the archive rule', () => {
-  const card = (key, lane, stale = false) => ({ key, lane, stale, title: key, deps: [] });
+test('a triage sees Todo cards only: never a review, a Done card leaving the board by the archive rule included', () => {
+  const card = (key, lane) => ({ key, lane, title: key, deps: [] });
   const todo = todoOf([card('w/T1', 'todo')]);
-  assert.notEqual(todoOf([card('w/T1', 'todo'), card('w/S1', 'review', true)]), todo);
-  assert.match(todoOf([card('w/S1', 'review', true)]), /w\/S1/);
+  assert.equal(todoOf([card('w/T1', 'todo'), card('w/S1', 'review')]), todo);
   assert.equal(todoOf([card('w/T1', 'todo'), card('w/R1', 'review')]), todo);
   assert.equal(todoOf([card('w/T1', 'todo'), card('w/D1', 'done')]), todo);
 });
@@ -3149,10 +3119,9 @@ test('pr-review, review-failed, arch-review and slack-question waits only re-wak
 });
 
 // docs/adr/2026-11-05-2358-nothing-waiting-on-the-orchestrator-is-missed.md
-test('a wait still open re-wakes the session every 15 minutes until picked up, then hourly from an hour after pickup (daily for a stale review), in one batch per check', () => {
+test('a wait still open re-wakes the session every 15 minutes until picked up, then hourly from an hour after pickup, in one batch per check', () => {
   assert.equal(REWAKE_AFTER, 15 * 60000);
   assert.equal(PICKED_REWAKE_AFTER, 60 * 60000);
-  assert.equal(DAILY_REWAKE_AFTER, 24 * 60 * 60000);
   const base = Date.parse('2026-11-05T10:00:00Z');
   const at = (min) => new Date(base + min * 60000);
   const iso = (min) => at(min).toISOString();
@@ -3179,16 +3148,6 @@ test('a wait still open re-wakes the session every 15 minutes until picked up, t
   assert.deepEqual(waitsStep(hour.waits, [picked], at(139)).again, []);
   assert.deepEqual(keys(waitsStep(hour.waits, [picked], at(140)).again), ['w/A1']);
   assert.deepEqual(waitsStep([], [picked], at(21)), { waits: [{ ...picked, tone: 'orange', bumped: iso(21) }], added: [], opened: [{ key: 'w/A1', ref: 'A1', title: 'One', kind: 'calls', since: iso(0), owed: iso(0), picked: iso(20) }], cleared: [], again: [], againAt: null }, 'one that joins picked up wakes nothing');
-
-  // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md: a daily wait (a stale review) re-wakes
-  // every 15 minutes until picked up, then once a day from its pickup; a change on its PR wakes the session by github-change.
-  const review = wait({ kind: 'stale', daily: true });
-  const reviewJoined = waitsStep([], [review], at(1)).waits;
-  assert.deepEqual(keys(waitsStep(reviewJoined, [review], at(16)).again), ['w/A1']);
-  const reviewPicked = wait({ kind: 'stale', daily: true, picked: iso(20) });
-  assert.deepEqual(waitsStep(reviewJoined, [reviewPicked], at(80)).again, [], 'not hourly');
-  assert.deepEqual(waitsStep(reviewJoined, [reviewPicked], at(20 + 1439)).again, []);
-  assert.deepEqual(keys(waitsStep(reviewJoined, [reviewPicked], at(20 + 1440)).again), ['w/A1']);
 
   // A new kind or since is a new wait: it joins, it doesn't re-wake.
   const anew = waitsStep(due.waits, [wait({ kind: 'ask', since: iso(40) })], at(41));
@@ -3274,7 +3233,6 @@ test('a builder whose launch the board holds for a usage pause is no wait on the
   assert.deepEqual(orchestratorWaits(built()).map((w) => w.kind), ['stale']);
   // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md: a stale run gets one restart, then a stall.
   assert.match(orchestratorWaits(built())[0].next, /restart it once from its worktree with a thread line; if the restarted run goes stale too, item stall it/);
-  assert.equal(orchestratorWaits(built())[0].daily, undefined);
   const held = built({ 'w/A1': 'held' });
   assert.deepEqual(orchestratorWaits(held), []);
   const card = held.items.find((i) => i.key === 'w/A1');
@@ -3653,9 +3611,8 @@ test("a card's footer is one ordered list of words from the server: the owner's 
   assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [], blockedUntil: 'CI is green', blockReason: 'x' }).map((e) => [e.kind, e.tail]), [['blocked', 'blocked until CI is green, x']]);
   assert.deepEqual(footerOf({ lane: 'todo', blockedBy: [], blockReason: 'a reason alone says nothing' }), []);
   assert.equal(footerOf({ lane: 'progress', ownerBlock: { until: null }, blockedBy: [] })[0].then, 'Claude picks it up again then.');
-  // A stalled card or one whose phase already reads stale shows no stale word.
+  // A stalled card shows no stale word.
   assert.deepEqual(footerOf({ lane: 'review', blockedBy: [], stale: true, stalled: 'Crashed' }), []);
-  assert.deepEqual(footerOf({ lane: 'review', blockedBy: [], stale: true, phase: 'stale' }), []);
 });
 
 test("a pause stands in for the block that caused it in the footer, and only In Progress shows one", () => {

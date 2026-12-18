@@ -69,8 +69,6 @@ export function summarize(out) {
     // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md)
     url: out.url ?? null, mergedAt: out.mergedAt ?? null, headRefName: out.headRefName ?? null, headRefOid: out.headRefOid ?? null,
     updatedAt: out.updatedAt ?? null, checks: out.checks ?? null, reviews: out.reviews ?? {},
-    // Who a review is still requested from, whom an answered stale review waits on (board/pr-waits.mjs).
-    requested: out.requested ?? [],
   };
 }
 

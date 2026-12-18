@@ -729,7 +729,7 @@ test("a PR's posted links drive the card age, stale In Review and hub Slack link
   const recorded = reviewState();
   assert.deepEqual([recorded.card.review.Ann.state, recorded.card.review.Bob.state], ['sent', 'sent']);
   assert.equal(recorded.card.inReviewSince, new Date(Number(sent) * 1000).toISOString());
-  assert.deepEqual([recorded.card.lane, recorded.card.stale], ['review', true]);
+  assert.deepEqual([recorded.card.lane, recorded.card.stale], ['review', false]);
   assert.equal(recorded.slack.ok, true);
 });
 

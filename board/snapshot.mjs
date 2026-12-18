@@ -106,11 +106,10 @@ export async function withReply(site, e, index) {
 // docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md: a PR's state is the hub's last check of it,
 // its summary in github-state.json (hub/github.mjs summarize), with the fields the board's badges draw; null before
 // the hub has checked it. limited is when GitHub's limit on the check's GraphQL resets while it holds, else null, for the
-// badges to dim (docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md). requested is who a review is
-// still asked of, whom an answered stale review waits on (board/pr-waits.mjs).
+// badges to dim (docs/adr/2026-11-09-1626-gh-refuses-while-githubs-hourly-limit-holds.md).
 const prViewOf = (s, limited) => (s ? { title: s.title, url: s.url, state: s.state, isDraft: s.isDraft, reviewDecision: s.reviewDecision, mergeStateStatus: s.mergeStateStatus,
   mergeable: s.mergeable, checks: s.checks, failing: s.failing, mergedAt: s.mergedAt, headRefName: s.headRefName, headRefOid: s.headRefOid, updatedAt: s.updatedAt,
-  reviews: s.reviews, requested: s.requested || [], limited } : null);
+  reviews: s.reviews, limited } : null);
 
 async function latestReply(site) {
   const replies = repliesOf(site);

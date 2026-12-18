@@ -28,7 +28,8 @@ answered (posted why, pinged the code owners) stayed red with nothing left for i
   ([every wait is listed and working is display-only](2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md)).
   The hub's own pings for #1351 will feed the same state.
 
-The PR waits and the stale review's wait live in `board/pr-waits.mjs`, out of `board/domain.mjs`.
+[A review never goes stale; the digest shows its age](2026-12-18-2330-a-review-never-goes-stale-the-digest-shows-its-age.md)
+removed the stale review and its answered wait. The PR waits live in `board/pr-waits.mjs`, out of `board/domain.mjs`.
 
 Not done: a review arriving during the reviewers' week doesn't restart it early; the week runs from the orchestrator's
 line.

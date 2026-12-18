@@ -213,16 +213,14 @@ export async function fetchPR({ repo, pr, since, comments = true, login = undefi
 const AUTHOR = 'author { __typename login }';
 // Title, size and whether anyone approved are for the PR's Slack link and its reactions; url, merge
 // time, branch, update time and each reviewer's latest state are for the board's badges
-// (docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md). The reviews still requested name who an
-// answered stale review waits on, and each inline comment's review folds it into that review's one wait
+// (docs/adr/2026-11-09-1556-boards-read-pr-state-from-the-hubs-check.md). Each inline comment's review folds it into that review's one wait
 // ([A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md)).
 const PR_QUERY_FIELDS = 'state isDraft reviewDecision mergeable mergeStateStatus headRefOid title additions deletions changedFiles url mergedAt headRefName updatedAt'
   + ` latestReviews(first: 50) { nodes { state ${AUTHOR} } }`
   + ' commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 50) { nodes { __typename ... on CheckRun { name status conclusion startedAt checkSuite { workflowRun { workflow { name } } } } ... on StatusContext { context state createdAt } } } } } } }'
   + ` comments(last: 50) { nodes { databaseId ${AUTHOR} createdAt body url } }`
   + ` reviews(last: 50) { nodes { databaseId ${AUTHOR} submittedAt body state url } }`
-  + ` reviewThreads(last: 50) { nodes { comments(first: 20) { nodes { databaseId ${AUTHOR} createdAt body url path line replyTo { databaseId } pullRequestReview { databaseId } } } } }`
-  + ' reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Bot { login } ... on Team { name } } } }';
+  + ` reviewThreads(last: 50) { nodes { comments(first: 20) { nodes { databaseId ${AUTHOR} createdAt body url path line replyTo { databaseId } pullRequestReview { databaseId } } } } }`;
 
 // gh api graphql answers a query that partly failed with its data and errors on stdout and a non-zero exit. A query
 // with no data throws, its reason gh's first line, for the board's GitHub link to name.
@@ -407,8 +405,7 @@ export async function fetchPRs(prs, repos = [], issueRepos = [], feeds = [], log
         title: p.title ?? null, additions: p.additions ?? null, deletions: p.deletions ?? null, changedFiles: p.changedFiles ?? null,
         approved: (p.latestReviews?.nodes ?? []).some((r) => r.state === 'APPROVED' && r.author?.__typename !== 'Bot'),
         url: p.url ?? null, mergedAt: p.mergedAt ?? null, headRefName: p.headRefName ?? null, updatedAt: p.updatedAt ?? null,
-        reviews: Object.fromEntries((p.latestReviews?.nodes ?? []).filter((r) => r.author?.login).map((r) => [r.author.login, r.state])),
-        requested: (p.reviewRequests?.nodes ?? []).map((n) => n.requestedReviewer?.login ?? n.requestedReviewer?.name).filter(Boolean) },
+        reviews: Object.fromEntries((p.latestReviews?.nodes ?? []).filter((r) => r.author?.login).map((r) => [r.author.login, r.state])) },
       issueComments: (p.comments?.nodes ?? []).map(comment),
       reviewComments,
       reviews: (p.reviews?.nodes ?? []).map((r) => ({ id: r.databaseId ?? null, user: user(r.author), submitted_at: r.submittedAt ?? null, body: r.body ?? null, state: r.state ?? null, html_url: r.url ?? null, ours: ours(r) })),
@@ -440,7 +437,7 @@ export function reportOf({ view, issueComments, reviewComments, reviews }, { pr,
     approved: Boolean(view.approved),
     // The board's badges (fetchPRs; a REST fetchPR view has none but the CI and the full head).
     url: view.url ?? null, mergedAt: view.mergedAt ?? null, headRefName: view.headRefName ?? null, headRefOid: view.headRefOid ?? null,
-    updatedAt: view.updatedAt ?? null, checks: checksOf(checks), reviews: view.reviews ?? {}, requested: view.requested ?? [],
+    updatedAt: view.updatedAt ?? null, checks: checksOf(checks), reviews: view.reviews ?? {},
   };
 }
 

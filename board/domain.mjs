@@ -38,7 +38,7 @@ import { readLand, WAITING } from './land-state.mjs';
 import { LAND_WORDS, landStep } from './land-step.mjs';
 import { reviewed, mergeOwed, stepsOwed, mergeAnywayOf } from './merge-wait.mjs';
 import { fixesDue, redOf } from './ci-fix.mjs';
-import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, STALE_AFTER, prCommentWaits, staleReviewWait } from './pr-waits.mjs';
+import { HANDLE, UNNAMED, RECOMMEND, PR_COMMENT, prCommentWaits } from './pr-waits.mjs';
 import { checksOf, requestedAt } from './board-checks.mjs';
 import { recommendStates } from './recommend-state.mjs';
 import { resumeOf, sectionRuns } from './resumed-rows.mjs';
@@ -274,8 +274,6 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
   const checkingCode = Boolean(checkingAt) && changesCode(newestBuild(agents));
   let lane = laneOf(it, pr, runs.some(changesCode), checkingCode, pushed || mergeReady, Boolean(reopenAt), skipDraft, rebasing, runs.length > 0 || Boolean(checkingAt));
   if (reopenAt && lane === 'todo') lane = 'progress';
-  // docs/adr/2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md
-  const staleReview = lane === 'review' && Boolean(inReviewSince) && now - Date.parse(inReviewSince) > STALE_AFTER;
   const stepWaits = Boolean(ownerStep || leftNext) && landed && lane === 'done';
   // docs/adr/2026-11-18-0200-a-release-card-waits-in-in-review-until-its-release-is-published.md: a landed release
   // holds its card in In Review, publishing or failed, then published waiting on the owner's Done.
@@ -392,9 +390,9 @@ function workItem({ slug, itemFile, it, order, prs, repo, remote, base, builder,
     mergeReady: lane === 'review' ? mergeReady : null,
     // docs/adr/2026-11-05-1809-the-orchestrator-stops-the-boards-own-runs.md: a Merge tap's land the orchestrator
     // stopped reads so until the next tap.
-    // Stale is the board's own reading of no updates: a run silent or gone, or a review past seven days. Stalled is the
+    // Stale is the board's own reading of no updates: a run silent or gone. Stalled is the
     // orchestrator's flag (item stall), its reason, until a message on the card.
-    stale: lane !== 'done' && (staleReview || Boolean(builder?.stale)), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : ownerWaitOf(it),
+    stale: lane !== 'done' && Boolean(builder?.stale), stalled: it.stalled?.reason || null, ownerWait: closeMarked && doneTaken ? null : ownerWaitOf(it),
     landStopped: lane === 'review' && mergeReady && it.merge_ready.stopped && String(it.merge_ready.stopped) > String(it.merge_ready.tapped || '')
       ? { words: stoppedWords('land'), at: it.merge_ready.stopped } : null,
     ticket: ticketOf(tickets, it.ticket, { repo }),
@@ -497,7 +495,7 @@ function waitFactsOf(it, { agents, checkingAt, thread, events, scriptEvents, sai
     // when the orchestrator wrote a thread line of its own, and the build's now.
     told: thread.filter((m) => m.line === 'builder-told').map((m) => String(m.ts)).sort(),
     dones: agents.filter((a) => a.kind !== HELPER).map((a) => a.done).filter(Boolean).map(String).sort(),
-    spoke: thread.filter((m) => m.who === 'claude' && !m.kind && !m.command && !m.line).map((m) => String(m.ts)).sort(), now,
+    now,
     // When the newest script run ended or was declined: the orchestrator owes its next line on it.
     scriptAt: scriptEvents.filter((e) => e.kind !== SCRIPT_EVENTS.run).map((e) => String(e.ts)).sort().pop() || null,
     // A lapsed mark, a planner's end, a board or command line (a phase change, a question added) or an owner's answer
@@ -670,7 +668,7 @@ export const PROTOTYPE_AGAIN = 'Prototype again';
 // mergeBlocked its tooltip naming what blocks it, with no Action needed.
 const MERGE_BLOCKED_NEXT = 'Merges once unblocked';
 // A work card's footer words between its phase and its bars, in the order they draw: the owner's block, what else blocks it, a
-// stale build or review, and a paused build's words. The browser draws each entry by its
+// stale build, and a paused build's words. The browser draws each entry by its
 // kind and compares none of the card's fields (docs/adr/2026-11-16-1200-the-server-sends-a-cards-footer-and-builder-words.md).
 // A pause stands in for the block that caused it, so its cause's block is left out.
 export function footerOf(it) {
@@ -684,7 +682,7 @@ export function footerOf(it) {
     const tail = until + (it.blockReason && (it.blockedBy.length || until) ? `, ${it.blockReason}` : '');
     if (it.blockedBy.length || tail) footer.push({ kind: 'blocked', lead: 'blocked by ', deps: it.blockedBy, tail });
   }
-  if (!it.stalled && it.stale && it.phase !== 'stale') footer.push({ kind: 'stale', words: 'stale' });
+  if (!it.stalled && it.stale) footer.push({ kind: 'stale', words: 'stale' });
   if (pause) footer.push({ kind: 'pause', paused: Boolean(pause.paused), words: `${pause.paused ? 'paused' : 'pausing'} · ${pause.words}` });
   return footer;
 }
@@ -1667,7 +1665,7 @@ export function buildBoard(snapshot) {
     // When its block last ended, for owedFrom: unblocked_at, or its last blocker's close or recorded end, which the
     // board reads before the block-ended step (cards.mjs blockEnded) writes unblocked_at.
     if (it.kind === 'work') it.waitFacts.blockEndedAt = [it.waitFacts.unblockedAt, ...deps.map((d) => d.closedAt), ...Object.values(it.depsEnded).map((e) => e.at)].filter(Boolean).map(String).sort().pop() || null;
-    // Stale is a fault: a blocked card's stopped or silent build, or its quiet review, waits on the block, not on anyone.
+    // Stale is a fault: a blocked card's stopped or silent build waits on the block, not on anyone.
     if (it.blocked) it.stale = false;
     if (it.kind === 'work') {
       it.land = landOf(it);
@@ -1758,7 +1756,7 @@ export function buildBoard(snapshot) {
     if (it.kind !== 'work') continue;
     const answeredAt = (questionsOn.get(`item:${it.key}`) || []).filter((q) => q.state === 'answered' || (q.resolved === ANSWERED && q.state === 'resolved' && q.answers.length && !q.answers.at(-1).reply)).map((q) => q.answers.at(-1).ts).filter((t) => String(t) < ANSWERS_WAIT_FOR_REPLY_FROM).sort().pop();
     const questioned = (questionsOn.get(`item:${it.key}`) || []).some((q) => ['open', 'requested'].includes(q.state));
-    // A rebase run's hand-back, its stale run, a stale review or an owner's reply waits on the orchestrator from In
+    // A rebase run's hand-back, its stale run or an owner's reply waits on the orchestrator from In
     // Review (laneOf, workItem), and an owner's message on a Done card from Done; a card the orchestrator stalled waits on the owner alone.
     // A builder resume's rerun mark the board server hasn't taken within RESUME_GRACE, in any lane it can bounce to.
     const rerunAt = it.agents.find((a) => a.name === 'main' && a.rerun)?.rerun.at;
@@ -2251,10 +2249,10 @@ function waitFirst(it, wait) {
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
 // For built items: the Todo a triage looks at, one line per Todo card, with its key, title and deps, sorted, so a card
 // added, dropped, renamed or relinked changes it. '' when Todo is empty.
-// A triage also reads the stale reviews; Done cards leave the board by archivedOf, never by a triage
+// Done cards leave the board by archivedOf, never by a triage
 // (docs/adr/2026-11-04-0307-the-board-keeps-the-newest-100-done-cards.md).
 export function todoOf(items) {
-  return items.filter((i) => i.lane === 'todo' || (i.lane === 'review' && i.stale)).map((i) => JSON.stringify([i.key, i.title, i.deps || []])).sort().join('\n');
+  return items.filter((i) => i.lane === 'todo').map((i) => JSON.stringify([i.key, i.title, i.deps || []])).sort().join('\n');
 }
 
 // docs/adr/2026-11-04-1900-triage-runs-once-overnight-on-cards-waiting-on-your-answers.md
@@ -2292,8 +2290,8 @@ export function archivedOf(built, keep = DONE_KEPT) {
 // docs/adr/2026-11-11-1200-every-lane-has-phases.md
 // A work card's phase in the lane the board shows it in (PHASES). Todo's is the stored one, new until set; a card whose
 // prototype answer picked no take prototypes again, and one stored in another lane reads ready, as its move back writes.
-// In Progress's is the step its build reached, the orchestrator's check being checking. In Review's is stale past seven
-// days, else what the review waits on: the draft, the reviewers, or the merge, a pushed branch's included; a card there
+// In Progress's is the step its build reached, the orchestrator's check being checking. In Review's is what the review
+// waits on: the draft, the reviewers, or the merge, a pushed branch's included; a card there
 // for another owner wait has none. Done's is how it closed, merged or closed, which a card not yet moved there reads from
 // its PRs.
 const REVIEW_PHASE = { ready: 'draft', ci: 'draft', reviewers: 'reviewers', merge: 'merge' };
@@ -2304,7 +2302,7 @@ function phaseOf(it) {
     return it.storedLane && it.storedLane !== 'todo' ? 'ready' : 'new';
   }
   if (it.lane === 'progress') return it.waitsOn === 'checking' ? 'checking' : (it.builder && !it.builder.planner && it.builder.kind !== BUILDER_KIND.install && it.builder.phase) || it.reachedPhase || 'reading';
-  if (it.lane === 'review') return it.stale ? 'stale' : it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
+  if (it.lane === 'review') return it.waitsOn === 'owner' && it.pushed ? 'merge' : REVIEW_PHASE[it.waitsOn] ?? null;
   if (it.storedLane === 'done' && PHASES.done.includes(it.storedPhase)) return it.storedPhase;
   return it.prs.some((p) => p.status === PR_STATE.merged) ? 'merged' : 'closed';
 }
@@ -2507,13 +2505,12 @@ export function bellStep(items, actions, seen) {
 // Every wait an open work card has on the orchestrator, in this order
 // (docs/adr/2026-11-13-1800-every-wait-is-listed-and-working-is-display-only.md): an open builder ask; an owner answer not acted on;
 // a staged card's judgment (staging); unless the owner owes it an answer, a hand-back with judgment calls not verified (calls) or a checked card with none left
-// (checking); a builder silent past the stale limit, or stopped (stale); a review past seven days, from when it crossed
-// them (stale); a grill or prototype asked for with no planner of that kind running; a refusal by the pull; or a started
+// (checking); a builder silent past the stale limit, or stopped (stale); a grill or prototype asked for with no planner
+// of that kind running; a refusal by the pull; or a started
 // card with no live builder and nothing else placing it (unowned). since is when it began to wait, and picked when the
 // session first wrote on the card after that (waitFactsOf), or the watcher marked one of its events working, which paces
 // its wakes (waitsStep) and never clears; buildBoard adds held, its pickup in the session's current turn, which the card
-// reads as thinking. → [{kind, since, picked, next, daily?}], next saying what it waits for, and daily on a stale
-// review, which re-wakes once a day after pickup (waitsStep).
+// reads as thinking. → [{kind, since, picked, next}], next saying what it waits for.
 const STALL_NEXT = "item stall it with the reason when it can't go on";
 // docs/adr/2026-11-18-2000-builder-start-takes-up-a-launch.md: the board restarts the card's builder in place itself.
 const UNOWNED_NEXT = (key) => `Nothing builds it, and the board restarts its builder in place within minutes; if it hasn't, read why in audit ${key}, fix what refused it, or set its Next`;
@@ -2637,13 +2634,12 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     ...(ASKING.has(it.action?.kind) ? [] : [
       // A block's end the orchestrator acts on: the block-ended step (cards.mjs blockEnded) moved nothing itself.
       unblocked,
-      // One stale wait, a fault only: a stopped or silent builder, else a review past seven days, on a card nothing
-      // blocks. A builder waiting on its own ask is the ask's wait, and one whose block ended is the unblocked wait's.
+      // One stale wait, a fault only: a stopped or silent builder, on a card nothing blocks. A builder waiting on its own ask is the ask's wait, and one whose block ended is the unblocked wait's.
       it.blocked ? null
       : idle ? (facts.ask || unblocked ? null
         : it.builder.stopped ? { kind: 'stale', since: it.builder.silentSince, next: `${it.builder.stopped}: ${RESTART_NEXT}, or drop the task` }
         : { kind: 'stale', since: it.builder.silentSince, next: `Find out why the builder went silent, then finish its run or ${RESTART_NEXT}` })
-      : it.lane === 'review' && it.stale && staleReviewWait(it, facts, STALL_NEXT),
+      : null,
       it.waitsOn === 'checking' && (facts.unverified ? { kind: 'calls', since: facts.checkingAt, next: `${facts.next || "Verify the builder's judgment calls"}: ${CALLS_HOW(it.key)}` }
         // A verified card's wait says its land step; a lander that faulted, or one with no worktree to land from, is stale.
         : it.land ? { kind: ['fault', 'worktree-gone'].includes(it.land.step) ? 'stale' : 'checking', since: facts.checkingAt, next: LAND_WORDS[it.land.unpushed ? 'unpushed' : it.land.step].next({ ...it.land, key: it.key, stall: STALL_NEXT }) }
@@ -2672,7 +2668,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
     // A pickup from before the wait's since is another wait's.
     const pickups = [facts.writes.find((t) => t > since), workingSince].filter((t) => t && String(t) >= since);
     const picked = 'picked' in wait ? wait.picked : pickups.map(String).sort()[0] || null;
-    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.daily ? { daily: true } : {}), ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
+    return { kind: wait.kind, since, owed: 'owed' in wait ? wait.owed : owedFrom(it, facts, wait.kind, since), picked, next: wait.next, ...(wait.kind === PR_COMMENT ? { id: wait.id, who: wait.who, words: wait.words, url: wait.url } : {}) };
   });
 }
 
@@ -2684,7 +2680,7 @@ function orchestratorWaitsOf(it, facts, { answeredAt, questioned, resumeAt, work
 // docs/adr/2026-12-16-1333-every-question-sits-on-a-task.md: the night's own questions go on its task, the event's task.
 const TRIAGE_STEPS = (key) => 'merge questions across its tasks that ask the same thing (question move <id>,<id> --to <the task built first> --block <the others, in build order>); '
   + 'where the owner\'s earlier answer on another task settles one, question add it again with suggested and question resolve the old one --note "Replaced by <new id>", never acting on it yourself; '
-  + `read Todo and stale reviews against each other and merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
+  + `read Todo against itself and against merged work: link related tasks, merge a clear duplicate into the newer, and ask one question per doubt on item:${key}, all in one question add`;
 const DESCRIPTION_STEP = 'the board\'s description is due: board.mjs description checked when it still says what the board is for, else item add "chore(board): update /<route>\'s description" with one question, Keep current or Use this (your text, 240 characters at most)';
 export const triageWaitOf = (event, picked = null) => ({ key: event.id, ref: event.data.date, title: `Overnight triage ${event.data.date}`, kind: 'triage', since: event.ts, picked,
   next: `Run the overnight triage on ${event.data.task}: ${[event.data.cards?.length && TRIAGE_STEPS(event.data.task), event.data.description && DESCRIPTION_STEP].filter(Boolean).join('; ')}; then reply: board.mjs reply ${event.id}` });
@@ -2801,8 +2797,6 @@ export const PICKED_REWAKE_AFTER = 60 * 60000;
 export const REQUEST_KINDS = ['reply', 'slack', 'intake'];
 export const REQUEST_REWAKE_AFTER = 1 * 60000;
 // docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-// How long a picked-up daily wait (a stale review) goes between wakes: a change on its PR wakes the session sooner, by github-change.
-export const DAILY_REWAKE_AFTER = 24 * 60 * 60000;
 // docs/adr/2026-11-16-1200-each-orchestrator-wait-carries-its-tone-from-the-server.md
 // How long a wait goes before it reads red.
 const RED_AFTER = 30 * 60000;
@@ -2819,7 +2813,7 @@ export function waitTone(wait, now) {
 // One check of the cards idle on the orchestrator, for the stored list (data/orchestrator-waits.json) and the current
 // waits (orchestratorWaits) at now: each entry carries bumped, its last wake. A wait joins the list when
 // its key, kind and since are new, and wakes the session then unless it is already picked up. It wakes again REWAKE_AFTER
-// after its last wake, or once picked up, PICKED_REWAKE_AFTER (DAILY_REWAKE_AFTER for a daily wait) after the later of
+// after its last wake, or once picked up, PICKED_REWAKE_AFTER after the later of
 // its pickup and its last wake. A wait in another's hands (owedSince null) wakes nothing again, and once owed counts
 // from no earlier than then. Each entry carries tone, restamped on every check, so the stored list changes when a wait
 // crosses a threshold. All the reminders share one clock: while the last one (lastAgain, an ISO time or null) is under
@@ -2851,7 +2845,7 @@ export function waitsStep(previous, current, now, lastAgain = null) {
     const owed = owedSince(w);
     const last = [...(w.picked ? [w.picked] : []), was.bumped, owed].filter(Boolean).map(String).sort().pop();
     const unread = !w.picked && REQUEST_KINDS.includes(w.kind);
-    const due = owed !== null && now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : w.daily ? DAILY_REWAKE_AFTER : PICKED_REWAKE_AFTER);
+    const due = owed !== null && now - Date.parse(last) >= (unread ? REQUEST_REWAKE_AFTER : !w.picked ? REWAKE_AFTER : PICKED_REWAKE_AFTER);
     const wakes = due && (unread || clockOpen);
     if (wakes) again.push({ key: w.key, ref: w.ref, kind: w.kind, since: w.since, owed, next: w.next });
     if (wakes && !unread) sharedWoke = true;

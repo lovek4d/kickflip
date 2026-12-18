@@ -1,5 +1,5 @@
 // A card's waits on the orchestrator that a PR opens (domain.mjs orchestratorWaitsOf): each PR comment or review queued
-// on it, and its review gone stale.
+// on it.
 
 // [Every message wakes the orchestrator; only a kickflip message gets LLM words back](../docs/adr/2026-12-08-2304-every-message-wakes-the-orchestrator-and-only-a-kickflip-message-gets-llm-words-back.md):
 // the orchestrator handles every message; only one naming kickflip takes words back, and anything else it does ends
@@ -13,8 +13,6 @@ export const RECOMMEND = (key, id) => `, or, when it wants the owner's answer, i
 // written, an inline one in its thread, which GitHub names by its first comment.
 export const PR_COMMENT = 'pr-comment';
 export const PR_NOUNS = { issue_comment: 'comment', review: 'review', review_comment: 'inline comment' };
-// A PR review past this in review reads stale, still In Review (docs/adr/2026-10-29-1639-a-pr-in-review-shows-its-age-and-goes-stale-after-seven-days.md).
-export const STALE_AFTER = 7 * 24 * 60 * 60000;
 
 // Whether queued comment c is answered by a reply in inline thread replyTo: an inline comment of that thread, or a
 // review one of whose inline comments (findings) is in it
@@ -46,28 +44,4 @@ export function prCommentWaits(it, facts) {
     const held = told && !done;
     return { kind: PR_COMMENT, since: c.at, id: c.id, who: c.who, words: c.words, url: c.url, next: held ? BUILDER_ANSWERS : PR_COMMENT_NEXT(c, it), ...(told ? { owed: held ? null : done } : {}) };
   });
-}
-
-// docs/adr/2026-11-06-1653-the-orchestrator-reviews-every-lane-on-a-schedule.md
-const STALE_NEXT = (stall) => `Find out why the review went stale (CI red, a conflict, changes requested, reviewers silent) and fix what you can: rebase, CI, comments; re-ping silent reviewers once in Slack; write one thread line, naming who when only a reviewer owes it, which leaves it with them for another week; ask the owner only for a decision (close it, change reviewers); or ${stall}`;
-// Who an answered stale review waits on: who GitHub still requests a review from on the card's open PRs, else the
-// card's reviewers who haven't approved, else its reviewers.
-function waitingOn(it) {
-  const requested = [...new Set(it.prs.filter((p) => p.state === 'OPEN').flatMap((p) => p.requested || []))];
-  const names = requested.length ? requested : Object.entries(it.review || {}).filter(([, r]) => r.state !== 'approved').map(([name]) => name);
-  return names.length ? names.join(', ') : 'its reviewers';
-}
-// [A review and its inline comments are one wait](../docs/adr/2026-12-10-0254-a-review-and-its-inline-comments-are-one-wait.md):
-// the stale review's wait, from when the review crossed STALE_AFTER. The orchestrator's first thread line after that
-// (facts.spoke) answers it: the wait is the reviewers' (owed null) for another STALE_AFTER from that line, then the
-// orchestrator's again, from then, until its next line. → the wait at facts.now
-export function staleReviewWait(it, facts, stall) {
-  let since = Date.parse(it.inReviewSince) + STALE_AFTER;
-  for (;;) {
-    const at = new Date(since).toISOString();
-    const answer = facts.spoke.find((t) => t > at);
-    if (!answer) return { kind: 'stale', since: at, daily: true, next: STALE_NEXT(stall) };
-    since = Date.parse(answer) + STALE_AFTER;
-    if (since > facts.now) return { kind: 'stale', since: answer, owed: null, next: `Waiting on ${waitingOn(it)}; back to you ${new Date(since).toISOString().slice(0, 10)} if it is still in review` };
-  }
 }

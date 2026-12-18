@@ -22,7 +22,7 @@
   const PHASES = Object.freeze({
     todo: Object.freeze(['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready']),
     progress: Object.freeze(['reading', 'building', 'checking', 'landing']),
-    review: Object.freeze(['draft', 'reviewers', 'merge', 'stale']),
+    review: Object.freeze(['draft', 'reviewers', 'merge']),
     done: Object.freeze(['merged', 'closed']),
   });
   // A message is a line someone wrote: the owner's text, Claude's or a builder's prose, a GitHub comment. A status, agent,

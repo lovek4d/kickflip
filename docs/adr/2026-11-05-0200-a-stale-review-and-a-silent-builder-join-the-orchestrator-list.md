@@ -1,5 +1,7 @@
 # A stale review and a silent builder join the orchestrator's list
 
+Amended by [a review never goes stale; the digest shows its age](2026-12-18-2330-a-review-never-goes-stale-the-digest-shows-its-age.md): there is no stale review wait, and no hand re-ping, any more; only the silent builder joins.
+
 Amended by [stale is automatic, stalled is the orchestrator's flag](2026-11-06-1252-stale-is-automatic-stalled-is-the-orchestrators-flag.md): the `stalled` kind is now `stale`, a stale review stays In Review rather than in a Stale lane, there is no `builder-nudge`, and the orchestrator flags a card it can't restart with `item stall`.
 
 The owner, on #206: "if a card is decided to be stale, I would like to automatically nudge the orchestrator to take a look." A builder reading Stalled woke the session once per silent spell (`builder-stalled`), and a review gone Stale woke nothing: the Stale lane showed it and no push or event followed.

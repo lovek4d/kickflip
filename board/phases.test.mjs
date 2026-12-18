@@ -17,7 +17,7 @@ test("each lane's phases, in order: Todo's, the four build steps, In Review's an
   assert.deepEqual(JSON.parse(JSON.stringify(PHASES)), {
     todo: ['new', 'discussing', 'grilling', 'prototyping', 'researching', 'staging', 'ready'],
     progress: ['reading', 'building', 'checking', 'landing'],
-    review: ['draft', 'reviewers', 'merge', 'stale'],
+    review: ['draft', 'reviewers', 'merge'],
     done: ['merged', 'closed'],
   });
 });
@@ -107,7 +107,7 @@ test("the board gives each card its lane's phase: Todo's stored, the build's ste
   });
 });
 
-test("an In Progress card's phase is its builder's step; a review past seven days is stale; a merged PR not yet closed reads merged", async () => {
+test("an In Progress card's phase is its builder's step; a merged PR not yet closed reads merged", async () => {
   const thread = [{ ts: '2026-11-04T09:05:00Z', kind: 'status', who: 'claude', text: 'Checking: the diff', phase: 'checking' }];
   const b = built([
     { id: 'P1', title: 'Checking', lane: 'progress', phase: 'reading' },
@@ -160,11 +160,11 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
     ['todo', 'new', 'new', 'info'], ['todo', 'discussing', 'discussing', 'quiet'],
     ['todo', 'grilling', 'grilling', 'quiet'], ['todo', 'prototyping', 'prototyping', 'quiet'],
     ['todo', 'staging', 'staged', 'notice'], ['todo', 'ready', 'ready', 'success'],
-    ['review', 'draft', 'draft', 'quiet'], ['review', 'stale', 'stale', 'quiet'],
+    ['review', 'draft', 'draft', 'quiet'],
     ['done', 'merged', 'merged', 'merged'], ['done', 'closed', 'closed', 'quiet'],
   ];
   for (const [lane, phase, word, tone] of words) {
-    const html = card({ lane, phase, ready: phase === 'ready', staging: phase === 'staging', stale: phase === 'stale' });
+    const html = card({ lane, phase, ready: phase === 'ready', staging: phase === 'staging' });
     assert.deepEqual(phaseWord(html), [[word, tone]], `${lane} ${phase}`);
     assert.doesNotMatch(html, /phase-bars/, `${lane} ${phase}`);
   }
@@ -175,8 +175,7 @@ test("Todo, In Review and Done end a card's last line with its phase word, toned
   assert.match(progress, /phase-bars/);
 });
 
-test('a stale review reads one stale; a blocked ready card shows ready, then its block; a grilling card shows its word and no dashes', async () => {
-  assert.equal(card({ lane: 'review', phase: 'stale', stale: true }).match(/stale</g).length, 1);
+test('a blocked ready card shows ready, then its block; a grilling card shows its word and no dashes', async () => {
   const footerWords = (html) => html.match(/<div class="line6 sub card-time">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, '');
   const blockedBy = [{ key: 'w/B1', ref: '#2' }];
   const blockedReady = card({ lane: 'todo', phase: 'ready', ready: false, blocked: true, blockedBy });
