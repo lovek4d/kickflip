@@ -8,6 +8,8 @@ The board menu the board's name opens (docs/adr/2026-11-17-1500-the-board-menu-s
 
 The board's foot under the lanes, with the bulb and the gear, is removed, along with its glow styling and the shared-view rule that hid them (a shared person's name opens no menu, so none of these rows is reachable there).
 
+Amended: a Restart row follows Pause ([a board restarts from its menu, below Pause](2026-12-18-1250-a-board-restarts-from-its-menu.md)).
+
 Pause board also stays in Board Settings: that page's section and the sidebar redraw it drives are unchanged, and the menu is a second way in.
 
 There is no board triage control to move: Triage overnight is one hub-wide switch on the Hub's settings (docs/adr/2026-11-16-0100-one-hub-triage-overnight-switch-replaces-the-board-toggle.md). The confirmed visual left the Triage row out unless the owner said what it should do, so the menu has none.

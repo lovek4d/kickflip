@@ -107,6 +107,8 @@ BoardView.part((B) => {
   let level = 'rows';
   const joinNow = () => BoardUI.joinState(state.board?.join, { watcher: state.board?.checks?.watcher, link: state.link });
   // The pause row reads the hub's pause for this board (B.pause): the owner's Pause board is manual 'board'.
+  // The restart row shows while B.restart() gives the board's {title}: the hub runs its server (hub/restart-board.mjs restartable).
+  let restarting = false;
   const menuOptions = () => {
     const pause = B.pause?.();
     const a = state.board?.arch;
@@ -117,6 +119,7 @@ BoardView.part((B) => {
       settings: headerControls(controls).settings,
       arch: a ? { running: Boolean(a.last?.running), at: a.last?.at } : null,
       pause: { paused: Boolean(pause?.paused), mine: pause?.manual === 'board', words: BoardUI.pauseUntilWords(pause?.resets_at) },
+      restart: B.restart?.() ? { busy: restarting } : null,
     };
   };
   // The Show level's choices: All, then the filter's boxes, each counting the board's cards out of the New strip.
@@ -181,6 +184,24 @@ BoardView.part((B) => {
       await B.loadBoard();
     } catch (e) { if (B.alive()) toast(e.message); }
   }
+  // Restart board from the menu asks the hub (POST /_hub/restart-board), not the board, so it works while the board's own
+  // server is stuck or down; the page waits out the restart as it does any (ui.js fetchJSON).
+  async function restartBoard() {
+    const { title } = B.restart();
+    if (restarting || !(await B.confirm(`This stops ${title}’s session mid-task, along with any implementer it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart ${title}?`))) return;
+    restarting = true;
+    renderJoin();
+    let said;
+    try {
+      const r = await fetch('/_hub/restart-board', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route: B.route }) });
+      const out = await r.json().catch(() => null);
+      said = r.ok && out ? `${out.title} is back up, and its session is listening.` : out?.error || `Could not restart ${title}. Is the host awake?`;
+    } catch { said = `Could not restart ${title}. Is the host awake?`; }
+    restarting = false;
+    if (!B.alive()) return;
+    renderJoin();
+    toast(said);
+  }
   B.on(menu, 'click', (ev) => {
     const hit = (sel) => ev.target.closest(sel);
     if (hit('[aria-disabled="true"]')) { ev.preventDefault(); return; }
@@ -197,8 +218,9 @@ BoardView.part((B) => {
       if (pick.dataset.showPick === 'all') B.clearFilter(); else B.showOnly([pick.dataset.showPick]);
       return;
     }
-    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume]')) return;
+    if (!hit('[data-waits], [data-join-open], #settingsLink, [data-arch-sheet], [data-pause-open], [data-pause-resume], [data-restart-board]')) return;
     showMenu(false);
+    if (hit('[data-restart-board]')) restartBoard();
     if (hit('[data-join-open]')) openJoin();
     if (hit('[data-pause-open]')) openPause();
     if (hit('[data-pause-resume]')) sendPause('off', 'Resumed. New work starts again.');

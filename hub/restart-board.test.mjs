@@ -88,8 +88,10 @@ test("Restart stops a board's session, the hub board's too, restarts its server 
     await signal.up();
     await hub.reconcile();
     assert.ok((await fetch(`${base}/shop/_claude/health`)).ok, 'the Shop server answers');
+    const { sites } = await (await fetch(`${base}/_hub/sidebar.json`)).json();
+    assert.deepEqual(sites.map((s) => [s.route, s.restart]), [['hub-orchestrator', true], ['shop', true]]);
     const groups = (await (await fetch(`${base}/_hub/api/hub`)).json()).groups;
-    assert.deepEqual(groups.flatMap((g) => g.sites.map((s) => [s.route, s.restart])), [['hub-orchestrator', true], ['shop', true]]);
+    assert.equal(groups.some((g) => g.sites.some((s) => 'restart' in s)), false, 'the hub page rows carry no Restart');
     const before = fs.readFileSync(path.join(home, '.claude', 'kickflip', 'run', 'shop.pid'), 'utf8');
 
     const stranger = await fetch(`${base}/_hub/restart-board`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '100.70.1.4' }, body: JSON.stringify({ route: 'shop' }) });

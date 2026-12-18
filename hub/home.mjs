@@ -103,7 +103,7 @@ export function sidebarSites(rows, waiting, boards, listens = new Map(), context
     const ctx = reading && { ...reading, tone: ctxTone(reading.window) };
     const heard = contextFull(listen, ctx) ? 'full' : listen;
     return {
-      route: r.route, title: r.title, board: boards.has(r.route), state: r.state, count: needs?.count || 0,
+      route: r.route, title: r.title, board: boards.has(r.route), restart: boards.has(r.route) && r.restart === true, state: r.state, count: needs?.count || 0,
       changedAt: r.changedAt || 0, created: r.created || null, icon: siteIcon(r.route, r), sub: statusLine(r.state, needs, heard, r.lessons, mainRed.get(r.route), { since: r.since, heardSince: heardSince.get(r.route) }), listen: heard, ctx,
     };
   });

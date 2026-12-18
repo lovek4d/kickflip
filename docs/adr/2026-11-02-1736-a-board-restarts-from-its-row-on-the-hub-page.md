@@ -1,5 +1,7 @@
 # A board restarts from its row on the Hub page
 
+Amended: the button moved to the board's menu ([a board restarts from its menu, below Pause](2026-12-18-1250-a-board-restarts-from-its-menu.md)); the hub's request and rules below stand.
+
 The owner asked on hub/INT-260 for "a restart board button", for a board whose page is stuck or runs stale code, and settled take B of prototype `restart-board`: a Restart on each board's row of the Hub page, with Hub settings unchanged. The owner said it "should restart the orchestrator session and all, may be somewhat destructive and is for stuck boards".
 
 - **What it restarts.** `POST /_hub/restart-board {route}` (`hub/restart-board.mjs`) takes the board's session lock, stops its recorded session (`sessions.mjs stopSession`), which stops any builder it started, and sets the site's `restart_at` as `kickflip restart` does, so the hub restarts its server. Once the new server answers, it resumes the recorded session (`resumeRecordedSession`). Cards, threads, notes and builder records stay. The session wake waits while a restart runs, so it never resumes the session in between. A server that hasn't answered after 30 seconds still gets its session resumed. Its port is then polled for up to 2 minutes (`STARTING_LIMIT`), and only a port silent past that answers with an error naming `kickflip logs <route>`.

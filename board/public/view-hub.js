@@ -1,8 +1,7 @@
 // The hub page, /_hub/, a view of the app shell (shell.js): a banner while pushes are held or snoozed, the Usage card with Claude model and Codex share, Needs you for the pending
 // prompts of sessions that own no board, Health, Integrations (readiness.mjs words), each site's health and board links
 // with the New strip after the boards, then hub settings summary rows ([hub settings open as modals](docs/adr/2026-11-01-1221-hub-settings-open-as-modals.md)). Health carries the Keep awake toggle, and Linear's and Slack's Integrations rows
-// a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). A board's row can carry Restart (hub/restart-board.mjs), and
-// the Hub row Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
+// a button that opens their key modal ([Linear and Slack keys open in modals from their Integrations rows](docs/adr/2026-11-09-2230-linear-and-slack-keys-open-in-modals-from-their-integrations-rows.md)). The Hub row carries Restart hub while the hub runs older code than its files. Health comes from GET /_hub/api/hub.
 // Its data refreshes every 30 seconds while it shows (hub-kit.js live). Hub settings › Devices' Show PIN opens Sign in a
 // device, a dialog over that modal with the hub's address and a 60-second PIN for another device to type
 // (docs/adr/2026-11-19-0130-a-device-signs-in-with-a-60-second-pin-and-three-misses-block-it.md,
@@ -16,32 +15,19 @@
     return sessions.map((s) => `<div class="remembered"><p>Always allow · session <code>${esc(s.session)}</code></p><ul>${s.rules.map((rule) => `<li><code>${esc(rule)}</code></li>`).join('')}</ul></div>`).join('');
   }
 
-  const RESTARTING = '<span class="st wait">restarting</span> · stopping its session, then starting it again';
-
-  // A board with Restart (hub/restart-board.mjs restartable) keeps its link and chevron around the button, since a
-  // button can't sit inside a link. Restart waits (ui.js BUSY) until its POST answers, once the board is back up.
-  function restartRow(s, sub, busy) {
-    const href = esc(s.href);
-    return `<div class="row site-row"><a class="site-link" href="${href}">${s.icon}<span class="text"><span class="title">${esc(s.title)}</span><span class="sub">${sub}</span></span></a>`
-      + `<button type="button" class="btn quiet restart-btn" data-restart="${esc(s.route)}" data-title="${esc(s.title)}" aria-label="Restart ${esc(s.title)}"${busy ? BoardUI.BUSY : ''}>Restart</button>`
-      + `<a class="chev" href="${href}" tabindex="-1" aria-hidden="true">›</a></div>`;
-  }
-
   // docs/adr/2026-11-12-2345-a-haiku-router-files-each-incoming-request-on-a-board.md: the requests the hub's router
   // filed on a board and the asks other boards put to one (hub/router.mjs routedRows), newest first, on the board's own New strip.
   // unsent: the page outbox's rows the hub doesn't list yet, first (ui-cards.js newEntry).
   const routedHtml = (rows, unsent, open) => `<section class="new-strip routed" aria-label="New">${BoardUI.newStrip([...unsent, ...rows.map((routed) => ({ id: routed.id, routed }))],
     { open, label: 'New', empty: 'Nothing new yet. A Slack @kickflip request, a task from the + button or another board’s ask shows here.' })}</section>\n`;
 
-  // restarting: the routes whose Restart is out; routed: the Routed section's rows, drawn after the Boards group, the
-  // unsent rows first.
-  function sitesHtml(groups, restarting, routed, unsent, open) {
+  // routed: the Routed section's rows, drawn after the Boards group, the unsent rows first.
+  function sitesHtml(groups, routed, unsent, open) {
     const { row, CHEVRON } = HubUI;
     const site = (s) => {
-      const busy = restarting.has(s.route);
       const lines = s.lines.length ? `<span class="links">${s.lines.map((l) => `<span><b>${esc(l.link)}</b> ${l.at ? `${esc(l.detail)} <span data-ago="${esc(l.at)}">${esc(BoardUI.ago(l.at))}</span>: ${esc(l.why)}` : esc(l.detail)}</span>`).join('')}</span>` : '';
-      const sub = busy ? RESTARTING : `${globalThis.BoardUI.counted(`st ${s.tone}`, s.word, s.since, '')}${lines}`;
-      return (s.restart ? restartRow(s, sub, busy) : row({ icon: s.icon, title: esc(s.title), sub, trail: CHEVRON, href: s.href })) + rememberedHtml(s.remembered);
+      const sub = `${globalThis.BoardUI.counted(`st ${s.tone}`, s.word, s.since, '')}${lines}`;
+      return row({ icon: s.icon, title: esc(s.title), sub, trail: CHEVRON, href: s.href }) + rememberedHtml(s.remembered);
     };
     return groups.map((g) => `<h2 class="label">${esc(g.label)}</h2>\n<div class="group">${g.sites.map(site).join('')}</div>\n${g.label === 'Boards' ? routedHtml(routed, unsent, open) : ''}`).join('');
   }
@@ -89,7 +75,7 @@
   // from the tap until the hub answers with its new code and the page reloads.
   const restartHubButton = (busy) => `<button type="button" class="btn quiet restart-btn" id="restart-hub" data-restart-hub${busy ? BoardUI.BUSY : ''}>Restart hub</button>`;
 
-  function html(d, { flash, prompts, restarting, restartingHub, unsent, open }) {
+  function html(d, { flash, prompts, restartingHub, unsent, open }) {
     const { row, tile } = HubUI;
     const usage = HubUI.usageCard(d.usage, d.codex, d.pause, d.claude) + HubUI.boardDefaultsCard(d.boardDefaults) + HubUI.capacityCard(d.capacity) + HubUI.priorityCard(d.priority);
     // The status word is plain text, except while the hub runs older code: then it opens the Restart hub confirm and waits like that button.
@@ -102,7 +88,7 @@
 ${HubUI.machineRow(d.pause.machine)}
 ${awakeRow(d.awake)}
 ${d.empty ? row({ title: 'No sites yet', sub: 'In a Claude session, run <code>/kickflip &lt;route&gt;</code>.' }) : ''}</div>
-${integrationsHtml(d.integrations)}${sitesHtml(d.groups, restarting, d.routed || [], unsent, open)}${d.remembered?.length ? `<h2 class="label">Sessions without a board</h2><div class="group">${rememberedHtml(d.remembered)}</div>` : ''}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links. One that just broke reads settling first.</p>`;
+${integrationsHtml(d.integrations)}${sitesHtml(d.groups, d.routed || [], unsent, open)}${d.remembered?.length ? `<h2 class="label">Sessions without a board</h2><div class="group">${rememberedHtml(d.remembered)}</div>` : ''}<p class="note">The hub runs every site and restarts one that stops. A board's links are what the hub owes it: GitHub polling, the fetch of its repo, events (its session and a watcher run, or the hub can start it), daily wakes and reviewer links. One that just broke reads settling first.</p>`;
   }
 
   // The version line is a link to the website, then / and a button (not the link): a tap on the version checks npm now and pulls what it finds (POST /_hub/check-update), answering in
@@ -290,26 +276,7 @@ ${BoardNewTask.markup()}`,
       B.drafts = BoardDrafts.create(B);
       BoardNewTask.wire(B);
       let flash = null;
-      const restarting = new Set();
       B.openSettings = (...args) => settings.B.openSettings(...args);
-      async function restart(route, title) {
-        if (restarting.has(route) || !(await BoardDialogs.confirm(`This stops ${title}’s session mid-task, along with any implementer it started, then restarts its server; the hub starts its orchestrator again when something waits on it. Its tasks and threads stay. For a stuck board. Restart ${title}?`))) return;
-        restarting.add(route);
-        flash = null;
-        paint();
-        let out = null;
-        try {
-          const r = await fetch('/_hub/restart-board', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ route }) });
-          out = await r.json().catch(() => null);
-          if (!r.ok || !out) throw new Error();
-          if (B.alive()) B.toast(`${out.title} is back up, and its session is listening.`);
-        } catch { flash = { text: out?.error || `Could not restart ${title}. Is the host awake?`, error: true }; }
-        // The row keeps its Restart busy until the hub's data shows the board's new word, and only a refusal loads after
-        // (docs/adr/2026-11-05-0200-a-tap-spins-until-the-board-shows-its-change.md).
-        if (!flash && B.alive()) await BoardUI.pending.within(load(), () => { B.toast('Still waiting on the board'); load(); });
-        restarting.delete(route);
-        if (B.alive()) { paint(); if (flash) load(); }
-      }
       // Restart hub asks the host to restart the hub service (POST /_hub/restart-hub), then waits for the hub to answer
       // with other code than it ran (its x-hub-code) and reloads the app; past HUB_WAIT tries it says how to restart by hand.
       let restartingHub = false;
@@ -478,8 +445,6 @@ ${BoardNewTask.markup()}`,
         const opener = e.target.closest?.('[data-settings-open]');
         if (opener) B.openSettings({ hash: `#${opener.dataset.settingsOpen}` }, opener);
         if (e.target.closest?.('[data-restart-hub]')) restartHub();
-        const restarter = e.target.closest?.('[data-restart]');
-        if (restarter) restart(restarter.dataset.restart, restarter.dataset.title);
       });
       const foot = B.$('.hub-foot');
       B.on(foot, 'click', (e) => { if (e.target.closest?.('[data-check-update]')) checkUpdate(); });
@@ -544,7 +509,7 @@ ${BoardNewTask.markup()}`,
       const paint = () => {
         if (!last) return;
         if (!login.step || !loginBox.innerHTML) paintLogin();
-        main.innerHTML = html(last, { flash, prompts, restarting, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
+        main.innerHTML = html(last, { flash, prompts, restartingHub, unsent: unsentRows(), open: B.store.get('lanes', {}) });
         foot.innerHTML = footer(last, shownUpdate());
         if (scrollToAwake) { scrollToAwake = false; B.$('#keep-awake')?.scrollIntoView(); }
       };

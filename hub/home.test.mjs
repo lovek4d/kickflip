@@ -114,8 +114,8 @@ test("a site's needs answer may leave out lanes and building", () => {
 
 test("the sidebar's rows carry each site's icon, status line and count, and mark which are boards", () => {
   const rows = [
-    { route: 'ios', title: 'iOS', state: 'up', icon: 'phone', color: '#3b82f6', changedAt: 5, created: '2026-10-22T19:19:11.878Z' },
-    { route: 'learn', title: 'Course', state: 'up', changedAt: 9 },
+    { route: 'ios', title: 'iOS', state: 'up', icon: 'phone', color: '#3b82f6', changedAt: 5, created: '2026-10-22T19:19:11.878Z', restart: true },
+    { route: 'learn', title: 'Course', state: 'up', changedAt: 9, restart: true },
     { route: 'gone', title: 'Gone', state: 'down' },
   ];
   const waiting = new Map([['ios', readNeeds({ items: [{ kind: 'Question' }], lanes: { review: 1, progress: 0, todo: 2 } })], ['learn', null]]);
@@ -125,6 +125,7 @@ test("the sidebar's rows carry each site's icon, status line and count, and mark
     chips: [{ lane: 'needs', text: '1 need you' }, { lane: 'review', text: '1 review' }, { lane: 'todo', text: '2 todo' }] });
   assert.deepEqual([ios.board, learn.board, gone.board], [true, false, true]);
   assert.deepEqual([ios.count, learn.count, gone.count], [1, 0, 0]);
+  assert.deepEqual([ios.restart, learn.restart, gone.restart], [true, false, false], 'a board whose server the hub runs carries Restart for its menu; a page never does');
   assert.deepEqual([ios.created, learn.created], ['2026-10-22T19:19:11.878Z', null]);
   assert.match(ios.icon, /data-icon="phone"/);
   assert.deepEqual(ios.sub, { status: null, stale: false, chips: deaf.sub.chips });
