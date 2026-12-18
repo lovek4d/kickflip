@@ -39,7 +39,7 @@
         await saved;
         if (!B.alive()) return;
         paint(data);
-        BoardUI.pageCopy.save(url(), { build, data });
+        BoardUI.pageCopy.saveAnswer(url(), build, data);
         linked(true);
         if (status) status.textContent = 'now';
       } catch {

@@ -7,3 +7,12 @@ A board's saved copy (docs/adr/2026-11-05-1819-the-board-syncs-by-change-number.
 - **Not the board on screen.** A board the shell shows, or keeps mounted beside Waiting on you on a phone, saves its own copy. A sync that finds the copy replaced while it fetched, which only that page does, saves nothing.
 - **`copyVersion`.** After a save the shell writes the board's `site:<route>:copyVersion`, since `app.html`'s boot asks `?since` that number and the page applies the patch to the copy it paints.
 - A failed sync leaves the copy as it was.
+
+## The hub page and its settings
+
+The hub page and its settings paint from a saved copy too (`HubKit.live`), which a hub update turns into none, so after an update they opened empty until the first answer. On app open, before the boards, the shell also fetches `/_hub/api/hub` and `/_hub/api/settings` and saves each as `{build, data}` under its URL (`BoardUI.pageCopy.refill`, the shape `pageCopy.saveAnswer` makes for it and `HubKit.live` too).
+
+- Only a copy that is missing or another build's is refilled, once per app open, and not while the hub page is on screen, which saves its own.
+- The copy is checked again at the save: one this build saved while the answer was out stays.
+- A failed fetch leaves the copy as it was.
+- Opening the app straight onto the hub page after an update still waits for its first answer, since nothing has refilled yet.

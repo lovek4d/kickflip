@@ -21,7 +21,7 @@ function setup({ build = 'b1', pages = new Map(), answer }) {
       statusLine: () => 'offline',
       pageCopy: {
         read: async (url) => pages.get(url) || null,
-        save: async (url, body) => { pages.set(url, { savedAt: new Date().toISOString(), body }); },
+        saveAnswer: async (url, build, data) => { pages.set(url, { savedAt: new Date().toISOString(), body: { build, data } }); },
       },
     },
     fetch: async (u, o) => answer(o),

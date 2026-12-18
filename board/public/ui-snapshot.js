@@ -42,6 +42,20 @@
   const pageCopy = {
     save: (url, body) => copyStore('pages', 'readwrite', (store) => store.put({ savedAt: new Date().toISOString(), body }, url)).catch(() => {}),
     read: (url) => copyStore('pages', 'readonly', (store) => store.get(url)).then((c) => (typeof c?.savedAt === 'string' ? c : null), () => null),
+    // The hub page's and its settings' copy, {build, data}: the one shape HubKit.live reads and saves.
+    saveAnswer: (url, build, data) => pageCopy.save(url, { build, data }),
+    // Saves each of urls' answer, from get(url) as syncCopy takes it, where the copy is missing or another build's, so
+    // the page opens drawn after an update (shell.js). A failed answer leaves its copy as it was, and a copy this build
+    // saved while the answer was out stays.
+    async refill(urls, build, get) {
+      const current = async (url) => (await pageCopy.read(url))?.body?.build === build;
+      for (const url of urls) {
+        if (await current(url)) continue;
+        let data;
+        try { data = await get(url); } catch { continue; }
+        if (!(await current(url))) await pageCopy.saveAnswer(url, build, data);
+      }
+    },
   };
 
   // The copy of the board at key, the board view's site URL: the copy build saved, or with build null any build's.
